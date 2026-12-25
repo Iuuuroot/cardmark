@@ -99,7 +99,12 @@ dependencies) shares the exact same core logic as the CLI:
 - **Restrained design**: obsidian/graphite surfaces, generous
   whitespace, concentric corner radii and exactly one accent colour
   (Apple blue); semantic colours survive only as small desaturated
-  grade dots. Less, but more expensive.
+  grade glyphs. Less, but more expensive.
+- **SF Symbols-grade icons**: 30 vector glyphs on one 24x24 grid,
+  single stroke weight, round terminals, two tonal layers, no emoji.
+  Icon-first controls with short labels, Apple-Settings icon badges
+  on switch rows, glyph-led card labels, progress, streak and
+  accuracy; glyphs brighten and breathe with state changes.
 - **Fluid motion**: the interface moves like a native iOS app —
   segmented controls with a spring-gliding pill, `UISwitch`-style
   toggles with press-stretch thumbs, tactile button press/rebound,
@@ -261,7 +266,8 @@ md-flashdrill/
 │   ├── test_flashdrill.py
 │   ├── test_flashdrill_app.py  # GUI controller / path logic (headless)
 │   ├── test_animation.py       # Fluid-motion engine (headless)
-│   └── test_design.py          # Design tokens / restraint (headless)
+│   ├── test_design.py          # Design tokens / restraint (headless)
+│   └── test_icons.py           # SF Symbols-grade icon system (headless)
 ├── pyproject.toml       # Packaging metadata (pip install .)
 ├── CHANGELOG.md
 ├── CONTRIBUTING.md
@@ -365,8 +371,12 @@ GUI（`flashdrill_app.py`，標準函式庫 tkinter，零依賴）與 CLI 共用
   內嵌面板展開、牌組檢查問題清單、CSV／Anki TSV 匯出存檔對話框。
 - **雙語介面**：English／繁體中文切換（預設繁體中文），選擇會被記住。
 - **克制設計**：曜石黑／石墨灰表面、極致留白、同心圓角，全畫面只保留
-  一個點綴色（Apple 藍）；語意色只剩低飽和的小圓點與回饋文字。
+  一個點綴色（Apple 藍）；語意色只剩低飽和的評分圖示與回饋文字。
   少即是多，克制到極致反而昂貴。
+- **SF Symbols 級圖示系統**：30 個向量圖示共用 24x24 設計網格、統一
+  線寬與圓角端點、單色雙層次，嚴禁彩色 emoji。圖示先行、文字精簡：
+  工具列與底部動作圖示＋短標籤、開關列 Apple 設定頁式圖示徽章、卡片
+  標籤與進度／連勝／正確率皆由圖示領軍，狀態切換時圖示同步提亮呼吸。
 - **流體動效**：介面像原生 iOS App 一樣滑順 — 分段控制的白色膠囊以
   阻尼彈簧滑動、開關是 `UISwitch` 級彈性滑塊（含按壓微拉長）、按鈕
   按壓微縮回彈、翻卡、方向性滑動淡入淡出、面板高度平滑長高收合、
@@ -519,7 +529,8 @@ md-flashdrill/
 │   ├── test_flashdrill.py
 │   ├── test_flashdrill_app.py  # GUI controller／路徑邏輯（headless）
 │   ├── test_animation.py       # 流體動效引擎（headless）
-│   └── test_design.py          # 設計 token／克制契約（headless）
+│   ├── test_design.py          # 設計 token／克制契約（headless）
+│   └── test_icons.py           # SF Symbols 級圖示系統（headless）
 ├── pyproject.toml       # 打包 metadata（pip install .）
 ├── CHANGELOG.md
 ├── CONTRIBUTING.md

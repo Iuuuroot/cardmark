@@ -132,9 +132,9 @@ def save_settings(settings: dict, path: Optional[Path] = None) -> None:
 STRINGS: dict[str, dict[str, str]] = {
     "zh": {
         "title": "md-flashdrill — Markdown 字卡練習",
-        "open_files": "開啟牌組…",
-        "open_folder": "開啟資料夾…",
-        "load_examples": "載入內建範例",
+        "open_files": "開啟",
+        "open_folder": "資料夾",
+        "load_examples": "範例",
         "language": "語言",
         "mode": "模式",
         "mode_all": "全部",
@@ -146,20 +146,20 @@ STRINGS: dict[str, dict[str, str]] = {
         "reverse": "反向",
         "type_answer": "打字作答",
         "reduce_motion": "減少動態",
-        "start": "開始／重新開始",
-        "reveal": "顯示答案（空白鍵）",
+        "start": "開始",
+        "reveal": "顯示答案",
         "grade_again": "1 再來一次",
         "grade_hard": "2 困難",
         "grade_good": "3 良好",
         "grade_easy": "4 簡單",
         "stats": "統計",
-        "export_csv": "匯出 CSV",
-        "export_anki": "匯出 Anki TSV",
-        "check": "檢查牌組",
+        "export_csv": "CSV",
+        "export_anki": "Anki",
+        "check": "檢查",
         "question": "題目",
         "answer": "答案",
         "your_answer": "你的答案：",
-        "check_answer": "核對答案",
+        "check_answer": "核對",
         "correct": "✓ 答對了！",
         "not_quite": "✗ 不太對，正確答案在上面。",
         "no_cards": "沒有符合條件的卡片。請開啟牌組，或調整模式／標籤。",
@@ -187,9 +187,9 @@ STRINGS: dict[str, dict[str, str]] = {
     },
     "en": {
         "title": "md-flashdrill — Markdown Flashcard Drills",
-        "open_files": "Open decks…",
-        "open_folder": "Open folder…",
-        "load_examples": "Load built-in examples",
+        "open_files": "Open",
+        "open_folder": "Folder",
+        "load_examples": "Examples",
         "language": "Language",
         "mode": "Mode",
         "mode_all": "All cards",
@@ -201,20 +201,20 @@ STRINGS: dict[str, dict[str, str]] = {
         "reverse": "Reverse",
         "type_answer": "Type answer",
         "reduce_motion": "Reduce motion",
-        "start": "Start / Restart",
-        "reveal": "Show answer (Space)",
+        "start": "Start",
+        "reveal": "Show answer",
         "grade_again": "1 Again",
         "grade_hard": "2 Hard",
         "grade_good": "3 Good",
         "grade_easy": "4 Easy",
         "stats": "Statistics",
-        "export_csv": "Export CSV",
-        "export_anki": "Export Anki TSV",
-        "check": "Check deck",
+        "export_csv": "CSV",
+        "export_anki": "Anki",
+        "check": "Check",
         "question": "Question",
         "answer": "Answer",
         "your_answer": "Your answer:",
-        "check_answer": "Check answer",
+        "check_answer": "Check",
         "correct": "✓ Correct!",
         "not_quite": "✗ Not quite — the correct answer is above.",
         "no_cards": "No cards match. Open a deck or adjust mode/tag filters.",
@@ -816,11 +816,14 @@ class Animator:
 # Semantic colours survive only as small, desaturated grade dots and
 # typed-answer feedback text — never as large saturated fills.
 COLORS = {
-    "bg": "#0b0b0f",        # obsidian
-    "panel": "#16161a",     # graphite
-    "card": "#1a1a1f",      # frosted-glass card face (layered solid)
-    "track": "#232329",
-    "hairline": "#2e2e35",  # ~rgba(255,255,255,0.12) over the bg
+    "void": "#000000",      # deepest layer, behind everything
+    "bg": "#0a0a0e",        # obsidian field
+    "panel": "#141418",     # graphite
+    "card": "#1c1c21",      # frosted-glass card face (layered solid)
+    "badge": "#1e1e24",     # icon-badge micro-container
+    "track": "#26262c",
+    "hairline": "#33333b",  # ~rgba(255,255,255,0.12) over the bg
+    "specular": "#45454f",  # top-edge metal-chamfer highlight
     "pill": "#f5f5f7",
     "pill_fg": "#16161a",
     "fg": "#f5f5f7",
@@ -882,6 +885,295 @@ def _text_width(widget, text: str, font) -> int:
     import tkinter.font as tkfont
     return tkfont.Font(widget, font=font).measure(text)
 
+# ---------------------------------------------------------------------------
+# SF Symbols-grade icon system (v2.4.0)
+#
+# Every glyph is data: primitives on a shared 24x24 design grid, drawn
+# with one stroke weight, round caps/joins, and at most two tonal
+# layers (primary + a quieter secondary).  No emoji, no mixed styles —
+# the same geometry renders at 16/18/20 px everywhere, optically
+# centred next to its label.  Primitives are pure data so the whole
+# registry is unit-testable headlessly (tests/test_icons.py).
+#
+# Primitive forms (layer 0 = primary, 1 = secondary):
+#   ("line",  ((x, y), ...), layer)        polyline, round caps/joins
+#   ("curve", ((x, y), ...), layer)        smoothed polyline
+#   ("rect",  (x, y, w, h, r), layer)      rounded-rect outline
+#   ("oval",  (x, y, w, h), layer)         ellipse outline
+#   ("arc",   (x, y, w, h, start, extent), layer)
+#   ("dot",   (x, y, r), layer)            filled circle
+#   ("fill",  ((x, y), ...), layer)        filled polygon
+# ---------------------------------------------------------------------------
+
+ICON_GRID = 24.0
+ICON_STROKE = 1.875          # design-grid stroke (SF 1.75-2 range)
+ICON_CAP = "round"
+ICON_JOIN = "round"
+ICON_SIZES = (16, 18, 20)    # the only rendered sizes
+ICON_BADGE_SIZE = 30.0       # micro-container for setting-row icons
+ICON_BADGE_PAD = 6.0
+
+ICONS: dict[str, tuple] = {
+    "doc": (("rect", (6, 3, 12, 18, 2.5), 0),
+            ("line", ((9.5, 8.5), (14.5, 8.5)), 1),
+            ("line", ((9.5, 12.5), (14.5, 12.5)), 1)),
+    "folder": (("line", ((3, 18.5), (3, 6), (9, 6), (11.5, 9),
+                         (21, 9), (21, 18.5), (3, 18.5)), 0),),
+    "book": (("curve", ((12, 6.5), (8.5, 4.8), (4, 5.2), (4, 19),
+                        (8.5, 18.2), (12, 20), (15.5, 18.2),
+                        (20, 19), (20, 5.2), (15.5, 4.8), (12, 6.5)), 0),
+             ("line", ((12, 6.5), (12, 20)), 1)),
+    "play": (("fill", ((8.5, 5.5), (18, 12), (8.5, 18.5)), 0),),
+    "restart": (("arc", (4.5, 4.5, 15, 15, 55, 305), 0),
+                ("line", ((19.5, 4.2), (19.3, 8.6), (15, 7.6)), 0)),
+    "stack": (("rect", (4.5, 8.5, 15, 11, 2.5), 0),
+              ("line", ((7.5, 5), (19.5, 5), (19.5, 15.5)), 1)),
+    "clock": (("oval", (4, 4, 16, 16), 0),
+              ("line", ((12, 7.5), (12, 12), (15.5, 14)), 1)),
+    "missed": (("oval", (4, 4, 16, 16), 0),
+               ("line", ((12, 7.5), (12, 13)), 1),
+               ("dot", (12, 16.3, 1.05), 1)),
+    "tag": (("line", ((4, 4), (11.5, 4), (20, 12.5), (12.5, 20),
+                      (4, 12), (4, 4)), 0),
+            ("dot", (8.2, 8.2, 1.15), 1)),
+    "shuffle": (("curve", ((4, 7), (9, 7), (15, 17), (19.5, 17)), 0),
+                ("line", ((16.8, 14.2), (19.8, 17), (16.8, 19.8)), 0),
+                ("curve", ((4, 17), (9, 17), (15, 7), (19.5, 7)), 1),
+                ("line", ((16.8, 4.2), (19.8, 7), (16.8, 9.8)), 1)),
+    "reverse": (("line", ((5, 8.5), (18.5, 8.5)), 0),
+                ("line", ((15.5, 5.5), (18.8, 8.5), (15.5, 11.5)), 0),
+                ("line", ((19, 15.5), (5.5, 15.5)), 1),
+                ("line", ((8.5, 12.5), (5.2, 15.5), (8.5, 18.5)), 1)),
+    "keyboard": (("rect", (2.8, 7, 18.4, 10.5, 2.2), 0),
+                 ("dot", (6.2, 10.4, 0.85), 1), ("dot", (9.7, 10.4, 0.85), 1),
+                 ("dot", (13.2, 10.4, 0.85), 1), ("dot", (16.7, 10.4, 0.85), 1),
+                 ("line", ((8, 14.8), (16, 14.8)), 1)),
+    "tortoise": (("curve", ((4.5, 15.5), (5.5, 10), (10, 8.2),
+                            (14.5, 9.5), (16.5, 13), (16.5, 15.5)), 0),
+                 ("line", ((3.8, 15.5), (17.2, 15.5)), 0),
+                 ("oval", (17.3, 11.3, 4.2, 4.2), 0),
+                 ("line", ((7.5, 15.5), (7.5, 18.5)), 1),
+                 ("line", ((13.5, 15.5), (13.5, 18.5)), 1),
+                 ("dot", (19.6, 12.9, 0.7), 1)),
+    "eye": (("curve", ((2.8, 12), (6, 6.8), (12, 5.2), (18, 6.8),
+                       (21.2, 12), (18, 17.2), (12, 18.8), (6, 17.2),
+                       (2.8, 12)), 0),
+            ("oval", (9.2, 9.2, 5.6, 5.6), 1)),
+    "eye_slash": (("curve", ((2.8, 12), (6, 6.8), (12, 5.2), (18, 6.8),
+                             (21.2, 12), (18, 17.2), (12, 18.8),
+                             (6, 17.2), (2.8, 12)), 0),
+                  ("oval", (9.2, 9.2, 5.6, 5.6), 1),
+                  ("line", ((4.5, 19.5), (19.5, 4.5)), 0)),
+    "grade_again": (("arc", (4.5, 4.5, 15, 15, 125, 305), 0),
+                    ("line", ((4.5, 4.2), (4.7, 8.6), (9, 7.6)), 0)),
+    "grade_hard": (("line", ((6, 12), (18, 12)), 0),),
+    "grade_good": (("line", ((5, 12.8), (10, 17.6), (19, 7)), 0),),
+    "grade_easy": (("line", ((12, 3.8), (14.3, 9.1), (20, 9.7),
+                             (15.7, 13.6), (17.1, 19.3), (12, 16.3),
+                             (6.9, 19.3), (8.3, 13.6), (4, 9.7),
+                             (9.7, 9.1), (12, 3.8)), 0),),
+    "chart": (("line", ((4, 4.5), (4, 20), (20.5, 20)), 1),
+              ("line", ((8, 16.5), (8, 11.5)), 0),
+              ("line", ((12.5, 16.5), (12.5, 7.5)), 0),
+              ("line", ((17, 16.5), (17, 13.5)), 0)),
+    "export": (("line", ((12, 14.5), (12, 4.5)), 0),
+               ("line", ((8.2, 8), (12, 4.2), (15.8, 8)), 0),
+               ("line", ((5, 11), (5, 19.5), (19, 19.5), (19, 11)), 1)),
+    "shield": (("curve", ((12, 3.2), (18.8, 5.6), (18.8, 11),
+                          (12, 20.8), (5.2, 11), (5.2, 5.6),
+                          (12, 3.2)), 0),
+               ("line", ((8.8, 11.8), (11.2, 14.2), (15.4, 9.4)), 1)),
+    "globe": (("oval", (4, 4, 16, 16), 0),
+              ("oval", (8.4, 4, 7.2, 16), 1),
+              ("line", ((4.3, 9.2), (19.7, 9.2)), 1),
+              ("line", ((4.3, 14.8), (19.7, 14.8)), 1)),
+    "flame": (("curve", ((12, 3.2), (14.8, 7.8), (17.8, 11),
+                         (17.2, 16), (14.8, 20), (9.2, 20),
+                         (6.8, 16), (7.2, 11.5), (9.6, 8.2),
+                         (12, 3.2)), 0),
+              ("curve", ((12, 11.5), (14, 14), (13.6, 17),
+                         (12, 18.2), (10.4, 17), (10, 14),
+                         (12, 11.5)), 1)),
+    "target": (("oval", (4, 4, 16, 16), 0),
+               ("oval", (8, 8, 8, 8), 1),
+               ("dot", (12, 12, 1.5), 0)),
+    "cards": (("rect", (7.5, 4, 12.5, 15.5, 2.5), 1),
+              ("rect", (4, 6.5, 12.5, 15.5, 2.5), 0)),
+    "complete": (("oval", (4, 4, 16, 16), 0),
+                 ("line", ((8.3, 12.4), (11, 15.1), (15.8, 9.2)), 1)),
+    "question": (("oval", (4, 4, 16, 16), 0),
+                 ("curve", ((9.6, 9.4), (10.2, 7.6), (12.2, 7.2),
+                            (13.8, 8.6), (12, 11), (12, 13.2)), 1),
+                 ("dot", (12, 16.2, 1.0), 1)),
+    "bulb": (("curve", ((12, 3.8), (15.8, 5.4), (17.2, 9.4),
+                        (15.4, 13.2), (14.2, 15), (9.8, 15),
+                        (8.6, 13.2), (6.8, 9.4), (8.2, 5.4),
+                        (12, 3.8)), 0),
+             ("line", ((9.8, 18), (14.2, 18)), 1),
+             ("line", ((10.6, 20.8), (13.4, 20.8)), 1)),
+    "checkmark": (("line", ((5, 12.8), (10, 17.6), (19, 7)), 0),),
+}
+
+# Which glyph each control wears — one registry, no ad-hoc choices.
+CONTROL_ICONS = {
+    "open_files": "doc", "open_folder": "folder",
+    "load_examples": "book", "start": "restart",
+    "mode_all": "stack", "mode_due": "clock", "mode_missed": "missed",
+    "tag": "tag", "language": "globe",
+    "shuffle": "shuffle", "reverse": "reverse",
+    "type_answer": "keyboard", "reduce_motion": "tortoise",
+    "reveal": "eye", "reveal_done": "eye_slash",
+    "grade_again": "grade_again", "grade_hard": "grade_hard",
+    "grade_good": "grade_good", "grade_easy": "grade_easy",
+    "stats": "chart", "export_csv": "export", "export_anki": "export",
+    "check": "shield", "check_answer": "checkmark",
+    "question": "question", "answer": "bulb",
+    "streak": "flame", "accuracy": "target",
+    "progress": "cards", "session_done": "complete",
+}
+
+
+def icon_badge_radius() -> float:
+    """Badge corner radius, concentric with its container circle."""
+    return concentric_radius(ICON_BADGE_SIZE / 2.0, ICON_BADGE_PAD)
+
+
+def scaled_icon_primitives(name: str, size: float, scale: float = 1.0):
+    """Icon primitives mapped to centred pixel coords (pure).
+
+    Returns ``(kind, coords, layer)`` tuples with coordinates relative
+    to the icon centre, so rendering is a plain translation and the
+    geometry is testable without a display.
+    """
+    factor = (size / ICON_GRID) * scale
+
+    def pt(x, y):
+        return ((x - ICON_GRID / 2.0) * factor,
+                (y - ICON_GRID / 2.0) * factor)
+
+    scaled = []
+    for kind, data, layer in ICONS[name]:
+        if kind in ("line", "curve", "fill"):
+            coords = tuple(pt(x, y) for x, y in data)
+        elif kind == "rect":
+            x, y, w, h, r = data
+            coords = (*pt(x, y), w * factor, h * factor, r * factor)
+        elif kind == "oval":
+            x, y, w, h = data
+            coords = (*pt(x, y), w * factor, h * factor)
+        elif kind == "arc":
+            x, y, w, h, start, extent = data
+            coords = (*pt(x, y), w * factor, h * factor, start, extent)
+        elif kind == "dot":
+            x, y, r = data
+            coords = (*pt(x, y), r * factor)
+        else:  # pragma: no cover - registry is validated by tests
+            raise ValueError(f"unknown icon primitive {kind!r}")
+        scaled.append((kind, coords, layer))
+    return tuple(scaled)
+
+
+def draw_icon(canvas, name: str, cx: float, cy: float, size: float,
+              color: str, secondary: Optional[str] = None,
+              scale: float = 1.0) -> None:
+    """Draw one glyph centred at (cx, cy) with the shared stroke."""
+    if secondary is None:
+        secondary = lerp_color(color, COLORS["bg"], 0.45)
+    width = max(1.25, ICON_STROKE * size / ICON_GRID * scale)
+    for kind, coords, layer in scaled_icon_primitives(name, size, scale):
+        paint = color if layer == 0 else secondary
+        if kind in ("line", "curve"):
+            points = [v for x, y in coords for v in (cx + x, cy + y)]
+            canvas.create_line(
+                points, fill=paint, width=width, capstyle=ICON_CAP,
+                joinstyle=ICON_JOIN, smooth=(kind == "curve"))
+        elif kind == "fill":
+            points = [v for x, y in coords for v in (cx + x, cy + y)]
+            canvas.create_polygon(points, fill=paint, outline=paint,
+                                  joinstyle=ICON_JOIN)
+        elif kind == "rect":
+            x, y, w, h, r = coords
+            _round_rect(canvas, cx + x, cy + y, w, h, r,
+                        fill="", outline=paint, width=width)
+        elif kind == "oval":
+            x, y, w, h = coords
+            canvas.create_oval(cx + x, cy + y, cx + x + w, cy + y + h,
+                               outline=paint, width=width)
+        elif kind == "arc":
+            x, y, w, h, start, extent = coords
+            canvas.create_arc(cx + x, cy + y, cx + x + w, cy + y + h,
+                              start=start, extent=extent, style="arc",
+                              outline=paint, width=width)
+        elif kind == "dot":
+            x, y, r = coords
+            canvas.create_oval(cx + x - r, cy + y - r,
+                               cx + x + r, cy + y + r,
+                               fill=paint, outline="")
+
+
+class IconBadge(tk.Canvas if tk is not None else object):  # type: ignore[misc]
+    """A glyph in its soft concentric micro-container (Apple Settings).
+
+    ``set_active`` crossfades the glyph toward the accent and gives it
+    a restrained elastic scale pulse — the icon breathes, quietly.
+    """
+
+    def __init__(self, master, animator: Animator, icon: str,
+                 size: float = ICON_BADGE_SIZE, icon_size: float = 20,
+                 bg: Optional[str] = None) -> None:
+        self.animator = animator
+        self.icon = icon
+        self._size = size
+        self._icon_size = icon_size
+        self._active = 0.0
+        self._scale = 1.0
+        self._key = f"badge-{id(self)}"
+        super().__init__(master, width=size, height=size,
+                         bg=bg or COLORS["bg"], highlightthickness=0, bd=0)
+        self.bind("<Configure>", lambda _e: self._draw())
+
+    def set_icon(self, icon: str) -> None:
+        self.icon = icon
+        self._draw()
+
+    def set_active(self, active: bool, animate: bool = True) -> None:
+        target = 1.0 if active else 0.0
+        if animate:
+            self.animator.animate(f"{self._key}-a", self._active, target,
+                                  220, IOS_EASE, self._set_active)
+            self.animator.animate(f"{self._key}-s", 0.9, 1.0,
+                                  PRESS_OUT_MS, IOS_EASE, self._set_scale)
+        else:
+            self._active = target
+            self._draw()
+
+    def _set_active(self, value: float) -> None:
+        self._active = value
+        self._draw()
+
+    def _set_scale(self, value: float) -> None:
+        self._scale = value
+        self._draw()
+
+    def _draw(self) -> None:
+        w, h = self.winfo_width(), self.winfo_height()
+        if w <= 1:
+            return
+        self.delete("all")
+        fill = lerp_color(COLORS["badge"], COLORS["accent"],
+                          0.22 * clamp(self._active))
+        _round_rect(self, 0.5, 0.5, w - 1, h - 1, icon_badge_radius(),
+                    fill=fill, outline=COLORS["hairline"])
+        # Specular top edge — the metal chamfer catching light.
+        r = icon_badge_radius()
+        self.create_line(r * 0.7, 1, w - r * 0.7, 1,
+                         fill=COLORS["specular"], width=1)
+        colour = lerp_color(COLORS["muted"], COLORS["accent"],
+                            clamp(self._active))
+        draw_icon(self, self.icon, w / 2, h / 2, self._icon_size,
+                  colour, scale=self._scale)
+
+
 
 class AnimatedButton(tk.Canvas if tk is not None else object):  # type: ignore[misc]
     """Canvas button with iOS tactile press feedback.
@@ -897,7 +1189,9 @@ class AnimatedButton(tk.Canvas if tk is not None else object):  # type: ignore[m
                  fg: Optional[str] = None, height: int = 38,
                  font_size: int = 11, bold: bool = False,
                  radius: float = 14.0, min_width: int = 0,
-                 dot: Optional[str] = None) -> None:
+                 dot: Optional[str] = None,
+                 icon: Optional[str] = None, icon_size: float = 20,
+                 icon_color: Optional[str] = None) -> None:
         self.animator = animator
         self.command = command
         self.fill = fill or COLORS["panel"]
@@ -912,6 +1206,10 @@ class AnimatedButton(tk.Canvas if tk is not None else object):  # type: ignore[m
         self._radius = radius
         self._min_width = min_width
         self._dot = dot
+        self._icon = icon
+        self._icon_size = icon_size
+        self._icon_color = icon_color
+        self._icon_scale = 1.0
         self._key = f"btn-{id(self)}"
         super().__init__(master, height=height, bg=COLORS["bg"],
                          highlightthickness=0, bd=0, cursor="hand2")
@@ -927,6 +1225,8 @@ class AnimatedButton(tk.Canvas if tk is not None else object):  # type: ignore[m
         if "text" in kwargs:
             self._text = kwargs.pop("text")
             self._fit_width()
+        if "icon" in kwargs:
+            self.set_icon(kwargs.pop("icon"))
         if "state" in kwargs:
             self._state = kwargs.pop("state")
             super().configure(
@@ -937,10 +1237,27 @@ class AnimatedButton(tk.Canvas if tk is not None else object):  # type: ignore[m
 
     config = configure
 
+    def set_icon(self, icon: Optional[str], pulse: bool = True) -> None:
+        """Swap the glyph with a restrained scale crossfade."""
+        if icon == self._icon:
+            return
+        self._icon = icon
+        self._fit_width()
+        if pulse:
+            self.animator.animate(f"{self._key}-icon", 0.82, 1.0,
+                                  PRESS_OUT_MS, IOS_EASE,
+                                  self._set_icon_scale)
+        self._draw()
+
+    def _set_icon_scale(self, value: float) -> None:
+        self._icon_scale = value
+        self._draw()
+
     def _fit_width(self) -> None:
+        extra = (14 if self._dot else 0) + \
+            (self._icon_size + 8 if self._icon else 0)
         width = max(self._min_width,
-                    _text_width(self, self._text, self._font)
-                    + 36 + (14 if self._dot else 0))
+                    _text_width(self, self._text, self._font) + 36 + extra)
         super().configure(width=width)
 
     # -- interaction ------------------------------------------------------
@@ -1002,14 +1319,33 @@ class AnimatedButton(tk.Canvas if tk is not None else object):  # type: ignore[m
         _round_rect(self, ix, iy, w - 2 * ix, h - 2 * iy,
                     min(self._radius, h / 2) * self._scale,
                     fill=fill, outline=outline)
+        if not disabled and self.fill != COLORS["accent"]:
+            # Specular top edge, inset by the corner radius.
+            r = min(self._radius, h / 2)
+            self.create_line(ix + r * 0.8, iy + 1, w - ix - r * 0.8,
+                             iy + 1, fill=COLORS["specular"], width=1)
         fg = COLORS["faint"] if disabled else self.fg
-        text_x = w / 2 + (7 if self._dot else 0)
+        lead = (14 if self._dot else 0) + \
+            (self._icon_size + 8 if self._icon else 0)
+        text_x = w / 2 + lead / 2
         if self._dot:
             dot = COLORS["faint"] if disabled else self._dot
             text_w = _text_width(self, self._text, self._font)
             cx = w / 2 - text_w / 2 - 2
             self.create_oval(cx - 3.5, h / 2 - 3.5, cx + 3.5, h / 2 + 3.5,
                              fill=dot, outline="")
+        if self._icon:
+            text_w = _text_width(self, self._text, self._font)
+            icon_cx = w / 2 - text_w / 2 - 4 - self._icon_size / 2
+            if self._dot:
+                icon_cx -= 7
+            colour = COLORS["faint"] if disabled else \
+                (self._icon_color or fg)
+            # The glyph rides the press scale — one physical object.
+            draw_icon(self, self._icon, icon_cx, h / 2, self._icon_size,
+                      colour,
+                      secondary=lerp_color(colour, fill, 0.45),
+                      scale=self._scale * self._icon_scale)
         self.create_text(text_x, h / 2, text=self._text, fill=fg,
                          font=self._font)
 
@@ -1120,15 +1456,30 @@ class SegmentedControl(tk.Canvas if tk is not None else object):  # type: ignore
                     fill=COLORS["pill"], outline="")
         rects = segment_rects(w, len(self.options))
         pill_centre = pill_x + pill_w / 2.0
-        for (x, slot), label in zip(rects, self.options):
+        for (x, slot), option in zip(rects, self.options):
+            label, icon = option if isinstance(option, tuple) \
+                else (option, None)
             centre = x + slot / 2.0
             proximity = clamp(1.0 - abs(centre - pill_centre)
                               / max(1.0, slot))
             colour = lerp_color(COLORS["muted"], COLORS["pill_fg"],
                                 proximity)
-            self.create_text(centre, h / 2, text=label, fill=colour,
-                             font=(FONT, 11, "bold" if proximity > 0.6
-                                   else "normal"))
+            font = (FONT, 11, "bold" if proximity > 0.6 else "normal")
+            text_x = centre
+            if icon:
+                # Glyph + label as one optically centred unit; the
+                # glyph brightens and settles as the pill arrives.
+                text_w = _text_width(self, label, font)
+                draw_icon(self, icon,
+                          centre - text_w / 2 - 14, h / 2, 18, colour,
+                          secondary=lerp_color(
+                              colour, COLORS["pill"]
+                              if proximity > 0.5 else COLORS["panel"],
+                              0.45),
+                          scale=0.94 + 0.06 * proximity)
+                text_x = centre + 14
+            self.create_text(text_x, h / 2, text=label, fill=colour,
+                             font=font)
 
 
 class IOSSwitch(tk.Canvas if tk is not None else object):  # type: ignore[misc]
@@ -1144,9 +1495,11 @@ class IOSSwitch(tk.Canvas if tk is not None else object):  # type: ignore[misc]
     HEIGHT = 36
 
     def __init__(self, master, animator: Animator, text: str = "",
-                 variable=None, command=None) -> None:
+                 variable=None, command=None,
+                 icon: Optional[str] = None) -> None:
         self.animator = animator
         self._text = text
+        self._icon = icon
         self.variable = variable
         self.command = command
         self._t = 1.0 if (variable is not None and variable.get()) else 0.0
@@ -1175,7 +1528,9 @@ class IOSSwitch(tk.Canvas if tk is not None else object):  # type: ignore[misc]
     def _fit_width(self) -> None:
         label_w = _text_width(self, self._text, (FONT, 11)) if self._text else 0
         self._label_w = label_w
-        super().configure(width=int(label_w + 10 + self.TRACK_W))
+        badge_w = ICON_BADGE_SIZE + 10 if self._icon else 0
+        super().configure(
+            width=int(badge_w + label_w + 12 + self.TRACK_W))
 
     def get(self) -> bool:
         return bool(self.variable.get()) if self.variable is not None \
@@ -1234,8 +1589,28 @@ class IOSSwitch(tk.Canvas if tk is not None else object):  # type: ignore[misc]
         if w <= 1:
             return
         self.delete("all")
+        label_x = 0.0
+        if self._icon:
+            # Apple-Settings micro-container: the glyph brightens
+            # toward the accent and breathes with the press stretch.
+            t = clamp(self._t)
+            badge_fill = lerp_color(COLORS["badge"], COLORS["accent"],
+                                    0.22 * t)
+            by = (h - ICON_BADGE_SIZE) / 2.0
+            _round_rect(self, 0.5, by + 0.5, ICON_BADGE_SIZE - 1,
+                        ICON_BADGE_SIZE - 1, icon_badge_radius(),
+                        fill=badge_fill, outline=COLORS["hairline"])
+            r = icon_badge_radius()
+            self.create_line(r * 0.7, by + 1, ICON_BADGE_SIZE - r * 0.7,
+                             by + 1, fill=COLORS["specular"], width=1)
+            colour = lerp_color(COLORS["muted"], COLORS["accent"], t)
+            draw_icon(self, self._icon, ICON_BADGE_SIZE / 2, h / 2, 20,
+                      colour,
+                      secondary=lerp_color(colour, badge_fill, 0.45),
+                      scale=1.0 + 0.07 * self._stretch)
+            label_x = ICON_BADGE_SIZE + 10
         if self._text:
-            self.create_text(0, h / 2, text=self._text, anchor="w",
+            self.create_text(label_x, h / 2, text=self._text, anchor="w",
                              fill=COLORS["muted"], font=(FONT, 11))
         tx = self._track_x()
         ty = (h - self.TRACK_H) / 2.0
@@ -1325,6 +1700,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self._disp_accuracy = 0.0
         self._stats_open = False
         self._typed_open = False
+        self._card_icons: list = []  # (canvas, glyph, base colour)
 
         self._build_ui()
         self._apply_language()
@@ -1410,37 +1786,41 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             selected=0 if self.language == "zh" else 1,
             command=self._on_language, width=216)
         self.seg_language.pack(side="right", pady=(8, 0))
+        self.badge_language = IconBadge(
+            header, anim, CONTROL_ICONS["language"])
+        self.badge_language.pack(side="right", padx=(0, 12), pady=(8, 0))
 
         # Deck actions: a quiet text-weight toolbar.
         toolbar = ttk.Frame(self, padding=(page, 22, page, 0))
         toolbar.pack(fill="x")
         self.btn_open = AnimatedButton(
             toolbar, anim, command=self._open_files, height=36,
-            radius=RADIUS["pill"])
+            radius=RADIUS["pill"], icon=CONTROL_ICONS["open_files"])
         self.btn_folder = AnimatedButton(
             toolbar, anim, command=self._open_folder, height=36,
-            radius=RADIUS["pill"])
+            radius=RADIUS["pill"], icon=CONTROL_ICONS["open_folder"])
         self.btn_examples = AnimatedButton(
             toolbar, anim, command=self._load_examples, height=36,
-            radius=RADIUS["pill"])
+            radius=RADIUS["pill"], icon=CONTROL_ICONS["load_examples"])
         for btn in (self.btn_open, self.btn_folder, self.btn_examples):
             btn.pack(side="left", padx=(0, SPACE["item"]))
         self.btn_start = AnimatedButton(
             toolbar, anim, command=lambda: self._start_session("slide", 1),
-            bold=True, height=36, radius=RADIUS["pill"])
+            bold=True, height=36, radius=RADIUS["pill"],
+            icon=CONTROL_ICONS["start"])
         self.btn_start.pack(side="right")
 
         # Session controls: mode, tag, switches — one calm band.
         options = ttk.Frame(self, padding=(page, 18, page, 0))
         options.pack(fill="x")
-        self.lbl_mode = ttk.Label(options)
-        self.lbl_mode.pack(side="left", padx=(0, 10))
+        self.badge_mode = IconBadge(options, anim, CONTROL_ICONS["mode_all"])
+        self.badge_mode.pack(side="left", padx=(0, 12))
         self.seg_mode = SegmentedControl(
             options, anim, ["", "", ""], selected=0,
-            command=self._on_mode, width=312)
+            command=self._on_mode, width=348)
         self.seg_mode.pack(side="left", padx=(0, 22))
-        self.lbl_tag = ttk.Label(options)
-        self.lbl_tag.pack(side="left", padx=(0, 10))
+        self.badge_tag = IconBadge(options, anim, CONTROL_ICONS["tag"])
+        self.badge_tag.pack(side="left", padx=(0, 12))
         self.cmb_tag = ttk.Combobox(options, state="readonly", width=15)
         self.cmb_tag.pack(side="left")
         self.cmb_tag.bind("<<ComboboxSelected>>",
@@ -1454,19 +1834,21 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self.var_reduce = tk.BooleanVar(value=self._reduce_motion)
         self.sw_shuffle = IOSSwitch(
             switches, anim, variable=self.var_shuffle,
-            command=lambda: self._start_session("fade"))
+            command=lambda: self._start_session("fade"),
+            icon=CONTROL_ICONS["shuffle"])
         self.sw_reverse = IOSSwitch(
             switches, anim, variable=self.var_reverse,
-            command=self._on_reverse)
+            command=self._on_reverse, icon=CONTROL_ICONS["reverse"])
         self.sw_type = IOSSwitch(
             switches, anim, variable=self.var_type,
-            command=self._toggle_typed)
+            command=self._toggle_typed, icon=CONTROL_ICONS["type_answer"])
         self.sw_reduce = IOSSwitch(
             switches, anim, variable=self.var_reduce,
-            command=self._on_reduce_motion)
+            command=self._on_reduce_motion,
+            icon=CONTROL_ICONS["reduce_motion"])
         for switch in (self.sw_shuffle, self.sw_reverse, self.sw_type,
                        self.sw_reduce):
-            switch.pack(side="left", padx=(0, 30))
+            switch.pack(side="left", padx=(0, 26))
 
         # Card — the single focal point, floating on the obsidian field.
         self.card_outer = tk.Frame(self, bg=COLORS["bg"])
@@ -1526,7 +1908,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self.ent_typed.bind("<Return>", lambda _e: self._check_typed())
         self.btn_check_typed = AnimatedButton(
             self.typed_frame, anim, command=self._check_typed, height=40,
-            radius=RADIUS["pill"])
+            radius=RADIUS["pill"], icon=CONTROL_ICONS["check_answer"])
         self.btn_check_typed.pack(side="left", padx=(12, 0))
 
         # Reveal + grades: one accent action, neutral grade glass. ------
@@ -1535,19 +1917,24 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self.btn_reveal = AnimatedButton(
             actions, anim, command=self._reveal, fill=COLORS["accent"],
             fg="#ffffff", height=52, font_size=13, bold=True,
-            radius=RADIUS["control"] + 2)
+            radius=RADIUS["control"] + 2, icon=CONTROL_ICONS["reveal"],
+            icon_size=20)
         self.btn_reveal.pack(fill="x", pady=(0, 12))
         grade_row = ttk.Frame(actions)
         grade_row.pack(fill="x")
         self.grade_buttons: list[AnimatedButton] = []
-        grade_dots = [COLORS["red"], COLORS["orange"],
-                      COLORS["green"], COLORS["teal"]]
-        for grade, dot in zip((1, 2, 3, 4), grade_dots):
+        grade_tints = [COLORS["red"], COLORS["orange"],
+                       COLORS["green"], COLORS["teal"]]
+        grade_icons = [CONTROL_ICONS[k] for k in
+                       ("grade_again", "grade_hard",
+                        "grade_good", "grade_easy")]
+        for grade, tint, glyph in zip((1, 2, 3, 4), grade_tints,
+                                      grade_icons):
             btn = AnimatedButton(
                 grade_row, anim,
                 command=lambda g=grade: self._grade(g),
-                fill=COLORS["panel"], fg=COLORS["fg"], dot=dot,
-                height=50, font_size=12, bold=True,
+                fill=COLORS["panel"], fg=COLORS["fg"], icon=glyph,
+                icon_color=tint, height=50, font_size=12, bold=True,
                 radius=RADIUS["control"] + 2)
             btn.pack(side="left", fill="x", expand=True,
                      padx=(0, 12) if grade < 4 else 0)
@@ -1560,10 +1947,21 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self.bar.pack(fill="x")
         labels = ttk.Frame(progress)
         labels.pack(fill="x", pady=(9, 0))
+        self.icon_progress = IconBadge(
+            labels, anim, CONTROL_ICONS["progress"], size=24, icon_size=18)
+        self.icon_progress.pack(side="left", padx=(0, 8))
         self.lbl_progress = ttk.Label(labels, style="Num.TLabel")
-        self.lbl_progress.pack(side="left")
+        self.lbl_progress.pack(side="left", pady=(3, 0))
+        self.lbl_accuracy = ttk.Label(labels, style="Num.TLabel")
+        self.lbl_accuracy.pack(side="right", pady=(3, 0))
+        self.icon_accuracy = IconBadge(
+            labels, anim, CONTROL_ICONS["accuracy"], size=24, icon_size=18)
+        self.icon_accuracy.pack(side="right", padx=(0, 8))
         self.lbl_streak = ttk.Label(labels, style="Num.TLabel")
-        self.lbl_streak.pack(side="right")
+        self.lbl_streak.pack(side="right", padx=(0, 18), pady=(3, 0))
+        self.icon_streak = IconBadge(
+            labels, anim, CONTROL_ICONS["streak"], size=24, icon_size=18)
+        self.icon_streak.pack(side="right", padx=(0, 8))
 
         # Statistics panel (height-morphing, directional slide) ----------
         self.stats_panel = tk.Frame(
@@ -1584,16 +1982,18 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self.bottom.pack(fill="x")
         self.btn_stats = AnimatedButton(
             self.bottom, anim, command=self._toggle_stats, height=36,
-            radius=RADIUS["pill"])
+            radius=RADIUS["pill"], icon=CONTROL_ICONS["stats"])
         self.btn_export_csv = AnimatedButton(
             self.bottom, anim, command=lambda: self._export("csv"),
-            height=36, radius=RADIUS["pill"])
+            height=36, radius=RADIUS["pill"],
+            icon=CONTROL_ICONS["export_csv"])
         self.btn_export_anki = AnimatedButton(
             self.bottom, anim, command=lambda: self._export("anki"),
-            height=36, radius=RADIUS["pill"])
+            height=36, radius=RADIUS["pill"],
+            icon=CONTROL_ICONS["export_anki"])
         self.btn_check = AnimatedButton(
             self.bottom, anim, command=self._show_check, height=36,
-            radius=RADIUS["pill"])
+            radius=RADIUS["pill"], icon=CONTROL_ICONS["check"])
         for btn in (self.btn_stats, self.btn_export_csv,
                     self.btn_export_anki, self.btn_check):
             btn.pack(side="left", padx=(0, SPACE["item"]))
@@ -1627,6 +2027,13 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                               self._card_fade)
         _round_rect(canvas, x, y, card_w, h - 10, RADIUS["card"],
                     fill=face, outline=hairline)
+        # Specular top edge: the chamfer catching light, one step
+        # brighter than the hairline, fading with the card.
+        specular = lerp_color(COLORS["bg"], COLORS["specular"],
+                              self._card_fade)
+        canvas.create_line(x + RADIUS["card"] * 0.75, y + 1,
+                           x + card_w - RADIUS["card"] * 0.75, y + 1,
+                           fill=specular, width=1)
         inset = 14
         text_w = max(10.0, card_w - 2 * inset)
         self.txt_card.place(x=x + inset, y=y + inset, width=text_w,
@@ -1654,6 +2061,11 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                                            self._card_fade))
         self.txt_card.configure(
             fg=lerp_color(COLORS["card"], COLORS["fg"], self._card_fade))
+        for canvas, glyph, colour in self._card_icons:
+            canvas.configure(bg=lerp_color(
+                COLORS["bg"], COLORS["card"],
+                0.35 + 0.65 * self._card_fade))
+            self._draw_card_icon(canvas, glyph, colour)
         self._layout_card()
 
     def _set_card_scale(self, value: float) -> None:
@@ -1724,10 +2136,11 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self.btn_open.configure(text=self._t("open_files"))
         self.btn_folder.configure(text=self._t("open_folder"))
         self.btn_examples.configure(text=self._t("load_examples"))
-        self.lbl_mode.configure(text=self._t("mode"))
-        self.lbl_tag.configure(text=self._t("tag"))
         self.seg_mode.set_options(
-            [self._t(f"mode_{m}") for m in MODES], selected=self._mode_index)
+            [(self._t(f"mode_{m}"), CONTROL_ICONS[f"mode_{m}"])
+             for m in MODES], selected=self._mode_index)
+        self.badge_mode.set_icon(
+            CONTROL_ICONS[f"mode_{MODES[self._mode_index]}"])
         self.sw_shuffle.configure(text=self._t("shuffle"))
         self.sw_reverse.configure(text=self._t("reverse"))
         self.sw_type.configure(text=self._t("type_answer"))
@@ -1760,6 +2173,9 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
     def _on_mode(self, index: int) -> None:
         direction = 1 if index > self._mode_index else -1
         self._mode_index = index
+        self.badge_mode.set_icon(CONTROL_ICONS[f"mode_{MODES[index]}"])
+        self.badge_mode.set_active(True)
+        self.after(650, lambda: self.badge_mode.set_active(False))
         self._start_session("slide", direction)
 
     def _on_reverse(self) -> None:
@@ -1876,11 +2292,35 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
 
     def _set_card_text(self, chunks: list[tuple[str, Optional[str]]]) -> None:
         self.txt_card.configure(state="normal")
+        for canvas, _glyph, _colour in self._card_icons:
+            canvas.destroy()
+        self._card_icons = []
         self.txt_card.delete("1.0", "end")
         for text, tag in chunks:
+            if text.startswith("\0icon:"):
+                # Embedded glyph before a card label — same registry,
+                # same stroke, optically centred on the label line.
+                glyph = text[len("\0icon:"):]
+                canvas = tk.Canvas(self.txt_card, width=22, height=20,
+                                   bg=COLORS["card"],
+                                   highlightthickness=0, bd=0)
+                self._card_icons.append(
+                    (canvas, glyph, self._tag_colours["label"]))
+                self._draw_card_icon(canvas, glyph,
+                                     self._tag_colours["label"])
+                self.txt_card.window_create("end", window=canvas,
+                                            align="center")
+                self.txt_card.insert("end", " ")
+                continue
             self.txt_card.insert("end", text, tag or ())
         self.txt_card.configure(state="disabled")
         self.txt_card.see("1.0")
+
+    def _draw_card_icon(self, canvas, glyph: str, colour: str) -> None:
+        canvas.delete("all")
+        faded = lerp_color(COLORS["card"], colour, self._card_fade)
+        draw_icon(canvas, glyph, 11, 10, 18, faded,
+                  secondary=lerp_color(faded, COLORS["card"], 0.45))
 
     def _render_current(self) -> None:
         session = self.session
@@ -1890,6 +2330,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         if session.finished and session.total > 0:
             summary = session.summary()
             self._set_card_text([
+                ("\0icon:" + CONTROL_ICONS["session_done"], None),
                 (self._t("session_done") + "\n\n", "label"),
                 (self._t("summary",
                          reviewed=summary["reviewed"],
@@ -1904,18 +2345,21 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         else:
             card = session.current
             assert card is not None
+            prompt_key = "answer" if session.reverse else "question"
             chunks: list[tuple[str, Optional[str]]] = [
-                (self._t("answer" if session.reverse else "question") + "\n",
-                 "label"),
+                ("\0icon:" + CONTROL_ICONS[prompt_key], None),
+                (self._t(prompt_key) + "\n", "label"),
                 (session.prompt + "\n", None),
             ]
             if card.tags:
                 chunks.append(("\n" + " ".join("#" + t for t in card.tags)
                                + "\n", "muted"))
             if session.revealed:
-                chunks.append(("\n" + self._t(
-                    "question" if session.reverse else "answer") + "\n",
-                    "label"))
+                revealed_key = "question" if session.reverse else "answer"
+                chunks.append(("\n", None))
+                chunks.append(
+                    ("\0icon:" + CONTROL_ICONS[revealed_key], None))
+                chunks.append((self._t(revealed_key) + "\n", "label"))
                 chunks.append((session.expected + "\n", "answer"))
                 if session.last_typed_correct is not None:
                     key = "correct" if session.last_typed_correct \
@@ -1941,6 +2385,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             self.bar.set_value(0.0)
             self.lbl_progress.configure(text="")
             self.lbl_streak.configure(text="")
+            self.lbl_accuracy.configure(text="")
             self._disp_streak = self._disp_accuracy = 0.0
             return
         self.bar.set_value(session.progress)
@@ -1967,15 +2412,17 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
     def _refresh_streak_label(self) -> None:
         if self.session is None or self.session.total == 0:
             return
-        self.lbl_streak.configure(text=self._t(
-            "streak", streak=round(self._disp_streak),
-            accuracy=f"{self._disp_accuracy:.0%}"))
+        self.lbl_streak.configure(text=str(round(self._disp_streak)))
+        self.lbl_accuracy.configure(text=f"{self._disp_accuracy:.0%}")
 
     def _update_buttons(self) -> None:
         session = self.session
         active = session is not None and not session.finished
         self.btn_reveal.configure(
             state="normal" if active and not session.revealed else "disabled")
+        self.btn_reveal.set_icon(
+            CONTROL_ICONS["reveal_done"]
+            if active and session.revealed else CONTROL_ICONS["reveal"])
         grade_state = ("normal" if active and session.revealed
                        else "disabled")
         for btn in self.grade_buttons:

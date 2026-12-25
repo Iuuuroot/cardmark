@@ -2,6 +2,38 @@
 
 All notable changes to md-flashdrill are documented here.
 
+## [2.4.0] - 2026-12-25
+
+### Added
+
+- **SF Symbols-grade icon system** for the desktop GUI: 30 vector
+  glyphs (doc, folder, book, stack, clock, tag, shuffle, keyboard,
+  eye/eye-slash, chart, shield, globe, flame, target, …) defined as
+  data on one 24x24 design grid, drawn with a single stroke weight
+  (1.875), round caps/joins and at most two tonal layers — no emoji,
+  no mixed styles. Controls reference glyphs through one registry
+  (`CONTROL_ICONS`), rendered on a fixed 16/18/20 px ladder and
+  optically centred beside their labels.
+- **Icon-first, fewer words**: toolbar, bottom actions and switches
+  pair glyphs with short labels; mode segments carry glyphs; switch
+  rows sit in Apple-Settings-style concentric icon badges that
+  brighten toward the accent and breathe with the press-stretch;
+  card Question/Answer labels, progress, streak and accuracy are
+  glyph-led; the reveal button crossfades eye -> eye-slash.
+- **Material refinement**: layered obsidian ladder
+  (`#000000` -> `#0A0A0E` -> `#141418`), specular top-edge highlight
+  on the card, buttons and badges (metal-chamfer light), hairline
+  borders and diffuse shadows unchanged in spirit.
+- Headless icon-contract tests (`tests/test_icons.py`): registry
+  completeness, coordinates on-grid, single stroke/round terminals,
+  size ladder, concentric badge radius, centred scaling.
+
+### Compatibility
+
+- CLI, core logic and the version-2 stats format are unchanged;
+  `flashdrill.py` only carries the new version number. All v2.3.0
+  restraint and v2.2.0 fluid motion are preserved.
+
 ## [2.3.0] - 2026-12-25
 
 ### Changed
