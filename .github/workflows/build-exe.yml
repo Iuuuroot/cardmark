@@ -84,6 +84,7 @@ jobs:
             No Python installation is required.
 
             - Desktop GUI (English / 繁體中文) with SM-2 spaced repetition
+            - **v3.4.4**: Android APK fixed signing + versionCode bump — future APKs install over previous ones keeping data (uninstall the old debug-signed build once, after exporting a backup).
             - **v3.4.3**: only the Show answer button reveals (Space too); clicking the card does nothing — tap-to-flip and its wobble reverted.
             - **v3.4.1 icon fix**: full-bleed black app icon (no white frame), 2048px master.
             - **v3.4.0 study modes**: text-to-speech (system voices,

@@ -3,14 +3,12 @@ name: Build Play Store AAB
 # Builds a signed Android App Bundle (.aab) for Google Play.
 # Manual dispatch only — publishing to Play is a deliberate act.
 #
-# Required GitHub Secrets (see store/signing.md):
-#   ANDROID_KEYSTORE_BASE64    base64 of the upload keystore (.jks)
+# Signing: the password-protected keystore itself lives in the
+# repo at signing/cardmark-release.keystore (alias: cardmark,
+# key password = store password); only its password is a secret:
 #   ANDROID_KEYSTORE_PASSWORD  keystore password
-#   ANDROID_KEY_ALIAS          key alias (e.g. cardmark)
-#   ANDROID_KEY_PASSWORD       key password
-# Without them this workflow fails loudly instead of producing an
-# unsigned bundle.  The keystore is decoded into the runner temp
-# dir only and never committed or uploaded.
+# Without it (or the keystore file) this workflow fails loudly
+# instead of producing an unsigned bundle.  See store/signing.md.
 on:
   workflow_dispatch:
 
@@ -26,22 +24,19 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Check signing secrets are configured
+      - name: Check signing password and keystore are configured
         env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          missing=0
-          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD \
-                      ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
-            if [ -z "${!name}" ]; then
-              echo "::error::Missing secret $name — see store/signing.md"
-              missing=1
-            fi
-          done
-          exit $missing
+          if [ -z "$ANDROID_KEYSTORE_PASSWORD" ]; then
+            echo "::error::Missing secret ANDROID_KEYSTORE_PASSWORD — see store/signing.md"
+            exit 1
+          fi
+          if [ ! -f signing/cardmark-release.keystore ]; then
+            echo "::error::signing/cardmark-release.keystore not found in repo — see store/signing.md"
+            exit 1
+          fi
+          echo "Signing password and repo keystore present."
 
       - name: Set up Node
         uses: actions/setup-node@v4
@@ -78,18 +73,8 @@ jobs:
       - name: Generate Android launcher icons (cat icon)
         run: npx capacitor-assets generate --android
 
-      - name: Decode upload keystore
+      - name: Bump versionCode and versionName
         env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-        run: |
-          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/cardmark-upload.jks"
-          ls -lh "$RUNNER_TEMP/cardmark-upload.jks"
-
-      - name: Configure release signing + versionCode
-        env:
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           APP_VERSION: ${{ steps.version.outputs.version }}
         run: |
           python3 - <<'PY'
@@ -97,36 +82,26 @@ jobs:
           gradle = pathlib.Path("android/app/build.gradle")
           text = gradle.read_text(encoding="utf-8")
           # versionCode must increase on every Play upload.
-          text = re.sub(r"versionCode \d+",
-                        f"versionCode {os.environ['GITHUB_RUN_NUMBER']}", text)
+          text, n1 = re.subn(r"versionCode \d+",
+                             f"versionCode {os.environ['GITHUB_RUN_NUMBER']}", text, count=1)
           version = os.environ["APP_VERSION"]
-          text = re.sub(r'versionName "[^"]*"', f'versionName "{version}"', text)
-          signing = """
-              signingConfigs {
-                  release {
-                      storeFile file(System.getenv("CARDMARK_KEYSTORE"))
-                      storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
-                      keyAlias System.getenv("ANDROID_KEY_ALIAS")
-                      keyPassword System.getenv("ANDROID_KEY_PASSWORD")
-                  }
-              }
-          """
-          text = text.replace("    buildTypes {", signing + "    buildTypes {", 1)
-          text = re.sub(r"(release \{[^}]*?)(\n        \})",
-                        r"\1\n            signingConfig signingConfigs.release\2",
-                        text, count=1, flags=re.S)
+          text, n2 = re.subn(r'versionName "[^"]*"', f'versionName "{version}"', text, count=1)
+          assert n1 == 1 and n2 == 1, "versionCode/versionName not found in build.gradle"
           gradle.write_text(text, encoding="utf-8")
-          print("signing configured")
+          print(f"Bumped to versionCode={os.environ['GITHUB_RUN_NUMBER']}, versionName={version}")
           PY
 
       - name: Build signed AAB
         working-directory: android
         env:
-          CARDMARK_KEYSTORE: ${{ runner.temp }}/cardmark-upload.jks
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: ./gradlew bundleRelease
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          ./gradlew bundleRelease --no-daemon \
+            -Pandroid.injected.signing.store.file="$GITHUB_WORKSPACE/signing/cardmark-release.keystore" \
+            -Pandroid.injected.signing.store.password="$KEYSTORE_PASS" \
+            -Pandroid.injected.signing.key.alias="cardmark" \
+            -Pandroid.injected.signing.key.password="$KEYSTORE_PASS"
 
       - name: Rename AAB with version
         run: |

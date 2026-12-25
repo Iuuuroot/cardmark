@@ -1,13 +1,25 @@
 name: Build Android APK
 
 # Builds the Capacitor Android app (mobile/ PWA wrapped natively)
-# and publishes a directly-installable debug APK to the SAME
+# and publishes a directly-installable APK to the SAME
 # GitHub Release as the Windows EXE workflow:
 #   * tag push (v*)     -> release for that exact tag
 #   * push to main      -> release v<version> read from flashdrill.py
 #   * manual dispatch   -> same as push to main
 # append_body keeps the EXE workflow's release notes intact, and
 # the shared concurrency group serializes release publishing.
+#
+# Signing: the password-protected keystore itself lives in the
+# repo at signing/cardmark-release.keystore (alias: cardmark);
+# only its password is a secret.  When the
+# ANDROID_KEYSTORE_PASSWORD secret is configured the APK is a
+# release build signed with that FIXED key (key password = store
+# password), so newer versions install over older ones keeping
+# app data.  Without the password it falls back to a debug APK
+# whose ephemeral debug key changes every CI run, which Android
+# refuses to install over a previous build.  versionCode is
+# bumped from github.run_number so it increases monotonically;
+# versionName is the app version.
 on:
   workflow_dispatch:
   push:
@@ -73,15 +85,46 @@ jobs:
       - name: Generate Android launcher icons (cat icon)
         run: npx capacitor-assets generate --android
 
-      - name: Build debug APK (installable without signing keys)
-        working-directory: android
-        run: ./gradlew assembleDebug
-
-      - name: Rename APK with version
+      - name: Auto-bump Android versionCode and versionName
+        env:
+          APP_VERSION: ${{ steps.version.outputs.version }}
         run: |
-          cp android/app/build/outputs/apk/debug/app-debug.apk \
-             "cardmark-v${{ steps.version.outputs.version }}.apk"
-          ls -lh cardmark-*.apk
+          python3 - << 'PY'
+          import os, re
+          from pathlib import Path
+          gradle = Path("android/app/build.gradle")
+          txt = gradle.read_text(encoding="utf-8")
+          run_num = "${{ github.run_number }}"
+          version = os.environ["APP_VERSION"]
+          txt, n1 = re.subn(r"versionCode\s+\d+", f"versionCode {run_num}", txt, count=1)
+          txt, n2 = re.subn(r'versionName\s+"[^"]+"', f'versionName "{version}"', txt, count=1)
+          assert n1 == 1 and n2 == 1, "versionCode/versionName not found in build.gradle"
+          gradle.write_text(txt, encoding="utf-8")
+          print(f"Bumped to versionCode={run_num}, versionName={version}")
+          PY
+
+      - name: Build signed release APK (or debug fallback)
+        env:
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          APP_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          cd android
+          chmod +x gradlew
+          KEYSTORE_FILE="$GITHUB_WORKSPACE/signing/cardmark-release.keystore"
+          if [ -n "$KEYSTORE_PASS" ] && [ -f "$KEYSTORE_FILE" ]; then
+            echo "Signing password configured — building signed release APK for overwrite updates..."
+            ./gradlew assembleRelease --no-daemon \
+              -Pandroid.injected.signing.store.file="$KEYSTORE_FILE" \
+              -Pandroid.injected.signing.store.password="$KEYSTORE_PASS" \
+              -Pandroid.injected.signing.key.alias="cardmark" \
+              -Pandroid.injected.signing.key.password="$KEYSTORE_PASS"
+            cp app/build/outputs/apk/release/app-release.apk "../cardmark-v${APP_VERSION}.apk"
+          else
+            echo "::warning::No ANDROID_KEYSTORE_PASSWORD secret (or signing/cardmark-release.keystore missing) — falling back to a debug APK. Its debug key changes every CI run, so Android will NOT install it over a previous build; users must uninstall first and lose app data."
+            ./gradlew assembleDebug --no-daemon
+            cp app/build/outputs/apk/debug/app-debug.apk "../cardmark-v${APP_VERSION}.apk"
+          fi
+          ls -lh ../cardmark-*.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
@@ -103,9 +146,16 @@ jobs:
 
             Download **`cardmark-v${{ steps.version.outputs.version }}.apk`**
             below, open it on your Android phone and allow installs from
-            your browser/files app when prompted. This is a debug-signed
-            build, so Android may warn about an unknown developer — that
-            is expected for a sideloaded open-source build.
+            your browser/files app when prompted. Android may warn about
+            an unknown developer — that is expected for a sideloaded
+            open-source build.
+            **v3.4.4 fixed signing**: the APK is now signed with a fixed
+            key and a monotonically increasing versionCode, so future
+            versions install **over** the previous one keeping your
+            data. First time only: if you installed an older
+            debug-signed build, Android refuses the update — export a
+            progress backup in the app, uninstall the old build once,
+            install this one, then restore the backup.
             v3.4.3: only the Show answer button reveals — tapping the card does nothing (tap-to-flip wobble fixed); swipe grades once revealed. v3.4.1 fixes the app icon (full-bleed black, no white frame, higher resolution). v3.4.0 adds text-to-speech, multiple-choice mode, timed exams, a multi-deck library and progress backup/restore that interchanges with desktop. v3.3.0 bundles the rounded jf open 粉圓 Chinese font.
             Note: v3.2.0 renamed the app to **CardMark** with a new
             package id (`com.iuuuroot.cardmark`), so Android treats it
@@ -114,5 +164,11 @@ jobs:
 
             下載下方的 **`cardmark-v${{ steps.version.outputs.version }}.apk`**，
             在 Android 手機開啟安裝；系統若提示允許「安裝未知應用程式」，
-            同意即可。這是 debug 簽章版本，出現未知開發者警告是正常的。v3.4.3 修正：只有按「顯示答案」才顯示答案，點字卡不會顯示也不會晃動；答案顯示後左右滑評分。v3.4.0 新增語音朗讀、選擇題、計時考試、多牌組管理與進度備份/還原（與桌面版互通）。v3.3.0 中文改用圓潤的 jf open 粉圓字體。注意：v3.2.0 改名 CardMark 且換了 package id，手機會視為新 App 需重新安裝，舊版資料不會自動移轉。
+            同意即可。側載版本出現未知開發者警告是正常的。
+            **v3.4.4 固定簽章**：APK 改用固定金鑰簽章、versionCode
+            每版遞增，之後的新版可直接覆蓋更新並保留進度。第一次
+            需注意：若你裝的是舊的 debug 簽章版，Android 會拒絕覆蓋
+            安裝 — 請先在 App 內匯出進度備份、解除安裝舊版一次、
+            安裝這版，再還原備份，之後就不用再解除安裝。
+            v3.4.3 修正：只有按「顯示答案」才顯示答案，點字卡不會顯示也不會晃動；答案顯示後左右滑評分。v3.4.0 新增語音朗讀、選擇題、計時考試、多牌組管理與進度備份/還原（與桌面版互通）。v3.3.0 中文改用圓潤的 jf open 粉圓字體。注意：v3.2.0 改名 CardMark 且換了 package id，手機會視為新 App 需重新安裝，舊版資料不會自動移轉。
           files: cardmark-v${{ steps.version.outputs.version }}.apk
