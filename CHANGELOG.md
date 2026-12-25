@@ -2,6 +2,45 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.4.0] - 2026-12-25
+
+### Added
+
+- **Text-to-speech** (desktop + mobile): Read question / Read answer
+  buttons with automatic language detection (zh-TW / en-US / ja-JP /
+  ko-KR). Desktop uses only built-in OS voices — Windows SAPI via
+  PowerShell (card text passed through an environment variable,
+  never interpolated into the script), macOS `say`, Linux
+  `spd-say`/`espeak-ng`/`espeak` — so the exe gains no dependency;
+  with no voice available it shows a gentle hint instead of
+  crashing. Mobile uses the Web Speech API (`speechSynthesis`).
+- **Multiple-choice mode** (desktop + mobile): three distractors
+  auto-built from other cards' answers (same-tag first, then
+  similar length), options shuffled, tap to answer with right/wrong
+  colour feedback; correct grades **Good**, wrong grades **Again**.
+  Small decks degrade to fewer options, and a deck with no usable
+  distractor falls back to normal reveal/grade.
+- **Timed exam mode** (desktop + mobile): configurable question
+  count and minutes (default 20 / 10), live countdown, automatic
+  hand-in when time expires, and a report card (score, accuracy,
+  elapsed time, missed list) with one-tap retry-missed. Exam
+  answers also feed SM-2 and the daily counts.
+- **Deck library**: desktop **Decks** panel lists current, starred
+  and recent decks with per-deck card and due counts, one-tap
+  switching and star-to-pin (persisted in settings). Mobile keeps
+  several imported `.md` decks at once — import multiple files,
+  switch from the dropdown, star favourites, counts shown; the
+  old single-deck state migrates automatically.
+- **Progress backup / restore** (desktop + mobile): export a
+  versioned, timestamped JSON backup (stats, favourites, daily
+  records, settings; mobile also carries its decks) and restore
+  after confirmation as **merge** (per card the record with more
+  reviews wins, stars are OR-ed, daily counts take the max — an
+  older backup never erases newer study) or **overwrite**. The
+  format is shared: every record carries its question/answer, so
+  desktop and mobile re-key progress with their own card-id
+  functions and the same file works both ways.
+
 ## [3.3.0] - 2026-12-25
 
 ### Changed

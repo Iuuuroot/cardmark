@@ -38,7 +38,9 @@ import os
 import random
 import re
 import shutil
+import subprocess
 import sys
+import threading
 import time
 from datetime import datetime
 from pathlib import Path
@@ -182,6 +184,79 @@ def save_settings(settings: dict, path: Optional[Path] = None) -> None:
                     encoding="utf-8")
 
 
+
+# ---------------------------------------------------------------------------
+# Text-to-speech (v3.4.0) — zero dependencies, OS voices only.
+# Windows: built-in SAPI via PowerShell (text passed through an
+# environment variable, never interpolated into the script, so card
+# text cannot inject commands).  macOS: ``say``.  Linux:
+# ``spd-say`` / ``espeak-ng`` / ``espeak`` when installed.  When no
+# voice exists the caller shows a gentle hint instead of crashing;
+# nothing extra is bundled into the exe.
+# ---------------------------------------------------------------------------
+
+def tts_command(text: str, language: str,
+                platform: Optional[str] = None,
+                which=None) -> Optional[tuple[list, dict]]:
+    """(argv, extra_env) to speak ``text``, or None if unavailable."""
+    platform = sys.platform if platform is None else platform
+    which = shutil.which if which is None else which
+    clean = flashdrill.speech_text(text)
+    if not clean:
+        return None
+    if platform.startswith("win"):
+        script = (
+            "Add-Type -AssemblyName System.Speech;"
+            "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer;"
+            "$want = $env:CARDMARK_TTS_LANG;"
+            "foreach ($v in $s.GetInstalledVoices()) {"
+            "  if ($v.VoiceInfo.Culture.Name -eq $want) {"
+            "    $s.SelectVoice($v.VoiceInfo.Name); break } };"
+            "$s.Speak($env:CARDMARK_TTS_TEXT)")
+        exe = which("powershell") or which("pwsh") or "powershell"
+        return ([exe, "-NoProfile", "-NonInteractive", "-Command", script],
+                {"CARDMARK_TTS_TEXT": clean,
+                 "CARDMARK_TTS_LANG": language})
+    if platform == "darwin":
+        voice = {"zh-TW": "Mei-Jia", "ja-JP": "Kyoko",
+                 "ko-KR": "Yuna"}.get(language)
+        argv = ["say"] + (["-v", voice] if voice else []) + [clean]
+        return argv, {}
+    for exe, args in (("spd-say", ["-l", language, "-w", clean]),
+                      ("espeak-ng", ["-v", language, clean]),
+                      ("espeak", ["-v", language, clean])):
+        if which(exe):
+            return [exe] + args, {}
+    return None
+
+
+def speak_text(text: str, language: Optional[str] = None,
+               runner=None) -> bool:
+    """Speak in a background thread; False when no voice is available."""
+    clean = flashdrill.speech_text(text)
+    if not clean:
+        return False
+    language = language or flashdrill.detect_speech_language(clean)
+    built = tts_command(clean, language)
+    if built is None:
+        return False
+    argv, extra_env = built
+
+    def run() -> None:
+        env = dict(os.environ)
+        env.update(extra_env)
+        try:
+            (runner or subprocess.run)(
+                argv, env=env, stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL, timeout=120, check=False)
+        except Exception:
+            pass  # a missing/broken voice must never crash study
+
+    threading.Thread(target=run, daemon=True,
+                     name="cardmark-tts").start()
+    return True
+
+
 # ---------------------------------------------------------------------------
 # Bilingual UI strings (default: Traditional Chinese)
 # ---------------------------------------------------------------------------
@@ -311,6 +386,44 @@ STRINGS: dict[str, dict[str, str]] = {
         "theme_night": "夜晚",
         "hint": "提示",
         "next_card": "下一題",
+        "speak_question": "朗讀題目",
+        "speak_answer": "朗讀答案",
+        "tts_unavailable": "這台電腦找不到系統語音（Windows 內建 SAPI 即可），無法朗讀。",
+        "tts_empty": "這張卡沒有可朗讀的文字。",
+        "decks": "牌組",
+        "decks_title": "牌組管理",
+        "decks_recent": "最近使用",
+        "decks_favorite": "收藏牌組",
+        "decks_current": "目前牌組",
+        "decks_empty": "還沒有紀錄，開啟一個牌組後會出現在這裡。",
+        "deck_meta": "{cards} 張 · 到期 {due}",
+        "deck_star": "☆ 收藏",
+        "deck_starred": "★ 已收藏",
+        "multiple_choice": "選擇題",
+        "mc_title": "選擇題 — 選出正確答案",
+        "mc_correct": "✓ 答對了",
+        "mc_wrong": "✗ 正確答案：{answer}",
+        "mc_unavailable": "牌組卡片太少，無法產生選項，先用一般模式練習。",
+        "exam": "計時考試",
+        "exam_title": "計時考試",
+        "exam_count": "題數",
+        "exam_minutes": "時間（分鐘）",
+        "exam_start": "開始考試",
+        "exam_remaining": "⏱ 剩 {time} · 第 {current}/{total} 題",
+        "exam_done_title": "考試成績單",
+        "exam_score": "分數 {score} · 答對 {correct}/{total}（{accuracy}）· 用時 {elapsed}",
+        "exam_time_up": "時間到，自動交卷。",
+        "exam_missed": "錯題 {count} 張",
+        "exam_retry_missed": "重練錯題",
+        "backup_export": "匯出備份",
+        "backup_import": "匯入備份",
+        "backup_title": "進度備份 / 還原",
+        "backup_exported": "✓ 備份已匯出到 {path}",
+        "backup_choose_mode": "備份來自 {when}。合併會保留較新的進度；覆蓋會完全取代目前進度。",
+        "backup_merge": "合併還原",
+        "backup_overwrite": "覆蓋還原",
+        "backup_done": "✓ 已還原進度（{mode}）",
+        "backup_bad": "無法還原：{error}",
     },
     "en": {
         "title": "CARDMARK — Markdown Flashcard Drills",
@@ -441,6 +554,44 @@ STRINGS: dict[str, dict[str, str]] = {
         "theme_night": "Night",
         "hint": "Hint",
         "next_card": "Next",
+        "speak_question": "Read question",
+        "speak_answer": "Read answer",
+        "tts_unavailable": "No system voice found on this computer, so reading aloud is unavailable.",
+        "tts_empty": "This card has no text to read aloud.",
+        "decks": "Decks",
+        "decks_title": "Deck library",
+        "decks_recent": "Recent",
+        "decks_favorite": "Starred decks",
+        "decks_current": "Current deck",
+        "decks_empty": "Nothing yet — open a deck and it will appear here.",
+        "deck_meta": "{cards} cards · {due} due",
+        "deck_star": "☆ Star",
+        "deck_starred": "★ Starred",
+        "multiple_choice": "Multiple choice",
+        "mc_title": "Multiple choice — pick the right answer",
+        "mc_correct": "✓ Correct",
+        "mc_wrong": "✗ Correct answer: {answer}",
+        "mc_unavailable": "Too few cards to build options — use normal mode for now.",
+        "exam": "Timed exam",
+        "exam_title": "Timed exam",
+        "exam_count": "Questions",
+        "exam_minutes": "Time (minutes)",
+        "exam_start": "Start exam",
+        "exam_remaining": "⏱ {time} left · Q {current}/{total}",
+        "exam_done_title": "Exam report",
+        "exam_score": "Score {score} · {correct}/{total} correct ({accuracy}) · {elapsed}",
+        "exam_time_up": "Time is up — handed in automatically.",
+        "exam_missed": "{count} missed",
+        "exam_retry_missed": "Retry missed",
+        "backup_export": "Export backup",
+        "backup_import": "Import backup",
+        "backup_title": "Progress backup / restore",
+        "backup_exported": "✓ Backup exported to {path}",
+        "backup_choose_mode": "Backup from {when}. Merge keeps the newer progress; overwrite replaces it entirely.",
+        "backup_merge": "Merge restore",
+        "backup_overwrite": "Overwrite restore",
+        "backup_done": "✓ Progress restored ({mode})",
+        "backup_bad": "Could not restore: {error}",
     },
 }
 
@@ -553,6 +704,13 @@ class SessionController:
             return ""
         self.hint_shown = True
         return flashdrill.hint_for(card, language, reverse=self.reverse)
+
+    def answer_multiple_choice(self, correct: bool) -> Optional[dict]:
+        """Grade a multiple-choice pick: right = Good, wrong = Again."""
+        if self.finished:
+            return None
+        self.revealed = True
+        return self.grade(3 if correct else 1)
 
     def check_typed(self, typed: str) -> bool:
         """Reveal and compare a typed answer with the core normalizer."""
@@ -811,6 +969,21 @@ class AppState:
         if card is None:  # pragma: no cover - defensive
             card = self.cards[-1]
         return deck, card
+
+    def deck_summaries(self) -> list[dict]:
+        return flashdrill.deck_summaries(self.cards, self.stats)
+
+    def make_backup(self, settings: Optional[dict] = None) -> dict:
+        return flashdrill.make_backup(
+            self.stats, self.daily, settings or {}, cards=self.cards)
+
+    def apply_backup(self, backup: dict, mode: str = "merge") -> dict:
+        """Restore a parsed backup into stats/daily; returns settings."""
+        stats, daily, settings = flashdrill.merge_backup(
+            self.stats, self.daily, backup, mode=mode, cards=self.cards)
+        self.stats, self.daily = stats, daily
+        self.save_stats()
+        return settings
 
     def check(self) -> list:
         return flashdrill.check_cards(self.cards, self.issues)
@@ -1410,6 +1583,9 @@ class Animator:
     def cancel(self, key) -> None:
         self._entries.pop(key, None)
 
+    def cancel_all(self) -> None:
+        self._entries = {}
+
     def finish_all(self) -> None:
         """Snap every running animation to its target (reduced motion)."""
         entries, self._entries = self._entries, {}
@@ -1951,6 +2127,10 @@ ICONS: dict[str, tuple] = {
             ("line", ((7.2, 16.8), (5.6, 18.4)), 1)),
     "arrow_right": (("line", ((4, 12), (19, 12)), 0),
                     ("line", ((13.5, 5.5), (20, 12), (13.5, 18.5)), 0)),
+    "speaker": (("line", ((4, 9.5), (8, 9.5), (14, 5), (14, 19),
+                           (8, 14.5), (4, 14.5), (4, 9.5)), 0),
+                ("arc", (13.5, 8.5, 5, 7, -55, 110), 1),
+                ("arc", (15, 6, 7, 12, -55, 110), 1)),
     "moon": (("curve", ((19.5, 15.5), (15.8, 18.6), (10.8, 18.9),
                          (6.9, 15.6), (4.9, 11.3), (6.4, 6.7),
                          (10.2, 4.2), (13.8, 4.3), (11.4, 7.2),
@@ -1984,6 +2164,9 @@ CONTROL_ICONS = {
     "summary_again": "restart", "summary_missed": "missed",
     "theme": "moon", "theme_light": "sun", "theme_night": "moon",
     "hint": "bulb", "next_card": "arrow_right",
+    "speak_question": "speaker", "speak_answer": "speaker",
+    "decks": "stack", "multiple_choice": "target", "exam": "clock",
+    "backup_export": "export", "backup_import": "doc",
 }
 
 
@@ -3164,6 +3347,15 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self._new_card_dialog = None
         self._summary_open = False
         self._card_photo_width = 0
+        # v3.4.0 practice kinds: normal / multiple-choice / exam
+        self.practice_kind = "normal"
+        self._mc_current: Optional[dict] = None
+        self._mc_answered = False
+        self._mc_feedback = ""
+        self.exam: Optional[flashdrill.ExamSession] = None
+        self._exam_after = None
+        self._decks_dialog = None
+        self._exam_dialog = None
 
         self._build_ui()
         # Ctrl+V pastes a clipboard image into a new card — but never
@@ -3300,6 +3492,10 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             toolbar, anim, command=self._open_new_card, height=38,
             radius=RADIUS["pill"], icon=CONTROL_ICONS["new_card"])
         self.btn_new_card.pack(side="left", padx=(0, SPACE["item"]))
+        self.btn_decks = AnimatedButton(
+            toolbar, anim, command=self._open_decks, height=38,
+            radius=RADIUS["pill"], icon=CONTROL_ICONS["decks"])
+        self.btn_decks.pack(side="left", padx=(0, SPACE["item"]))
         self.btn_adjust = AnimatedButton(
             toolbar, anim, command=self._toggle_adjust, height=38,
             radius=RADIUS["pill"], icon=CONTROL_ICONS["adjust"])
@@ -3317,6 +3513,10 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self.lbl_summary = ttk.Label(
             summary_row, style="Subtitle.TLabel", font=(FONT_MEDIUM, 11))
         self.lbl_summary.pack(side="left", pady=(6, 0))
+        self.lbl_exam = ttk.Label(
+            summary_row, style="Subtitle.TLabel",
+            font=(FONT_SEMIBOLD, 12), foreground=COLORS["red"])
+        self.lbl_exam.pack(side="left", padx=(18, 0), pady=(6, 0))
         self.btn_undo = AnimatedButton(
             summary_row, anim, command=self._undo_grade, height=32,
             radius=RADIUS["pill"], icon=CONTROL_ICONS["undo"])
@@ -3444,6 +3644,30 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                     self.btn_export_csv, self.btn_export_anki,
                     self.btn_check):
             btn.pack(side="left", padx=(14, 0))
+        divider(panel)
+        practice_row = row(panel)
+        _badge, self.lbl_practice, _ = row_label(
+            practice_row, CONTROL_ICONS["multiple_choice"],
+            "multiple_choice")
+        self.btn_mc = AnimatedButton(
+            practice_row, anim, command=self._toggle_multiple_choice,
+            height=36, radius=RADIUS["pill"], fill=COLORS["badge"],
+            bg=white, icon=CONTROL_ICONS["multiple_choice"])
+        self.btn_exam = AnimatedButton(
+            practice_row, anim, command=self._open_exam_dialog,
+            height=36, radius=RADIUS["pill"], fill=COLORS["badge"],
+            bg=white, icon=CONTROL_ICONS["exam"])
+        self.btn_backup_export = AnimatedButton(
+            practice_row, anim, command=self._export_backup,
+            height=36, radius=RADIUS["pill"], fill=COLORS["badge"],
+            bg=white, icon=CONTROL_ICONS["backup_export"])
+        self.btn_backup_import = AnimatedButton(
+            practice_row, anim, command=self._import_backup,
+            height=36, radius=RADIUS["pill"], fill=COLORS["badge"],
+            bg=white, icon=CONTROL_ICONS["backup_import"])
+        for btn in (self.btn_mc, self.btn_exam,
+                    self.btn_backup_export, self.btn_backup_import):
+            btn.pack(side="left", padx=(14, 0))
 
         # Card — the single focal point, floating on the cool mist field.
         self.card_outer = tk.Frame(self, bg=COLORS["bg"])
@@ -3522,6 +3746,26 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self.card_outer.bind("<Configure>", self._on_card_resize)
         self._layout_card()
 
+        # Multiple-choice options (v3.4.0): 2x2 pill grid under the
+        # card, shown only in MC / exam practice.  Packed on demand.
+        self.mc_frame = ttk.Frame(self, padding=(page, 0, page, 12))
+        self.lbl_mc = ttk.Label(self.mc_frame, style="Subtitle.TLabel")
+        self.lbl_mc.pack(anchor="w", pady=(0, 8))
+        self.mc_buttons: list[AnimatedButton] = []
+        for r in range(2):
+            mc_row = ttk.Frame(self.mc_frame)
+            mc_row.pack(fill="x", pady=(0, 8) if r == 0 else 0)
+            for c in range(2):
+                index = r * 2 + c
+                btn = AnimatedButton(
+                    mc_row, anim,
+                    command=lambda i=index: self._answer_mc(i),
+                    fill=COLORS["panel"], fg=COLORS["fg"], height=46,
+                    font_size=12, radius=RADIUS["pill"])
+                btn.pack(side="left", fill="x", expand=True,
+                         padx=(0, 12) if c == 0 else 0)
+                self.mc_buttons.append(btn)
+
         # Typed answer (height-morphing row) -----------------------------
         self.typed_frame = ttk.Frame(self, padding=(page, 0, page, 14),
                                      height=0)
@@ -3541,6 +3785,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
 
         # Reveal + grades: one black pill action, white grade cards. ----
         actions = ttk.Frame(self, padding=(page, 0, page, 0))
+        self.actions_frame = actions
         actions.pack(fill="x")
         self.btn_reveal = AnimatedButton(
             actions, anim, command=self._reveal, fill=COLORS["accent"],
@@ -3558,7 +3803,19 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self.btn_next = AnimatedButton(
             hint_row, anim, command=self._next_card, height=44,
             radius=RADIUS["pill"], icon=CONTROL_ICONS["next_card"])
-        self.btn_next.pack(side="left", fill="x", expand=True)
+        self.btn_next.pack(side="left", fill="x", expand=True,
+                           padx=(0, 12))
+        self.btn_speak_q = AnimatedButton(
+            hint_row, anim, command=lambda: self._speak("question"),
+            height=44, radius=RADIUS["pill"],
+            icon=CONTROL_ICONS["speak_question"])
+        self.btn_speak_q.pack(side="left", fill="x", expand=True,
+                              padx=(0, 12))
+        self.btn_speak_a = AnimatedButton(
+            hint_row, anim, command=lambda: self._speak("answer"),
+            height=44, radius=RADIUS["pill"],
+            icon=CONTROL_ICONS["speak_answer"])
+        self.btn_speak_a.pack(side="left", fill="x", expand=True)
         grade_row = ttk.Frame(actions)
         grade_row.pack(fill="x")
         self.grade_buttons: list[AnimatedButton] = []
@@ -3861,6 +4118,20 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self.btn_reveal.configure(text=letterspace(self._t("reveal")))
         self.btn_hint.configure(text=self._t("hint"))
         self.btn_next.configure(text=self._t("next_card"))
+        self.btn_decks.configure(text=self._t("decks"))
+        self.btn_speak_q.configure(text=self._t("speak_question"))
+        self.btn_speak_a.configure(text=self._t("speak_answer"))
+        self.btn_mc.configure(text=self._t("multiple_choice"))
+        self.btn_exam.configure(text=self._t("exam"))
+        self.btn_backup_export.configure(text=self._t("backup_export"))
+        self.btn_backup_import.configure(text=self._t("backup_import"))
+        practice = self._t("multiple_choice")
+        self.lbl_practice.configure(
+            text=letterspace(practice),
+            font=(text_font_family(practice, FONT_SEMIBOLD, FONT_CJK),
+                  TYPE_SCALE["label"],
+                  "bold" if contains_cjk(practice) else "normal"))
+        self._refresh_mc_panel()
         for btn, key in zip(self.grade_buttons,
                             ("grade_again", "grade_hard",
                              "grade_good", "grade_easy")):
@@ -3882,7 +4153,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self._show_current(transition, direction)
 
     # -- adjust panel / summary -------------------------------------------
-    ADJUST_HEIGHT = 262
+    ADJUST_HEIGHT = 332
 
     def _toggle_adjust(self) -> None:
         self._adjust_open = not self._adjust_open
@@ -3938,6 +4209,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         for name in ("var_shuffle", "var_reverse", "var_type"):
             var = getattr(self, name, None)
             keep[name] = bool(var.get()) if var is not None else False
+        self.animator.cancel_all()  # springs point at dying widgets
         for child in list(self.winfo_children()):
             child.destroy()
         self._adjust_open = False
@@ -3959,6 +4231,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self.update_idletasks()
         self._layout_card()
         self._draw_dashboard()
+        if self.exam is not None and not self.exam.done:
+            self._exam_after = self.after(250, self._exam_tick)
 
     def _on_language(self, index: int) -> None:
         direction = 1 if index == 1 else -1
@@ -4008,6 +4282,14 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         if self.state.deck_paths:
             self.settings["recent_decks"] = [
                 str(p) for p in self.state.deck_paths]
+            builtin = {str(p.resolve())
+                       for p in builtin_deck_paths()}
+            history = [str(p) for p in self.state.deck_paths
+                       if str(Path(p).resolve()) not in builtin]
+            for old in self.settings.get("deck_history", []):
+                if old not in history:
+                    history.append(old)
+            self.settings["deck_history"] = history[:12]
             save_settings(self.settings, self.settings_file)
         self._refresh_tags()
         self._refresh_status()
@@ -4418,7 +4700,22 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
 
     # -- session ---------------------------------------------------------
     def _start_session(self, transition: Optional[str] = "slide",
-                       direction: int = 1) -> None:
+                       direction: int = 1,
+                       _kind: str = "normal") -> None:
+        if _kind == "normal":
+            self.practice_kind = "normal"
+            self.exam = None
+            if self._exam_after is not None:
+                try:
+                    self.after_cancel(self._exam_after)
+                except Exception:
+                    pass
+                self._exam_after = None
+            if hasattr(self, "lbl_exam"):
+                self.lbl_exam.configure(text="")
+        self._mc_current = None
+        self._mc_answered = False
+        self._mc_feedback = ""
         self._hide_summary()
         self.session = self.state.start_session(
             mode=self._selected_mode(),
@@ -4613,6 +4910,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
 
     def _show_current(self, transition: Optional[str] = None,
                       direction: int = 1) -> None:
+        self._refresh_mc_panel()
         self._update_progress()
         self._update_buttons()
         self._draw_dashboard()
@@ -4687,7 +4985,20 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             pulse=False)
         self.btn_undo.configure(
             state="normal" if session is not None and session.can_undo
-            else "disabled")
+            and self.practice_kind == "normal" else "disabled")
+        if hasattr(self, "btn_speak_q"):
+            self.btn_speak_q.configure(
+                state="normal" if active else "disabled")
+            self.btn_speak_a.configure(
+                state="normal" if active and session.revealed
+                else "disabled")
+            if self.practice_kind in ("mc", "exam") \
+                    and self._mc_current is not None:
+                # Options are the answer path; reveal/grades would
+                # let a pick be gamed after seeing the answer.
+                self.btn_reveal.configure(state="disabled")
+                for btn in self.grade_buttons:
+                    btn.configure(state="disabled")
 
     def _typing(self, event) -> bool:
         return isinstance(event.widget, tk.Entry)
@@ -4716,8 +5027,11 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             self._hide_summary()
             self._show_current("slide", 1)
             if self.session.finished:
-                delay = 0 if self._reduce_motion else SLIDE_MS + 60
-                self.after(delay, self._show_summary)
+                if self.exam is not None:
+                    self._finish_exam()
+                else:
+                    delay = 0 if self._reduce_motion else SLIDE_MS + 60
+                    self.after(delay, self._show_summary)
 
     def _on_next_key(self, event):
         # Plain N / Right only; Ctrl+N stays 新增卡 (bind_all above).
@@ -4741,14 +5055,455 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
     def _grade(self, grade: int) -> None:
         if self.session is None:
             return
+        card = self.session.current
         record = self.session.grade(grade)  # saves stats via callback
         if record is None:
             return
+        if self.exam is not None and card is not None:
+            self.exam.answer(card, grade >= 3)
         self.ent_typed.delete(0, "end")
         self._show_current("slide", 1)
         if self.session.finished:
-            delay = 0 if self._reduce_motion else SLIDE_MS + 60
-            self.after(delay, self._show_summary)
+            if self.exam is not None:
+                self._finish_exam()
+            else:
+                delay = 0 if self._reduce_motion else SLIDE_MS + 60
+                self.after(delay, self._show_summary)
+
+    # -- v3.4.0: TTS / multiple choice / exam / decks / backup --------
+    def _speak(self, which: str) -> None:
+        session = self.session
+        if session is None or session.finished:
+            return
+        text = session.prompt if which == "question" else session.expected
+        if not flashdrill.speech_text(text):
+            self._flash_summary(self._t("tts_empty"))
+            return
+        if not speak_text(text):
+            self._flash_summary(self._t("tts_unavailable"))
+
+    def _toggle_multiple_choice(self) -> None:
+        if self.practice_kind == "mc":
+            self._start_session("fade")
+            return
+        if len(self.state.cards) < 2:
+            self._flash_summary(self._t("mc_unavailable"))
+            return
+        self.practice_kind = "mc"
+        self.exam = None
+        if self._adjust_open:
+            self._toggle_adjust()  # give the card its height back
+        self._start_session("fade", _kind="mc")
+        if self._mc_current is None and self.session is not None \
+                and not self.session.finished:
+            self._flash_summary(self._t("mc_unavailable"))
+
+    def _refresh_mc_panel(self) -> None:
+        frame = getattr(self, "mc_frame", None)
+        if frame is None:
+            return
+        session = self.session
+        card = session.current if session is not None else None
+        if self.practice_kind not in ("mc", "exam") or card is None:
+            frame.pack_forget()
+            if card is None:
+                self._mc_current = None
+            return
+        if self._mc_current is None or \
+                self._mc_current.get("card_id") != card.id:
+            built = flashdrill.make_multiple_choice(
+                card, self.state.cards, reverse=session.reverse,
+                rng=random.Random())
+            self._mc_current = ({"card_id": card.id, **built}
+                                if built else None)
+            self._mc_answered = False
+            if built is None:
+                frame.pack_forget()
+                return
+        options = self._mc_current["options"]
+        title = self._mc_feedback or self._t("mc_title")
+        self.lbl_mc.configure(text=title, font=self._ui_font(title, 11))
+        for i, btn in enumerate(self.mc_buttons):
+            if i < len(options):
+                text = options[i].replace("\n", " ")
+                if len(text) > 44:
+                    text = text[:43] + "…"
+                btn.configure(text=f"{'ABCD'[i]}. {text}",
+                              state="disabled" if self._mc_answered
+                              else "normal")
+                if not self._mc_answered:
+                    btn.fill = COLORS["panel"]
+                    btn.fg = COLORS["fg"]
+                    btn._draw()
+            else:
+                btn.configure(text="", state="disabled")
+        if not frame.winfo_ismapped():
+            frame.pack(fill="x", padx=SPACE["page"],
+                       before=self.actions_frame)
+
+    def _answer_mc(self, index: int) -> None:
+        session = self.session
+        if session is None or self._mc_current is None \
+                or self._mc_answered:
+            return
+        card = session.current
+        if card is None or index >= len(self._mc_current["options"]):
+            return
+        correct = index == self._mc_current["correct_index"]
+        self._mc_answered = True
+        self._mc_feedback = self._t("mc_correct") if correct else \
+            self._t("mc_wrong", answer=self._mc_current["correct"][:60])
+        for i, btn in enumerate(self.mc_buttons):
+            if i == self._mc_current["correct_index"]:
+                btn.fill, btn.fg = COLORS["green"], "#ffffff"
+            elif i == index:
+                btn.fill, btn.fg = COLORS["red"], "#ffffff"
+            btn.configure(state="disabled")
+            btn._draw()
+        self.lbl_mc.configure(
+            text=self._mc_feedback,
+            font=self._ui_font(self._mc_feedback, 12, semibold=True))
+        delay = 250 if self._reduce_motion else 950
+        self.after(delay, lambda: self._commit_mc(card, correct))
+
+    def _commit_mc(self, card, correct: bool) -> None:
+        session = self.session
+        if session is None or session.current is not card:
+            return
+        if self.exam is not None:
+            self.exam.answer(card, correct)
+        session.answer_multiple_choice(correct)
+        self._mc_current = None
+        self._mc_answered = False
+        self._show_current("slide", 1)
+        if session.finished:
+            if self.exam is not None:
+                self._finish_exam()
+            else:
+                delay = 0 if self._reduce_motion else SLIDE_MS + 60
+                self.after(delay, self._show_summary)
+
+    def _open_exam_dialog(self) -> None:
+        if self._exam_dialog is not None:
+            self._exam_dialog.lift()
+            return
+        if not self.state.cards:
+            self._flash_summary(self._t("mc_unavailable"))
+            return
+        window, body, header = self._sheet_dialog("exam_title", "520x430")
+        self._exam_dialog = window
+        badge = IconBadge(header, self.animator, CONTROL_ICONS["exam"],
+                          bg=COLORS["panel"])
+        badge.pack(side="left", padx=(0, 12))
+        entries = {}
+        for key, default in (("exam_count", "20"),
+                             ("exam_minutes", "10")):
+            label = self._t(key)
+            tk.Label(body, text=label, bg=COLORS["panel"],
+                     fg=COLORS["muted"],
+                     font=self._ui_font(label, 12)).pack(
+                         anchor="w", pady=(18, 6))
+            entry = RoundedEntry(body, font=(FONT_NUM, 15), height=46,
+                                 fill=COLORS["card"], bg=COLORS["panel"],
+                                 radius=RADIUS["input"] + 4)
+            entry.pack(fill="x")
+            entry.insert(0, default)
+            entries[key] = entry
+
+        def close():
+            self._exam_dialog = None
+            window.destroy()
+
+        def begin():
+            try:
+                count = max(1, int(entries["exam_count"].get()))
+                minutes = max(1.0, float(entries["exam_minutes"].get()))
+            except ValueError:
+                count, minutes = 20, 10.0
+            close()
+            self._start_exam(count, minutes)
+
+        start = AnimatedButton(
+            body, self.animator, text=self._t("exam_start"),
+            command=begin, fill=COLORS["accent"],
+            fg=COLORS["accent_fg"], bg=COLORS["panel"], height=50,
+            bold=True, radius=RADIUS["pill"], icon=CONTROL_ICONS["exam"])
+        start.pack(fill="x", pady=(26, 0))
+        window.bind("<Escape>", lambda _e: close())
+        window.protocol("WM_DELETE_WINDOW", close)
+
+    def _start_exam(self, count: int = 20, minutes: float = 10) -> None:
+        cards = self.state.select(
+            self._selected_mode(), self._selected_tag(), shuffle=True)
+        if not cards:
+            cards = list(self.state.cards)
+            random.shuffle(cards)
+        cards = cards[:max(1, count)]
+        if self._adjust_open:
+            self._toggle_adjust()
+        self.practice_kind = "exam"
+        self.exam = flashdrill.ExamSession(cards, minutes=minutes)
+        self._mc_current = None
+        self._mc_feedback = ""
+        self._hide_summary()
+        self.session = SessionController(
+            cards, self.state.stats,
+            reverse=bool(self.var_reverse.get()),
+            on_grade=lambda *_: self.state.save_stats(),
+            daily=self.state.daily)
+        self._show_current("slide", 1)
+        self._exam_tick()
+
+    def _exam_tick(self) -> None:
+        exam = self.exam
+        if exam is None:
+            return
+        if exam.expired:
+            self._finish_exam(time_up=True)
+            return
+        remaining = int(exam.remaining())
+        text = self._t(
+            "exam_remaining",
+            time=f"{remaining // 60}:{remaining % 60:02d}",
+            current=min(exam.answered + 1, exam.total),
+            total=exam.total)
+        self.lbl_exam.configure(text=text, font=self._ui_font(text, 12))
+        self._exam_after = self.after(250, self._exam_tick)
+
+    def _finish_exam(self, time_up: bool = False) -> None:
+        exam = self.exam
+        if exam is None:
+            return
+        report = exam.finish()
+        self.exam = None
+        self.practice_kind = "normal"
+        if self._exam_after is not None:
+            try:
+                self.after_cancel(self._exam_after)
+            except Exception:
+                pass
+            self._exam_after = None
+        self.lbl_exam.configure(text="")
+        self.mc_frame.pack_forget()
+        window, body, header = self._sheet_dialog(
+            "exam_done_title", "640x620")
+        badge = IconBadge(header, self.animator,
+                          CONTROL_ICONS["session_done"],
+                          bg=COLORS["panel"])
+        badge.pack(side="left", padx=(0, 12))
+        lines = []
+        if time_up:
+            lines.append(self._t("exam_time_up"))
+        lines.append(self._t(
+            "exam_score", score=report["score"],
+            correct=report["correct"], total=report["total"],
+            accuracy=f"{report['accuracy']:.0%}",
+            elapsed=report["elapsed_text"]))
+        lines.append(self._t("exam_missed",
+                             count=len(report["missed_cards"])))
+        for card in report["missed_cards"][:12]:
+            q = flashdrill.strip_images(card.question) \
+                .replace("\n", " ").strip()
+            a = flashdrill.strip_images(card.answer) \
+                .replace("\n", " ").strip()
+            lines.append(f"• {q[:52]} → {a[:52]}")
+        text = "\n".join(lines)
+        tk.Label(body, text=text, bg=COLORS["panel"], fg=COLORS["fg"],
+                 font=self._ui_font(text, 13), justify="left",
+                 anchor="nw", wraplength=540).pack(
+                     fill="both", expand=True, pady=(18, 10))
+        actions = tk.Frame(body, bg=COLORS["panel"])
+        actions.pack(fill="x")
+        missed = report["missed_cards"]
+
+        def retry():
+            window.destroy()
+            if missed:
+                self.practice_kind = "normal"
+                self.session = SessionController(
+                    missed, self.state.stats,
+                    reverse=bool(self.var_reverse.get()),
+                    on_grade=lambda *_: self.state.save_stats(),
+                    daily=self.state.daily)
+                self._show_current("slide", 1)
+
+        retry_btn = AnimatedButton(
+            actions, self.animator, text=self._t("exam_retry_missed"),
+            command=retry, fill=COLORS["accent"],
+            fg=COLORS["accent_fg"], bg=COLORS["panel"], height=46,
+            bold=True, radius=RADIUS["pill"],
+            icon=CONTROL_ICONS["summary_missed"])
+        retry_btn.pack(side="left", fill="x", expand=True, padx=(0, 10))
+        if not missed:
+            retry_btn.configure(state="disabled")
+        AnimatedButton(
+            actions, self.animator, text=self._t("cancel"),
+            command=window.destroy, fill=COLORS["badge"],
+            bg=COLORS["panel"], height=46,
+            radius=RADIUS["pill"]).pack(side="left", fill="x",
+                                         expand=True)
+
+    def _deck_file_meta(self, path: Path) -> tuple[int, int]:
+        try:
+            cards = flashdrill.parse_deck(Path(path))
+        except Exception:
+            return 0, 0
+        due = sum(1 for c in cards
+                  if flashdrill.is_due(self.state.stats.get(c.id)))
+        return len(cards), due
+
+    def _open_decks(self) -> None:
+        if self._decks_dialog is not None:
+            self._decks_dialog.lift()
+            return
+        window, body, header = self._sheet_dialog("decks_title", "680x640")
+        self._decks_dialog = window
+        badge = IconBadge(header, self.animator, CONTROL_ICONS["decks"],
+                          bg=COLORS["panel"])
+        badge.pack(side="left", padx=(0, 12))
+        favorites = list(self.settings.get("favorite_decks", []))
+        history = list(self.settings.get("deck_history", []))
+        current = [str(p) for p in self.state.deck_paths]
+        ordered: list[tuple[str, str]] = []
+        for path in current:
+            ordered.append((path, self._t("decks_current")))
+        for path in favorites:
+            if path not in [p for p, _ in ordered]:
+                ordered.append((path, self._t("decks_favorite")))
+        for path in history:
+            if path not in [p for p, _ in ordered]:
+                ordered.append((path, self._t("decks_recent")))
+        if not ordered:
+            text = self._t("decks_empty")
+            tk.Label(body, text=text, bg=COLORS["panel"],
+                     fg=COLORS["muted"],
+                     font=self._ui_font(text, 13)).pack(pady=24)
+
+        def close():
+            self._decks_dialog = None
+            window.destroy()
+
+        for path_text, section in ordered[:14]:
+            path = Path(path_text)
+            if not path.exists():
+                continue
+            cards_n, due_n = self._deck_file_meta(path)
+            row = tk.Frame(body, bg=COLORS["panel"])
+            row.pack(fill="x", pady=5)
+            meta = self._t("deck_meta", cards=cards_n, due=due_n)
+            label = f"{path.name} · {meta} · {section}"
+            load_btn = AnimatedButton(
+                row, self.animator, text=label[:58],
+                command=lambda p=path: (close(), self._load([p])),
+                fill=COLORS["card"], bg=COLORS["panel"], height=44,
+                font_size=12, radius=RADIUS["pill"],
+                icon=CONTROL_ICONS["decks"])
+            load_btn.pack(side="left", fill="x", expand=True,
+                          padx=(0, 10))
+            starred = path_text in favorites
+
+            def toggle(p=path_text):
+                favs = list(self.settings.get("favorite_decks", []))
+                if p in favs:
+                    favs.remove(p)
+                else:
+                    favs.insert(0, p)
+                self.settings["favorite_decks"] = favs[:20]
+                save_settings(self.settings, self.settings_file)
+                close()
+                self._open_decks()
+
+            AnimatedButton(
+                row, self.animator,
+                text=self._t("deck_starred" if starred else "deck_star"),
+                command=toggle, fill=COLORS["badge"],
+                bg=COLORS["panel"], height=44, font_size=12,
+                radius=RADIUS["pill"],
+                icon=CONTROL_ICONS["favorited" if starred
+                                    else "favorite"]).pack(side="left")
+        window.bind("<Escape>", lambda _e: close())
+        window.protocol("WM_DELETE_WINDOW", close)
+
+    def _backup_settings(self) -> dict:
+        keep = ("language", "theme", "reduce_motion",
+                "deck_history", "favorite_decks")
+        return {k: self.settings[k] for k in keep if k in self.settings}
+
+    def _export_backup(self) -> None:
+        stamp = datetime.now().strftime("%Y%m%d")
+        path = filedialog.asksaveasfilename(
+            title=self._t("backup_title"),
+            defaultextension=".json",
+            initialfile=f"cardmark-backup-{stamp}.json",
+            filetypes=[("JSON", "*.json"), ("All files", "*.*")])
+        if not path:
+            return
+        backup = self.state.make_backup(self._backup_settings())
+        Path(path).write_text(
+            json.dumps(backup, indent=2, ensure_ascii=False),
+            encoding="utf-8")
+        self._flash_summary(
+            self._t("backup_exported", path=Path(path).name))
+
+    def _import_backup(self) -> None:
+        path = filedialog.askopenfilename(
+            title=self._t("backup_title"),
+            filetypes=[("JSON", "*.json"), ("All files", "*.*")])
+        if not path:
+            return
+        try:
+            backup = flashdrill.parse_backup(
+                Path(path).read_text(encoding="utf-8"))
+        except Exception as exc:
+            messagebox.showwarning(
+                self._t("backup_title"),
+                self._t("backup_bad", error=str(exc)))
+            return
+        window, body, header = self._sheet_dialog(
+            "backup_title", "560x400")
+        badge = IconBadge(header, self.animator,
+                          CONTROL_ICONS["backup_import"],
+                          bg=COLORS["panel"])
+        badge.pack(side="left", padx=(0, 12))
+        when = str(backup.get("exported_at") or "?")[:19] \
+            .replace("T", " ")
+        text = self._t("backup_choose_mode", when=when)
+        tk.Label(body, text=text, bg=COLORS["panel"], fg=COLORS["fg"],
+                 font=self._ui_font(text, 13), justify="left",
+                 wraplength=460).pack(anchor="w", pady=(20, 22))
+
+        def apply(mode: str):
+            settings = self.state.apply_backup(backup, mode)
+            for key in ("language", "theme", "reduce_motion",
+                        "deck_history", "favorite_decks"):
+                if key in settings:
+                    self.settings[key] = settings[key]
+            save_settings(self.settings, self.settings_file)
+            if settings.get("language") in STRINGS:
+                self.language = settings["language"]
+            window.destroy()
+            self._refresh_tags()
+            self._refresh_status()
+            self._apply_language()
+            self._start_session("fade")
+            self._flash_summary(self._t("backup_done", mode=mode))
+
+        for mode, key, primary in (
+                ("merge", "backup_merge", True),
+                ("overwrite", "backup_overwrite", False)):
+            AnimatedButton(
+                body, self.animator, text=self._t(key),
+                command=lambda m=mode: apply(m),
+                fill=COLORS["accent"] if primary else COLORS["badge"],
+                fg=COLORS["accent_fg"] if primary else COLORS["fg"],
+                bg=COLORS["panel"], height=48, bold=primary,
+                radius=RADIUS["pill"]).pack(fill="x", pady=(0, 10))
+        AnimatedButton(
+            body, self.animator, text=self._t("cancel"),
+            command=window.destroy, fill=COLORS["badge"],
+            bg=COLORS["panel"], height=44,
+            radius=RADIUS["pill"]).pack(fill="x")
+
 
     # -- dashboard / search / new card / favourite / undo / summary --
     def _draw_dashboard(self) -> None:

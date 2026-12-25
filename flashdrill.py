@@ -16,6 +16,8 @@ Features
 * Deck checking, statistics reports, CSV and Anki (TSV) export
 * Study dashboard data: daily review counts, study streaks, search
   across questions/answers/tags, and star favourites
+* v3.4: speech text/language detection, multiple-choice generation,
+  timed exams, per-deck summaries, portable progress backup/restore
 """
 
 from __future__ import annotations
@@ -34,7 +36,7 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from pathlib import Path
 
-__version__ = "3.3.0"
+__version__ = "3.4.0"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 
@@ -774,6 +776,307 @@ def normalize_answer(text: str) -> str:
     text = strip_images(text).casefold().strip()
     text = re.sub(r"[^\w\s]", " ", text, flags=re.UNICODE)
     return re.sub(r"\s+", " ", text).strip()
+
+
+# ---------------------------------------------------------------------------
+# v3.4.0: speech text, multiple choice, timed exam, deck summaries,
+# progress backup/restore (shared by desktop + mobile formats)
+# ---------------------------------------------------------------------------
+
+BACKUP_KIND = "cardmark-backup"
+BACKUP_VERSION = 1
+
+
+def speech_text(text: str) -> str:
+    """Plain text fit for text-to-speech: images/markdown removed."""
+    text = strip_images(text or "")
+    text = re.sub(r"```[a-zA-Z0-9_-]*", " ", text)
+    text = text.replace("```", " ").replace("{{", "").replace("}}", "")
+    text = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", text)
+    text = re.sub(r"[#>*_`~|]+", " ", text)
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def detect_speech_language(text: str) -> str:
+    """BCP-47 tag for TTS: zh-TW for Han, ja-JP for kana, else en-US."""
+    clean = speech_text(text)
+    kana = sum(1 for ch in clean if "\u3040" <= ch <= "\u30ff")
+    han = sum(1 for ch in clean if "\u4e00" <= ch <= "\u9fff")
+    hangul = sum(1 for ch in clean if "\uac00" <= ch <= "\ud7a3")
+    if kana and kana >= han // 4:
+        return "ja-JP"
+    if hangul > han and hangul > 0:
+        return "ko-KR"
+    if han:
+        return "zh-TW"
+    return "en-US"
+
+
+def make_multiple_choice(card: Card, pool: list[Card], *,
+                         reverse: bool = False,
+                         rng: random.Random | None = None,
+                         options: int = 4) -> dict | None:
+    """Build a multiple-choice question for ``card`` from ``pool``.
+
+    Distractors are other cards' answers (questions in reverse mode),
+    de-duplicated by normalized text and preferring cards that share
+    a tag, then answers of similar length — plausible, not random.
+    Returns ``{"options": [...], "correct_index": int}`` or ``None``
+    when the deck has no usable distractor (graceful degradation:
+    callers fall back to reveal/grade).  Fewer than ``options``
+    choices are returned for small decks.
+    """
+    rng = rng or random
+    correct = card.question if reverse else card.answer
+    correct_clean = speech_text(correct) or correct.strip()
+    seen = {normalize_answer(correct)}
+    same_tag, other = [], []
+    for other_card in pool:
+        if other_card.id == card.id:
+            continue
+        text = other_card.question if reverse else other_card.answer
+        clean = speech_text(text) or text.strip()
+        key = normalize_answer(text)
+        if not clean or not key or key in seen:
+            continue
+        seen.add(key)
+        bucket = same_tag if set(other_card.tags) & set(card.tags) else other
+        bucket.append(clean)
+    if not same_tag and not other:
+        return None
+    want = max(0, options - 1)
+    # Similar length first (harder to eliminate), shuffled within
+    # length bands so repeated sessions do not repeat the same set.
+    def ranked(items: list[str]) -> list[str]:
+        items = list(items)
+        rng.shuffle(items)
+        items.sort(key=lambda s: abs(len(s) - len(correct_clean)))
+        return items
+    distractors = (ranked(same_tag) + ranked(other))[:want]
+    choices = distractors + [correct_clean]
+    rng.shuffle(choices)
+    return {"options": choices,
+            "correct_index": choices.index(correct_clean),
+            "correct": correct_clean}
+
+
+class ExamSession:
+    """Timed exam over a fixed set of cards (pure, clock-injected).
+
+    Answers are recorded with :meth:`answer`; when the clock runs
+    out the exam is expired and unanswered cards count as missed in
+    :meth:`report`.  ``score`` is 0–100.
+    """
+
+    def __init__(self, cards: list[Card], *, minutes: float = 10,
+                 clock=None) -> None:
+        self.cards = list(cards)
+        self.limit_seconds = max(1.0, float(minutes) * 60)
+        self._clock = clock or time.monotonic
+        self._started = self._clock()
+        self._finished_at: float | None = None
+        self.results: dict[str, bool] = {}  # card id -> correct?
+
+    @property
+    def total(self) -> int:
+        return len(self.cards)
+
+    @property
+    def answered(self) -> int:
+        return len(self.results)
+
+    @property
+    def correct(self) -> int:
+        return sum(1 for ok in self.results.values() if ok)
+
+    def elapsed(self) -> float:
+        end = self._finished_at if self._finished_at is not None \
+            else self._clock()
+        return max(0.0, end - self._started)
+
+    def remaining(self) -> float:
+        return max(0.0, self.limit_seconds - self.elapsed())
+
+    @property
+    def expired(self) -> bool:
+        return self._finished_at is None and self.remaining() <= 0
+
+    @property
+    def done(self) -> bool:
+        return self._finished_at is not None or self.expired \
+            or self.answered >= self.total
+
+    def answer(self, card: Card, correct: bool) -> bool:
+        """Record one answer; False when time is up / already done."""
+        if self.expired or card.id in self.results:
+            return False
+        self.results[card.id] = bool(correct)
+        if self.answered >= self.total:
+            self.finish()
+        return True
+
+    def finish(self) -> dict:
+        if self._finished_at is None:
+            self._finished_at = self._clock()
+        return self.report()
+
+    def missed_cards(self) -> list[Card]:
+        return [c for c in self.cards if not self.results.get(c.id)]
+
+    def report(self) -> dict:
+        elapsed = min(self.elapsed(), self.limit_seconds) \
+            if self.expired else self.elapsed()
+        minutes, seconds = divmod(int(elapsed), 60)
+        return {
+            "total": self.total,
+            "answered": self.answered,
+            "correct": self.correct,
+            "accuracy": (self.correct / self.total) if self.total else 0.0,
+            "score": round(100 * self.correct / self.total)
+                     if self.total else 0,
+            "elapsed_seconds": elapsed,
+            "elapsed_text": f"{minutes}m {seconds:02d}s",
+            "remaining_seconds": self.remaining(),
+            "expired": self.expired,
+            "missed_cards": self.missed_cards(),
+        }
+
+
+def deck_summaries(cards: list[Card], stats: dict[str, dict],
+                   today: date | None = None) -> list[dict]:
+    """Per-deck card/due counts grouped by card source file."""
+    today = today or date.today()
+    groups: dict[str, dict] = {}
+    for card in cards:
+        source = card.source or ""
+        entry = groups.setdefault(source, {
+            "source": source,
+            "name": Path(source).name if source else "—",
+            "cards": 0, "due": 0, "favorites": 0})
+        entry["cards"] += 1
+        if is_due(stats.get(card.id), today):
+            entry["due"] += 1
+        if is_favorite(stats, card):
+            entry["favorites"] += 1
+    return sorted(groups.values(), key=lambda e: e["name"].lower())
+
+
+def make_backup(stats: dict[str, dict], daily: dict | None = None,
+                settings: dict | None = None, *,
+                cards: list[Card] | None = None,
+                exported_at: str | None = None) -> dict:
+    """Portable progress backup shared by desktop and mobile.
+
+    Every stats record carries its question/answer so the receiving
+    side can re-key it with its own card-id function (desktop and
+    mobile hash differently) — that is what makes the file
+    interchangeable.  Favourites live inside the records.
+    """
+    import copy as _copy
+    by_id = {c.id: c for c in (cards or [])}
+    enriched = {}
+    for key, rec in (stats or {}).items():
+        if not isinstance(rec, dict):
+            continue
+        entry = _copy.deepcopy(rec)
+        card = by_id.get(key)
+        if card is not None:
+            entry.setdefault("question", card.question)
+            entry.setdefault("answer", card.answer)
+        enriched[key] = entry
+    if exported_at is None:
+        from datetime import datetime, timezone
+        exported_at = datetime.now(timezone.utc).isoformat()
+    return {
+        "app": "cardmark",
+        "kind": BACKUP_KIND,
+        "backup_version": BACKUP_VERSION,
+        "app_version": __version__,
+        "exported_at": exported_at,
+        "stats": enriched,
+        "daily": _copy.deepcopy(daily or {}),
+        "settings": _copy.deepcopy(settings or {}),
+    }
+
+
+def parse_backup(data) -> dict:
+    """Validate a backup payload; raise ValueError with a reason."""
+    if isinstance(data, (str, bytes)):
+        try:
+            data = json.loads(data)
+        except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+            raise ValueError(f"not a CardMark backup (bad JSON: {exc})")
+    if not isinstance(data, dict) or data.get("kind") != BACKUP_KIND:
+        raise ValueError("not a CardMark backup file")
+    if int(data.get("backup_version", 0)) > BACKUP_VERSION:
+        raise ValueError("backup was made by a newer CardMark version")
+    if not isinstance(data.get("stats", {}), dict):
+        raise ValueError("backup stats are damaged")
+    return {
+        "stats": data.get("stats") or {},
+        "daily": data.get("daily") or {},
+        "settings": data.get("settings") or {},
+        "exported_at": data.get("exported_at", ""),
+        "app_version": data.get("app_version", ""),
+    }
+
+
+def _record_strength(rec: dict) -> tuple:
+    return (int(rec.get("right", 0)) + int(rec.get("wrong", 0)),
+            str(rec.get("last_reviewed") or rec.get("last") or ""))
+
+
+def merge_backup(current_stats: dict, current_daily: dict,
+                 backup: dict, *, mode: str = "merge",
+                 cards: list[Card] | None = None) -> tuple[dict, dict, dict]:
+    """Apply a parsed backup. Returns (stats, daily, settings).
+
+    ``overwrite`` replaces progress wholesale; ``merge`` keeps, per
+    card, the record with more reviews (ties: more recent), ORs the
+    favourite star, and takes the max daily counts — so restoring
+    an older backup never erases newer study.  Records are re-keyed
+    from their question/answer when present.
+    """
+    import copy as _copy
+    if mode not in ("merge", "overwrite"):
+        raise ValueError(f"unknown restore mode: {mode}")
+    incoming: dict[str, dict] = {}
+    for key, rec in (backup.get("stats") or {}).items():
+        if not isinstance(rec, dict):
+            continue
+        entry = _copy.deepcopy(rec)
+        question, answer = entry.get("question"), entry.get("answer")
+        if question is not None and answer is not None:
+            key = Card(str(question), str(answer)).id
+        incoming[key] = entry
+    if mode == "overwrite":
+        stats = incoming
+        daily = _copy.deepcopy(backup.get("daily") or {})
+    else:
+        stats = _copy.deepcopy(current_stats or {})
+        for key, entry in incoming.items():
+            old = stats.get(key)
+            if old is None or _record_strength(entry) >= \
+                    _record_strength(old):
+                merged = entry
+                if old and old.get("favorite"):
+                    merged["favorite"] = True
+                stats[key] = merged
+            elif entry.get("favorite"):
+                old["favorite"] = True
+        daily = _copy.deepcopy(current_daily or {})
+        for day, entry in (backup.get("daily") or {}).items():
+            if not isinstance(entry, dict):
+                continue
+            old = daily.get(day, {})
+            daily[day] = {
+                "reviewed": max(int(old.get("reviewed", 0)),
+                                int(entry.get("reviewed", 0))),
+                "correct": max(int(old.get("correct", 0)),
+                               int(entry.get("correct", 0))),
+            }
+    settings = _copy.deepcopy(backup.get("settings") or {})
+    return stats, daily, settings
 
 
 class Palette:

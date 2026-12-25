@@ -58,6 +58,11 @@ CSV/Anki export are all built in.
 | 📱 Mobile PWA + Android APK | `mobile/` installs to the home screen (offline); every release also carries a sideloadable `cardmark-v<version>.apk` |
 | 📸 Photo / image upload | **Take / upload photo** first, then upload one image, many at once, or paste from the clipboard (Ctrl+V) — each becomes a card, image in the question or the answer, copied to `assets/` beside the deck |
 | 🪶 Zero dependencies | CLI is Python 3.9+ standard library only; the GUI optionally uses Pillow for image decoding and clipboard paste (bundled in the exe) |
+| 🔊 Text-to-speech (v3.4) | **Read question / Read answer** buttons on desktop + mobile; language auto-detected （中文 zh-TW / English / 日本語 / 한국어). Desktop uses built-in OS voices only (Windows SAPI via PowerShell, macOS `say`, Linux `spd-say`/`espeak-ng`) — zero new dependencies, gentle hint when no voice exists; mobile uses the Web Speech API |
+| 🎯 Multiple choice (v3.4) | Distractors auto-built from other cards' answers (same-tag and similar-length first), shuffled; tap to answer — right grades **Good**, wrong grades **Again**. Small decks degrade gracefully to fewer options or normal mode |
+| ⏱️ Timed exam (v3.4) | Set question count + minutes (default 20 questions / 10 minutes), live countdown, auto hand-in at zero, report card with score / accuracy / time / missed list, and one-tap retry-missed |
+| 🗂️ Deck library (v3.4) | Desktop **Decks** panel lists current / starred / recent decks with card + due counts and one-tap switching (star to pin). Mobile imports several `.md` files at once into a switchable library (dropdown + star + counts) |
+| 💾 Progress backup (v3.4) | Export a JSON backup (stats + favourites + daily records + settings, versioned and timestamped) and restore with **merge** (keeps newer progress, never erases) or **overwrite**, after confirmation. The same file interchanges between desktop and mobile — records carry question/answer so each side re-keys them |
 
 ## Installation
 
@@ -491,6 +496,11 @@ both via the official Google Fonts repository, plus **jf open
 | 📱 手機版 PWA + Android APK | `mobile/` 可加到主畫面離線使用；每個 release 附可直接安裝的 `cardmark-v<version>.apk` |
 | 📸 拍照／圖片上傳 | **拍照上傳**領軍，再來上傳單張、多張批次，或 Ctrl+V 貼上剪貼簿圖片 — 每張變一張卡，圖片可放題目或答案，複製到牌組旁的 `assets/` |
 | 🪶 零依賴 | CLI 只用 Python 3.9+ 標準函式庫；GUI 可選 Pillow 解碼圖片與剪貼簿貼上（exe 已內建） |
+| 🔊 語音朗讀（v3.4） | 桌面＋手機都有**朗讀題目／朗讀答案**鈕，自動偵測語言（中文 zh-TW／英文／日文／韓文）。桌面只用系統內建語音（Windows SAPI 經 PowerShell、macOS `say`、Linux `spd-say`/`espeak-ng`），零新依賴，沒語音時溫和提示不崩潰；手機用 Web Speech API |
+| 🎯 選擇題模式（v3.4） | 干擾選項自動取自其他卡的答案（同標籤、長度相近優先）並洗牌；點選即判對錯，答對評 **Good**、答錯評 **Again**。牌組太少自動降級（選項變少或回一般模式） |
+| ⏱️ 計時考試（v3.4） | 自訂題數與時間（預設 20 題 10 分鐘）、倒數計時、時間到自動交卷、成績單（分數／答對率／用時／錯題清單）與一鍵重練錯題 |
+| 🗂️ 牌組管理（v3.4） | 桌面**牌組**面板列出目前／收藏／最近牌組，顯示卡數與到期數，一鍵切換、星號收藏；手機可一次匯入多個 `.md` 成牌組庫（下拉切換＋星號＋計數） |
+| 💾 進度備份（v3.4） | 匯出 JSON 備份（進度＋收藏＋每日紀錄＋設定，含版本與時間），還原可選**合併**（保留較新進度、不抹除）或**覆蓋**，還原前先確認。同一個檔案桌面手機互通 — 紀錄帶題目／答案，兩邊各自重新對應 |
 
 ### 安裝
 
