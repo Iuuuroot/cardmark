@@ -52,6 +52,7 @@ CSV/Anki export are all built in.
 | 🪟 Windows EXE | Single-file `cardmark.exe`, examples embedded, no Python needed |
 | 📊 Dashboard (v3) | Due today, total cards, accuracy, study streak and a last-7-days chart on the home screen |
 | 🔎 Search & ⭐ favourites | Search question / answer / `#tag`, tap a result to drill it; star cards and drill starred-only |
+| 🃏 Tap to flip | Click/tap the card itself (photo cards too) to reveal the answer, tap again to hide it — desktop and mobile; Show answer button kept. In multiple-choice/exam-with-options a tap never leaks the answer |
 | 💡 Hint & ⏭️ Next | **Hint** button under Show answer (deck `Hint:` line, or auto first-letter/length/tags — never the full answer); **Next** skips a card without grading |
 | ↩️ Undo & summary | Undo the last grade (Ctrl+Z / U); end-of-round sheet with accuracy, time and grade distribution |
 | 🌙 Light / night themes | Pure-white light background or deep-black night theme (☀/☾ header toggle, remembered) on desktop and mobile |
@@ -490,6 +491,7 @@ both via the official Google Fonts repository, plus **jf open
 | 🪟 Windows EXE | 單檔 `cardmark.exe`，內建範例牌組，不需安裝 Python |
 | 📊 學習儀表板（v3） | 首頁一眼看今日到期、總卡數、正確率、連續學習天數與最近 7 天複習量 |
 | 🔎 搜尋與 ⭐ 收藏 | 搜尋題目／答案／`#標籤` 點結果直接練；星號收藏、只練收藏卡 |
+| 🃏 點卡片翻面 | 直接點卡片本體（照片卡也行）顯示答案，再點一次收回，桌面與手機版都有；顯示答案按鈕保留。選擇題／考試有選項時點卡不會洩漏答案 |
 | 💡 提示與 ⏭️ 下一題 | 顯示答案下有**提示**鈕（牌組 `Hint:` 行，或自動開頭字／字數／標籤，絕不洩漏完整答案）；**下一題**不評分直接跳過 |
 | ↩️ 復原與總結 | 評錯可復原（Ctrl+Z / U）；一輪結束有正確率／用時／評分分布總結與再練一次／只練錯題 |
 | 🌙 淺色／夜晚主題 | 純白背景或深黑夜晚主題（頂部 ☀/☾ 切換、會記住），桌面與手機版都有 |

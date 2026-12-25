@@ -36,7 +36,7 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from pathlib import Path
 
-__version__ = "3.4.1"
+__version__ = "3.4.2"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 

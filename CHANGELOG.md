@@ -2,6 +2,22 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.4.2] - 2026-12-25
+
+### Fixed
+
+- **Tap/click the card to flip** (desktop + mobile): tapping the
+  card body — photo cards included — now reveals the answer, and
+  tapping again hides it; the Show-answer button stays. Mobile
+  gestures moved to Pointer Events with tap/swipe/scroll
+  classification (swipe right = Good, left = Again once revealed),
+  press feedback and a flip animation that respects
+  `prefers-reduced-motion`. While multiple-choice options are
+  showing (MC mode, or an exam question with options) taps and
+  swipes can never reveal or bypass the answer. Also fixed the
+  mobile footer hint, which shared a string key with the Hint
+  button and rendered as its label.
+
 ## [3.4.1] - 2026-12-25
 
 ### Fixed
