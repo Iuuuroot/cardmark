@@ -684,17 +684,6 @@ class SessionController:
         self.revealed = True
         return True
 
-    def toggle_reveal(self) -> Optional[bool]:
-        """點卡片翻面: flip between question and answer.
-
-        Returns the new revealed state, or ``None`` when there is
-        no card to flip.  Hiding again never grades or records
-        anything — it only returns to the question side."""
-        if self.finished:
-            return None
-        self.revealed = not self.revealed
-        return self.revealed
-
     def skip(self) -> bool:
         """下一題: advance without grading — no stats, no daily
         count, no streak change.  Returns False when finished."""
@@ -3365,7 +3354,6 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self._mc_feedback = ""
         self.exam: Optional[flashdrill.ExamSession] = None
         self._exam_after = None
-        self._card_press: Optional[tuple] = None  # (x, y, monotonic)
         self._decks_dialog = None
         self._exam_dialog = None
 
@@ -3756,11 +3744,9 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 cjk_tag, font=(FONT_CJK, size), foreground=colour,
                 spacing2=5)
         self.card_outer.bind("<Configure>", self._on_card_resize)
-        # 點卡片翻面 (v3.4.2): press-and-release on the card body
-        # toggles the answer, same as mobile.  Embedded photo/icon
-        # windows get the same bindings when they are created.
-        for widget in (self.card_outer, self.card_bg, self.txt_card):
-            self._bind_card_flip(widget)
+        # v3.4.3: clicking the card body deliberately does nothing
+        # (no reveal, no press/flip animation) — only the
+        # Show-answer button (or Space) reveals the answer.
         self._layout_card()
 
         # Multiple-choice options (v3.4.0): 2x2 pill grid under the
@@ -4795,7 +4781,6 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 label = tk.Label(self.txt_card, image=image,
                                  bg=COLORS["card"], bd=0,
                                  highlightthickness=0)
-                self._bind_card_flip(label)  # 點照片也翻面
                 self._card_photos.append((label, image))
                 self.txt_card.tag_configure("photo_center",
                                             justify="center")
@@ -4812,7 +4797,6 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 canvas = tk.Canvas(self.txt_card, width=22, height=20,
                                    bg=COLORS["card"],
                                    highlightthickness=0, bd=0)
-                self._bind_card_flip(canvas)
                 self._card_icons.append(
                     (canvas, glyph, self._tag_colours["label"]))
                 self._draw_card_icon(canvas, glyph,
@@ -5023,8 +5007,14 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         return isinstance(event.widget, tk.Entry)
 
     def _on_space(self, event) -> None:
-        if not self._typing(event):
-            self._flip_card()
+        # Keyboard equivalent of the Show-answer button (reveal
+        # only, never hide); card clicks do nothing (v3.4.3).
+        if self._typing(event):
+            return
+        if self.practice_kind in ("mc", "exam") \
+                and self._mc_current is not None:
+            return
+        self._reveal()
 
     def _on_grade_key(self, event, grade: int) -> None:
         if not self._typing(event):
@@ -5033,61 +5023,6 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
     def _reveal(self) -> None:
         if self.session is not None and self.session.reveal():
             self._show_current("flip")
-
-    # -- 點卡片翻面 (v3.4.2) -------------------------------------------
-    def _flip_allowed(self) -> bool:
-        """Card taps flip except while MC/exam options are showing:
-        there picking an option is the only answer path, so a tap
-        must never leak it.  An exam question with no buildable
-        options uses the normal reveal flow, so flipping is fine."""
-        if self.session is None or self.session.finished:
-            return False
-        if self.practice_kind in ("mc", "exam") \
-                and self._mc_current is not None:
-            return False
-        return True
-
-    def _flip_card(self) -> bool:
-        if not self._flip_allowed():
-            return False
-        assert self.session is not None
-        self.session.toggle_reveal()
-        self._show_current("flip")
-        return True
-
-    def _bind_card_flip(self, widget) -> None:
-        widget.configure(cursor="hand2")
-        widget.bind("<ButtonPress-1>", self._on_card_press, add="+")
-        widget.bind("<ButtonRelease-1>", self._on_card_release, add="+")
-
-    def _on_card_press(self, event) -> None:
-        # The typed-answer entry is outside the card and never gets
-        # these bindings; the typing guard is belt-and-braces.
-        if self._typing(event) or not self._flip_allowed():
-            self._card_press = None
-            return
-        self._card_press = (event.x_root, event.y_root, time.monotonic())
-        if not self._reduce_motion:
-            self.animator.animate(
-                "card-scale", self._card_scale, 0.985, 110,
-                IOS_EASE, self._set_card_scale)
-
-    def _on_card_release(self, event) -> Optional[str]:
-        press, self._card_press = self._card_press, None
-        if press is None:
-            return None
-        # A click, not a drag/text-selection or a long press.
-        moved = max(abs(event.x_root - press[0]),
-                    abs(event.y_root - press[1]))
-        if moved > 6 or time.monotonic() - press[2] > 0.6:
-            if not self._reduce_motion:
-                self.animator.animate(
-                    "card-scale", self._card_scale, 1.0, 140,
-                    IOS_EASE, self._set_card_scale)
-            return None
-        if self._flip_card():
-            return "break"
-        return None
 
     def _show_hint(self) -> None:
         if self.session is not None and not self.session.revealed:

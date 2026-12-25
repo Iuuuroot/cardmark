@@ -2,6 +2,20 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.4.3] - 2026-12-25
+
+### Fixed
+
+- **Reverted tap-to-flip**: only the **Show answer** button
+  reveals the answer now (desktop Space is its keyboard
+  equivalent). Tapping/clicking the card body — photo cards
+  included — does nothing: no reveal, no hide, and no
+  press-scale/flip (rotateX) animation, fixing the card wobble
+  seen in v3.4.2. Mobile swipe-to-grade is kept but only grades
+  after the answer is showing; swiping before revealing no
+  longer reveals it. Multiple-choice/exam rules unchanged.
+  Footer hint now reads 按「顯示答案」看答案 · 顯示後左右滑評分.
+
 ## [3.4.2] - 2026-12-25
 
 ### Fixed
