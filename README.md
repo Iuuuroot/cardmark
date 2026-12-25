@@ -48,7 +48,7 @@ CSV/Anki export are all built in.
 | 📊 Statistics | `--stats` reports reviewed / due / mastered / accuracy / tags |
 | 📤 Export | CSV, or Anki-importable TSV (`--export csv\|anki`) |
 | 🎨 Terminal polish | Progress bar, colors (`NO_COLOR` honored), streaks, session summary |
-| 🖥️ Desktop GUI | Pure-white light + night themes, tkinter app: clean one-focus layout, whisper-grey floating cards, black/white pill actions, SF Symbols-grade icons, iOS fluid motion, fashion editorial typography (bundled Playfair Display + Inter), EN/繁中 UI |
+| 🖥️ Desktop GUI | Pure-white light + night themes, tkinter app: clean one-focus layout, whisper-grey floating cards, black/white pill actions, SF Symbols-grade icons, iOS fluid motion, fashion editorial typography (bundled Playfair Display + Inter + rounded jf open huninn for Chinese), EN/繁中 UI |
 | 🪟 Windows EXE | Single-file `cardmark.exe`, examples embedded, no Python needed |
 | 📊 Dashboard (v3) | Due today, total cards, accuracy, study streak and a last-7-days chart on the home screen |
 | 🔎 Search & ⭐ favourites | Search question / answer / `#tag`, tap a result to drill it; star cards and drill starred-only |
@@ -164,19 +164,24 @@ images still render and other formats show a placeholder) shares the exact same 
   small desaturated grade glyphs. Menus, the tag picker, fields
   and sheets are canvas-drawn squircle surfaces (continuous
   curvature, soft shadows) — no square native widgets anywhere.
-- **Fashion editorial typography**: two bundled OFL families carry
+- **Fashion editorial typography**: three bundled OFL families carry
   the interface on every machine — **Playfair Display SemiBold**, a
   high-contrast display serif, for the all-caps magazine-masthead
   wordmark **CARDMARK** (tracked `FLASHCARDS · SM-2` folio
-  line above) and the card question; **Inter** Regular / Medium /
-  SemiBold for buttons, labels, answers and numbers. Section
+  line above) and Latin card questions; **Inter** Regular / Medium /
+  SemiBold for Latin buttons, labels, answers and numbers; and
+  **jf open 粉圓 2.1** (justfont's rounded Traditional-Chinese face)
+  for every Chinese UI label and Chinese card content, so the
+  toolbar matches the rounded surfaces. Section
   labels are letterspaced micro-labels, tags are uppercase folio
   marks, and the type scale (masthead 35 / question 27 / answer 20 /
   body 12 / micro-label 10) does the
   hierarchy work. Fonts in `fonts/` are registered privately at
   startup (never installed system-wide) with system-font fallback;
-  Chinese routes to the platform Traditional-Chinese font
-  (Microsoft JhengHei UI / PingFang TC / Noto Sans CJK TC).
+  Chinese renders in huninn first, then the platform
+  Traditional-Chinese font (Microsoft JhengHei UI / PingFang TC /
+  Noto Sans CJK TC). The mobile app bundles huninn as woff2 via
+  `@font-face`.
 - **SF Symbols-grade icons**: 40 vector glyphs on one 24x24 grid,
   single stroke weight, round terminals, two tonal layers, no emoji.
   Icon-first controls with short labels, Apple-Settings icon badges
@@ -389,7 +394,7 @@ cardmark/
 ├── package.json         # Capacitor dependencies + scripts
 ├── BUILD_WINDOWS_EXE.bat # One-click Windows packaging (PyInstaller)
 ├── .github/workflows/   # CI: build + publish cardmark.exe releases
-├── fonts/               # Bundled OFL fonts (Playfair Display + Inter) + licences
+├── fonts/               # Bundled OFL fonts (Playfair + Inter + jf open huninn) + licences
 ├── sample_deck.md       # Starter deck demonstrating every format feature
 ├── examples/            # Ready-to-drill example decks
 │   ├── python-basics.md
@@ -432,7 +437,9 @@ License 1.1, with licence texts in `fonts/`: **Playfair Display**
 (© 2017 The Playfair Display Project Authors,
 <https://github.com/clauseggers/Playfair-Display>) and **Inter**
 (© 2020 The Inter Project Authors, <https://github.com/rsms/inter>),
-both via the official Google Fonts repository. See
+both via the official Google Fonts repository, plus **jf open
+粉圓 2.1** (© 2020–2024 justfont Co., LTD.,
+<https://github.com/justfont/open-huninn-font>). See
 [`fonts/README.md`](fonts/README.md).
 
 © 2026 Iuuuroot
@@ -474,7 +481,7 @@ both via the official Google Fonts repository. See
 | 📊 統計報告 | `--stats` 顯示已複習／到期／已精通／正確率／標籤 |
 | 📤 匯出 | CSV，或可匯入 Anki 的 TSV（`--export csv\|anki`） |
 | 🎨 終端體驗 | 進度條、顏色（支援 `NO_COLOR`）、連勝、session 總結 |
-| 🖥️ 桌面 GUI | 純白淺色 + 夜晚主題 tkinter 應用：簡潔單焦點版面、淺灰卡浮層、黑白膠囊主按鈕、SF Symbols 級圖示、iOS 流體動效、時尚編輯排版（內嵌 Playfair Display + Inter）、中英雙語介面 |
+| 🖥️ 桌面 GUI | 純白淺色 + 夜晚主題 tkinter 應用：簡潔單焦點版面、淺灰卡浮層、黑白膠囊主按鈕、SF Symbols 級圖示、iOS 流體動效、時尚編輯排版（內嵌 Playfair Display + Inter + jf open 粉圓圓體中文）、中英雙語介面 |
 | 🪟 Windows EXE | 單檔 `cardmark.exe`，內建範例牌組，不需安裝 Python |
 | 📊 學習儀表板（v3） | 首頁一眼看今日到期、總卡數、正確率、連續學習天數與最近 7 天複習量 |
 | 🔎 搜尋與 ⭐ 收藏 | 搜尋題目／答案／`#標籤` 點結果直接練；星號收藏、只練收藏卡 |
@@ -564,15 +571,18 @@ GUI（`flashdrill_app.py`，標準函式庫 tkinter；唯一可選依賴是解�
   全部套色，即時生效不用重開，選擇會記住（`settings.json`）。極致留白、同心圓角、克制的拱形與星芒裝飾，語意色只剩
   低飽和的評分圖示與回饋文字。選單、標籤下拉、輸入框與 sheet 全是
   canvas 自繪的 squircle 連續圓角曲面（柔和陰影），沒有方形原生元件。
-- **時尚編輯排版**：內嵌兩套 OFL 開源字體，任何機器打開都是同一張臉 —
+- **時尚編輯排版**：內嵌三套 OFL 開源字體，任何機器打開都是同一張臉 —
   **Playfair Display SemiBold** 高對比展示襯線負責全大寫雜誌刊頭
   wordmark **CARDMARK**（上方字距拉開的 `FLASHCARDS · SM-2`
-  微標籤）與卡片題目；**Inter** Regular／Medium／SemiBold 負責
-  按鈕、標籤、答案與數字。區塊標籤是字距拉開的微標籤、標籤是
+  微標籤）與英文卡片題目；**Inter** Regular／Medium／SemiBold 負責
+  英文按鈕、標籤、答案與數字；**jf open 粉圓 2.1**（justfont
+  開源繁中圓體）負責所有中文介面與中文卡片內容，工具列跟圓角
+  介面同一種圓潤感。區塊標籤是字距拉開的微標籤、標籤是
   全大寫刊頭式記號，字級階梯（刊頭 35／題目 27／答案 20／內文
   12／微標籤 10）撐起全部層次。`fonts/` 內
   字體啟動時私下註冊（不裝進系統），失敗自動 fallback 系統字；中文
-  走平台繁中字（微軟正黑體／蘋方／Noto Sans CJK TC）。
+  先走粉圓，缺字再 fallback 平台繁中字（微軟正黑體／蘋方／
+  Noto Sans CJK TC）。手機版以 woff2 + `@font-face` 內嵌粉圓。
 - **SF Symbols 級圖示系統**：42 個向量圖示共用 24x24 設計網格、統一
   線寬與圓角端點、單色雙層次，嚴禁彩色 emoji。圖示先行、文字精簡：
   調整面板內 Apple 設定頁式圖示徽章、卡片標籤由圖示領軍，狀態切換時
@@ -765,7 +775,7 @@ cardmark/
 ├── package.json         # Capacitor 依賴與 scripts
 ├── BUILD_WINDOWS_EXE.bat # Windows 一鍵打包（PyInstaller）
 ├── .github/workflows/   # CI：build 並發佈 cardmark.exe release
-├── fonts/               # 內嵌 OFL 字體（Playfair Display + Inter）與授權檔
+├── fonts/               # 內嵌 OFL 字體（Playfair + Inter + jf open 粉圓）與授權檔
 ├── sample_deck.md       # 展示所有格式功能的入門牌組
 ├── examples/            # 可直接練習的範例牌組
 │   ├── python-basics.md
@@ -803,8 +813,9 @@ python3 -m unittest discover -s tests -v
 
 內嵌字體為第三方作品，採 SIL Open Font License 1.1，授權全文在
 `fonts/` 內：**Playfair Display**（© 2017 The Playfair Display
-Project Authors）與 **Inter**（© 2020 The Inter Project Authors），
-皆取自 Google Fonts 官方 repo。詳見
-[`fonts/README.md`](fonts/README.md)。
+Project Authors）與 **Inter**（© 2020 The Inter Project Authors）
+取自 Google Fonts 官方 repo，另有 **jf open 粉圓 2.1**
+（© 2020–2024 justfont，<https://github.com/justfont/open-huninn-font>）。
+詳見 [`fonts/README.md`](fonts/README.md)。
 
 © 2026 Iuuuroot

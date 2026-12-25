@@ -2,6 +2,24 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.3.0] - 2026-12-25
+
+### Changed
+
+- **Rounded Chinese type**: bundled **jf open 粉圓 2.1** (justfont
+  open huninn, SIL OFL 1.1) — every Chinese UI label
+  （開啟／拍照圖片／搜尋／新增卡…) and Chinese card content now
+  renders in the rounded face on desktop (privately registered TTF)
+  and mobile (`@font-face` woff2 in `mobile/fonts/`, full glyph
+  coverage). Latin keeps Playfair Display + Inter; system
+  Traditional-Chinese fonts remain the fallback.
+
+### Fixed
+
+- Windows: legacy-data migration now reports copied files with
+  posix separators (`decks/a.md`, not `decks\a.md`), fixing the
+  v3.2.0 EXE workflow test failure on Windows.
+
 ## [3.2.0] - 2026-12-25
 
 ### Changed

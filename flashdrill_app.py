@@ -147,7 +147,7 @@ def migrate_legacy_data(env: Optional[dict] = None, **kwargs) -> list[str]:
         try:
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(item, dest)
-            copied.append(str(rel))
+            copied.append(rel.as_posix())  # posix on every platform
         except OSError:
             continue
     return copied
@@ -1567,27 +1567,29 @@ def menu_row_radius() -> float:
 # ---------------------------------------------------------------------------
 # Fashion editorial typography (v2.7.0; all-caps wordmark v2.7.1)
 #
-# Two bundled OFL families carry the whole interface, registered
+# Three bundled OFL families carry the whole interface, registered
 # privately at startup so the Windows .exe looks identical everywhere:
 #   * Playfair Display SemiBold — high-contrast display serif for the
-#     masthead wordmark and the card question (the fashion voice).
-#   * Inter Regular / Medium / SemiBold — the quiet UI sans for
+#     masthead wordmark and Latin card questions (the fashion voice).
+#   * Inter Regular / Medium / SemiBold — the quiet UI sans for Latin
 #     buttons, labels, answers and numbers.
-# Chinese has no glyphs in either family, so CJK text is deliberately
-# routed to the platform's Traditional-Chinese system font (JhengHei UI
-# on Windows, PingFang TC on macOS, Noto Sans CJK TC on Linux) instead
-# of relying on unpredictable per-glyph substitution for UI labels.
-# Card content keeps the display/UI family and lets the platform fall
-# back per glyph, so a Chinese question renders in a CJK serif/sans
-# companion rather than tofu.  Every stack ends in a system font, so a
-# missing or unregistrable bundled font degrades gracefully.
+#   * jf open 粉圓 2.1 (justfont open huninn) — a rounded
+#     Traditional-Chinese face for every Chinese UI label and Chinese
+#     card content, so the toolbar （開啟／拍照圖片／搜尋／新增卡）
+#     matches the squircle surfaces instead of a square system font.
+# CJK text is routed to huninn first, then the platform's
+# Traditional-Chinese system font (JhengHei UI on Windows, PingFang TC
+# on macOS, Noto Sans CJK TC on Linux).  Every stack ends in a system
+# font, so a missing or unregistrable bundled font degrades gracefully.
 FONT_FILES = {
     "PlayfairDisplay-SemiBold.ttf": "Playfair Display SemiBold",
     "Inter-Regular.ttf": "Inter",
     "Inter-Medium.ttf": "Inter Medium",
     "Inter-SemiBold.ttf": "Inter SemiBold",
+    "jf-openhuninn-2.1.ttf": "jf-openhuninn-2.1",
 }
-FONT_LICENSE_FILES = ("OFL-PlayfairDisplay.txt", "OFL-Inter.txt")
+FONT_LICENSE_FILES = ("OFL-PlayfairDisplay.txt", "OFL-Inter.txt",
+                      "OFL-openhuninn.txt")
 
 FONT_DISPLAY_STACK = ("Playfair Display SemiBold", "Playfair Display",
                       "Georgia", "Times New Roman", "DejaVu Serif")
@@ -1597,7 +1599,11 @@ FONT_MEDIUM_STACK = ("Inter Medium", "Inter", "SF Pro Text",
                      "Segoe UI", "DejaVu Sans")
 FONT_SEMIBOLD_STACK = ("Inter SemiBold", "Inter", "SF Pro Display",
                        "Segoe UI", "DejaVu Sans")
-FONT_CJK_STACK = ("Microsoft JhengHei UI", "Microsoft JhengHei",
+# Huninn's family name is localised in the font itself: the English
+# name table says "jf-openhuninn-2.1", the zh-TW one "jf open 粉圓 2.1";
+# list both so whichever the platform reports wins before system fonts.
+FONT_CJK_STACK = ("jf-openhuninn-2.1", "jf open 粉圓 2.1",
+                  "Microsoft JhengHei UI", "Microsoft JhengHei",
                   "PingFang TC", "Noto Sans TC", "Noto Sans CJK TC",
                   "DejaVu Sans")
 # Pure numbers keep a fixed-width face so counting values never jitter
@@ -1635,7 +1641,7 @@ FONT = "Inter"
 FONT_MEDIUM = "Inter Medium"
 FONT_SEMIBOLD = "Inter SemiBold"
 FONT_DISPLAY = "Playfair Display SemiBold"
-FONT_CJK = "Microsoft JhengHei UI"
+FONT_CJK = "jf-openhuninn-2.1"
 FONT_NUM = "Consolas"
 
 
@@ -3491,6 +3497,28 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self.txt_card.tag_configure(
             "bad", font=(FONT_SEMIBOLD, 13),
             foreground=self._tag_colours["bad"])
+        # Rounded-huninn twins of every card tag: _set_card_text swaps
+        # a chunk to its *_cjk tag when the text contains CJK, so
+        # Chinese questions/answers/hints match the Chinese UI font
+        # while Latin keeps Playfair/Inter.
+        for cjk_tag, size, colour in (
+                ("question_cjk", TYPE_SCALE["card_question"],
+                 COLORS["fg"]),
+                ("answer_cjk", TYPE_SCALE["card_answer"],
+                 self._tag_colours["answer"]),
+                ("display_body_cjk", TYPE_SCALE["card_answer"],
+                 COLORS["fg"]),
+                ("body_cjk", 14, COLORS["muted"]),
+                ("hint_text_cjk", 13, COLORS["muted"]),
+                ("label_cjk", TYPE_SCALE["label"],
+                 self._tag_colours["label"]),
+                ("muted_cjk", TYPE_SCALE["label"],
+                 self._tag_colours["muted"]),
+                ("good_cjk", 13, self._tag_colours["good"]),
+                ("bad_cjk", 13, self._tag_colours["bad"])):
+            self.txt_card.tag_configure(
+                cjk_tag, font=(FONT_CJK, size), foreground=colour,
+                spacing2=5)
         self.card_outer.bind("<Configure>", self._on_card_resize)
         self._layout_card()
 
@@ -3501,7 +3529,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self.lbl_typed = ttk.Label(self.typed_frame)
         self.lbl_typed.pack(side="left", padx=(0, 12))
         self.ent_typed = RoundedEntry(
-            self.typed_frame, font=(FONT, 14), height=44,
+            self.typed_frame, font=(FONT_CJK, 14), height=44,
             fill=COLORS["panel"], bg=COLORS["bg"],
             radius=RADIUS["input"] + 6)
         self.ent_typed.pack(side="left", fill="x", expand=True)
@@ -4169,7 +4197,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             label.pack(anchor="w", pady=(13, 5))
             self._photo_labels[key] = label
             entry = RoundedEntry(
-                body, font=(FONT, 14), height=46,
+                body, font=(FONT_CJK, 14), height=46,
                 fill=COLORS["card"], bg=COLORS["panel"],
                 radius=RADIUS["input"] + 4)
             entry.pack(fill="x")
@@ -4477,6 +4505,13 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                                             align="center")
                 self.txt_card.insert("end", " ")
                 continue
+            if contains_cjk(text):
+                tag = {None: "question_cjk", "answer": "answer_cjk",
+                       "display_body": "display_body_cjk",
+                       "body": "body_cjk", "hint_text": "hint_text_cjk",
+                       "label": "label_cjk", "muted": "muted_cjk",
+                       "good": "good_cjk",
+                       "bad": "bad_cjk"}.get(tag, tag)
             self.txt_card.insert("end", text, tag or ())
         self.txt_card.configure(state="disabled")
         self.txt_card.see("1.0")
@@ -4872,7 +4907,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         badge = IconBadge(header, self.animator, CONTROL_ICONS["search"],
                           bg=COLORS["panel"])
         badge.pack(side="left", padx=(0, 12))
-        entry = RoundedEntry(body, font=(FONT, 14), height=46,
+        entry = RoundedEntry(body, font=(FONT_CJK, 14), height=46,
                              fill=COLORS["card"], bg=COLORS["panel"],
                              radius=RADIUS["input"] + 4)
         entry.pack(fill="x", pady=(16, 6))
@@ -4973,7 +5008,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                            TYPE_SCALE["label"],
                            "bold" if contains_cjk(label_text)
                            else "normal")).pack(anchor="w", pady=(16, 5))
-            entry = RoundedEntry(body, font=(FONT, 14), height=46,
+            entry = RoundedEntry(body, font=(FONT_CJK, 14), height=46,
                                  fill=COLORS["card"], bg=COLORS["panel"],
                                  radius=RADIUS["input"] + 4)
             entry.pack(fill="x")
