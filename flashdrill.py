@@ -1,110 +1,639 @@
+#!/usr/bin/env python3
+"""md-flashdrill — turn Markdown Q:/A: notes into terminal flashcard drills.
+
+Zero dependencies: Python 3.9+ standard library only.
+
+Features
+--------
+* Multi-line questions and answers, including fenced code blocks
+* Inline ``#tags`` and ``Tags:`` lines, with tag filtering
+* Cloze deletions: ``The capital of France is {{Paris}}.``
+* SM-2 spaced repetition (Again / Hard / Good / Easy)
+* Reverse mode, typed-answer mode, due-only and missed-only review
+* Deck checking, statistics reports, CSV and Anki (TSV) export
+"""
+
+from __future__ import annotations
+
 import argparse
+import csv
+import hashlib
+import io
 import json
+import os
 import random
+import re
+import sys
+import time
+from dataclasses import dataclass, field
+from datetime import date, timedelta
 from pathlib import Path
+
+__version__ = "2.1.0"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 
+_TAG_RE = re.compile(r"(?<!\S)#([A-Za-z0-9][A-Za-z0-9_\-/]*)")
+_CLOZE_RE = re.compile(r"\{\{(.+?)\}\}", re.DOTALL)
+_FENCE_RE = re.compile(r"^\s*(```|~~~)")
 
-def parse_deck(path: Path) -> list[dict[str, str]]:
-    text = path.read_text(encoding="utf-8").replace("\r\n", "\n")
-    cards = []
-    for block in text.strip().split("\n\n"):
-        q = ""
-        a = ""
-        for line in block.splitlines():
-            stripped = line.strip()
-            if stripped.startswith("Q:"):
-                q = stripped[2:].strip()
-            elif stripped.startswith("A:"):
-                a = stripped[2:].strip()
-        if q and a:
-            cards.append({"q": q, "a": a})
+GRADES = {1: ("Again", 0), 2: ("Hard", 3), 3: ("Good", 4), 4: ("Easy", 5)}
+_GRADE_ALIASES = {"y": 3, "yes": 3, "n": 1, "no": 1,
+                  "again": 1, "hard": 2, "good": 3, "easy": 4}
+
+DEFAULT_EASE = 2.5
+MIN_EASE = 1.3
+
+
+@dataclass
+class Card:
+    question: str
+    answer: str
+    tags: list[str] = field(default_factory=list)
+    source: str = ""
+    line: int = 0
+    cloze: bool = False
+
+    @property
+    def id(self) -> str:
+        digest = hashlib.sha256(
+            (self.question + "\x00" + self.answer).encode("utf-8")
+        ).hexdigest()
+        return digest[:16]
+
+    def __getitem__(self, key: str):
+        return {"q": self.question, "a": self.answer,
+                "question": self.question, "answer": self.answer,
+                "tags": self.tags}[key]
+
+
+@dataclass
+class Issue:
+    source: str
+    line: int
+    message: str
+
+    def __str__(self) -> str:
+        return f"{self.source}:{self.line}: {self.message}"
+
+
+def _extract_tags(text: str) -> tuple[str, list[str]]:
+    tags = [m.group(1).lower() for m in _TAG_RE.finditer(text)]
+    cleaned = _TAG_RE.sub("", text)
+    cleaned = re.sub(r"[ \t]{2,}", " ", cleaned).strip()
+    return cleaned, tags
+
+
+def _parse_tags_line(text: str) -> list[str]:
+    parts = re.split(r"[,\s]+", text.strip())
+    return [p.lstrip("#").lower() for p in parts if p.strip("#")]
+
+
+def parse_text(text: str, source: str = "<text>") -> tuple[list[Card], list[Issue]]:
+    """Parse Markdown deck text into cards plus diagnostics.
+
+    * ``Q:`` starts a card; following lines continue the question.
+    * ``A:`` starts the answer; following lines continue the answer.
+    * A blank line ends the answer (but never inside a fenced code block).
+    * ``Tags:`` adds tags; inline ``#tag`` in the question also works.
+    * ``{{cloze}}`` in the question becomes the answer when no ``A:`` given.
+    * Headings and prose outside cards are ignored.
+    """
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    cards: list[Card] = []
+    issues: list[Issue] = []
+
+    q_lines: list[str] = []
+    a_lines: list[str] = []
+    tags: list[str] = []
+    state: str | None = None
+    card_line = 0
+    in_fence = False
+    fence_line = 0
+
+    def finalize() -> None:
+        nonlocal q_lines, a_lines, tags, state
+        if state is None:
+            return
+        question = "\n".join(q_lines).strip()
+        answer = "\n".join(a_lines).strip()
+        cloze_answers = _CLOZE_RE.findall(question)
+        is_cloze = bool(cloze_answers)
+        if is_cloze:
+            question = _CLOZE_RE.sub("[...]", question)
+            if not answer:
+                answer = "; ".join(a.strip() for a in cloze_answers)
+        if not question:
+            issues.append(Issue(source, card_line, "card with an empty question"))
+        elif not answer:
+            issues.append(Issue(
+                source, card_line,
+                f"missing answer for question: {question.splitlines()[0][:60]!r}"))
+        else:
+            cards.append(Card(question=question, answer=answer,
+                              tags=sorted(set(tags)), source=source,
+                              line=card_line, cloze=is_cloze))
+        q_lines, a_lines, tags, state = [], [], [], None
+
+    for lineno, raw in enumerate(text.split("\n"), start=1):
+        stripped = raw.strip()
+        is_fence = bool(_FENCE_RE.match(raw))
+
+        if in_fence:
+            (q_lines if state == "q" else a_lines).append(raw.rstrip())
+            if is_fence:
+                in_fence = False
+            continue
+
+        if is_fence and state in ("q", "a"):
+            in_fence = True
+            fence_line = lineno
+            (q_lines if state == "q" else a_lines).append(raw.rstrip())
+            continue
+
+        if stripped.startswith("Q:"):
+            finalize()
+            state = "q"
+            card_line = lineno
+            first, found = _extract_tags(stripped[2:].strip())
+            q_lines = [first] if first else []
+            tags = list(found)
+        elif stripped.startswith("A:") and state in ("q", "tags"):
+            state = "a"
+            first = stripped[2:].strip()
+            a_lines = [first] if first else []
+        elif stripped.lower().startswith("tags:") and state in ("q", "a", "tags"):
+            tags.extend(_parse_tags_line(stripped[5:]))
+            if state == "q":
+                state = "tags"
+        elif not stripped:
+            if state == "a":
+                finalize()
+        elif stripped.startswith("#") and state is None:
+            continue
+        elif state == "q":
+            q_lines.append(raw.rstrip())
+        elif state == "a":
+            a_lines.append(raw.rstrip())
+
+    if in_fence:
+        issues.append(Issue(source, fence_line, "unclosed code fence"))
+    finalize()
+    return cards, issues
+
+
+def parse_deck(path: Path) -> list[Card]:
+    cards, _ = parse_text(Path(path).read_text(encoding="utf-8"), str(path))
     return cards
 
 
-def load_stats() -> dict[str, dict[str, int]]:
-    if not STATS_FILE.exists():
+def collect_deck_files(paths: list[Path]) -> tuple[list[Path], list[Path]]:
+    files: list[Path] = []
+    missing: list[Path] = []
+    for path in paths:
+        if not path.exists():
+            missing.append(path)
+        elif path.is_dir():
+            files.extend(sorted(path.rglob("*.md")))
+        else:
+            files.append(path)
+    return files, missing
+
+
+def load_decks(files: list[Path]) -> tuple[list[Card], list[Issue]]:
+    cards: list[Card] = []
+    issues: list[Issue] = []
+    for path in files:
+        deck_cards, deck_issues = parse_text(
+            path.read_text(encoding="utf-8"), str(path))
+        cards.extend(deck_cards)
+        issues.extend(deck_issues)
+    return cards, issues
+
+
+def check_cards(cards: list[Card], issues: list[Issue]) -> list[Issue]:
+    seen: dict[str, Card] = {}
+    result = list(issues)
+    for card in cards:
+        first = seen.get(card.id)
+        if first is not None:
+            result.append(Issue(
+                card.source, card.line,
+                f"duplicate card (first seen at {first.source}:{first.line}): "
+                f"{card.question.splitlines()[0][:60]!r}"))
+        else:
+            seen[card.id] = card
+    return sorted(result, key=lambda i: (i.source, i.line))
+
+
+def _blank_record(card: Card | None = None) -> dict:
+    rec = {"right": 0, "wrong": 0, "ease": DEFAULT_EASE, "interval": 0,
+           "reps": 0, "due": None, "last_reviewed": None}
+    if card is not None:
+        rec["question"] = card.question
+        rec["answer"] = card.answer
+    return rec
+
+
+def load_stats(path: Path = STATS_FILE,
+               cards: list[Card] | None = None) -> dict[str, dict]:
+    """Load stats, migrating the v1 format (keyed by question text)."""
+    if not Path(path).exists():
         return {}
     try:
-        return json.loads(STATS_FILE.read_text(encoding="utf-8"))
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
     except (json.JSONDecodeError, OSError):
         return {}
+    if not isinstance(data, dict):
+        return {}
+    if data.get("version") == 2 and isinstance(data.get("cards"), dict):
+        return data["cards"]
+
+    by_question = {c.question: c for c in (cards or [])}
+    migrated: dict[str, dict] = {}
+    for question, old in data.items():
+        if not isinstance(old, dict):
+            continue
+        card = by_question.get(question)
+        rec = _blank_record(card)
+        rec["right"] = int(old.get("right", 0))
+        rec["wrong"] = int(old.get("wrong", 0))
+        rec["question"] = question
+        if card is not None:
+            migrated[card.id] = rec
+        else:
+            digest = hashlib.sha256(
+                (question + "\x00").encode("utf-8")).hexdigest()[:16]
+            migrated[digest] = rec
+    return migrated
 
 
-def save_stats(stats: dict[str, dict[str, int]]) -> None:
-    STATS_FILE.write_text(
-        json.dumps(stats, indent=2, ensure_ascii=False),
-        encoding="utf-8",
-    )
+def save_stats(stats: dict[str, dict], path: Path = STATS_FILE) -> None:
+    payload = {"version": 2, "cards": stats}
+    Path(path).write_text(
+        json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(
-        description="Lightweight terminal flashcard drill from Markdown files."
-    )
-    parser.add_argument("deck", type=Path, help="Path to a Markdown deck file")
-    parser.add_argument("--shuffle", action="store_true", help="Shuffle cards")
-    parser.add_argument(
-        "--missed-only",
-        action="store_true",
-        help="Drill only cards you previously missed",
-    )
-    args = parser.parse_args()
+def sm2_update(rec: dict, grade: int, today: date | None = None) -> dict:
+    """Apply one SM-2 review. Grade: 1 Again, 2 Hard, 3 Good, 4 Easy."""
+    today = today or date.today()
+    _, quality = GRADES[grade]
+    ease = float(rec.get("ease", DEFAULT_EASE))
+    ease = max(MIN_EASE, ease + (0.1 - (5 - quality) * (0.08 + (5 - quality) * 0.02)))
+    rec["ease"] = round(ease, 3)
 
-    if not args.deck.exists():
-        print(f"Error: file not found -> {args.deck}")
-        return
+    if quality < 3:
+        rec["reps"] = 0
+        rec["interval"] = 1
+        rec["wrong"] = int(rec.get("wrong", 0)) + 1
+    else:
+        rec["reps"] = int(rec.get("reps", 0)) + 1
+        if rec["reps"] == 1:
+            rec["interval"] = 1
+        elif rec["reps"] == 2:
+            rec["interval"] = 6
+        else:
+            rec["interval"] = max(1, round(int(rec.get("interval", 6)) * ease))
+        rec["right"] = int(rec.get("right", 0)) + 1
 
-    cards = parse_deck(args.deck)
-    if not cards:
-        print(f"No Q:/A: cards found in {args.deck}. Check README.md for format.")
-        return
+    rec["due"] = (today + timedelta(days=rec["interval"])).isoformat()
+    rec["last_reviewed"] = today.isoformat()
+    return rec
 
-    stats = load_stats()
-    if args.missed_only:
-        cards = [
-            c
-            for c in cards
-            if stats.get(c["q"], {}).get("wrong", 0) > 0
-            and stats.get(c["q"], {}).get("wrong", 0)
-            >= stats.get(c["q"], {}).get("right", 0)
-        ]
-        if not cards:
-            print("No missed cards to review right now!")
-            return
 
-    if args.shuffle:
-        random.shuffle(cards)
+def is_due(rec: dict | None, today: date | None = None) -> bool:
+    if not rec or not rec.get("due"):
+        return True
+    try:
+        return date.fromisoformat(str(rec["due"])) <= (today or date.today())
+    except ValueError:
+        return True
 
-    correct = 0
-    reviewed = 0
+
+def filter_cards(cards: list[Card], stats: dict[str, dict],
+                 tags: list[str] | None = None, missed_only: bool = False,
+                 due_only: bool = False,
+                 today: date | None = None) -> list[Card]:
+    wanted = {t.lstrip("#").lower() for t in (tags or [])}
+    result = []
+    for card in cards:
+        if wanted and not (wanted & set(card.tags)):
+            continue
+        rec = stats.get(card.id)
+        if missed_only:
+            if not rec or not (rec.get("wrong", 0) > 0
+                               and rec.get("wrong", 0) >= rec.get("right", 0)):
+                continue
+        if due_only and not is_due(rec, today):
+            continue
+        result.append(card)
+    return result
+
+
+def export_cards(cards: list[Card], fmt: str) -> str:
+    if fmt == "csv":
+        buf = io.StringIO()
+        writer = csv.writer(buf)
+        writer.writerow(["question", "answer", "tags", "source"])
+        for card in cards:
+            writer.writerow([card.question, card.answer,
+                             ";".join(card.tags), card.source])
+        return buf.getvalue()
+    if fmt == "anki":
+        lines = []
+        for card in cards:
+            q = card.question.replace("\t", " ").replace("\n", "<br>")
+            a = card.answer.replace("\t", " ").replace("\n", "<br>")
+            lines.append("\t".join([q, a, " ".join(card.tags)]))
+        return "\n".join(lines) + ("\n" if lines else "")
+    raise ValueError(f"unknown export format: {fmt}")
+
+
+def stats_report(cards: list[Card], stats: dict[str, dict],
+                 today: date | None = None) -> str:
+    today = today or date.today()
     total = len(cards)
+    reviewed = sum(1 for c in cards if stats.get(c.id, {}).get("last_reviewed"))
+    right = sum(int(stats.get(c.id, {}).get("right", 0)) for c in cards)
+    wrong = sum(int(stats.get(c.id, {}).get("wrong", 0)) for c in cards)
+    due = sum(1 for c in cards if is_due(stats.get(c.id), today))
+    mastered = sum(1 for c in cards
+                   if int(stats.get(c.id, {}).get("interval", 0)) >= 21)
+    accuracy = (right / (right + wrong) * 100) if (right + wrong) else 0.0
+    tag_counts: dict[str, int] = {}
+    for card in cards:
+        for tag in card.tags:
+            tag_counts[tag] = tag_counts.get(tag, 0) + 1
+
+    lines = [
+        "Flashdrill statistics",
+        "=====================",
+        f"Cards:          {total}",
+        f"Reviewed:       {reviewed}",
+        f"New:            {total - reviewed}",
+        f"Due today:      {due}",
+        f"Mastered:       {mastered} (interval >= 21 days)",
+        f"Total answers:  {right + wrong} ({right} right, {wrong} wrong)",
+        f"Accuracy:       {accuracy:.1f}%",
+    ]
+    if tag_counts:
+        lines.append("")
+        lines.append("Tags:")
+        for tag, count in sorted(tag_counts.items()):
+            lines.append(f"  #{tag}: {count}")
+    return "\n".join(lines)
+
+
+def normalize_answer(text: str) -> str:
+    text = text.casefold().strip()
+    text = re.sub(r"[^\w\s]", " ", text, flags=re.UNICODE)
+    return re.sub(r"\s+", " ", text).strip()
+
+
+class Palette:
+    def __init__(self, enabled: bool) -> None:
+        self.enabled = enabled
+
+    def _wrap(self, code: str, text: str) -> str:
+        return f"\033[{code}m{text}\033[0m" if self.enabled else text
+
+    def bold(self, text: str) -> str:
+        return self._wrap("1", text)
+
+    def green(self, text: str) -> str:
+        return self._wrap("32", text)
+
+    def red(self, text: str) -> str:
+        return self._wrap("31", text)
+
+    def cyan(self, text: str) -> str:
+        return self._wrap("36", text)
+
+    def dim(self, text: str) -> str:
+        return self._wrap("2", text)
+
+
+def progress_bar(done: int, total: int, width: int = 20) -> str:
+    filled = int(width * done / total) if total else width
+    return "[" + "█" * filled + "░" * (width - filled) + f"] {done}/{total}"
+
+
+def parse_grade(text: str) -> int | None:
+    text = text.strip().lower()
+    if text in ("1", "2", "3", "4"):
+        return int(text)
+    return _GRADE_ALIASES.get(text)
+
+
+def run_drill(cards: list[Card], stats: dict[str, dict], *,
+              reverse: bool = False, type_mode: bool = False,
+              palette: Palette | None = None,
+              input_fn=input, print_fn=print) -> dict:
+    palette = palette or Palette(False)
+    total = len(cards)
+    reviewed = correct = streak = best_streak = 0
+    started = time.monotonic()
 
     try:
         for i, card in enumerate(cards, start=1):
-            print(f"\n[{i}/{total}] Q: {card['q']}")
-            action = input("Press Enter to reveal answer ('q' to quit): ").strip().lower()
-            if action == "q":
-                break
-            print(f"A: {card['a']}")
-            mark = input("Got it right? (y/n): ").strip().lower()
-            rec = stats.setdefault(card["q"], {"right": 0, "wrong": 0})
-            if mark == "y":
-                rec["right"] += 1
-                correct += 1
-            else:
-                rec["wrong"] += 1
-            reviewed += 1
-    except KeyboardInterrupt:
-        print("\nSession interrupted.")
-    finally:
-        save_stats(stats)
+            prompt, expected = ((card.answer, card.question) if reverse
+                                else (card.question, card.answer))
+            print_fn("")
+            print_fn(palette.dim(progress_bar(i - 1, total)))
+            label = "A" if reverse else "Q"
+            print_fn(palette.bold(f"[{i}/{total}] {label}: {prompt}"))
+            if card.tags:
+                print_fn(palette.dim("Tags: " + " ".join("#" + t for t in card.tags)))
 
-    if reviewed:
-        print(f"\nDone! Reviewed {reviewed} card(s): {correct} right, {reviewed - correct} missed.")
-        print(f"Progress saved to {STATS_FILE}.")
+            if type_mode:
+                typed = input_fn("Your answer ('q' to quit): ")
+                if typed.strip().lower() == "q":
+                    break
+                ok = normalize_answer(typed) == normalize_answer(expected)
+                grade = 3 if ok else 1
+                print_fn(palette.green("Correct!") if ok
+                         else palette.red("Not quite."))
+                print_fn(f"{'Q' if reverse else 'A'}: {expected}")
+            else:
+                action = input_fn("Press Enter to reveal answer ('q' to quit): ")
+                if action.strip().lower() == "q":
+                    break
+                print_fn(palette.cyan(f"{'Q' if reverse else 'A'}: {expected}"))
+                grade = None
+                while grade is None:
+                    raw = input_fn("Grade: 1 Again / 2 Hard / 3 Good / 4 Easy "
+                                   "(y/n also works, 'q' to quit): ")
+                    if raw.strip().lower() == "q":
+                        grade = 0
+                        break
+                    grade = parse_grade(raw)
+                    if grade is None:
+                        print_fn("Please enter 1, 2, 3, 4, y or n.")
+                if grade == 0:
+                    break
+
+            rec = stats.setdefault(card.id, _blank_record(card))
+            rec["question"], rec["answer"] = card.question, card.answer
+            sm2_update(rec, grade)
+            reviewed += 1
+            if grade >= 2:
+                correct += 1
+                streak += 1
+                best_streak = max(best_streak, streak)
+                if streak >= 3:
+                    print_fn(palette.green(f"🔥 Streak: {streak}"))
+            else:
+                streak = 0
+            print_fn(palette.dim(
+                f"Next review in {rec['interval']} day(s) "
+                f"(due {rec['due']}, ease {rec['ease']})"))
+    except (KeyboardInterrupt, EOFError):
+        print_fn("\nSession interrupted.")
+
+    elapsed = time.monotonic() - started
+    return {"reviewed": reviewed, "correct": correct,
+            "best_streak": best_streak, "elapsed": elapsed, "total": total}
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="flashdrill",
+        description="Turn Markdown Q:/A: notes into terminal flashcard "
+                    "drills with SM-2 spaced repetition.")
+    parser.add_argument("decks", nargs="*", type=Path,
+                        help="Markdown deck file(s) or directorie(s) "
+                             "(directories are searched recursively)")
+    parser.add_argument("--version", action="version",
+                        version=f"%(prog)s {__version__}")
+    parser.add_argument("--shuffle", action="store_true", help="Shuffle cards")
+    parser.add_argument("--seed", type=int, default=None,
+                        help="Seed for reproducible shuffling (implies --shuffle)")
+    parser.add_argument("--limit", type=int, default=None,
+                        help="Drill at most N cards")
+    parser.add_argument("--tag", action="append", default=[],
+                        help="Only cards with this tag (repeatable)")
+    parser.add_argument("--list-tags", action="store_true",
+                        help="List all tags with card counts and exit")
+    parser.add_argument("--missed-only", action="store_true",
+                        help="Drill only cards you previously missed")
+    parser.add_argument("--due-only", action="store_true",
+                        help="Drill only cards due for review (incl. new cards)")
+    parser.add_argument("--reverse", action="store_true",
+                        help="Show the answer first and recall the question")
+    parser.add_argument("--type", dest="type_mode", action="store_true",
+                        help="Type your answer; it is checked automatically")
+    parser.add_argument("--stats", action="store_true",
+                        help="Print a statistics report and exit")
+    parser.add_argument("--check", action="store_true",
+                        help="Check decks for missing answers, duplicates and "
+                             "unclosed code fences; exit 1 on problems")
+    parser.add_argument("--export", choices=["csv", "anki"], default=None,
+                        help="Export cards as CSV or Anki TSV and exit")
+    parser.add_argument("--output", type=Path, default=None,
+                        help="Write --export output to this file instead of stdout")
+    parser.add_argument("--no-color", action="store_true",
+                        help="Disable ANSI colors (also honors NO_COLOR)")
+    parser.add_argument("--stats-file", type=Path, default=STATS_FILE,
+                        help=f"Stats file path (default: {STATS_FILE})")
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+
+    if not args.decks:
+        print("Error: please provide at least one deck file or directory.",
+              file=sys.stderr)
+        return 2
+
+    files, missing = collect_deck_files(args.decks)
+    if missing:
+        for path in missing:
+            print(f"Error: file not found -> {path}", file=sys.stderr)
+        return 2
+    if not files:
+        print("Error: no Markdown deck files found.", file=sys.stderr)
+        return 2
+
+    cards, issues = load_decks(files)
+    stats = load_stats(args.stats_file, cards)
+
+    if args.check:
+        problems = check_cards(cards, issues)
+        if problems:
+            for problem in problems:
+                print(str(problem))
+            print(f"\n{len(problems)} problem(s) found in {len(cards)} card(s).")
+            return 1
+        print(f"OK: {len(cards)} card(s), no problems found.")
+        return 0
+
+    if not cards:
+        print("No Q:/A: cards found. Check README.md for the deck format.",
+              file=sys.stderr)
+        return 1
+
+    if args.list_tags:
+        counts: dict[str, int] = {}
+        for card in cards:
+            for tag in card.tags:
+                counts[tag] = counts.get(tag, 0) + 1
+        if not counts:
+            print("No tags found.")
+        for tag, count in sorted(counts.items()):
+            print(f"#{tag}: {count}")
+        return 0
+
+    selected = filter_cards(cards, stats, tags=args.tag,
+                            missed_only=args.missed_only,
+                            due_only=args.due_only)
+
+    if args.stats:
+        print(stats_report(selected if (args.tag or args.missed_only
+                                        or args.due_only) else cards, stats))
+        return 0
+
+    if args.export:
+        output = export_cards(selected, args.export)
+        if args.output:
+            args.output.write_text(output, encoding="utf-8")
+            print(f"Exported {len(selected)} card(s) to {args.output}.")
+        else:
+            sys.stdout.write(output)
+        return 0
+
+    if not selected:
+        print("No cards match your filters. Nothing to review right now!")
+        return 0
+
+    if args.shuffle or args.seed is not None:
+        random.Random(args.seed).shuffle(selected)
+    if args.limit is not None:
+        selected = selected[:max(0, args.limit)]
+    if not selected:
+        print("No cards selected.")
+        return 0
+
+    color_enabled = (sys.stdout.isatty() and not args.no_color
+                     and "NO_COLOR" not in os.environ)
+    try:
+        result = run_drill(selected, stats, reverse=args.reverse,
+                           type_mode=args.type_mode,
+                           palette=Palette(color_enabled))
+    finally:
+        save_stats(stats, args.stats_file)
+
+    if result["reviewed"]:
+        accuracy = result["correct"] / result["reviewed"] * 100
+        print(f"\nDone! Reviewed {result['reviewed']} card(s): "
+              f"{result['correct']} right, "
+              f"{result['reviewed'] - result['correct']} missed "
+              f"({accuracy:.0f}% accuracy).")
+        print(f"Best streak: {result['best_streak']} · "
+              f"Time: {result['elapsed']:.0f}s")
+        print(f"Progress saved to {args.stats_file}.")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

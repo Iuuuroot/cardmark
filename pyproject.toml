@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "md-flashdrill"
+version = "2.1.0"
+description = "Turn Markdown Q:/A: notes into flashcard drills with SM-2 spaced repetition (CLI + desktop GUI)"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "Iuuuroot" }]
+keywords = ["flashcards", "spaced-repetition", "sm-2", "markdown", "cli", "gui", "anki"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Education",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.9",
+    "Topic :: Education",
+    "Topic :: Utilities",
+]
+dependencies = []
+
+[project.scripts]
+flashdrill = "flashdrill:main"
+md-flashdrill = "flashdrill_app:main"
+
+[project.urls]
+Homepage = "https://github.com/Iuuuroot/md-flashdrill"
+Repository = "https://github.com/Iuuuroot/md-flashdrill"
+
+[tool.setuptools]
+py-modules = ["flashdrill", "flashdrill_app"]

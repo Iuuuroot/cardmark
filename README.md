@@ -1,25 +1,519 @@
-# md-flashdrill
+<div align="center">
 
-A zero-dependency Python CLI tool that turns plain Markdown `Q:/A:` notes into interactive terminal flashcard drills with local missed-card tracking.
+# 🃏 md-flashdrill
 
-## Why?
-Most flashcard apps require heavy desktop clients, accounts, or proprietary formats. `md-flashdrill` works directly on version-controlled Markdown files using only the Python standard library.
+### Your Markdown notes are already flashcards. Drill them.
 
-## Usage
+A zero-dependency Python flashcard tool — CLI **and** desktop GUI — that
+turns plain Markdown `Q:`/`A:` notes into interactive drills with SM-2
+spaced repetition. On Windows it ships as a single double-click `.exe`.
+
+[![Python 3.9+](https://img.shields.io/badge/Python-3.9%2B-3776ab?style=for-the-badge&logo=python&logoColor=white)](#installation)
+[![Zero Dependencies](https://img.shields.io/badge/Dependencies-Zero-2ea44f?style=for-the-badge)](#overview)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=for-the-badge)](LICENSE)
+[![SM-2](https://img.shields.io/badge/Scheduling-SM--2-blue?style=for-the-badge)](#spaced-repetition-sm-2)
+
+**[English](#overview) · [繁體中文](#繁體中文版)**
+
+</div>
+
+---
+
+## Overview
+
+Most flashcard apps require heavy desktop clients, accounts, or proprietary
+formats. **md-flashdrill** works directly on the Markdown files you already
+keep under version control — using only the Python standard library.
+
+Write questions and answers in plain Markdown, then drill them in your
+terminal. Every review is graded and scheduled with the SM-2 algorithm, so
+cards come back right before you would forget them. Tags, cloze deletions,
+code-block answers, typed answers, deck validation, statistics, and
+CSV/Anki export are all built in.
+
+## Features
+
+| Feature | Description |
+| --- | --- |
+| 📝 Markdown-native | Cards live in plain `.md` files — diffable, greppable, version-controlled |
+| 🧠 SM-2 scheduling | Again / Hard / Good / Easy grading with ease, interval and due dates |
+| 🏷️ Tags | Inline `#tag` or `Tags:` lines; filter drills by topic |
+| ✂️ Cloze deletions | `{{answer}}` in a question becomes a fill-in-the-blank card |
+| 💻 Code blocks | Multi-line answers with fenced code blocks, blank lines included |
+| ⌨️ Typed answers | Type your answer and get it checked with forgiving normalization |
+| 🔄 Reverse mode | Recall the question from the answer |
+| 🎯 Focused review | `--due-only`, `--missed-only`, `--tag`, `--limit`, seeded `--shuffle` |
+| 📚 Many decks at once | Multiple files, or a whole directory loaded recursively |
+| ✅ Deck checking | `--check` finds missing answers, duplicates, unclosed fences |
+| 📊 Statistics | `--stats` reports reviewed / due / mastered / accuracy / tags |
+| 📤 Export | CSV, or Anki-importable TSV (`--export csv\|anki`) |
+| 🎨 Terminal polish | Progress bar, colors (`NO_COLOR` honored), streaks, session summary |
+| 🖥️ Desktop GUI | Dark-theme tkinter app: big cards, grading buttons, stats panel, EN/繁中 UI |
+| 🪟 Windows EXE | Single-file `md-flashdrill.exe`, examples embedded, no Python needed |
+| 🪶 Zero dependencies | Python 3.9+ standard library only |
+
+## Installation
 
 ```bash
-# Run a deck
-python flashdrill.py sample_deck.md
+git clone https://github.com/Iuuuroot/md-flashdrill.git
+cd md-flashdrill
 
-# Shuffle card order
-python flashdrill.py sample_deck.md --shuffle
+# Option A: run it directly — no installation needed
+python3 flashdrill.py sample_deck.md
 
-# Review only previously missed cards
-python flashdrill.py sample_deck.md --missed-only
-Q: Your question here
-A: Your answer here
-Multi-line code block answers
+# Option B: install the `flashdrill` command
+pip install .
+flashdrill sample_deck.md
+```
 
-Tag filtering (#topic)
 
-CSV / Anki-friendly export
+## Download Windows EXE
+
+Every [GitHub Release](https://github.com/Iuuuroot/md-flashdrill/releases)
+includes **`md-flashdrill.exe`** — download it and double-click to start.
+No Python installation is required, and the sample deck plus the
+`examples/` decks are embedded, so you can drill immediately.
+
+Progress and settings are stored per user in
+`%APPDATA%\md-flashdrill\` (`stats.json`, `settings.json`), and your most
+recently opened decks reopen automatically at startup.
+
+### Desktop GUI
+
+The GUI (`flashdrill_app.py`, standard-library tkinter, zero
+dependencies) shares the exact same core logic as the CLI:
+
+- **Open** deck files (multi-select) or a whole folder, or load the
+  built-in examples.
+- **Modes**: all cards, due review, or missed cards, plus a tag
+  dropdown filter, shuffle, reverse, and typed-answer checking.
+- **Drill** with big, scrollable cards (multi-line and code-block
+  answers included), Space to reveal, keys `1`–`4` or buttons to grade
+  Again / Hard / Good / Easy, a progress bar, streaks, and a session
+  summary dialog.
+- **Panels**: statistics (total / reviewed / due / missed / lifetime
+  accuracy / tags), deck checking with an issue list, and CSV / Anki
+  TSV export through save dialogs.
+- **Bilingual UI**: switch between English and 繁體中文 (Traditional
+  Chinese by default); the choice is remembered.
+
+Run it from source with `python3 flashdrill_app.py`, or build the
+executable yourself on Windows by double-clicking
+`BUILD_WINDOWS_EXE.bat` (PyInstaller `--onefile --windowed`, output in
+`dist\md-flashdrill.exe`).
+
+## Quick Start
+
+```bash
+# Drill a deck
+flashdrill sample_deck.md
+
+# Shuffle, but reproducibly
+flashdrill sample_deck.md --seed 42
+
+# Only cards that are due today, at most 20 of them
+flashdrill examples/ --due-only --limit 20
+
+# Only Python cards, typed answers
+flashdrill examples/python-basics.md --tag python --type
+
+# Validate your decks and see statistics
+flashdrill examples/ --check
+flashdrill examples/ --stats
+
+# Export to Anki
+flashdrill examples/ --export anki --output deck.tsv
+```
+
+During a drill, press Enter to reveal the answer, then grade yourself:
+**1** Again · **2** Hard · **3** Good · **4** Easy (`y`/`n` also work,
+`q` quits). Progress is saved to `.flashdrill_stats.json` in the current
+directory (override with `--stats-file`), even if you quit with Ctrl+C.
+
+## Deck Format
+
+A card starts with `Q:` and its answer with `A:`. Headings and prose
+outside cards are ignored, so decks can double as readable notes.
+
+```markdown
+# Geography
+
+Q: What is the capital of Japan? #geography #asia
+A: Tokyo
+
+Q: How do you print "hello" three times in Python?
+A:
+```python
+for _ in range(3):
+
+    print("hello")
+```
+Tags: python, loops
+
+Q: In Python, you define a function with the {{def}} keyword.
+```
+
+Rules:
+
+- **Multi-line** questions and answers: lines after `Q:`/`A:` continue
+  the card until a blank line (answers) or the next `Q:`.
+- **Fenced code blocks** (```` ``` ````) may contain blank lines without
+  splitting the card.
+- **Tags** come from inline `#tag` in the question and/or a `Tags:` line
+  (comma- or space-separated). Inline tags are removed from the displayed
+  question.
+- **Cloze**: `{{answer}}` inside a question is shown as `[...]`; when no
+  `A:` line is given, the cloze text becomes the answer. Multiple clozes
+  in one question are joined with `; `.
+- A blank line between `Q:` and `A:` is allowed.
+
+See [`sample_deck.md`](sample_deck.md) and the [`examples/`](examples/)
+directory for ready-to-drill decks.
+
+## CLI Reference
+
+```text
+flashdrill [OPTIONS] DECK [DECK ...]
+```
+
+Decks may be Markdown files or directories (searched recursively for
+`*.md`).
+
+| Option | Description |
+| --- | --- |
+| `--shuffle` | Shuffle card order |
+| `--seed N` | Reproducible shuffle with seed `N` (implies `--shuffle`) |
+| `--limit N` | Drill at most `N` cards |
+| `--tag TAG` | Only cards with this tag (repeatable; any match) |
+| `--list-tags` | List all tags with card counts and exit |
+| `--due-only` | Only cards due for review (including new cards) |
+| `--missed-only` | Only cards you previously missed |
+| `--reverse` | Show the answer first, recall the question |
+| `--type` | Type your answer; checked automatically |
+| `--stats` | Print a statistics report and exit |
+| `--check` | Validate decks; exit `1` if problems are found |
+| `--export csv\|anki` | Export selected cards and exit |
+| `--output FILE` | Write export output to `FILE` instead of stdout |
+| `--no-color` | Disable ANSI colors (also honors `NO_COLOR`) |
+| `--stats-file FILE` | Stats file path (default `.flashdrill_stats.json`) |
+| `--version` | Print version and exit |
+
+Exit codes: `0` success · `1` no cards found or `--check` problems ·
+`2` missing file / usage error.
+
+## Spaced Repetition (SM-2)
+
+Each card tracks an **ease factor**, **interval** (days), **repetitions**,
+**due date**, and **last reviewed** date, stored in the stats file keyed by
+a stable hash of the card's question and answer — so reordering a deck
+never loses progress, and v1 stats files are migrated automatically.
+
+| Grade | Meaning | Effect |
+| --- | --- | --- |
+| 1 · Again (`n`) | Forgot it | Repetitions reset; review again tomorrow; ease drops |
+| 2 · Hard | Recalled with effort | Interval grows; ease drops slightly |
+| 3 · Good (`y`) | Recalled correctly | Standard interval growth (1d → 6d → × ease) |
+| 4 · Easy | Effortless | Interval grows; ease rises |
+
+Use `--due-only` for your daily review queue: new cards are always due,
+and reviewed cards return on their due date.
+
+## Export
+
+```bash
+# CSV with question, answer, tags and source columns
+flashdrill examples/ --export csv --output deck.csv
+
+# Anki: tab-separated question / answer / tags,
+# multi-line content converted to <br>
+flashdrill examples/ --export anki --output deck.tsv
+```
+
+In Anki, choose **File → Import**, select the TSV file, and map the three
+fields to Front, Back and Tags. Tag and other filters apply to exports
+too, so `--tag python --export anki` exports only Python cards.
+
+## Project Structure
+
+```text
+md-flashdrill/
+├── flashdrill.py        # Core + CLI: parser, SM-2, export, terminal drill
+├── flashdrill_app.py    # Desktop GUI (tkinter) — the .exe entry point
+├── BUILD_WINDOWS_EXE.bat # One-click Windows packaging (PyInstaller)
+├── .github/workflows/   # CI: build + publish md-flashdrill.exe releases
+├── sample_deck.md       # Starter deck demonstrating every format feature
+├── examples/            # Ready-to-drill example decks
+│   ├── python-basics.md
+│   └── git-essentials.md
+├── tests/               # unittest suite
+│   ├── test_flashdrill.py
+│   └── test_flashdrill_app.py  # GUI controller / path logic (headless)
+├── pyproject.toml       # Packaging metadata (pip install .)
+├── CHANGELOG.md
+├── CONTRIBUTING.md
+└── LICENSE
+```
+
+The core logic (parsing, scheduling, filtering, export) is kept separate
+from both front ends — the terminal CLI and the tkinter GUI import the
+same `flashdrill` module, and the GUI session controller is toolkit-free
+so it is fully unit-testable without opening a window.
+
+## Running Tests
+
+```bash
+python3 -m unittest discover -s tests -v
+```
+
+## License
+
+Distributed under the [MIT License](LICENSE).
+
+© 2026 Iuuuroot
+
+---
+
+## 繁體中文版
+
+### 你的 Markdown 筆記本來就是字卡，直接拿來練。
+
+**md-flashdrill** 是一個零依賴的 Python CLI 工具，把純 Markdown 的
+`Q:`/`A:` 筆記變成終端機互動字卡練習，並以 SM-2 演算法安排複習間隔。
+
+### 專案簡介
+
+大多數字卡 App 需要笨重的桌面程式、帳號或專有格式。
+**md-flashdrill** 直接使用你已經用版本控制管理的 Markdown 檔案，
+而且只用 Python 標準函式庫。
+
+用純 Markdown 寫下問題與答案，就能在終端機裡練習。每次複習都會評分，
+並由 SM-2 演算法排程，讓字卡在你快要忘記之前剛好回來。標籤、填空題、
+程式碼區塊答案、打字作答、牌組檢查、統計報告，以及 CSV/Anki 匯出，
+全部內建。
+
+### 功能特色
+
+| 功能 | 說明 |
+| --- | --- |
+| 📝 Markdown 原生 | 字卡就是純 `.md` 檔案，可 diff、可搜尋、可版本控制 |
+| 🧠 SM-2 排程 | Again / Hard / Good / Easy 評分，含 ease、間隔與到期日 |
+| 🏷️ 標籤 | 題目內 `#tag` 或 `Tags:` 行，依主題過濾練習 |
+| ✂️ Cloze 填空 | 題目中的 `{{答案}}` 自動變成填空卡 |
+| 💻 程式碼區塊 | 多行答案支援 fenced code block，含空行也不會切斷卡片 |
+| ⌨️ 打字作答 | 輸入答案自動批改，比對時忽略大小寫與標點差異 |
+| 🔄 反向模式 | 先看答案，回想問題 |
+| 🎯 專注複習 | `--due-only`、`--missed-only`、`--tag`、`--limit`、可重現的 `--seed` 洗牌 |
+| 📚 多牌組 | 可傳入多個檔案，或整個目錄遞迴載入 |
+| ✅ 牌組檢查 | `--check` 找出缺答案、重複卡、未關閉的 code fence |
+| 📊 統計報告 | `--stats` 顯示已複習／到期／已精通／正確率／標籤 |
+| 📤 匯出 | CSV，或可匯入 Anki 的 TSV（`--export csv\|anki`） |
+| 🎨 終端體驗 | 進度條、顏色（支援 `NO_COLOR`）、連勝、session 總結 |
+| 🖥️ 桌面 GUI | 深色主題 tkinter 應用：大字卡片、評分按鈕、統計面板、中英雙語介面 |
+| 🪟 Windows EXE | 單檔 `md-flashdrill.exe`，內建範例牌組，不需安裝 Python |
+| 🪶 零依賴 | 只用 Python 3.9+ 標準函式庫 |
+
+### 安裝
+
+```bash
+git clone https://github.com/Iuuuroot/md-flashdrill.git
+cd md-flashdrill
+
+# 方式 A：直接執行，不需安裝
+python3 flashdrill.py sample_deck.md
+
+# 方式 B：安裝 flashdrill 指令
+pip install .
+flashdrill sample_deck.md
+```
+
+
+### 下載 Windows EXE
+
+每個 [GitHub Release](https://github.com/Iuuuroot/md-flashdrill/releases)
+都附有 **`md-flashdrill.exe`** — 下載後雙擊即可開始，不需安裝 Python，
+而且範例牌組與 `examples/` 已內建，打開就能直接練習。
+
+進度與設定會依使用者存放在 `%APPDATA%\md-flashdrill\`
+（`stats.json`、`settings.json`），最近開啟的牌組會在啟動時自動重新載入。
+
+#### 桌面 GUI
+
+GUI（`flashdrill_app.py`，標準函式庫 tkinter，零依賴）與 CLI 共用完全
+相同的核心邏輯：
+
+- **開啟**牌組檔案（可多選）或整個資料夾，或載入內建範例。
+- **模式**：全部／到期複習／錯題複習，加上標籤下拉過濾、洗牌、反向、
+  打字作答核對。
+- **練習**：大字卡片可捲動（多行與 code block 答案完整顯示），空白鍵
+  翻卡，鍵盤 `1`–`4` 或按鈕評分 Again / Hard / Good / Easy，含進度條、
+  連勝與 session 總結。
+- **面板**：統計（總卡數／已複習／到期／錯題／生涯正確率／標籤）、
+  牌組檢查問題清單、CSV／Anki TSV 匯出存檔對話框。
+- **雙語介面**：English／繁體中文切換（預設繁體中文），選擇會被記住。
+
+從原始碼執行：`python3 flashdrill_app.py`；在 Windows 上想自己打包，
+雙擊 `BUILD_WINDOWS_EXE.bat` 即可（PyInstaller `--onefile --windowed`，
+輸出在 `dist\md-flashdrill.exe`）。
+
+### 快速開始
+
+```bash
+# 練習一個牌組
+flashdrill sample_deck.md
+
+# 洗牌，而且可重現
+flashdrill sample_deck.md --seed 42
+
+# 只練今天到期的卡，最多 20 張
+flashdrill examples/ --due-only --limit 20
+
+# 只練 Python 標籤，打字作答
+flashdrill examples/python-basics.md --tag python --type
+
+# 檢查牌組並查看統計
+flashdrill examples/ --check
+flashdrill examples/ --stats
+
+# 匯出到 Anki
+flashdrill examples/ --export anki --output deck.tsv
+```
+
+練習時按 Enter 顯示答案，再幫自己評分：**1** Again · **2** Hard ·
+**3** Good · **4** Easy（也可以用 `y`/`n`，`q` 離開）。進度會存到目前
+目錄的 `.flashdrill_stats.json`（可用 `--stats-file` 指定路徑），
+即使按 Ctrl+C 中斷也會存檔。
+
+### 牌組格式
+
+一張卡以 `Q:` 開始、答案以 `A:` 開始。卡片外的標題與散文會被忽略，
+所以牌組同時也能當可讀的筆記。
+
+```markdown
+# Geography
+
+Q: What is the capital of Japan? #geography #asia
+A: Tokyo
+
+Q: How do you print "hello" three times in Python?
+A:
+```python
+for _ in range(3):
+
+    print("hello")
+```
+Tags: python, loops
+
+Q: In Python, you define a function with the {{def}} keyword.
+```
+
+格式規則：
+
+- **多行**問題與答案：`Q:`/`A:` 後續的行會延續同一張卡，直到空行
+  （答案結束）或下一個 `Q:`。
+- **Fenced code block**（```` ``` ````）內可以有空行，不會切斷卡片。
+- **標籤**來自題目內的 `#tag`，和／或 `Tags:` 行（逗號或空白分隔）。
+  題目內的標籤不會顯示在題目文字中。
+- **Cloze 填空**：題目中的 `{{答案}}` 會顯示為 `[...]`；若沒有 `A:`
+  行，填空內容就成為答案。同一題多個填空會以 `; ` 連接。
+- `Q:` 與 `A:` 之間允許空行。
+
+可直接練習的範例請見 [`sample_deck.md`](sample_deck.md) 與
+[`examples/`](examples/) 目錄。
+
+### CLI 參考
+
+```text
+flashdrill [OPTIONS] DECK [DECK ...]
+```
+
+牌組可以是 Markdown 檔案或目錄（遞迴搜尋 `*.md`）。
+
+| 選項 | 說明 |
+| --- | --- |
+| `--shuffle` | 洗牌 |
+| `--seed N` | 用種子 `N` 可重現地洗牌（自動啟用 `--shuffle`） |
+| `--limit N` | 最多練 `N` 張卡 |
+| `--tag TAG` | 只練含此標籤的卡（可重複，任一符合即可） |
+| `--list-tags` | 列出所有標籤與卡片數後離開 |
+| `--due-only` | 只練到期的卡（包含新卡） |
+| `--missed-only` | 只練之前答錯的卡 |
+| `--reverse` | 先顯示答案，回想問題 |
+| `--type` | 打字作答，自動批改 |
+| `--stats` | 印出統計報告後離開 |
+| `--check` | 檢查牌組；有問題時 exit `1` |
+| `--export csv\|anki` | 匯出選取的卡片後離開 |
+| `--output FILE` | 把匯出結果寫到 `FILE` 而非 stdout |
+| `--no-color` | 停用 ANSI 顏色（也支援 `NO_COLOR`） |
+| `--stats-file FILE` | 統計檔案路徑（預設 `.flashdrill_stats.json`） |
+| `--version` | 印出版本後離開 |
+
+Exit codes：`0` 成功 · `1` 找不到卡片或 `--check` 有問題 ·
+`2` 檔案不存在／用法錯誤。
+
+### 間隔重複（SM-2）
+
+每張卡會記錄 **ease factor**、**interval**（天）、**reps**（複習次數）、
+**due**（到期日）與 **last_reviewed**（上次複習日），以題目＋答案的穩定
+hash 為 key 存入統計檔——重新排列牌組不會遺失進度，v1 版統計檔也會
+自動遷移。
+
+| 評分 | 意義 | 效果 |
+| --- | --- | --- |
+| 1 · Again（`n`） | 忘記了 | 次數歸零；明天再複習；ease 下降 |
+| 2 · Hard | 想得很辛苦 | 間隔增長；ease 小幅下降 |
+| 3 · Good（`y`） | 正確想起 | 標準間隔增長（1 天 → 6 天 → × ease） |
+| 4 · Easy | 輕而易舉 | 間隔增長；ease 上升 |
+
+用 `--due-only` 取得每日複習佇列：新卡永遠到期，已複習的卡會在到期日
+回來。
+
+### 匯出
+
+```bash
+# CSV：question、answer、tags、source 四欄
+flashdrill examples/ --export csv --output deck.csv
+
+# Anki：tab 分隔的題目／答案／標籤，多行內容轉為 <br>
+flashdrill examples/ --export anki --output deck.tsv
+```
+
+在 Anki 中選擇 **File → Import**，選取 TSV 檔案，將三個欄位對應到
+Front、Back 與 Tags。標籤等過濾條件同樣適用於匯出，例如
+`--tag python --export anki` 只匯出 Python 卡片。
+
+### 專案結構
+
+```text
+md-flashdrill/
+├── flashdrill.py        # 核心 + CLI：parser、SM-2、匯出、終端練習
+├── flashdrill_app.py    # 桌面 GUI（tkinter）— .exe 入口
+├── BUILD_WINDOWS_EXE.bat # Windows 一鍵打包（PyInstaller）
+├── .github/workflows/   # CI：build 並發佈 md-flashdrill.exe release
+├── sample_deck.md       # 展示所有格式功能的入門牌組
+├── examples/            # 可直接練習的範例牌組
+│   ├── python-basics.md
+│   └── git-essentials.md
+├── tests/               # unittest 測試
+│   ├── test_flashdrill.py
+│   └── test_flashdrill_app.py  # GUI controller／路徑邏輯（headless）
+├── pyproject.toml       # 打包 metadata（pip install .）
+├── CHANGELOG.md
+├── CONTRIBUTING.md
+└── LICENSE
+```
+
+核心邏輯（解析、排程、過濾、匯出）與兩個介面分離 — 終端 CLI 與
+tkinter GUI 都 import 同一個 `flashdrill` 模組，GUI 的 session
+controller 不依賴任何 tk 物件，不開視窗也能完整單元測試。
+
+### 執行測試
+
+```bash
+python3 -m unittest discover -s tests -v
+```
+
+### 授權條款
+
+本專案採用 [MIT License](LICENSE) 授權。
+
+© 2026 Iuuuroot

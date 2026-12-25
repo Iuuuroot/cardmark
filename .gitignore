@@ -1,2 +1,38 @@
 __pycache__/
 .flashdrill_stats.json
+
+# Python bytecode and caches
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Packaging and distribution
+build/
+dist/
+*.egg-info/
+.eggs/
+*.egg
+MANIFEST
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Tooling and coverage
+.coverage
+htmlcov/
+.tox/
+.nox/
+
+# Editor and OS files
+.idea/
+.vscode/
+*.swp
+.DS_Store
+
+# PyInstaller
+*.spec
+*.exe
