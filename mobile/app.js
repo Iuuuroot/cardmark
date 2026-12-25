@@ -5,6 +5,7 @@
 
 const SAMPLE_DECK = `# Sample
 Q: What does HTTP 404 mean? #web #http
+Hint: The server looked, but the page is not there.
 A: Resource not found on the server.
 
 Q: What command initializes a new Git repository? #git
@@ -27,7 +28,7 @@ Tags: science
 
 function parseDeck(text) {
   const cards = [];
-  let q = null, a = null, tags = [], inFence = false;
+  let q = null, a = null, hint = null, tags = [], inFence = false, last = null;
   const flush = () => {
     if (q === null) return;
     let question = q.join("\n").trim();
@@ -38,9 +39,10 @@ function parseDeck(text) {
       if (!answer) answer = cloze.map((m) => m[1].trim()).join("; ");
     }
     if (question && answer) {
-      cards.push({ q: question, a: answer, tags: [...new Set(tags)].sort() });
+      cards.push({ q: question, a: answer, tags: [...new Set(tags)].sort(),
+                   hint: (hint || []).join("\n").trim() });
     }
-    q = null; a = null; tags = [];
+    q = null; a = null; hint = null; tags = []; last = null;
   };
   for (const raw of String(text || "").replace(/\r\n?/g, "\n").split("\n")) {
     const line = raw.trim();
@@ -54,16 +56,24 @@ function parseDeck(text) {
       }
       first = first.replace(/(?<!\S)#[A-Za-z0-9][\w\-/]*/g, "").trim();
       if (first) q.push(first);
-      a = null;
+      a = null; hint = null; last = "q";
     } else if (!inFence && line.startsWith("A:") && q !== null) {
       a = [];
       const first = line.slice(2).trim();
       if (first) a.push(first);
+      last = "a";
+    } else if (!inFence && /^hint:/i.test(line) && q !== null) {
+      hint = hint || [];
+      const first = line.slice(5).trim();
+      if (first) hint.push(first);
+      last = "hint";
     } else if (!inFence && /^tags:/i.test(line) && q !== null) {
       tags.push(...line.slice(5).split(/[,\s]+/)
         .map((t) => t.replace(/^#/, "").toLowerCase()).filter(Boolean));
-    } else if (!line && a !== null && !inFence) {
+    } else if (!line && (a !== null || hint !== null) && !inFence) {
       flush();
+    } else if (last === "hint" && hint !== null) {
+      hint.push(raw.replace(/\s+$/, ""));
     } else if (a !== null) {
       a.push(raw.replace(/\s+$/, ""));
     } else if (q !== null && line) {
@@ -114,7 +124,7 @@ function searchCards(cards, query) {
   const tokens = String(query || "").toLowerCase().split(/\s+/).filter(Boolean);
   if (!tokens.length) return cards.slice();
   return cards.filter((c) => {
-    const hay = (c.q + " " + c.a + " " +
+    const hay = (c.q + " " + c.a + " " + (c.hint || "") + " " +
       c.tags.map((t) => "#" + t).join(" ") + " " + c.tags.join(" "))
       .replace(/!\[[^\]]*\]\([^)]*\)/g, "").toLowerCase();
     return tokens.every((t) => hay.includes(t));
@@ -133,9 +143,38 @@ function filterCards(cards, stats, mode) {
   });
 }
 
+function hintFor(card, lang = "zh") {
+  if (card.hint) return card.hint;
+  const text = String(card.a || "")
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
+    .replace(/^(```|~~~).*$/gm, "")
+    .split(/\s+/).filter(Boolean).join(" ");
+  const compact = text.replace(/ /g, "");
+  const parts = [];
+  if (compact.length >= 3) {
+    parts.push(lang === "zh" ? `開頭是「${compact[0]}」`
+                             : `Starts with \u201c${compact[0]}\u201d`);
+  }
+  if (compact) {
+    parts.push(lang === "zh" ? `共 ${compact.length} 字`
+                             : `${compact.length} characters`);
+  }
+  const words = text.split(" ").filter(Boolean);
+  if (words.length >= 3) {
+    parts.push(lang === "zh" ? `${words.length} 個詞` : `${words.length} words`);
+  }
+  if (card.tags && card.tags.length) {
+    parts.push(card.tags.map((t) => "#" + t).join(" "));
+  }
+  return parts.length ? parts.join(" · ")
+    : (lang === "zh" ? "想想看，答案就在題目附近。"
+                     : "Think about the prompt once more.");
+}
+
 function formatDeck(cards) {
   return cards.map((c) => {
     let block = `Q: ${c.q}\nA: ${c.a}\n`;
+    if (c.hint) block += `Hint: ${c.hint}\n`;
     if (c.tags && c.tags.length) block += `Tags: ${c.tags.join(" ")}\n`;
     return block;
   }).join("\n");
@@ -153,7 +192,7 @@ function streakDays(daily, today = new Date()) {
 
 if (typeof module !== "undefined" && module.exports) {
   module.exports = { SAMPLE_DECK, parseDeck, cardId, sm2Update, isDue,
-                     searchCards, filterCards, formatDeck, streakDays };
+                     searchCards, filterCards, formatDeck, streakDays, hintFor };
 }
 
 /* ---------------- browser UI ---------------- */
@@ -165,13 +204,14 @@ if (typeof document !== "undefined") {
       shuffle: "洗牌", search: "搜尋題目 / 答案 / #標籤", noResult: "找不到符合的卡片",
       reveal: "顯示答案", grades: ["1 再來一次", "2 困難", "3 良好", "4 簡單"],
       question: "題目", answer: "答案", progress: "第 {i} / {n} 張",
-      import: "匯入 .md", export: "匯出 .md", add: "新增卡", photo: "拍照/選圖",
+      import: "匯入 .md", export: "匯出 .md", add: "新增卡", photo: "拍照",
       save: "儲存", cancel: "取消", qPh: "題目（必填）", aPh: "答案（必填）",
       tagsPh: "標籤（空格分隔）", added: "✓ 已加入卡片",
       imported: "✓ 已匯入 {n} 張卡", empty: "沒有符合條件的卡片，換個模式試試。",
       done: "練習完成！", again: "再練一次", hint: "點卡片翻面 · 左右滑評分",
       required: "題目和答案都要填", storage: "儲存空間約 {mb} MB（照片多時請留意）",
-      sample: "範例" },
+      sample: "範例", themeLight: "☀ 淺色", themeNight: "☾ 夜晚",
+      hint: "💡 提示", next: "下一題 →", album: "選圖", camera: "拍照" },
     en: { due: "Due today", total: "Total", acc: "Accuracy", streak: "Streak",
       days: "days", all: "All", dueM: "Due", missed: "Missed", fav: "Starred",
       shuffle: "Shuffle", search: "Search question / answer / #tag",
@@ -179,7 +219,7 @@ if (typeof document !== "undefined") {
       grades: ["1 Again", "2 Hard", "3 Good", "4 Easy"],
       question: "Question", answer: "Answer", progress: "Card {i} / {n}",
       import: "Import .md", export: "Export .md", add: "New card",
-      photo: "Photo", save: "Save", cancel: "Cancel",
+      photo: "Camera", save: "Save", cancel: "Cancel",
       qPh: "Question (required)", aPh: "Answer (required)",
       tagsPh: "Tags (space-separated)", added: "✓ Card added",
       imported: "✓ Imported {n} cards",
@@ -187,7 +227,9 @@ if (typeof document !== "undefined") {
       done: "Session complete!", again: "Practice again",
       hint: "Tap card to flip · swipe to grade",
       required: "Fill in both fields",
-      storage: "Storage ≈ {mb} MB (watch photo cards)", sample: "Sample" },
+      storage: "Storage ≈ {mb} MB (watch photo cards)", sample: "Sample",
+      themeLight: "☀ Light", themeNight: "☾ Night",
+      hint: "💡 Hint", next: "Next →", album: "Album", camera: "Camera" },
   };
   const KEY = "mdflashdrill.mobile.v1";
   let state;
@@ -195,9 +237,17 @@ if (typeof document !== "undefined") {
   catch (e) { state = null; }
   if (!state || !Array.isArray(state.cards)) {
     state = { cards: parseDeck(SAMPLE_DECK), stats: {}, daily: {},
-              lang: "zh", mode: "all", shuffle: false };
+              lang: "zh", mode: "all", shuffle: false, theme: "light" };
   }
+  if (state.theme !== "night") state.theme = "light";
+  function applyTheme() {
+    document.documentElement.dataset.theme = state.theme;
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.content = state.theme === "night" ? "#0b0b0f" : "#ffffff";
+  }
+  applyTheme();
   let queue = [], index = 0, revealed = false, reviewed = 0, correct = 0;
+  let hintShown = false;
   let pendingPhoto = null;
 
   const t = (k, vars) => {
@@ -247,7 +297,7 @@ if (typeof document !== "undefined") {
         [queue[i], queue[j]] = [queue[j], queue[i]];
       }
     }
-    index = 0; revealed = false; reviewed = 0; correct = 0;
+    index = 0; revealed = false; reviewed = 0; correct = 0; hintShown = false;
     if (jumpTo) {
       const at = queue.findIndex((c) => cardId(c) === cardId(jumpTo));
       if (at >= 0) index = at;
@@ -265,6 +315,8 @@ if (typeof document !== "undefined") {
       b.classList.toggle("on", b.dataset.mode === state.mode));
     $("shuffle").classList.toggle("on", !!state.shuffle);
     $("lang").textContent = state.lang === "zh" ? "English" : "繁體中文";
+    $("theme").textContent =
+      t(state.theme === "night" ? "themeNight" : "themeLight");
     const card = current();
     const finished = !card && queue.length > 0;
     $("empty").hidden = !!card || finished;
@@ -273,6 +325,8 @@ if (typeof document !== "undefined") {
     $("card-wrap").hidden = !card;
     $("grades").hidden = !card;
     $("reveal").hidden = !card || revealed;
+    $("hint-next").hidden = !card;
+    $("hint").disabled = !card || revealed || hintShown;
     if (finished) {
       $("done-text").textContent =
         `${t("done")} ${correct}/${reviewed} · ` +
@@ -287,6 +341,9 @@ if (typeof document !== "undefined") {
         `<div class="q">${renderRich(card.q)}</div>` +
         (card.tags.length
           ? `<div class="tags">${card.tags.map((x) => "#" + esc(x.toUpperCase())).join("  ")}</div>` : "") +
+        (hintShown && !revealed
+          ? `<div class="label answer-label">${t("hint")}</div>` +
+            `<div class="hint-text">${esc(hintFor(card, state.lang))}</div>` : "") +
         (revealed
           ? `<div class="label answer-label">${t("answer")}</div>` +
             `<div class="a">${renderRich(card.a)}</div>` : "");
@@ -315,7 +372,7 @@ if (typeof document !== "undefined") {
     const entry = state.daily[day] || (state.daily[day] = { reviewed: 0, correct: 0 });
     entry.reviewed++; if (g >= 2) entry.correct++;
     reviewed++; if (g >= 2) correct++;
-    index++; revealed = false;
+    index++; revealed = false; hintShown = false;
     render();
   }
   // controls
@@ -326,6 +383,10 @@ if (typeof document !== "undefined") {
   });
   $("lang").addEventListener("click", () => {
     state.lang = state.lang === "zh" ? "en" : "zh"; render();
+  });
+  $("theme").addEventListener("click", () => {
+    state.theme = state.theme === "night" ? "light" : "night";
+    applyTheme(); render();  // render() saves state (theme persists)
   });
   $("reveal").addEventListener("click", () => { revealed = true; render(); });
   $("card").addEventListener("click", () => {
@@ -342,6 +403,15 @@ if (typeof document !== "undefined") {
     render();
   });
   $("again").addEventListener("click", () => start());
+  $("hint").addEventListener("click", () => {
+    if (!current() || revealed) return;
+    hintShown = true; render();  // hint only — answer stays hidden
+  });
+  $("next").addEventListener("click", () => {
+    if (!current()) return;
+    index++; revealed = false; hintShown = false;  // skip: no grading
+    render();
+  });
   // swipe: tap flips (click), swipe right = Good, left = Again
   let touchX = null;
   $("card").addEventListener("touchstart", (e) => {
@@ -433,8 +503,10 @@ if (typeof document !== "undefined") {
     toast(t("added"));
     start(card);
   });
-  // photo: downscale to max 1024px JPEG so localStorage survives
-  $("photo-file").addEventListener("change", (e) => {
+  // photo: camera (capture) and album (no capture, so Android
+  // WebView opens the gallery picker) share one handler; images are
+  // downscaled to max 1024px JPEG so localStorage survives.
+  const onPhotoFile = (e) => {
     const file = e.target.files[0];
     if (!file) return;
     const img = new Image();
@@ -449,7 +521,9 @@ if (typeof document !== "undefined") {
     };
     img.src = URL.createObjectURL(file);
     e.target.value = "";
-  });
+  };
+  $("camera-file").addEventListener("change", onPhotoFile);
+  $("album-file").addEventListener("change", onPhotoFile);
   if ("serviceWorker" in navigator &&
       location.protocol.startsWith("http")) {
     navigator.serviceWorker.register("sw.js").catch(() => {});

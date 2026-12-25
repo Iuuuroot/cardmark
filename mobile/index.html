@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#c9d2d0">
+<meta name="theme-color" content="#ffffff">
 <title>MD-FLASHDRILL</title>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
@@ -16,7 +16,10 @@
     <div class="kicker">FLASHCARDS · SM-2</div>
     <h1>MD-FLASHDRILL</h1>
   </div>
-  <button id="lang" class="pill ghost">English</button>
+  <div class="header-actions">
+    <button id="theme" class="pill ghost" aria-label="theme">☾ 夜晚</button>
+    <button id="lang" class="pill ghost">English</button>
+  </div>
 </header>
 
 <section class="dashboard" aria-label="dashboard">
@@ -48,6 +51,10 @@
     <button id="again" class="pill black" data-i18n="again">再練一次</button>
   </div>
   <button id="reveal" class="pill black big" data-i18n="reveal">顯示答案</button>
+  <div id="hint-next" class="hint-next">
+    <button id="hint" class="pill ghost" data-i18n="hint">💡 提示</button>
+    <button id="next" class="pill ghost" data-i18n="next">下一題 →</button>
+  </div>
   <div id="grades">
     <button class="grade" data-grade="1"></button>
     <button class="grade" data-grade="2"></button>
@@ -64,8 +71,10 @@
   <input id="import-file" type="file" accept=".md,.markdown,.txt,text/markdown" hidden>
   <button id="export" class="pill ghost" data-i18n="export">匯出 .md</button>
   <button id="sample" class="pill ghost" data-i18n="sample">範例</button>
-  <label class="pill ghost" for="photo-file" data-i18n="photo">拍照/選圖</label>
-  <input id="photo-file" type="file" accept="image/*" capture="environment" hidden>
+  <label class="pill ghost" for="camera-file" data-i18n="camera">拍照</label>
+  <input id="camera-file" type="file" accept="image/*" capture="environment" hidden>
+  <label class="pill ghost" for="album-file" data-i18n="album">選圖</label>
+  <input id="album-file" type="file" accept="image/*" hidden>
   <button id="add" class="pill black" data-i18n="add">新增卡</button>
 </footer>
 <p id="storage" class="storage"></p>

@@ -1,4 +1,4 @@
-const CACHE = "md-flashdrill-v3.0.0";
+const CACHE = "md-flashdrill-v3.1.0";
 const SHELL = ["./", "index.html", "style.css", "app.js",
                "manifest.json", "icon.svg", "icon-192.png", "icon-512.png"];
 self.addEventListener("install", (e) => {
