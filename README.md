@@ -48,7 +48,7 @@ CSV/Anki export are all built in.
 | 📊 Statistics | `--stats` reports reviewed / due / mastered / accuracy / tags |
 | 📤 Export | CSV, or Anki-importable TSV (`--export csv\|anki`) |
 | 🎨 Terminal polish | Progress bar, colors (`NO_COLOR` honored), streaks, session summary |
-| 🖥️ Desktop GUI | Dark-theme tkinter app with iOS fluid motion: spring segmented controls & switches, card flips, EN/繁中 UI |
+| 🖥️ Desktop GUI | Apple-restrained dark tkinter app: obsidian surfaces, one accent, iOS fluid motion, EN/繁中 UI |
 | 🪟 Windows EXE | Single-file `md-flashdrill.exe`, examples embedded, no Python needed |
 | 🪶 Zero dependencies | Python 3.9+ standard library only |
 
@@ -96,6 +96,10 @@ dependencies) shares the exact same core logic as the CLI:
   and CSV / Anki TSV export goes through save dialogs.
 - **Bilingual UI**: switch between English and 繁體中文 (Traditional
   Chinese by default); the choice is remembered.
+- **Restrained design**: obsidian/graphite surfaces, generous
+  whitespace, concentric corner radii and exactly one accent colour
+  (Apple blue); semantic colours survive only as small desaturated
+  grade dots. Less, but more expensive.
 - **Fluid motion**: the interface moves like a native iOS app —
   segmented controls with a spring-gliding pill, `UISwitch`-style
   toggles with press-stretch thumbs, tactile button press/rebound,
@@ -256,7 +260,8 @@ md-flashdrill/
 ├── tests/               # unittest suite
 │   ├── test_flashdrill.py
 │   ├── test_flashdrill_app.py  # GUI controller / path logic (headless)
-│   └── test_animation.py       # Fluid-motion engine (headless)
+│   ├── test_animation.py       # Fluid-motion engine (headless)
+│   └── test_design.py          # Design tokens / restraint (headless)
 ├── pyproject.toml       # Packaging metadata (pip install .)
 ├── CHANGELOG.md
 ├── CONTRIBUTING.md
@@ -317,7 +322,7 @@ Distributed under the [MIT License](LICENSE).
 | 📊 統計報告 | `--stats` 顯示已複習／到期／已精通／正確率／標籤 |
 | 📤 匯出 | CSV，或可匯入 Anki 的 TSV（`--export csv\|anki`） |
 | 🎨 終端體驗 | 進度條、顏色（支援 `NO_COLOR`）、連勝、session 總結 |
-| 🖥️ 桌面 GUI | 深色主題 tkinter 應用，iOS 流體動效：彈簧滑動分段控制與開關、翻卡動畫、中英雙語介面 |
+| 🖥️ 桌面 GUI | Apple 克制風深色 tkinter 應用：曜石黑表面、單一點綴色、iOS 流體動效、中英雙語介面 |
 | 🪟 Windows EXE | 單檔 `md-flashdrill.exe`，內建範例牌組，不需安裝 Python |
 | 🪶 零依賴 | 只用 Python 3.9+ 標準函式庫 |
 
@@ -359,6 +364,9 @@ GUI（`flashdrill_app.py`，標準函式庫 tkinter，零依賴）與 CLI 共用
 - **面板**：統計（總卡數／已複習／到期／錯題／生涯正確率／標籤）以
   內嵌面板展開、牌組檢查問題清單、CSV／Anki TSV 匯出存檔對話框。
 - **雙語介面**：English／繁體中文切換（預設繁體中文），選擇會被記住。
+- **克制設計**：曜石黑／石墨灰表面、極致留白、同心圓角，全畫面只保留
+  一個點綴色（Apple 藍）；語意色只剩低飽和的小圓點與回饋文字。
+  少即是多，克制到極致反而昂貴。
 - **流體動效**：介面像原生 iOS App 一樣滑順 — 分段控制的白色膠囊以
   阻尼彈簧滑動、開關是 `UISwitch` 級彈性滑塊（含按壓微拉長）、按鈕
   按壓微縮回彈、翻卡、方向性滑動淡入淡出、面板高度平滑長高收合、
@@ -510,7 +518,8 @@ md-flashdrill/
 ├── tests/               # unittest 測試
 │   ├── test_flashdrill.py
 │   ├── test_flashdrill_app.py  # GUI controller／路徑邏輯（headless）
-│   └── test_animation.py       # 流體動效引擎（headless）
+│   ├── test_animation.py       # 流體動效引擎（headless）
+│   └── test_design.py          # 設計 token／克制契約（headless）
 ├── pyproject.toml       # 打包 metadata（pip install .）
 ├── CHANGELOG.md
 ├── CONTRIBUTING.md

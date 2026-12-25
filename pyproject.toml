@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "md-flashdrill"
-version = "2.2.0"
+version = "2.3.0"
 description = "Turn Markdown Q:/A: notes into flashcard drills with SM-2 spaced repetition (CLI + desktop GUI)"
 readme = "README.md"
 requires-python = ">=3.9"

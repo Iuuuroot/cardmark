@@ -810,25 +810,60 @@ class Animator:
 # Tkinter GUI — iOS fluid-interface edition (dark, bilingual)
 # ---------------------------------------------------------------------------
 
+# Design tokens — Apple-grade restraint (v2.3.0).
+# 90%+ of the surface is neutral obsidian/graphite; exactly one accent
+# (Apple blue) carries primary actions, progress and switch-on state.
+# Semantic colours survive only as small, desaturated grade dots and
+# typed-answer feedback text — never as large saturated fills.
 COLORS = {
-    "bg": "#101014",
-    "panel": "#1c1c22",
-    "card": "#24242e",
-    "track": "#2c2c34",
-    "pill": "#f2f2f7",
-    "pill_fg": "#141419",
-    "fg": "#f2f2f7",
-    "muted": "#a1a1aa",
-    "faint": "#63636b",
-    "accent": "#0a84ff",
-    "green": "#30d158",
-    "red": "#ff453a",
-    "orange": "#ff9f0a",
-    "teal": "#64d2ff",
-    "shadow": "#0a0a0d",
+    "bg": "#0b0b0f",        # obsidian
+    "panel": "#16161a",     # graphite
+    "card": "#1a1a1f",      # frosted-glass card face (layered solid)
+    "track": "#232329",
+    "hairline": "#2e2e35",  # ~rgba(255,255,255,0.12) over the bg
+    "pill": "#f5f5f7",
+    "pill_fg": "#16161a",
+    "fg": "#f5f5f7",
+    "muted": "#a1a1a6",     # Apple secondary label
+    "faint": "#6e6e73",     # Apple tertiary label
+    "accent": "#0a84ff",    # the single accent
+    "green": "#6fa287",     # desaturated semantics (dots/text only)
+    "red": "#c96a64",
+    "orange": "#c99a5b",
+    "teal": "#7d8ca3",
+    "shadow": "#060608",
 }
 
+# Spacing scale (px): generous, consistent breathing room.
+SPACE = {"page": 40, "section": 24, "group": 16, "item": 10, "tight": 6}
+# Concentric corner radii: inner = outer - padding.
+RADIUS = {"card": 28.0, "panel": 20.0, "control": 14.0, "pill": 999.0}
+
+
+def concentric_radius(outer: float, padding: float) -> float:
+    """Inner corner radius that stays concentric with its container."""
+    return max(0.0, outer - padding)
+
+
+# System sans stack, best first; resolved against installed families
+# at startup so Windows gets Segoe UI / JhengHei UI, macOS SF/PingFang.
+FONT_STACK = ("SF Pro Display", "SF Pro Text", "Segoe UI",
+              "Microsoft JhengHei UI", "PingFang TC", "Noto Sans TC",
+              "DejaVu Sans")
+FONT_NUM_STACK = ("SF Mono", "Consolas", "DejaVu Sans Mono")
+
+
+def choose_font_family(stack, available) -> str:
+    """First family from ``stack`` present in ``available`` (pure)."""
+    available = set(available)
+    for family in stack:
+        if family in available:
+            return family
+    return stack[-1]
+
+
 FONT = "Segoe UI"
+FONT_NUM = "Consolas"
 
 
 def _round_rect(canvas, x, y, w, h, r, **kwargs):
@@ -861,7 +896,8 @@ class AnimatedButton(tk.Canvas if tk is not None else object):  # type: ignore[m
                  command=None, fill: Optional[str] = None,
                  fg: Optional[str] = None, height: int = 38,
                  font_size: int = 11, bold: bool = False,
-                 radius: float = 12.0, min_width: int = 0) -> None:
+                 radius: float = 14.0, min_width: int = 0,
+                 dot: Optional[str] = None) -> None:
         self.animator = animator
         self.command = command
         self.fill = fill or COLORS["panel"]
@@ -875,6 +911,7 @@ class AnimatedButton(tk.Canvas if tk is not None else object):  # type: ignore[m
         self._font = (FONT, font_size, "bold" if bold else "normal")
         self._radius = radius
         self._min_width = min_width
+        self._dot = dot
         self._key = f"btn-{id(self)}"
         super().__init__(master, height=height, bg=COLORS["bg"],
                          highlightthickness=0, bd=0, cursor="hand2")
@@ -902,7 +939,8 @@ class AnimatedButton(tk.Canvas if tk is not None else object):  # type: ignore[m
 
     def _fit_width(self) -> None:
         width = max(self._min_width,
-                    _text_width(self, self._text, self._font) + 30)
+                    _text_width(self, self._text, self._font)
+                    + 36 + (14 if self._dot else 0))
         super().configure(width=width)
 
     # -- interaction ------------------------------------------------------
@@ -955,14 +993,24 @@ class AnimatedButton(tk.Canvas if tk is not None else object):  # type: ignore[m
         press_glow = clamp((1.0 - self._scale) / 0.035)
         fill = self.fill
         if disabled:
-            fill = lerp_color(fill, COLORS["bg"], 0.55)
+            fill = COLORS["panel"] if fill == COLORS["accent"] \
+                else lerp_color(fill, COLORS["bg"], 0.55)
         else:
             fill = lerp_color(fill, "#ffffff",
                               0.05 * self._hover + 0.10 * press_glow)
+        outline = "" if fill == COLORS["accent"] else COLORS["hairline"]
         _round_rect(self, ix, iy, w - 2 * ix, h - 2 * iy,
-                    self._radius * self._scale, fill=fill, outline="")
+                    min(self._radius, h / 2) * self._scale,
+                    fill=fill, outline=outline)
         fg = COLORS["faint"] if disabled else self.fg
-        self.create_text(w / 2, h / 2, text=self._text, fill=fg,
+        text_x = w / 2 + (7 if self._dot else 0)
+        if self._dot:
+            dot = COLORS["faint"] if disabled else self._dot
+            text_w = _text_width(self, self._text, self._font)
+            cx = w / 2 - text_w / 2 - 2
+            self.create_oval(cx - 3.5, h / 2 - 3.5, cx + 3.5, h / 2 + 3.5,
+                             fill=dot, outline="")
+        self.create_text(text_x, h / 2, text=self._text, fill=fg,
                          font=self._font)
 
 
@@ -975,7 +1023,7 @@ class SegmentedControl(tk.Canvas if tk is not None else object):  # type: ignore
     intact — no queueing, no hard cuts.
     """
 
-    HEIGHT = 36
+    HEIGHT = 38
 
     def __init__(self, master, animator: Animator, options,
                  selected: int = 0, command=None, width: int = 260) -> None:
@@ -1060,13 +1108,15 @@ class SegmentedControl(tk.Canvas if tk is not None else object):  # type: ignore
         if self._pill_x is None:
             self._snap_pill()
         self.delete("all")
-        _round_rect(self, 0, 0, w, h, 11, fill=COLORS["track"], outline="")
+        _round_rect(self, 0, 0, w, h, RADIUS["control"],
+                    fill=COLORS["panel"], outline=COLORS["hairline"])
         pill_x = self._pill_x or 3.0
         pill_w = self._pill_w or 10.0
         # Soft shadow under the pill, then the pill itself.
-        _round_rect(self, pill_x, 4.5, pill_w, h - 6, 9,
+        inner_r = concentric_radius(RADIUS["control"], 3)
+        _round_rect(self, pill_x, 4.5, pill_w, h - 6, inner_r,
                     fill=COLORS["shadow"], outline="")
-        _round_rect(self, pill_x, 3, pill_w, h - 6, 9,
+        _round_rect(self, pill_x, 3, pill_w, h - 6, inner_r,
                     fill=COLORS["pill"], outline="")
         rects = segment_rects(w, len(self.options))
         pill_centre = pill_x + pill_w / 2.0
@@ -1186,10 +1236,10 @@ class IOSSwitch(tk.Canvas if tk is not None else object):  # type: ignore[misc]
         self.delete("all")
         if self._text:
             self.create_text(0, h / 2, text=self._text, anchor="w",
-                             fill=COLORS["fg"], font=(FONT, 11))
+                             fill=COLORS["muted"], font=(FONT, 11))
         tx = self._track_x()
         ty = (h - self.TRACK_H) / 2.0
-        track = lerp_color("#3a3a42", COLORS["green"], clamp(self._t))
+        track = lerp_color("#2c2c31", COLORS["accent"], clamp(self._t))
         _round_rect(self, tx, ty, self.TRACK_W, self.TRACK_H,
                     self.TRACK_H / 2, fill=track, outline="")
         thumb_x, thumb_w = toggle_thumb(
@@ -1202,7 +1252,7 @@ class IOSSwitch(tk.Canvas if tk is not None else object):  # type: ignore[misc]
         ty_thumb = ty + (self.TRACK_H - self.THUMB_D) / 2.0
         self.create_oval(tx + thumb_x, ty_thumb + 1.5,
                          tx + thumb_x + thumb_w, ty_thumb + 1.5 + self.THUMB_D,
-                         fill="#1a1a1e", outline="")
+                         fill="#101014", outline="")
         self.create_oval(tx + thumb_x, ty_thumb,
                          tx + thumb_x + thumb_w, ty_thumb + self.THUMB_D,
                          fill="#ffffff", outline="")
@@ -1211,7 +1261,7 @@ class IOSSwitch(tk.Canvas if tk is not None else object):  # type: ignore[misc]
 class AnimatedProgress(tk.Canvas if tk is not None else object):  # type: ignore[misc]
     """Rounded progress bar that glides to its new value (340 ms)."""
 
-    def __init__(self, master, animator: Animator, height: int = 8) -> None:
+    def __init__(self, master, animator: Animator, height: int = 4) -> None:
         self.animator = animator
         self._value = 0.0
         self._key = f"bar-{id(self)}"
@@ -1243,10 +1293,6 @@ class AnimatedProgress(tk.Canvas if tk is not None else object):  # type: ignore
         if fill_w > h:
             _round_rect(self, 0, 0, fill_w, h, h / 2,
                         fill=COLORS["accent"], outline="")
-            # Gloss highlight along the top edge.
-            _round_rect(self, 2, 1, max(0.0, fill_w - 4), h / 2.6, h / 4,
-                        fill=lerp_color(COLORS["accent"], "#ffffff", 0.35),
-                        outline="")
 
 
 class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
@@ -1271,6 +1317,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self._tag_values: list[Optional[str]] = [None]
         self._mode_index = 0
         self._card_dx = 0.0
+        self._card_dy = 0.0
         self._card_fade = 1.0
         self._card_scale = 1.0
         self._card_token = 0
@@ -1282,17 +1329,41 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self._build_ui()
         self._apply_language()
         self._restore_recent_or_examples()
+        if not self._reduce_motion:
+            # Restrained entrance: the card fades in, rising 14 px.
+            # Render first so the entrance fade cannot cancel the
+            # load transition's pending content swap.
+            self.animator.cancel("card-dx")
+            self._card_dx = 0.0
+            self._render_current()
+            self._card_dy = 14.0
+            self._set_card_fade(0.0)
+            self.animator.animate("card-dy", 14.0, 0.0, 460, IOS_EASE,
+                                  self._set_card_dy)
+            self.animator.animate("card-fade", 0.0, 1.0, 460, IOS_EASE,
+                                  self._set_card_fade)
         self.protocol("WM_DELETE_WINDOW", self._on_close)
 
     # -- construction --------------------------------------------------
     def _build_ui(self) -> None:
-        self.geometry("960x740")
-        self.minsize(700, 560)
+        # Resolve the system font stack against installed families.
+        global FONT, FONT_NUM
+        try:
+            import tkinter.font as tkfont
+            available = tkfont.families(self)
+            FONT = choose_font_family(FONT_STACK, available)
+            FONT_NUM = choose_font_family(FONT_NUM_STACK, available)
+        except Exception:  # pragma: no cover - font listing is best-effort
+            pass
+        self.geometry("1040x800")
+        self.minsize(760, 620)
         self.configure(bg=COLORS["bg"])
         self.option_add("*TCombobox*Listbox.background", COLORS["panel"])
         self.option_add("*TCombobox*Listbox.foreground", COLORS["fg"])
         self.option_add("*TCombobox*Listbox.selectBackground",
-                        COLORS["accent"])
+                        COLORS["track"])
+        self.option_add("*TCombobox*Listbox.selectForeground",
+                        COLORS["fg"])
 
         style = ttk.Style(self)
         try:
@@ -1303,12 +1374,20 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                         foreground=COLORS["fg"], font=(FONT, 11))
         style.configure("TFrame", background=COLORS["bg"])
         style.configure("TLabel", background=COLORS["bg"],
-                        foreground=COLORS["fg"])
+                        foreground=COLORS["muted"])
         style.configure("Muted.TLabel", foreground=COLORS["muted"])
+        style.configure("Title.TLabel", foreground=COLORS["fg"],
+                        font=(FONT, 27, "bold"))
+        style.configure("Subtitle.TLabel", foreground=COLORS["faint"],
+                        font=(FONT, 12))
+        style.configure("Num.TLabel", foreground=COLORS["faint"],
+                        font=(FONT_NUM, 11))
         style.configure("TCombobox", fieldbackground=COLORS["panel"],
                         background=COLORS["panel"], foreground=COLORS["fg"],
-                        arrowcolor=COLORS["muted"], borderwidth=0,
-                        padding=(8, 5))
+                        arrowcolor=COLORS["faint"], borderwidth=1,
+                        bordercolor=COLORS["hairline"],
+                        lightcolor=COLORS["panel"],
+                        darkcolor=COLORS["panel"], padding=(10, 7))
         style.map("TCombobox",
                   fieldbackground=[("readonly", COLORS["panel"])],
                   foreground=[("readonly", COLORS["fg"])],
@@ -1316,48 +1395,58 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                   selectforeground=[("readonly", COLORS["fg"])])
 
         anim = self.animator
-        # Toolbar -------------------------------------------------------
-        toolbar = ttk.Frame(self, padding=(16, 14, 16, 4))
-        toolbar.pack(fill="x")
-        self.btn_open = AnimatedButton(toolbar, anim, command=self._open_files)
-        self.btn_folder = AnimatedButton(
-            toolbar, anim, command=self._open_folder)
-        self.btn_examples = AnimatedButton(
-            toolbar, anim, command=self._load_examples)
-        for btn in (self.btn_open, self.btn_folder, self.btn_examples):
-            btn.pack(side="left", padx=(0, 8))
+        page = SPACE["page"]
+        # Header: quiet wordmark + status on the left, language right.
+        header = ttk.Frame(self, padding=(page, 34, page, 0))
+        header.pack(fill="x")
+        heading = ttk.Frame(header)
+        heading.pack(side="left")
+        ttk.Label(heading, text="md-flashdrill",
+                  style="Title.TLabel").pack(anchor="w")
+        self.lbl_status = ttk.Label(heading, style="Subtitle.TLabel")
+        self.lbl_status.pack(anchor="w", pady=(3, 0))
         self.seg_language = SegmentedControl(
-            toolbar, anim, ["繁體中文", "English"],
+            header, anim, ["繁體中文", "English"],
             selected=0 if self.language == "zh" else 1,
             command=self._on_language, width=216)
-        self.seg_language.pack(side="right")
+        self.seg_language.pack(side="right", pady=(8, 0))
 
-        self.lbl_status = ttk.Label(self, style="Muted.TLabel",
-                                    padding=(16, 2, 16, 6))
-        self.lbl_status.pack(fill="x")
+        # Deck actions: a quiet text-weight toolbar.
+        toolbar = ttk.Frame(self, padding=(page, 22, page, 0))
+        toolbar.pack(fill="x")
+        self.btn_open = AnimatedButton(
+            toolbar, anim, command=self._open_files, height=36,
+            radius=RADIUS["pill"])
+        self.btn_folder = AnimatedButton(
+            toolbar, anim, command=self._open_folder, height=36,
+            radius=RADIUS["pill"])
+        self.btn_examples = AnimatedButton(
+            toolbar, anim, command=self._load_examples, height=36,
+            radius=RADIUS["pill"])
+        for btn in (self.btn_open, self.btn_folder, self.btn_examples):
+            btn.pack(side="left", padx=(0, SPACE["item"]))
+        self.btn_start = AnimatedButton(
+            toolbar, anim, command=lambda: self._start_session("slide", 1),
+            bold=True, height=36, radius=RADIUS["pill"])
+        self.btn_start.pack(side="right")
 
-        # Options row 1: mode segmented control + tag + start ----------
-        options = ttk.Frame(self, padding=(16, 2, 16, 4))
+        # Session controls: mode, tag, switches — one calm band.
+        options = ttk.Frame(self, padding=(page, 18, page, 0))
         options.pack(fill="x")
         self.lbl_mode = ttk.Label(options)
-        self.lbl_mode.pack(side="left", padx=(0, 8))
+        self.lbl_mode.pack(side="left", padx=(0, 10))
         self.seg_mode = SegmentedControl(
             options, anim, ["", "", ""], selected=0,
-            command=self._on_mode, width=300)
-        self.seg_mode.pack(side="left", padx=(0, 16))
+            command=self._on_mode, width=312)
+        self.seg_mode.pack(side="left", padx=(0, 22))
         self.lbl_tag = ttk.Label(options)
-        self.lbl_tag.pack(side="left", padx=(0, 8))
+        self.lbl_tag.pack(side="left", padx=(0, 10))
         self.cmb_tag = ttk.Combobox(options, state="readonly", width=15)
         self.cmb_tag.pack(side="left")
         self.cmb_tag.bind("<<ComboboxSelected>>",
                           lambda _e: self._start_session("fade"))
-        self.btn_start = AnimatedButton(
-            options, anim, command=lambda: self._start_session("slide", 1),
-            fill=COLORS["accent"], fg="#ffffff", bold=True)
-        self.btn_start.pack(side="right")
 
-        # Options row 2: iOS switches -----------------------------------
-        switches = ttk.Frame(self, padding=(16, 4, 16, 8))
+        switches = ttk.Frame(self, padding=(page, 14, page, 0))
         switches.pack(fill="x")
         self.var_shuffle = tk.BooleanVar(value=False)
         self.var_reverse = tk.BooleanVar(value=False)
@@ -1377,117 +1466,137 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             command=self._on_reduce_motion)
         for switch in (self.sw_shuffle, self.sw_reverse, self.sw_type,
                        self.sw_reduce):
-            switch.pack(side="left", padx=(0, 22))
+            switch.pack(side="left", padx=(0, 30))
 
-        # Card (rounded, soft shadow, flip/slide animated) --------------
+        # Card — the single focal point, floating on the obsidian field.
         self.card_outer = tk.Frame(self, bg=COLORS["bg"])
-        self.card_outer.pack(fill="both", expand=True, padx=16, pady=6)
+        self.card_outer.pack(fill="both", expand=True, padx=page,
+                             pady=(26, 18))
         self.card_bg = tk.Canvas(self.card_outer, bg=COLORS["bg"],
                                  highlightthickness=0, bd=0)
         self.card_bg.place(x=0, y=0, relwidth=1, relheight=1)
         self.txt_card = scrolledtext.ScrolledText(
-            self.card_outer, wrap="word", font=(FONT, 18),
+            self.card_outer, wrap="word", font=(FONT, 22),
             bg=COLORS["card"], fg=COLORS["fg"],
             insertbackground=COLORS["fg"], relief="flat",
-            padx=20, pady=18, state="disabled",
+            padx=30, pady=26, spacing1=4, spacing3=8, state="disabled",
             highlightthickness=0, bd=0)
+        frame = getattr(self.txt_card, "frame", None)
+        if frame is not None:
+            frame.configure(bg=COLORS["card"], bd=0, highlightthickness=0)
         self.txt_card.vbar.configure(
             bg=COLORS["track"], troughcolor=COLORS["card"],
-            activebackground=COLORS["faint"], highlightthickness=0, bd=0)
+            activebackground=COLORS["faint"], highlightthickness=0, bd=0,
+            width=8)
+        # Labels stay neutral; semantics are small and desaturated.
         self._tag_colours = {
-            "label": COLORS["accent"], "answer": COLORS["teal"],
-            "muted": COLORS["muted"], "good": COLORS["green"],
+            "label": COLORS["faint"], "answer": COLORS["fg"],
+            "muted": COLORS["faint"], "good": COLORS["green"],
             "bad": COLORS["red"],
         }
         self.txt_card.tag_configure(
             "label", font=(FONT, 11, "bold"),
-            foreground=self._tag_colours["label"])
+            foreground=self._tag_colours["label"], spacing3=10)
         self.txt_card.tag_configure(
-            "answer", font=(FONT, 17),
+            "answer", font=(FONT, 20),
             foreground=self._tag_colours["answer"])
         self.txt_card.tag_configure(
-            "muted", font=(FONT, 11), foreground=self._tag_colours["muted"])
+            "muted", font=(FONT, 12), foreground=self._tag_colours["muted"])
         self.txt_card.tag_configure(
             "good", font=(FONT, 13, "bold"),
             foreground=self._tag_colours["good"])
         self.txt_card.tag_configure(
             "bad", font=(FONT, 13, "bold"),
             foreground=self._tag_colours["bad"])
-        self.card_outer.bind("<Configure>", lambda _e: self._layout_card())
+        self.card_outer.bind("<Configure>", self._on_card_resize)
         self._layout_card()
 
         # Typed answer (height-morphing row) -----------------------------
-        self.typed_frame = ttk.Frame(self, padding=(16, 4, 16, 4), height=0)
+        self.typed_frame = ttk.Frame(self, padding=(page, 0, page, 14),
+                                     height=0)
         self.typed_frame.pack_propagate(False)
         self.lbl_typed = ttk.Label(self.typed_frame)
-        self.lbl_typed.pack(side="left", padx=(0, 8))
+        self.lbl_typed.pack(side="left", padx=(0, 12))
         self.ent_typed = tk.Entry(
-            self.typed_frame, font=(FONT, 13), bg=COLORS["panel"],
+            self.typed_frame, font=(FONT, 14), bg=COLORS["panel"],
             fg=COLORS["fg"], insertbackground=COLORS["fg"], relief="flat",
-            highlightthickness=1, highlightbackground=COLORS["track"],
+            highlightthickness=1, highlightbackground=COLORS["hairline"],
             highlightcolor=COLORS["accent"])
-        self.ent_typed.pack(side="left", fill="x", expand=True, ipady=7)
+        self.ent_typed.pack(side="left", fill="x", expand=True, ipady=9)
         self.ent_typed.bind("<Return>", lambda _e: self._check_typed())
         self.btn_check_typed = AnimatedButton(
-            self.typed_frame, anim, command=self._check_typed)
-        self.btn_check_typed.pack(side="left", padx=(8, 0))
+            self.typed_frame, anim, command=self._check_typed, height=40,
+            radius=RADIUS["pill"])
+        self.btn_check_typed.pack(side="left", padx=(12, 0))
 
-        # Reveal + grades ----------------------------------------------
-        actions = ttk.Frame(self, padding=(16, 8, 16, 2))
+        # Reveal + grades: one accent action, neutral grade glass. ------
+        actions = ttk.Frame(self, padding=(page, 0, page, 0))
         actions.pack(fill="x")
         self.btn_reveal = AnimatedButton(
             actions, anim, command=self._reveal, fill=COLORS["accent"],
-            fg="#ffffff", height=46, font_size=12, bold=True, radius=14)
-        self.btn_reveal.pack(fill="x", pady=(0, 10))
+            fg="#ffffff", height=52, font_size=13, bold=True,
+            radius=RADIUS["control"] + 2)
+        self.btn_reveal.pack(fill="x", pady=(0, 12))
         grade_row = ttk.Frame(actions)
         grade_row.pack(fill="x")
         self.grade_buttons: list[AnimatedButton] = []
-        grade_colours = [COLORS["red"], COLORS["orange"],
-                         COLORS["green"], COLORS["teal"]]
-        for grade, colour in zip((1, 2, 3, 4), grade_colours):
+        grade_dots = [COLORS["red"], COLORS["orange"],
+                      COLORS["green"], COLORS["teal"]]
+        for grade, dot in zip((1, 2, 3, 4), grade_dots):
             btn = AnimatedButton(
                 grade_row, anim,
                 command=lambda g=grade: self._grade(g),
-                fill=lerp_color(COLORS["panel"], colour, 0.22),
-                fg=colour, height=46, font_size=12, bold=True, radius=14)
+                fill=COLORS["panel"], fg=COLORS["fg"], dot=dot,
+                height=50, font_size=12, bold=True,
+                radius=RADIUS["control"] + 2)
             btn.pack(side="left", fill="x", expand=True,
-                     padx=(0, 10) if grade < 4 else 0)
+                     padx=(0, 12) if grade < 4 else 0)
             self.grade_buttons.append(btn)
 
-        # Progress ------------------------------------------------------
-        progress = ttk.Frame(self, padding=(16, 10, 16, 2))
+        # Progress: a hairline of accent, tabular numbers. --------------
+        progress = ttk.Frame(self, padding=(page, 20, page, 0))
         progress.pack(fill="x")
         self.bar = AnimatedProgress(progress, anim)
         self.bar.pack(fill="x")
         labels = ttk.Frame(progress)
-        labels.pack(fill="x", pady=(6, 0))
-        self.lbl_progress = ttk.Label(labels)
+        labels.pack(fill="x", pady=(9, 0))
+        self.lbl_progress = ttk.Label(labels, style="Num.TLabel")
         self.lbl_progress.pack(side="left")
-        self.lbl_streak = ttk.Label(labels, style="Muted.TLabel")
+        self.lbl_streak = ttk.Label(labels, style="Num.TLabel")
         self.lbl_streak.pack(side="right")
 
         # Statistics panel (height-morphing, directional slide) ----------
-        self.stats_panel = tk.Frame(self, bg=COLORS["panel"], height=0)
+        self.stats_panel = tk.Frame(
+            self.card_outer, bg=COLORS["panel"], height=0,
+            highlightthickness=1, highlightbackground=COLORS["hairline"])
         self.stats_panel.pack_propagate(False)
         self.lbl_stats = tk.Label(
-            self.stats_panel, bg=COLORS["panel"], fg=COLORS["fg"],
+            self.stats_panel, bg=COLORS["panel"], fg=COLORS["muted"],
             font=(FONT, 12), justify="left", anchor="nw")
-        self.lbl_stats.pack(fill="both", expand=True, padx=18, pady=12)
+        self.lbl_stats.pack(fill="both", expand=True, padx=24, pady=16)
+        self.stats_panel.bind(
+            "<Configure>",
+            lambda e: self.lbl_stats.configure(
+                wraplength=max(200, e.width - 48)))
 
-        # Bottom actions (safe-area margin: never clipped) ---------------
-        self.bottom = ttk.Frame(self, padding=(16, 8, 16, 16))
+        # Bottom actions: quiet, safe-area margin, never clipped. -------
+        self.bottom = ttk.Frame(self, padding=(page, 16, page, 30))
         self.bottom.pack(fill="x")
         self.btn_stats = AnimatedButton(
-            self.bottom, anim, command=self._toggle_stats)
+            self.bottom, anim, command=self._toggle_stats, height=36,
+            radius=RADIUS["pill"])
         self.btn_export_csv = AnimatedButton(
-            self.bottom, anim, command=lambda: self._export("csv"))
+            self.bottom, anim, command=lambda: self._export("csv"),
+            height=36, radius=RADIUS["pill"])
         self.btn_export_anki = AnimatedButton(
-            self.bottom, anim, command=lambda: self._export("anki"))
+            self.bottom, anim, command=lambda: self._export("anki"),
+            height=36, radius=RADIUS["pill"])
         self.btn_check = AnimatedButton(
-            self.bottom, anim, command=self._show_check)
+            self.bottom, anim, command=self._show_check, height=36,
+            radius=RADIUS["pill"])
         for btn in (self.btn_stats, self.btn_export_csv,
                     self.btn_export_anki, self.btn_check):
-            btn.pack(side="left", padx=(0, 8))
+            btn.pack(side="left", padx=(0, SPACE["item"]))
 
         # Keyboard shortcuts (ignored while typing) ----------------------
         self.bind("<space>", self._on_space)
@@ -1503,20 +1612,35 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         scale = max(0.02, self._card_scale)
         card_w = w * scale
         x = (w - card_w) / 2.0 + self._card_dx
+        y = self._card_dy
         canvas = self.card_bg
         canvas.delete("all")
-        # Layered soft shadow, then the rounded card face.
-        for offset, shade in ((7, "#0c0c10"), (4, "#0e0e13")):
-            _round_rect(canvas, x + 1, offset, card_w - 2, h - offset - 2,
-                        18, fill=shade, outline="")
+        # Extremely diffuse shadow: several large, near-bg layers.
+        for offset, shade in ((16, "#0a0a0e"), (11, "#09090d"),
+                              (7, "#08080b")):
+            _round_rect(canvas, x + 1, y + offset, card_w - 2,
+                        h - offset - 4, RADIUS["card"], fill=shade,
+                        outline="")
         face = lerp_color(COLORS["bg"], COLORS["card"],
                           0.35 + 0.65 * self._card_fade)
-        _round_rect(canvas, x, 0, card_w, h - 6, 18, fill=face, outline="")
-        inset = 12
+        hairline = lerp_color(COLORS["bg"], COLORS["hairline"],
+                              self._card_fade)
+        _round_rect(canvas, x, y, card_w, h - 10, RADIUS["card"],
+                    fill=face, outline=hairline)
+        inset = 14
         text_w = max(10.0, card_w - 2 * inset)
-        self.txt_card.place(x=x + inset, y=inset, width=text_w,
-                            height=max(10, h - 6 - 2 * inset))
+        self.txt_card.place(x=x + inset, y=y + inset, width=text_w,
+                            height=max(10, h - 10 - 2 * inset))
         self.txt_card.configure(bg=face)
+
+    def _on_card_resize(self, _event) -> None:
+        self._layout_card()
+        if self._stats_open:
+            self._place_stats(self.stats_panel.winfo_height())
+
+    def _set_card_dy(self, value: float) -> None:
+        self._card_dy = value
+        self._layout_card()
 
     def _set_card_dx(self, value: float) -> None:
         self._card_dx = value
@@ -1914,26 +2038,42 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             lines.append(self._t("stat_tags") + ": " + "   ".join(
                 f"#{tag} {count}" for tag, count in stats["tags"].items()))
         self.lbl_stats.configure(text="\n".join(lines))
-        return min(180, 24 + 24 * len(lines))
+        return min(200, 62 + 24 * len(lines))
+
+    def _place_stats(self, height: float) -> None:
+        """Float the stats sheet over the card's lower edge.
+
+        Overlaying (instead of packing) means opening statistics never
+        squeezes the card — the focal point keeps its full height.
+        """
+        card_w = self.card_outer.winfo_width()
+        card_h = self.card_outer.winfo_height()
+        inset = 18
+        self.stats_panel.place(
+            x=inset, y=max(0.0, card_h - height - inset - 10),
+            width=max(10, card_w - 2 * inset), height=max(0.0, height))
+        self.stats_panel.lift()
 
     def _toggle_stats(self) -> None:
         if self._stats_open:
             self._stats_open = False
-            self._morph_height(
-                self.stats_panel, 0,
-                on_done=lambda: self.stats_panel.pack_forget())
+            current = self.stats_panel.winfo_height()
+            self.animator.animate(
+                "stats-height", float(current), 0.0, HEIGHT_MS, IOS_EASE,
+                self._place_stats,
+                on_done=lambda: self.stats_panel.place_forget())
             return
         self._stats_open = True
         target = self._fill_stats()
-        self.stats_panel.configure(height=0)
-        self.stats_panel.pack(fill="x", padx=16, pady=(6, 2),
-                              before=self.bottom)
-        # Content slides in from the right as the panel grows.
-        self.lbl_stats.pack_configure(padx=(46, 18))
+        self._place_stats(0)
+        # Content slides in from the right as the sheet grows.
+        self.lbl_stats.pack_configure(padx=(52, 24))
         self.animator.animate(
-            "stats-slide", 46.0, 18.0, SLIDE_MS, IOS_EASE,
-            lambda v: self.lbl_stats.pack_configure(padx=(int(v), 18)))
-        self._morph_height(self.stats_panel, target)
+            "stats-slide", 52.0, 24.0, SLIDE_MS, IOS_EASE,
+            lambda v: self.lbl_stats.pack_configure(padx=(int(v), 24)))
+        self.animator.animate(
+            "stats-height", 0.0, float(target), HEIGHT_MS, IOS_EASE,
+            self._place_stats)
 
     def _show_text_dialog(self, title: str, body: str) -> None:
         window = tk.Toplevel(self)
@@ -1943,8 +2083,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         text = scrolledtext.ScrolledText(
             window, wrap="word", font=(FONT, 12),
             bg=COLORS["card"], fg=COLORS["fg"], relief="flat",
-            padx=14, pady=12, highlightthickness=0, bd=0)
-        text.pack(fill="both", expand=True, padx=12, pady=12)
+            padx=22, pady=20, highlightthickness=0, bd=0)
+        text.pack(fill="both", expand=True, padx=24, pady=24)
         text.insert("1.0", body)
         text.configure(state="disabled")
 

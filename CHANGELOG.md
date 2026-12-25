@@ -2,6 +2,39 @@
 
 All notable changes to md-flashdrill are documented here.
 
+## [2.3.0] - 2026-12-25
+
+### Changed
+
+- **Apple-grade restrained redesign** of the desktop GUI — less, but
+  more expensive: obsidian/graphite surfaces (`#0B0B0F` / `#16161A`),
+  a single accent (Apple blue `#0A84FF`) for the primary action,
+  progress and switch-on state, and desaturated semantic colours
+  reduced to small grade dots and feedback text. No gradients, no
+  neon, no badges.
+- **Breathing room**: 40 px page margins, a quiet wordmark header,
+  secondary actions demoted to a calm toolbar, and the card left as
+  the single focal point floating on the dark field with a hairline
+  highlight border and an extremely diffuse shadow.
+- **Continuous geometry**: concentric corner radii throughout
+  (card 28, panel 20, controls 14, segmented pill = track − padding),
+  pill-shaped secondary buttons, hairline outlines instead of fills.
+- **Typography**: system sans stack (SF / Segoe UI / Microsoft
+  JhengHei UI / PingFang TC), large tight title, muted secondary
+  labels, tabular figures for progress and streak numbers.
+- All v2.2.0 fluid motion is preserved (spring segmented pill,
+  `UISwitch` press-stretch, press/rebound buttons, card flip,
+  directional transitions, height morphing, reduce motion), plus a
+  restrained fade-and-rise entrance.
+- Headless design-token tests (`tests/test_design.py`) pin the
+  restraint contract: neutral surfaces, exactly one saturated
+  accent, concentric radii, spacing scale and font-stack order.
+
+### Compatibility
+
+- CLI, core logic and the version-2 stats format are unchanged;
+  `flashdrill.py` only carries the new version number.
+
 ## [2.2.0] - 2026-12-25
 
 ### Added
