@@ -106,7 +106,7 @@ jobs:
             your browser/files app when prompted. This is a debug-signed
             build, so Android may warn about an unknown developer — that
             is expected for a sideloaded open-source build.
-            v3.4.1 fixes the app icon (full-bleed black, no white frame, higher resolution). v3.4.0 adds text-to-speech, multiple-choice mode, timed exams, a multi-deck library and progress backup/restore that interchanges with desktop. v3.3.0 bundles the rounded jf open 粉圓 Chinese font.
+            v3.4.2: tap the card itself to flip (tap again to hide); swipe still grades. v3.4.1 fixes the app icon (full-bleed black, no white frame, higher resolution). v3.4.0 adds text-to-speech, multiple-choice mode, timed exams, a multi-deck library and progress backup/restore that interchanges with desktop. v3.3.0 bundles the rounded jf open 粉圓 Chinese font.
             Note: v3.2.0 renamed the app to **CardMark** with a new
             package id (`com.iuuuroot.cardmark`), so Android treats it
             as a new app — install fresh; old MD-FLASHDRILL data does
@@ -114,5 +114,5 @@ jobs:
 
             下載下方的 **`cardmark-v${{ steps.version.outputs.version }}.apk`**，
             在 Android 手機開啟安裝；系統若提示允許「安裝未知應用程式」，
-            同意即可。這是 debug 簽章版本，出現未知開發者警告是正常的。v3.4.0 新增語音朗讀、選擇題、計時考試、多牌組管理與進度備份/還原（與桌面版互通）。v3.3.0 中文改用圓潤的 jf open 粉圓字體。注意：v3.2.0 改名 CardMark 且換了 package id，手機會視為新 App 需重新安裝，舊版資料不會自動移轉。
+            同意即可。這是 debug 簽章版本，出現未知開發者警告是正常的。v3.4.2 新增點卡片翻面（再點收回），左右滑評分不變。v3.4.0 新增語音朗讀、選擇題、計時考試、多牌組管理與進度備份/還原（與桌面版互通）。v3.3.0 中文改用圓潤的 jf open 粉圓字體。注意：v3.2.0 改名 CardMark 且換了 package id，手機會視為新 App 需重新安裝，舊版資料不會自動移轉。
           files: cardmark-v${{ steps.version.outputs.version }}.apk

@@ -84,6 +84,7 @@ jobs:
             No Python installation is required.
 
             - Desktop GUI (English / 繁體中文) with SM-2 spaced repetition
+            - **v3.4.2 tap to flip**: click the card (photo too) to reveal/hide the answer; Show answer kept.
             - **v3.4.1 icon fix**: full-bleed black app icon (no white frame), 2048px master.
             - **v3.4.0 study modes**: text-to-speech (system voices,
               zh/en auto-detect), multiple-choice mode, timed exams
