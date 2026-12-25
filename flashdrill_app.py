@@ -449,6 +449,23 @@ STRINGS: dict[str, dict[str, str]] = {
         "goal_reached": "🎉 今日目標達成！{today}/{goal}",
         "goal_saved": "✓ 每日目標已設為 {goal} 張",
         "heatmap": "近 12 週",
+        "stats_page": "統計",
+        "stats_back": "← 返回",
+        "stats_today": "今天",
+        "stats_date": "{month} 月 {day} 日",
+        "stats_weekdays": "一二三四五六日",
+        "stats_weekday": "星期{weekday}",
+        "stats_goal_done": "今日完成 {today} / {goal} 張",
+        "stats_goal_remaining": "還差 {count} 張達標",
+        "stats_goal_reached": "🎉 今日目標達成！",
+        "stats_streak": "連續學習",
+        "stats_total_reviewed": "總複習數",
+        "stats_accuracy": "正確率",
+        "stats_due": "今日到期",
+        "stats_total_cards": "總卡數",
+        "stats_heatmap_legend": "顏色越深 = 當天複習越多（0 / 1–4 / 5–9 / 10–19 / 20+ 張），黑框是今天",
+        "stats_week": "近 7 天",
+        "stats_cards_unit": "張",
         "sort_due": "排序：到期",
         "sort_accuracy": "排序：正確率",
         "sort_added": "排序：新增",
@@ -654,6 +671,23 @@ STRINGS: dict[str, dict[str, str]] = {
         "goal_reached": "🎉 Daily goal reached! {today}/{goal}",
         "goal_saved": "✓ Daily goal set to {goal} cards",
         "heatmap": "Last 12 weeks",
+        "stats_page": "Statistics",
+        "stats_back": "← Back",
+        "stats_today": "Today",
+        "stats_date": "{month}/{day}",
+        "stats_weekdays": "Mon Tue Wed Thu Fri Sat Sun",
+        "stats_weekday": "{weekday}",
+        "stats_goal_done": "{today} / {goal} cards today",
+        "stats_goal_remaining": "{count} more to reach the goal",
+        "stats_goal_reached": "🎉 Daily goal reached!",
+        "stats_streak": "Study streak",
+        "stats_total_reviewed": "Total reviews",
+        "stats_accuracy": "Accuracy",
+        "stats_due": "Due today",
+        "stats_total_cards": "Total cards",
+        "stats_heatmap_legend": "Darker = more reviews that day (0 / 1-4 / 5-9 / 10-19 / 20+), outlined cell is today",
+        "stats_week": "Last 7 days",
+        "stats_cards_unit": "cards",
         "sort_due": "Sort: due",
         "sort_accuracy": "Sort: accuracy",
         "sort_added": "Sort: newest",
@@ -3542,6 +3576,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self._disp_streak = 0.0
         self._disp_accuracy = 0.0
         self._stats_open = False
+        self._stats_page_window = None
         self._adjust_open = False
         self._typed_open = False
         self._card_icons: list = []  # (canvas, glyph, base colour)
@@ -3708,6 +3743,10 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             toolbar, anim, command=self._open_decks, height=38,
             radius=RADIUS["pill"], icon=CONTROL_ICONS["decks"])
         self.btn_decks.pack(side="left", padx=(0, SPACE["item"]))
+        self.btn_stats_page = AnimatedButton(
+            toolbar, anim, command=self._open_stats_page, height=38,
+            radius=RADIUS["pill"], icon=CONTROL_ICONS["stats"])
+        self.btn_stats_page.pack(side="left", padx=(0, SPACE["item"]))
         self.btn_adjust = AnimatedButton(
             toolbar, anim, command=self._toggle_adjust, height=38,
             radius=RADIUS["pill"], icon=CONTROL_ICONS["adjust"])
@@ -3738,10 +3777,11 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             radius=RADIUS["pill"], icon=CONTROL_ICONS["favorite"])
         self.btn_favorite.pack(side="right", padx=(0, SPACE["item"]))
 
-        # Dashboard strip: due / total / accuracy / streak + 7-day
-        # bars, one quiet white rounded surface above the card.
+        # Dashboard strip (v3.5.1): concise numbers only — due /
+        # total / accuracy / streak + goal bar.  The 12-week
+        # heatmap lives on the dedicated Statistics page now.
         self.dashboard = tk.Canvas(
-            self, height=150, bg=COLORS["bg"], highlightthickness=0, bd=0)
+            self, height=118, bg=COLORS["bg"], highlightthickness=0, bd=0)
         self.dashboard.pack(fill="x", padx=page, pady=(10, 0))
         self.dashboard.bind("<Configure>", lambda _e: self._draw_dashboard())
 
@@ -3837,7 +3877,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             radius=RADIUS["pill"], fill=COLORS["badge"], bg=white,
             icon=CONTROL_ICONS["load_examples"])
         self.btn_stats = AnimatedButton(
-            more_row, anim, command=self._toggle_stats, height=36,
+            more_row, anim, command=self._open_stats_page, height=36,
             radius=RADIUS["pill"], fill=COLORS["badge"], bg=white,
             icon=CONTROL_ICONS["stats"])
         self.btn_export_csv = AnimatedButton(
@@ -4410,6 +4450,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                              "grade_good", "grade_easy")):
             btn.configure(text=self._t(key))
         self.btn_stats.configure(text=self._t("stats"))
+        self.btn_stats_page.configure(text=self._t("stats_page"))
         self.btn_export_csv.configure(text=self._t("export_csv"))
         self.btn_export_anki.configure(text=self._t("export_anki"))
         self.btn_check.configure(text=self._t("check"))
@@ -5837,8 +5878,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             (self._t("dashboard_streak"),
              self._t("dashboard_days", days=data["streak_days"]), "flame"),
         ]
-        chart_w = min(250, max(170, w // 3))
-        metrics_w = w - chart_w - 24
+        # v3.5.1: no heatmap here — metrics span the full strip.
+        metrics_w = w - 24
         cell = metrics_w / len(metrics)
         for i, (label, value, glyph) in enumerate(metrics):
             x = 26 + i * cell
@@ -5872,32 +5913,6 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         canvas.create_text(
             28, h - 20, anchor="w", text=today_text,
             fill=COLORS["muted"], font=self._ui_font(today_text, 10))
-        # Study heatmap: last 12 weeks x 7 days (v3.5), intensity
-        # by reviewed count, today outlined.
-        heat_label = self._t("heatmap")
-        chart_x = w - chart_w - 18
-        canvas.create_text(
-            chart_x, 16, anchor="w", text=letterspace(heat_label),
-            fill=COLORS["faint"], font=self._ui_font(heat_label, 9))
-        heat = flashdrill.heatmap_data(self.state.daily, weeks=12)
-        cell = min(13, max(9, (chart_w - 8) // 12))
-        gap = 3
-        shades = [COLORS["track"],
-                  lerp_color(COLORS["track"], COLORS["green"], 0.35),
-                  lerp_color(COLORS["track"], COLORS["green"], 0.6),
-                  lerp_color(COLORS["track"], COLORS["green"], 0.85),
-                  COLORS["green"]]
-        for i, day in enumerate(heat):
-            col, row = divmod(i, 7)
-            x = chart_x + col * (cell + gap)
-            y = 28 + row * (cell + gap)
-            if y + cell > h - 8:
-                continue
-            _round_rect(canvas, x, y, cell, cell, 4,
-                        fill=shades[day["level"]],
-                        outline=COLORS["accent"] if day["is_today"]
-                        else "")
-
     def _toggle_favorite(self) -> None:
         session = self.session
         card = session.current if session is not None else None
@@ -6657,6 +6672,215 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             x=inset, y=max(0.0, card_h - height - inset - 10),
             width=max(10, card_w - 2 * inset), height=max(0.0, height))
         self.stats_panel.lift()
+
+    # -- dedicated Statistics page (v3.5.1) ------------------------------
+    def _open_stats_page(self) -> None:
+        """Independent Statistics page: today, goal %, streak, totals,
+        accuracy, due, 12-week heatmap (with legend), 7-day bars.
+        The home dashboard keeps only concise numbers."""
+        existing = getattr(self, "_stats_page_window", None)
+        if existing is not None:
+            try:
+                existing.lift()
+                return
+            except tk.TclError:
+                pass
+        window = tk.Toplevel(self)
+        self._stats_page_window = window
+        window.title(self._t("stats_page"))
+        window.configure(bg=COLORS["bg"])
+        window.geometry("920x900")
+        window.minsize(720, 720)
+        window.transient(self)
+        header = tk.Frame(window, bg=COLORS["bg"])
+        header.pack(fill="x", padx=28, pady=(22, 4))
+        AnimatedButton(
+            header, self.animator, text=self._t("stats_back"),
+            command=window.destroy, height=40, radius=RADIUS["pill"],
+            fill=COLORS["badge"], bg=COLORS["bg"],
+            icon=CONTROL_ICONS["stats"]).pack(side="left")
+        title = self._t("stats_page")
+        tk.Label(header, text=letterspace(title), bg=COLORS["bg"],
+                 fg=COLORS["fg"],
+                 font=(text_font_family(title, FONT_SEMIBOLD, FONT_CJK),
+                       20, "bold" if contains_cjk(title)
+                       else "normal")).pack(side="left", padx=(18, 0))
+        canvas = tk.Canvas(window, bg=COLORS["bg"],
+                           highlightthickness=0, bd=0)
+        canvas.pack(fill="both", expand=True, padx=12, pady=(4, 16))
+        self._stats_page_canvas = canvas
+        canvas.bind("<Configure>",
+                    lambda _e: self._draw_stats_page(canvas))
+        window.bind("<Escape>", lambda _e: window.destroy())
+
+        def _closed(_event=None):
+            if getattr(self, "_stats_page_window", None) is window:
+                self._stats_page_window = None
+        window.bind("<Destroy>", _closed)
+        window.after(30, lambda: self._draw_stats_page(canvas))
+
+    def _draw_stats_page(self, canvas) -> None:
+        w, h = canvas.winfo_width(), canvas.winfo_height()
+        if w <= 10 or h <= 10:
+            return
+        canvas.delete("all")
+        data = flashdrill.statistics_page_data(
+            self.state.cards, self.state.stats, self.state.daily,
+            self.daily_goal)
+        pad = 24
+        inner_w = w - 2 * pad
+        # --- today + goal ring panel ---
+        panel_h = 214
+        _round_rect(canvas, pad, 8, inner_w, panel_h, RADIUS["panel"],
+                    fill=COLORS["panel"], outline=COLORS["hairline"])
+        weekdays = self._t("stats_weekdays").split() \
+            if self.language == "en" else list(self._t("stats_weekdays"))
+        weekday = weekdays[data["weekday"]] \
+            if data["weekday"] < len(weekdays) else ""
+        today_label = self._t("stats_today")
+        canvas.create_text(
+            pad + 34, 44, anchor="w", text=letterspace(today_label),
+            fill=COLORS["faint"], font=self._ui_font(today_label, 11))
+        date_text = self._t("stats_date", month=data["month"],
+                            day=data["day"])
+        canvas.create_text(
+            pad + 34, 104, anchor="w", text=date_text,
+            fill=COLORS["fg"],
+            font=(text_font_family(date_text, FONT_DISPLAY, FONT_CJK), 52))
+        weekday_text = self._t("stats_weekday", weekday=weekday)
+        canvas.create_text(
+            pad + 36, 152, anchor="w", text=weekday_text,
+            fill=COLORS["muted"], font=self._ui_font(weekday_text, 16))
+        done_text = self._t("stats_goal_done",
+                            today=data["today_reviewed"],
+                            goal=data["daily_goal"])
+        canvas.create_text(
+            pad + 36, 184, anchor="w", text=done_text,
+            fill=COLORS["fg"], font=self._ui_font(done_text, 15))
+        sub_text = (self._t("stats_goal_reached")
+                    if data["goal_reached"] else
+                    self._t("stats_goal_remaining",
+                            count=data["goal_remaining"]))
+        canvas.create_text(
+            pad + 36, 206, anchor="w", text=sub_text,
+            fill=COLORS["green"] if data["goal_reached"]
+            else COLORS["muted"], font=self._ui_font(sub_text, 13))
+        # progress ring (right side)
+        ring_d = 168
+        rx = pad + inner_w - ring_d - 44
+        ry = 8 + (panel_h - ring_d) // 2
+        canvas.create_oval(rx, ry, rx + ring_d, ry + ring_d,
+                           outline=COLORS["track"], width=16)
+        extent = -359.9 * data["goal_ratio"]
+        if extent:
+            canvas.create_arc(
+                rx, ry, rx + ring_d, ry + ring_d, start=90,
+                extent=extent, style="arc",
+                outline=COLORS["green"] if data["goal_reached"]
+                else COLORS["accent"], width=16)
+        percent_text = f"{data['goal_percent']}%"
+        canvas.create_text(
+            rx + ring_d / 2, ry + ring_d / 2, text=percent_text,
+            fill=COLORS["fg"], font=(FONT_DISPLAY, 40))
+        # --- metric cards ---
+        y = 8 + panel_h + 18
+        metrics = [
+            (self._t("stats_streak"),
+             self._t("dashboard_days", days=data["streak_days"])),
+            (self._t("stats_total_reviewed"),
+             f"{data['total_reviewed']}"),
+            (self._t("stats_accuracy"), f"{data['accuracy']:.0%}"),
+            (self._t("stats_due"), f"{data['due']}"),
+        ]
+        gap = 14
+        card_w = (inner_w - gap * 3) / 4
+        for i, (label, value) in enumerate(metrics):
+            x = pad + i * (card_w + gap)
+            _round_rect(canvas, x, y, card_w, 104, RADIUS["panel"],
+                        fill=COLORS["panel"], outline=COLORS["hairline"])
+            canvas.create_text(
+                x + card_w / 2, y + 38, text=value,
+                fill=COLORS["fg"], font=(FONT_DISPLAY, 30))
+            canvas.create_text(
+                x + card_w / 2, y + 76, text=label,
+                fill=COLORS["faint"], font=self._ui_font(label, 12))
+        # --- heatmap panel with legend ---
+        y += 104 + 18
+        heat_h = 262
+        _round_rect(canvas, pad, y, inner_w, heat_h, RADIUS["panel"],
+                    fill=COLORS["panel"], outline=COLORS["hairline"])
+        heat_label = self._t("heatmap")
+        canvas.create_text(
+            pad + 30, y + 30, anchor="w",
+            text=letterspace(heat_label), fill=COLORS["fg"],
+            font=self._ui_font(heat_label, 14))
+        legend = self._t("stats_heatmap_legend")
+        canvas.create_text(
+            pad + 30, y + 56, anchor="w", text=legend,
+            fill=COLORS["muted"], font=self._ui_font(legend, 12))
+        shades = [COLORS["track"],
+                  lerp_color(COLORS["track"], COLORS["green"], 0.35),
+                  lerp_color(COLORS["track"], COLORS["green"], 0.6),
+                  lerp_color(COLORS["track"], COLORS["green"], 0.85),
+                  COLORS["green"]]
+        cell = min(19, max(14, (inner_w - 160) // 12 - 4))
+        cgap = 4
+        grid_w = 12 * cell + 11 * cgap
+        gx = pad + (inner_w - grid_w) / 2
+        gy = y + 72
+        for i, day in enumerate(data["heatmap"]):
+            col, row = divmod(i, 7)
+            cx = gx + col * (cell + cgap)
+            cy = gy + row * (cell + cgap)
+            _round_rect(canvas, cx, cy, cell, cell, 7,
+                        fill=shades[day["level"]],
+                        outline=COLORS["accent"] if day["is_today"]
+                        else "")
+        # legend swatches: 少 -> 多
+        lx = gx
+        ly = gy + 7 * (cell + cgap) + 8
+        for level in range(5):
+            _round_rect(canvas, lx + level * (cell + cgap), ly,
+                        cell, 14, 5, fill=shades[level], outline="")
+        # --- last 7 days bars ---
+        y += heat_h + 18
+        week_h = max(150, h - y - 16)
+        _round_rect(canvas, pad, y, inner_w, week_h, RADIUS["panel"],
+                    fill=COLORS["panel"], outline=COLORS["hairline"])
+        week_label = self._t("stats_week")
+        canvas.create_text(
+            pad + 30, y + 30, anchor="w",
+            text=letterspace(week_label), fill=COLORS["fg"],
+            font=self._ui_font(week_label, 14))
+        week = data["week"]
+        peak = max(1, max(d["reviewed"] for d in week))
+        chart_x, chart_w = pad + 44, inner_w - 88
+        base_y = y + week_h - 44
+        top_y = y + 58
+        slot = chart_w / 7
+        bar_w = min(54, slot * 0.55)
+        for i, day in enumerate(week):
+            cx = chart_x + slot * i + slot / 2
+            bar_h = (base_y - top_y) * day["reviewed"] / peak
+            if bar_h > 0:
+                _round_rect(canvas, cx - bar_w / 2, base_y - bar_h,
+                            bar_w, bar_h, 9,
+                            fill=COLORS["accent"] if day["is_today"]
+                            else lerp_color(COLORS["track"],
+                                            COLORS["green"], 0.65),
+                            outline="")
+            else:
+                _round_rect(canvas, cx - bar_w / 2, base_y - 5,
+                            bar_w, 5, 2, fill=COLORS["track"],
+                            outline="")
+            canvas.create_text(
+                cx, base_y - bar_h - 14, text=str(day["reviewed"]),
+                fill=COLORS["fg"], font=(FONT_NUM, 13))
+            wd = weekdays[day["weekday"]] \
+                if day["weekday"] < len(weekdays) else ""
+            canvas.create_text(
+                cx, base_y + 18, text=wd, fill=COLORS["faint"],
+                font=self._ui_font(wd, 12))
 
     def _toggle_stats(self) -> None:
         if self._stats_open:

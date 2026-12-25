@@ -21,6 +21,9 @@ Features
 * v3.5: card edit/delete in deck text, CSV/TSV/Anki import, study
   heatmap + daily goal, leech cards, card browser sorting/bulk ops,
   Markdown formatting, duplicate-question detection, printable HTML
+* v3.5.1: dedicated statistics page data (today's date, daily-goal
+  percent, streak, totals, accuracy, due, 12-week heatmap, 7-day
+  bars) — the home dashboard keeps only concise numbers
 """
 
 from __future__ import annotations
@@ -40,7 +43,7 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from pathlib import Path
 
-__version__ = "3.5.0"
+__version__ = "3.5.1"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 
@@ -792,6 +795,48 @@ def heatmap_data(daily: dict[str, dict], weeks: int = 12,
                     "correct": int(entry.get("correct", 0)),
                     "level": level, "is_today": offset == 0})
     return out
+
+
+def statistics_page_data(cards: list[Card], stats: dict[str, dict],
+                         daily: dict[str, dict] | None = None,
+                         goal=DEFAULT_DAILY_GOAL,
+                         today: date | None = None) -> dict:
+    """Everything the dedicated Statistics page shows (v3.5.1).
+
+    One dict for both UIs' worth of numbers: today's date, the
+    daily-goal completion percent (today reviewed / goal, capped
+    display ratio but uncapped percent), streak, lifetime totals,
+    accuracy, due count, the 12-week heatmap and 7-day bars.
+    """
+    today = today or date.today()
+    daily = daily or {}
+    dash = dashboard_stats(cards, stats, daily, today)
+    goal_info = daily_goal_progress(daily, goal, today)
+    total_reviewed = sum(int(entry.get("reviewed", 0))
+                         for entry in daily.values()
+                         if isinstance(entry, dict))
+    percent = (round(100 * goal_info["today"] / goal_info["goal"])
+               if goal_info["goal"] else 100)
+    return {
+        "date": today.isoformat(),
+        "year": today.year, "month": today.month, "day": today.day,
+        "weekday": today.weekday(),  # Monday = 0
+        "today_reviewed": goal_info["today"],
+        "daily_goal": goal_info["goal"],
+        "goal_remaining": goal_info["remaining"],
+        "goal_ratio": goal_info["ratio"],
+        "goal_percent": percent,
+        "goal_reached": goal_info["reached"],
+        "streak_days": dash["streak_days"],
+        "total_reviewed": total_reviewed,
+        "total_cards": dash["total"],
+        "accuracy": dash["accuracy"],
+        "right": dash["right"], "wrong": dash["wrong"],
+        "due": dash["due"],
+        "favorites": dash["favorites"], "leeches": dash["leeches"],
+        "heatmap": heatmap_data(daily, weeks=12, today=today),
+        "week": last_n_days(daily, 7, today),
+    }
 
 
 def card_accuracy(rec: dict | None) -> float | None:

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "cardmark"
-version = "3.5.0"
+version = "3.5.1"
 description = "CardMark: turn Markdown Q:/A: notes into flashcard drills with SM-2 spaced repetition (CLI + desktop GUI)"
 readme = "README.md"
 requires-python = ">=3.9"

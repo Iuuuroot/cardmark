@@ -67,7 +67,7 @@ CSV/Anki export are all built in.
 
 | ✏️ Edit / delete cards (v3.5) | Edit the current card's Q/A/Hint/Tags in place (written back to the deck file, photo syntax preserved) or delete it after confirmation — desktop + mobile. Built-in examples are copied to your personal decks first, never modified |
 | 📥 Import CSV/TSV/Anki (v3.5) | Import `.csv`, `.tsv` or Anki plain-text exports (`#separator`/`#columns` honoured, Front/Back or 題目/答案 headers, quoted fields, `<br>`/HTML cleanup) as a new deck; duplicate questions are skipped with warnings. CLI: `cardmark --import in.csv --output deck.md` |
-| 🔥 Heatmap + daily goal (v3.5) | GitHub-style 12-week (84-day) study heatmap and a daily goal (default 20 cards, adjustable) with progress bar and a reached celebration, on the desktop + mobile dashboard |
+| 🔥 Statistics page + daily goal (v3.5.1) | Dedicated Statistics page (toolbar / top button): today's date, daily-goal completion % ring, streak, total reviews, accuracy, due count, GitHub-style 12-week heatmap with legend, and 7-day bars. The home dashboard keeps only concise numbers; mobile deck picking is a custom in-app bottom sheet (no native dropdown) |
 | ⚠ Leech cards (v3.5) | Cards missed ≥4 times or with ease ≤1.6 are auto-flagged as leeches (badge on the card) with a dedicated **Leeches** mode / `--leeches-only` |
 | 🗂️ Card browser (v3.5) | Searchable card list sorted by due / accuracy / newest / question, multi-select bulk star, delete (confirmed) and add-tags |
 | **B** Markdown formatting (v3.5) | `**bold**`, `*italic*`, `` `code` ``, links, bullet/numbered lists and fenced code render on the card (desktop + mobile); raw HTML is escaped, `javascript:` links stay plain text |
@@ -527,7 +527,7 @@ both via the official Google Fonts repository, plus **jf open
 
 | ✏️ 編輯／刪除卡片（v3.5） | 直接編輯目前卡的題目／答案／Hint／標籤並寫回牌組檔（照片語法保留），或確認後刪除 — 桌面＋手機都有。內建範例會先複製成個人牌組，絕不改到範例 |
 | 📥 匯入 CSV/TSV/Anki（v3.5） | 匯入 `.csv`、`.tsv` 或 Anki 純文字匯出（支援 `#separator`／`#columns`、Front/Back 或題目／答案表頭、引號跳脫、`<br>`／HTML 清理）成新牌組；重複題目自動跳過並提示。CLI：`cardmark --import in.csv --output deck.md` |
-| 🔥 熱力圖＋每日目標（v3.5） | GitHub 風格近 12 週（84 天）學習熱力圖＋每日目標（預設 20 張、可調整）進度條，達成時提示，桌面＋手機儀表板都有 |
+| 🔥 統計頁＋每日目標（v3.5.1） | 獨立「統計」頁面（工具列／頂部按鈕）：今天日期、每日目標完成百分比圓環、連續天數、總複習數、正確率、到期數、近 12 週熱力圖（附圖例）、近 7 天長條。主畫面儀表板只留簡潔數字；手機選牌組改 App 內自製底部 sheet，不用原生下拉彈窗 |
 | ⚠ 困難卡（v3.5） | 錯 ≥4 次或 ease ≤1.6 自動標記困難卡（卡面小標記），有專屬**困難卡**模式／`--leeches-only` |
 | 🗂️ 卡片瀏覽器（v3.5） | 可搜尋卡片列表，依到期／正確率／新增／題目排序，多選批量收藏、刪除（需確認）、加標籤 |
 | **B** Markdown 格式（v3.5） | `**粗體**`、`*斜體*`、`` `code` ``、連結、清單與 code block 直接在卡面渲染（桌面＋手機）；原始 HTML 會跳脫，`javascript:` 連結只顯示文字 |

@@ -2,6 +2,29 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.5.1] - 2026-12-26
+
+### Changed
+
+- **Dedicated Statistics page** (desktop + mobile): the 12-week
+  heatmap moved off the home dashboard (which now shows only
+  concise numbers) onto its own page — big today's date
+  (month/day/weekday), daily-goal completion percent ring
+  (today reviewed / goal), streak, total reviews, accuracy, due
+  count, the heatmap with a legend (darker = more reviews that
+  day, outlined cell = today), and last-7-days bars. Entry:
+  toolbar / top "Statistics" button, with a Back button.
+- **Custom deck picker on mobile**: the native `<select>` popup
+  is gone; tapping the deck name opens an in-app bottom sheet
+  (pure-white/night, rounded, slide-in) listing decks with card
+  count, due count, star favorite and a check on the current
+  deck; tap to switch, tap outside / Back to close. Desktop deck
+  picking was already a custom dialog and stays consistent.
+- **No clipped control text**: mobile controls get
+  `line-height: 1.5` and taller min-heights so the rounded
+  jf open 粉圓 glyphs are never cut off top/bottom (deck button,
+  inputs, pills).
+
 ## [3.5.0] - 2026-12-25
 
 ### Added
