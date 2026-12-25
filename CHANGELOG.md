@@ -2,6 +2,17 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.4.5] - 2026-12-25
+
+### Fixed
+
+- **App icon white edge line removed**: cropped the outer 128px
+  ring (the original artwork's faint outline stroke) from the
+  2048 master and scaled back up, regenerated every icon size
+  (exe ICO, Android adaptive foreground/background, PWA and
+  store icons); the outer ring is now pure black with no
+  near-white pixels, so launcher masks show no white border.
+
 ## [3.4.4] - 2026-12-25
 
 ### Fixed
