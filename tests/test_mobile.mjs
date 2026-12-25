@@ -47,4 +47,22 @@ assert.equal(round[0].a, "Paris");
 const daily = { "2026-12-24": { reviewed: 2 }, "2026-12-25": { reviewed: 1 } };
 assert.equal(m.streakDays(daily, new Date("2026-12-25T12:00:00Z")), 2);
 assert.ok(m.parseDeck(m.SAMPLE_DECK).length >= 5);
+
+// Hint: parsing, auto hint never leaks the answer, format round-trip
+const hinted = m.parseDeck(`Q: What does HTTP 404 mean? #web
+Hint: The server looked,
+but the page is not there.
+A: Resource not found
+Tags: http
+
+Q: 水的化學式？
+A: H2O
+`);
+assert.equal(hinted[0].hint, "The server looked,\nbut the page is not there.");
+assert.equal(m.hintFor(hinted[0]), hinted[0].hint);
+assert.ok(!m.hintFor(hinted[1]).includes("H2O"));
+assert.ok(!m.hintFor({ q: "q", a: "玉山", tags: [] }).includes("玉"));
+assert.ok(m.hintFor({ q: "q", a: "Resource not found", tags: ["web"] })
+  .includes("#web"));
+assert.equal(m.parseDeck(m.formatDeck(hinted))[0].hint, hinted[0].hint);
 console.log("mobile logic tests OK");

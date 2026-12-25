@@ -1,10 +1,8 @@
-"""Headless tests for the v2.6.0 cool-mist light design tokens.
+"""Headless tests for the v3.1.0 pure-white light design tokens.
 
-The design contract: a cool blue-grey mist field (de-yellowed —
-the blue channel sits at or above red, so it never reads
-yellow-green),
-content floating on white cards, a white / light-grey / grey / black
-palette with black as the single accent, desaturated semantics,
+The design contract: a pure-white field, whisper-grey cards with
+hairlines so layers read on white, a white / light-grey / grey /
+black palette with black as the single accent, desaturated semantics,
 concentric corner radii, readable contrast, and a bundled-first
 editorial font stack (Playfair Display + Inter, system fallback).  These tests keep future edits honest.
 """
@@ -43,34 +41,33 @@ def contrast(first: str, second: str) -> float:
 
 
 class TestPaletteRestraint(unittest.TestCase):
+    def setUp(self):
+        app.apply_theme("light")
+
+    def tearDown(self):
+        app.apply_theme("light")
+
     SURFACES = ("panel", "card", "badge", "track", "hairline", "pill",
                 "pill_fg", "fg", "muted", "faint")
     SEMANTICS = ("green", "red", "orange", "teal")
 
-    def test_cool_mist_field_and_white_cards(self):
+    def test_pure_white_field_and_grey_cards(self):
         bg = app.COLORS["bg"]
-        self.assertEqual(bg, "#c9d2d0")
-        self.assertGreater(luminance(bg), 0.45)
-        self.assertLess(saturation(bg), 0.20)
-        r, g, b = app.parse_color(bg)
-        self.assertGreater(g, r)
-        self.assertGreaterEqual(g, b)
-        for name in ("panel", "card", "pill"):
+        self.assertEqual(bg, "#ffffff")
+        self.assertEqual(app.THEMES["light"]["bg"], "#ffffff")
+        # Cards/panels sit one whisper-grey step off the white field,
+        # with a hairline darker still — layers, not white-on-white.
+        for name in ("panel", "card"):
+            self.assertLess(luminance(app.COLORS[name]), luminance(bg), name)
             self.assertGreater(luminance(app.COLORS[name]), 0.85, name)
-            self.assertGreater(luminance(app.COLORS[name]),
-                               luminance(bg), name)
+        self.assertLess(luminance(app.COLORS["hairline"]),
+                        luminance(app.COLORS["card"]))
 
-    def test_background_is_not_yellow(self):
-        # Yellow-green reads as R close to G with B trailing.  The
-        # cool mist keeps blue at/above red and the hue in the
-        # blue-grey-green sector, for every field-adjacent token.
+    def test_background_is_neutral_not_yellow(self):
         for name in ("bg", "void", "shadow", "track", "hairline",
-                     "badge"):
-            r, g, b = app.parse_color(app.COLORS[name])
-            self.assertGreaterEqual(b, r, f"{name} reads yellow")
-            hue = colorsys.rgb_to_hsv(r / 255, g / 255, b / 255)[0]
-            self.assertGreaterEqual(hue, 0.38, f"{name} hue too warm")
-            self.assertLessEqual(hue, 0.58, f"{name} hue too blue")
+                     "badge", "panel", "card"):
+            self.assertLess(chroma(app.COLORS[name]), 0.02,
+                            f"{name} should stay neutral")
 
     def test_surfaces_are_neutral(self):
         for name in self.SURFACES:
@@ -90,12 +87,12 @@ class TestPaletteRestraint(unittest.TestCase):
             self.assertGreater(sat, 0.10, f"{name} lost its meaning")
 
     def test_light_ladder_and_text_hierarchy(self):
-        self.assertLess(luminance(app.COLORS["bg"]),
-                        luminance(app.COLORS["track"]))
         self.assertLess(luminance(app.COLORS["track"]),
                         luminance(app.COLORS["badge"]))
         self.assertLess(luminance(app.COLORS["badge"]),
                         luminance(app.COLORS["card"]))
+        self.assertLess(luminance(app.COLORS["card"]),
+                        luminance(app.COLORS["bg"]))
         self.assertLess(luminance(app.COLORS["fg"]),
                         luminance(app.COLORS["muted"]))
         self.assertLess(luminance(app.COLORS["muted"]),
@@ -111,7 +108,7 @@ class TestPaletteRestraint(unittest.TestCase):
         self.assertGreaterEqual(
             contrast(app.COLORS["muted"], app.COLORS["bg"]), 4.0)
         self.assertGreaterEqual(
-            contrast("#ffffff", app.COLORS["accent"]), 12.0)
+            contrast(app.COLORS["accent_fg"], app.COLORS["accent"]), 12.0)
         self.assertGreaterEqual(
             contrast(app.COLORS["pill_fg"], app.COLORS["pill"]), 12.0)
 
