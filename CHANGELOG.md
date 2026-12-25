@@ -2,6 +2,38 @@
 
 All notable changes to md-flashdrill are documented here.
 
+## [2.6.0] - 2026-12-25
+
+### Changed
+
+- **Cleaner, clearer main screen** for the desktop GUI: the six
+  stacked control rows are gone. The main screen is now header, one
+  slim Open / Adjust / Start toolbar, a one-line summary of the
+  current mode, tag and active options, the card, the black
+  Show-answer pill, grades and progress — the card is the single
+  focal point.
+- **Collapsible Adjust panel**: mode, tag, shuffle / reverse /
+  typed-answer / reduce-motion switches, plus folder, examples,
+  statistics, CSV / Anki export and deck check, move into a white
+  Apple-Settings-style panel that height-morphs open and closed
+  (default collapsed). The bottom button row is removed; the
+  summary line keeps the collapsed state fully legible.
+- **De-yellowed background**: the field shifts from yellow-leaning
+  sage (`#C7D0C8`) to a cool blue-grey mist (`#C9D2D0`, blue
+  channel at or above red), with void / shadow / track / hairline /
+  badge tokens cooled to match. White cards and the black pill
+  accent are unchanged; design tests now assert the field and its
+  neighbours never read yellow (B >= R, hue in the cool sector)
+  alongside the existing contrast contract.
+
+### Compatibility
+
+- CLI, core logic and the version-2 stats format are unchanged;
+  `flashdrill.py` only carries the new version number. All icons
+  and fluid motion (spring pill, switch stretch, press rebound,
+  card flip, height morphing, reduce motion) are preserved; every
+  previous control remains reachable in the Adjust panel.
+
 ## [2.5.0] - 2026-12-25
 
 ### Changed

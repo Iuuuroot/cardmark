@@ -147,6 +147,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "type_answer": "打字作答",
         "reduce_motion": "減少動態",
         "start": "開始",
+        "adjust": "調整",
+        "more": "更多",
         "reveal": "顯示答案",
         "grade_again": "1 再來一次",
         "grade_hard": "2 困難",
@@ -202,6 +204,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "type_answer": "Type answer",
         "reduce_motion": "Reduce motion",
         "start": "Start",
+        "adjust": "Adjust",
+        "more": "More",
         "reveal": "Show answer",
         "grade_again": "1 Again",
         "grade_hard": "2 Hard",
@@ -807,35 +811,36 @@ class Animator:
 
 
 # ---------------------------------------------------------------------------
-# Tkinter GUI — sage-mist light edition (bilingual)
+# Tkinter GUI — cool mist light edition (bilingual)
 # ---------------------------------------------------------------------------
 
-# Design tokens — sage-mist light edition (v2.5.0).
-# Reference style: a soft sage-grey-green field, content floating on
-# pure-white large-radius cards, and a palette of white / light grey /
-# grey / black.  Black is the single accent (primary pill, switch-on,
-# progress); semantic colours survive only as small desaturated icons
-# and typed-answer feedback text.
+# Design tokens — cool mist light edition (v2.6.0).
+# A cool blue-grey mist field (deliberately de-yellowed: blue channel
+# at or above red, so it reads fresh grey-green, never yellow-green),
+# content floating on pure-white large-radius cards, and a palette of
+# white / light grey / grey / black.  Black is the single accent
+# (primary pill, switch-on, progress); semantic colours survive only
+# as small desaturated icons and typed-answer feedback text.
 COLORS = {
-    "void": "#b4bfb5",      # deepest sage, behind everything
-    "bg": "#c7d0c8",        # sage mist field
+    "void": "#b7c3c1",      # deepest cool mist, behind everything
+    "bg": "#c9d2d0",        # cool mist field (B >= R: not yellow)
     "panel": "#ffffff",     # white floating surface
-    "card": "#fafaf8",      # near-white card face
-    "badge": "#eef0ec",     # light grey-green icon-badge container
-    "track": "#e2e7e0",     # light grey segmented / progress track
-    "hairline": "#d3dad1",  # fine divider on white
+    "card": "#fbfcfb",      # near-white card face
+    "badge": "#edf1f0",     # light cool-grey icon-badge container
+    "track": "#e0e7e5",     # light cool-grey segmented / progress track
+    "hairline": "#d1dbd8",  # fine divider on white
     "specular": "#ffffff",  # top-edge highlight
     "pill": "#ffffff",
     "pill_fg": "#111111",
     "fg": "#111111",        # near-black primary label
-    "muted": "#4f574f",     # secondary label (readable on sage+white)
-    "faint": "#6b726b",     # tertiary label
+    "muted": "#4c5754",     # secondary label (readable on mist+white)
+    "faint": "#66716d",     # tertiary label
     "accent": "#111111",    # black is the single accent
     "green": "#4e7a5f",     # desaturated semantics (icons/text only)
     "red": "#a85a54",
     "orange": "#a9824f",
     "teal": "#5e6e82",
-    "shadow": "#aebbae",    # soft sage shadow under floating cards
+    "shadow": "#adb9b7",    # soft cool shadow under floating cards
 }
 
 # Spacing scale (px): generous, consistent breathing room.
@@ -1013,6 +1018,10 @@ ICONS: dict[str, tuple] = {
              ("line", ((9.8, 18), (14.2, 18)), 1),
              ("line", ((10.6, 20.8), (13.4, 20.8)), 1)),
     "checkmark": (("line", ((5, 12.8), (10, 17.6), (19, 7)), 0),),
+    "sliders": (("line", ((4, 7.5), (20, 7.5)), 1),
+                ("line", ((4, 16.5), (20, 16.5)), 1),
+                ("oval", (13.5, 4.8, 5.4, 5.4), 0),
+                ("oval", (5.1, 13.8, 5.4, 5.4), 0)),
 }
 
 # Which glyph each control wears — one registry, no ad-hoc choices.
@@ -1028,6 +1037,7 @@ CONTROL_ICONS = {
     "grade_good": "grade_good", "grade_easy": "grade_easy",
     "stats": "chart", "export_csv": "export", "export_anki": "export",
     "check": "shield", "check_answer": "checkmark",
+    "adjust": "sliders",
     "question": "question", "answer": "bulb",
     "streak": "flame", "accuracy": "target",
     "progress": "cards", "session_done": "complete",
@@ -1192,7 +1202,8 @@ class AnimatedButton(tk.Canvas if tk is not None else object):  # type: ignore[m
                  radius: float = 14.0, min_width: int = 0,
                  dot: Optional[str] = None,
                  icon: Optional[str] = None, icon_size: float = 20,
-                 icon_color: Optional[str] = None) -> None:
+                 icon_color: Optional[str] = None,
+                 bg: Optional[str] = None) -> None:
         self.animator = animator
         self.command = command
         self.fill = fill or COLORS["panel"]
@@ -1212,7 +1223,7 @@ class AnimatedButton(tk.Canvas if tk is not None else object):  # type: ignore[m
         self._icon_color = icon_color
         self._icon_scale = 1.0
         self._key = f"btn-{id(self)}"
-        super().__init__(master, height=height, bg=COLORS["bg"],
+        super().__init__(master, height=height, bg=bg or COLORS["bg"],
                          highlightthickness=0, bd=0, cursor="hand2")
         self._fit_width()
         self.bind("<Configure>", lambda _e: self._draw())
@@ -1364,7 +1375,8 @@ class SegmentedControl(tk.Canvas if tk is not None else object):  # type: ignore
     HEIGHT = 38
 
     def __init__(self, master, animator: Animator, options,
-                 selected: int = 0, command=None, width: int = 260) -> None:
+                 selected: int = 0, command=None, width: int = 260,
+                 bg: Optional[str] = None) -> None:
         self.animator = animator
         self.options = list(options)
         self.selected = selected
@@ -1373,7 +1385,7 @@ class SegmentedControl(tk.Canvas if tk is not None else object):  # type: ignore
         self._pill_w: Optional[float] = None
         self._key = f"seg-{id(self)}"
         super().__init__(master, width=width, height=self.HEIGHT,
-                         bg=COLORS["bg"], highlightthickness=0, bd=0,
+                         bg=bg or COLORS["bg"], highlightthickness=0, bd=0,
                          cursor="hand2")
         self.bind("<Configure>", self._on_resize)
         self.bind("<ButtonPress-1>", self._on_press)
@@ -1498,7 +1510,8 @@ class IOSSwitch(tk.Canvas if tk is not None else object):  # type: ignore[misc]
 
     def __init__(self, master, animator: Animator, text: str = "",
                  variable=None, command=None,
-                 icon: Optional[str] = None) -> None:
+                 icon: Optional[str] = None,
+                 bg: Optional[str] = None) -> None:
         self.animator = animator
         self._text = text
         self._icon = icon
@@ -1509,7 +1522,7 @@ class IOSSwitch(tk.Canvas if tk is not None else object):  # type: ignore[misc]
         self._press_x: Optional[float] = None
         self._dragged = False
         self._key = f"sw-{id(self)}"
-        super().__init__(master, height=self.HEIGHT, bg=COLORS["bg"],
+        super().__init__(master, height=self.HEIGHT, bg=bg or COLORS["bg"],
                          highlightthickness=0, bd=0, cursor="hand2")
         self._fit_width()
         self.bind("<Configure>", lambda _e: self._draw())
@@ -1616,7 +1629,7 @@ class IOSSwitch(tk.Canvas if tk is not None else object):  # type: ignore[misc]
                              fill=COLORS["muted"], font=(FONT, 11))
         tx = self._track_x()
         ty = (h - self.TRACK_H) / 2.0
-        track = lerp_color("#cfd6cc", COLORS["accent"], clamp(self._t))
+        track = lerp_color("#ccd5d2", COLORS["accent"], clamp(self._t))
         _round_rect(self, tx, ty, self.TRACK_W, self.TRACK_H,
                     self.TRACK_H / 2, fill=track, outline="")
         thumb_x, thumb_w = toggle_thumb(
@@ -1629,7 +1642,7 @@ class IOSSwitch(tk.Canvas if tk is not None else object):  # type: ignore[misc]
         ty_thumb = ty + (self.TRACK_H - self.THUMB_D) / 2.0
         self.create_oval(tx + thumb_x, ty_thumb + 1.5,
                          tx + thumb_x + thumb_w, ty_thumb + 1.5 + self.THUMB_D,
-                         fill="#b9c2b9", outline="")
+                         fill="#b5c1be", outline="")
         self.create_oval(tx + thumb_x, ty_thumb,
                          tx + thumb_x + thumb_w, ty_thumb + self.THUMB_D,
                          fill="#ffffff", outline="")
@@ -1701,6 +1714,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self._disp_streak = 0.0
         self._disp_accuracy = 0.0
         self._stats_open = False
+        self._adjust_open = False
         self._typed_open = False
         self._card_icons: list = []  # (canvas, glyph, base colour)
 
@@ -1733,7 +1747,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             FONT_NUM = choose_font_family(FONT_NUM_STACK, available)
         except Exception:  # pragma: no cover - font listing is best-effort
             pass
-        self.geometry("1040x800")
+        self.geometry("1040x860")
         self.minsize(760, 620)
         self.configure(bg=COLORS["bg"])
         self.option_add("*TCombobox*Listbox.background", COLORS["panel"])
@@ -1788,9 +1802,6 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             selected=0 if self.language == "zh" else 1,
             command=self._on_language, width=216)
         self.seg_language.pack(side="right", pady=(8, 0))
-        self.badge_language = IconBadge(
-            header, anim, CONTROL_ICONS["language"])
-        self.badge_language.pack(side="right", padx=(0, 12), pady=(8, 0))
         # Quiet arch + sparkle motif echoing the reference artwork:
         # one thin arch outline and a single four-point star, drawn in
         # the same monochrome line language as the icon system.
@@ -1798,87 +1809,167 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                          highlightthickness=0, bd=0)
         deco.pack(side="right", padx=(0, 18))
         deco.create_arc(10, 8, 38, 36, start=0, extent=180,
-                        style="arc", outline=COLORS["muted"], width=1.5)
-        deco.create_line(10, 22, 10, 50, fill=COLORS["muted"], width=1.5)
-        deco.create_line(38, 22, 38, 50, fill=COLORS["muted"], width=1.5)
-        deco.create_line(10, 50, 38, 50, fill=COLORS["muted"], width=1.5)
+                        style="arc", outline=COLORS["faint"], width=1.25)
+        deco.create_line(10, 22, 10, 50, fill=COLORS["faint"], width=1.25)
+        deco.create_line(38, 22, 38, 50, fill=COLORS["faint"], width=1.25)
+        deco.create_line(10, 50, 38, 50, fill=COLORS["faint"], width=1.25)
         for x1, y1, x2, y2 in ((24, 24, 24, 36), (18, 30, 30, 30),
                                (20, 26, 28, 34), (28, 26, 20, 34)):
-            deco.create_line(x1, y1, x2, y2, fill=COLORS["fg"], width=1.5,
+            deco.create_line(x1, y1, x2, y2, fill=COLORS["muted"], width=1.25,
                              capstyle="round")
 
-        # Deck actions: a quiet text-weight toolbar.
-        toolbar = ttk.Frame(self, padding=(page, 22, page, 0))
+        # One slim toolbar: open / adjust / start.  Everything else
+        # lives in the collapsible adjust panel below, so the main
+        # screen is header, card, answer, grades, progress — nothing
+        # competing with the card.
+        toolbar = ttk.Frame(self, padding=(page, 24, page, 0))
         toolbar.pack(fill="x")
         self.btn_open = AnimatedButton(
-            toolbar, anim, command=self._open_files, height=36,
+            toolbar, anim, command=self._open_files, height=38,
             radius=RADIUS["pill"], icon=CONTROL_ICONS["open_files"])
-        self.btn_folder = AnimatedButton(
-            toolbar, anim, command=self._open_folder, height=36,
-            radius=RADIUS["pill"], icon=CONTROL_ICONS["open_folder"])
-        self.btn_examples = AnimatedButton(
-            toolbar, anim, command=self._load_examples, height=36,
-            radius=RADIUS["pill"], icon=CONTROL_ICONS["load_examples"])
-        for btn in (self.btn_open, self.btn_folder, self.btn_examples):
-            btn.pack(side="left", padx=(0, SPACE["item"]))
+        self.btn_open.pack(side="left", padx=(0, SPACE["item"]))
+        self.btn_adjust = AnimatedButton(
+            toolbar, anim, command=self._toggle_adjust, height=38,
+            radius=RADIUS["pill"], icon=CONTROL_ICONS["adjust"])
+        self.btn_adjust.pack(side="left")
         self.btn_start = AnimatedButton(
             toolbar, anim, command=lambda: self._start_session("slide", 1),
-            bold=True, height=36, radius=RADIUS["pill"],
+            bold=True, height=38, radius=RADIUS["pill"],
             icon=CONTROL_ICONS["start"])
         self.btn_start.pack(side="right")
 
-        # Session controls: mode, tag, switches — one calm band.
-        options = ttk.Frame(self, padding=(page, 18, page, 0))
-        options.pack(fill="x")
-        self.badge_mode = IconBadge(options, anim, CONTROL_ICONS["mode_all"])
-        self.badge_mode.pack(side="left", padx=(0, 12))
-        self.seg_mode = SegmentedControl(
-            options, anim, ["", "", ""], selected=0,
-            command=self._on_mode, width=348)
-        self.seg_mode.pack(side="left", padx=(0, 22))
-        self.badge_tag = IconBadge(options, anim, CONTROL_ICONS["tag"])
-        self.badge_tag.pack(side="left", padx=(0, 12))
-        self.cmb_tag = ttk.Combobox(options, state="readonly", width=15)
-        self.cmb_tag.pack(side="left")
-        self.cmb_tag.bind("<<ComboboxSelected>>",
-                          lambda _e: self._start_session("fade"))
+        # One quiet summary line: current mode + active options, so the
+        # collapsed state still says exactly how the session is set up.
+        self.lbl_summary = ttk.Label(
+            self, style="Subtitle.TLabel", font=(FONT, 11))
+        self.lbl_summary.pack(fill="x", padx=page, pady=(12, 0))
 
-        switches = ttk.Frame(self, padding=(page, 14, page, 0))
-        switches.pack(fill="x")
+        # Adjust panel — white, height-morphing, Apple Settings rows.
+        # Default collapsed; opening it never moves the buttons below
+        # the card, it only borrows card height.
+        self.adjust_panel = tk.Frame(
+            self, bg=COLORS["panel"], height=0,
+            highlightthickness=0, highlightbackground=COLORS["hairline"])
+        # Not packed at all while collapsed — zero pixels, no seam.
+        self.adjust_panel.pack_propagate(False)
+        panel = tk.Frame(self.adjust_panel, bg=COLORS["panel"])
+        panel.pack(fill="both", expand=True, padx=24, pady=14)
+        white = COLORS["panel"]
+
+        def row(parent):
+            frame = tk.Frame(parent, bg=white)
+            frame.pack(fill="x", pady=5)
+            return frame
+
+        def divider(parent):
+            tk.Frame(parent, bg=COLORS["hairline"], height=1).pack(
+                fill="x", pady=3)
+
+        def row_label(parent, icon, text_key):
+            badge = IconBadge(parent, anim, icon, bg=white)
+            badge.pack(side="left", padx=(0, 12))
+            label = tk.Label(parent, bg=white, fg=COLORS["fg"],
+                             font=(FONT, 12))
+            label.pack(side="left", pady=(6, 0))
+            return badge, label, text_key
+
+        # Mode + tag on one settings row.
+        mode_row = row(panel)
+        self.badge_mode, self.lbl_mode, _ = row_label(
+            mode_row, CONTROL_ICONS["mode_all"], "mode")
+        self.seg_mode = SegmentedControl(
+            mode_row, anim, ["", "", ""], selected=0,
+            command=self._on_mode, width=330, bg=white)
+        self.seg_mode.pack(side="left", padx=(14, 0))
+        self.cmb_tag = ttk.Combobox(mode_row, state="readonly", width=15)
+        self.cmb_tag.pack(side="right", pady=(3, 0))
+        self.cmb_tag.bind("<<ComboboxSelected>>",
+                          lambda _e: self._on_tag())
+        self.badge_tag = IconBadge(mode_row, anim, CONTROL_ICONS["tag"],
+                                   bg=white)
+        self.badge_tag.pack(side="right", padx=(0, 12))
+        divider(panel)
+
+        # Switches, two per row: badge + label left, switch right.
         self.var_shuffle = tk.BooleanVar(value=False)
         self.var_reverse = tk.BooleanVar(value=False)
         self.var_type = tk.BooleanVar(value=False)
         self.var_reduce = tk.BooleanVar(value=self._reduce_motion)
-        self.sw_shuffle = IOSSwitch(
-            switches, anim, variable=self.var_shuffle,
-            command=lambda: self._start_session("fade"),
-            icon=CONTROL_ICONS["shuffle"])
-        self.sw_reverse = IOSSwitch(
-            switches, anim, variable=self.var_reverse,
-            command=self._on_reverse, icon=CONTROL_ICONS["reverse"])
-        self.sw_type = IOSSwitch(
-            switches, anim, variable=self.var_type,
-            command=self._toggle_typed, icon=CONTROL_ICONS["type_answer"])
-        self.sw_reduce = IOSSwitch(
-            switches, anim, variable=self.var_reduce,
-            command=self._on_reduce_motion,
-            icon=CONTROL_ICONS["reduce_motion"])
-        for switch in (self.sw_shuffle, self.sw_reverse, self.sw_type,
-                       self.sw_reduce):
-            switch.pack(side="left", padx=(0, 26))
+        self._switch_labels = []
+        switch_specs = [
+            ("shuffle", self.var_shuffle,
+             lambda: self._on_option(lambda: self._start_session("fade"))),
+            ("reverse", self.var_reverse,
+             lambda: self._on_option(self._on_reverse)),
+            ("type_answer", self.var_type,
+             lambda: self._on_option(self._toggle_typed)),
+            ("reduce_motion", self.var_reduce,
+             lambda: self._on_option(self._on_reduce_motion)),
+        ]
+        switches = {}
+        for pair in (switch_specs[:2], switch_specs[2:]):
+            switch_row = row(panel)
+            for key, variable, command in pair:
+                cell = tk.Frame(switch_row, bg=white)
+                cell.pack(side="left", fill="x", expand=True)
+                badge, label, _ = row_label(
+                    cell, CONTROL_ICONS[key], key)
+                switch = IOSSwitch(cell, anim, variable=variable,
+                                   command=command, bg=white)
+                switch.pack(side="right", padx=(0, 18))
+                self._switch_labels.append((label, key))
+                switches[key] = switch
+            divider(panel)
+        self.sw_shuffle = switches["shuffle"]
+        self.sw_reverse = switches["reverse"]
+        self.sw_type = switches["type_answer"]
+        self.sw_reduce = switches["reduce_motion"]
 
-        # Card — the single focal point, floating on the sage field.
+        # More: deck sources + statistics / export / check.
+        more_row = row(panel)
+        _badge, self.lbl_more, _ = row_label(
+            more_row, CONTROL_ICONS["adjust"], "more")
+        self.btn_folder = AnimatedButton(
+            more_row, anim, command=self._open_folder, height=36,
+            radius=RADIUS["pill"], fill=COLORS["badge"], bg=white,
+            icon=CONTROL_ICONS["open_folder"])
+        self.btn_examples = AnimatedButton(
+            more_row, anim, command=self._load_examples, height=36,
+            radius=RADIUS["pill"], fill=COLORS["badge"], bg=white,
+            icon=CONTROL_ICONS["load_examples"])
+        self.btn_stats = AnimatedButton(
+            more_row, anim, command=self._toggle_stats, height=36,
+            radius=RADIUS["pill"], fill=COLORS["badge"], bg=white,
+            icon=CONTROL_ICONS["stats"])
+        self.btn_export_csv = AnimatedButton(
+            more_row, anim, command=lambda: self._export("csv"),
+            height=36, radius=RADIUS["pill"], fill=COLORS["badge"],
+            bg=white, icon=CONTROL_ICONS["export_csv"])
+        self.btn_export_anki = AnimatedButton(
+            more_row, anim, command=lambda: self._export("anki"),
+            height=36, radius=RADIUS["pill"], fill=COLORS["badge"],
+            bg=white, icon=CONTROL_ICONS["export_anki"])
+        self.btn_check = AnimatedButton(
+            more_row, anim, command=self._show_check, height=36,
+            radius=RADIUS["pill"], fill=COLORS["badge"], bg=white,
+            icon=CONTROL_ICONS["check"])
+        for btn in (self.btn_folder, self.btn_examples, self.btn_stats,
+                    self.btn_export_csv, self.btn_export_anki,
+                    self.btn_check):
+            btn.pack(side="left", padx=(14, 0))
+
+        # Card — the single focal point, floating on the cool mist field.
         self.card_outer = tk.Frame(self, bg=COLORS["bg"])
         self.card_outer.pack(fill="both", expand=True, padx=page,
-                             pady=(26, 18))
+                             pady=(20, 18))
         self.card_bg = tk.Canvas(self.card_outer, bg=COLORS["bg"],
                                  highlightthickness=0, bd=0)
         self.card_bg.place(x=0, y=0, relwidth=1, relheight=1)
         self.txt_card = scrolledtext.ScrolledText(
-            self.card_outer, wrap="word", font=(FONT, 22),
+            self.card_outer, wrap="word", font=(FONT, 24),
             bg=COLORS["card"], fg=COLORS["fg"],
             insertbackground=COLORS["fg"], relief="flat",
-            padx=30, pady=26, spacing1=4, spacing3=8, state="disabled",
+            padx=34, pady=30, spacing1=4, spacing3=8, state="disabled",
             highlightthickness=0, bd=0)
         frame = getattr(self.txt_card, "frame", None)
         if frame is not None:
@@ -1964,21 +2055,12 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self.bar.pack(fill="x")
         labels = ttk.Frame(progress)
         labels.pack(fill="x", pady=(9, 0))
-        self.icon_progress = IconBadge(
-            labels, anim, CONTROL_ICONS["progress"], size=24, icon_size=18)
-        self.icon_progress.pack(side="left", padx=(0, 8))
         self.lbl_progress = ttk.Label(labels, style="Num.TLabel")
-        self.lbl_progress.pack(side="left", pady=(3, 0))
+        self.lbl_progress.pack(side="left")
         self.lbl_accuracy = ttk.Label(labels, style="Num.TLabel")
-        self.lbl_accuracy.pack(side="right", pady=(3, 0))
-        self.icon_accuracy = IconBadge(
-            labels, anim, CONTROL_ICONS["accuracy"], size=24, icon_size=18)
-        self.icon_accuracy.pack(side="right", padx=(0, 8))
+        self.lbl_accuracy.pack(side="right")
         self.lbl_streak = ttk.Label(labels, style="Num.TLabel")
-        self.lbl_streak.pack(side="right", padx=(0, 18), pady=(3, 0))
-        self.icon_streak = IconBadge(
-            labels, anim, CONTROL_ICONS["streak"], size=24, icon_size=18)
-        self.icon_streak.pack(side="right", padx=(0, 8))
+        self.lbl_streak.pack(side="right", padx=(0, 20))
 
         # Statistics panel (height-morphing, directional slide) ----------
         self.stats_panel = tk.Frame(
@@ -1994,26 +2076,10 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             lambda e: self.lbl_stats.configure(
                 wraplength=max(200, e.width - 48)))
 
-        # Bottom actions: quiet, safe-area margin, never clipped. -------
-        self.bottom = ttk.Frame(self, padding=(page, 16, page, 30))
+        # Safe-area margin only — no bottom button row any more.
+        self.bottom = ttk.Frame(self, height=28)
         self.bottom.pack(fill="x")
-        self.btn_stats = AnimatedButton(
-            self.bottom, anim, command=self._toggle_stats, height=36,
-            radius=RADIUS["pill"], icon=CONTROL_ICONS["stats"])
-        self.btn_export_csv = AnimatedButton(
-            self.bottom, anim, command=lambda: self._export("csv"),
-            height=36, radius=RADIUS["pill"],
-            icon=CONTROL_ICONS["export_csv"])
-        self.btn_export_anki = AnimatedButton(
-            self.bottom, anim, command=lambda: self._export("anki"),
-            height=36, radius=RADIUS["pill"],
-            icon=CONTROL_ICONS["export_anki"])
-        self.btn_check = AnimatedButton(
-            self.bottom, anim, command=self._show_check, height=36,
-            radius=RADIUS["pill"], icon=CONTROL_ICONS["check"])
-        for btn in (self.btn_stats, self.btn_export_csv,
-                    self.btn_export_anki, self.btn_check):
-            btn.pack(side="left", padx=(0, SPACE["item"]))
+        self.bottom.pack_propagate(False)
 
         # Keyboard shortcuts (ignored while typing) ----------------------
         self.bind("<space>", self._on_space)
@@ -2033,8 +2099,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         canvas = self.card_bg
         canvas.delete("all")
         # Extremely diffuse shadow: several large, near-bg layers.
-        for offset, shade in ((16, "#b7c1b7"), (11, "#aebbae"),
-                              (7, "#a6b3a6")):
+        for offset, shade in ((16, "#b6c2c0"), (11, "#adb9b7"),
+                              (7, "#a3b1af")):
             _round_rect(canvas, x + 1, y + offset, card_w - 2,
                         h - offset - 4, RADIUS["card"], fill=shade,
                         outline="")
@@ -2158,10 +2224,11 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
              for m in MODES], selected=self._mode_index)
         self.badge_mode.set_icon(
             CONTROL_ICONS[f"mode_{MODES[self._mode_index]}"])
-        self.sw_shuffle.configure(text=self._t("shuffle"))
-        self.sw_reverse.configure(text=self._t("reverse"))
-        self.sw_type.configure(text=self._t("type_answer"))
-        self.sw_reduce.configure(text=self._t("reduce_motion"))
+        self.btn_adjust.configure(text=self._t("adjust"))
+        self.lbl_mode.configure(text=self._t("mode"))
+        self.lbl_more.configure(text=self._t("more"))
+        for label, key in self._switch_labels:
+            label.configure(text=self._t(key))
         self.btn_start.configure(text=self._t("start"))
         self.btn_reveal.configure(text=self._t("reveal"))
         for btn, key in zip(self.grade_buttons,
@@ -2176,9 +2243,49 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self.btn_check_typed.configure(text=self._t("check_answer"))
         self._refresh_tags()
         self._refresh_status()
+        self._refresh_summary()
         if self._stats_open:
             self._fill_stats()
         self._show_current(transition, direction)
+
+    # -- adjust panel / summary -------------------------------------------
+    ADJUST_HEIGHT = 240
+
+    def _toggle_adjust(self) -> None:
+        self._adjust_open = not self._adjust_open
+        if self._adjust_open:
+            self.adjust_panel.configure(highlightthickness=1, height=0)
+            self.adjust_panel.pack(fill="x", padx=SPACE["page"],
+                                   pady=(12, 4), before=self.card_outer)
+            self._morph_height(self.adjust_panel, self.ADJUST_HEIGHT)
+        else:
+            self._morph_height(
+                self.adjust_panel, 0,
+                on_done=lambda: (
+                    self.adjust_panel.configure(highlightthickness=0),
+                    self.adjust_panel.pack_forget()))
+
+    def _on_option(self, action) -> None:
+        action()
+        self._refresh_summary()
+
+    def _on_tag(self) -> None:
+        self._start_session("fade")
+        self._refresh_summary()
+
+    def _refresh_summary(self) -> None:
+        """One quiet line: mode · tag · enabled options."""
+        parts = [self._t(f"mode_{self._selected_mode()}")]
+        tag = self._selected_tag()
+        if tag:
+            parts.append(f"#{tag}")
+        for key, variable in (("shuffle", self.var_shuffle),
+                              ("reverse", self.var_reverse),
+                              ("type_answer", self.var_type),
+                              ("reduce_motion", self.var_reduce)):
+            if variable.get():
+                parts.append(self._t(key))
+        self.lbl_summary.configure(text="  ·  ".join(parts))
 
     def _on_language(self, index: int) -> None:
         direction = 1 if index == 1 else -1
@@ -2194,6 +2301,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self.badge_mode.set_active(True)
         self.after(650, lambda: self.badge_mode.set_active(False))
         self._start_session("slide", direction)
+        self._refresh_summary()
 
     def _on_reverse(self) -> None:
         if self.session is not None:

@@ -48,7 +48,7 @@ CSV/Anki export are all built in.
 | 📊 Statistics | `--stats` reports reviewed / due / mastered / accuracy / tags |
 | 📤 Export | CSV, or Anki-importable TSV (`--export csv\|anki`) |
 | 🎨 Terminal polish | Progress bar, colors (`NO_COLOR` honored), streaks, session summary |
-| 🖥️ Desktop GUI | Sage-mist light tkinter app: white floating cards, black pill actions, SF Symbols-grade icons, iOS fluid motion, EN/繁中 UI |
+| 🖥️ Desktop GUI | Cool-mist light tkinter app: clean one-focus layout, white floating cards, black pill actions, SF Symbols-grade icons, iOS fluid motion, EN/繁中 UI |
 | 🪟 Windows EXE | Single-file `md-flashdrill.exe`, examples embedded, no Python needed |
 | 🪶 Zero dependencies | Python 3.9+ standard library only |
 
@@ -96,18 +96,25 @@ dependencies) shares the exact same core logic as the CLI:
   and CSV / Anki TSV export goes through save dialogs.
 - **Bilingual UI**: switch between English and 繁體中文 (Traditional
   Chinese by default); the choice is remembered.
-- **Sage-mist light design**: a soft sage-grey-green field
-  (`#C7D0C8`) with content floating on pure-white, large-radius
+- **Clean one-focus layout**: the main screen is just the header,
+  a slim Open / Adjust / Start toolbar, one summary line
+  (mode · tag · active options), the card, the black Show-answer
+  pill, grades and progress. Mode, tag, shuffle / reverse / typed /
+  reduce-motion switches and the folder / examples / statistics /
+  export / check actions live in a collapsible **Adjust** panel —
+  white Apple-Settings rows that height-morph open and closed.
+- **Cool-mist light design**: a de-yellowed blue-grey mist field
+  (`#C9D2D0`) with content floating on pure-white, large-radius
   cards; the palette is white / light grey / grey / black, and
   black is the single accent — the primary action is a black pill
   with white text. Generous whitespace, concentric corner radii,
   a quiet arch-and-sparkle motif, and semantic colours only as
   small desaturated grade glyphs.
-- **SF Symbols-grade icons**: 30 vector glyphs on one 24x24 grid,
+- **SF Symbols-grade icons**: 31 vector glyphs on one 24x24 grid,
   single stroke weight, round terminals, two tonal layers, no emoji.
   Icon-first controls with short labels, Apple-Settings icon badges
-  on switch rows, glyph-led card labels, progress, streak and
-  accuracy; glyphs brighten and breathe with state changes.
+  in the Adjust panel, glyph-led card labels; glyphs brighten and
+  breathe with state changes.
 - **Fluid motion**: the interface moves like a native iOS app —
   segmented controls with a spring-gliding pill, `UISwitch`-style
   toggles with press-stretch thumbs, tactile button press/rebound,
@@ -331,7 +338,7 @@ Distributed under the [MIT License](LICENSE).
 | 📊 統計報告 | `--stats` 顯示已複習／到期／已精通／正確率／標籤 |
 | 📤 匯出 | CSV，或可匯入 Anki 的 TSV（`--export csv\|anki`） |
 | 🎨 終端體驗 | 進度條、顏色（支援 `NO_COLOR`）、連勝、session 總結 |
-| 🖥️ 桌面 GUI | 鼠尾草淺色 tkinter 應用：白卡浮層、黑膠囊主按鈕、SF Symbols 級圖示、iOS 流體動效、中英雙語介面 |
+| 🖥️ 桌面 GUI | 冷霧淺色 tkinter 應用：簡潔單焦點版面、白卡浮層、黑膠囊主按鈕、SF Symbols 級圖示、iOS 流體動效、中英雙語介面 |
 | 🪟 Windows EXE | 單檔 `md-flashdrill.exe`，內建範例牌組，不需安裝 Python |
 | 🪶 零依賴 | 只用 Python 3.9+ 標準函式庫 |
 
@@ -373,14 +380,19 @@ GUI（`flashdrill_app.py`，標準函式庫 tkinter，零依賴）與 CLI 共用
 - **面板**：統計（總卡數／已複習／到期／錯題／生涯正確率／標籤）以
   內嵌面板展開、牌組檢查問題清單、CSV／Anki TSV 匯出存檔對話框。
 - **雙語介面**：English／繁體中文切換（預設繁體中文），選擇會被記住。
-- **鼠尾草淺色設計**：柔和鼠尾草灰綠底（`#C7D0C8`），內容浮在純白大圓角
+- **簡潔單焦點版面**：主畫面只有標題、一排「開啟／調整／開始」工具列、
+  一行狀態摘要（模式 · 標籤 · 啟用選項）、卡片、黑膠囊顯示答案、評分
+  與進度。模式、標籤、洗牌／反向／打字／減少動態開關，以及資料夾／
+  範例／統計／匯出／檢查，都收進可收合的**調整面板** — 白色 Apple
+  設定列式排版，高度平滑展開收合。
+- **冷霧淺色設計**：去黃的藍灰霧面底（`#C9D2D0`），內容浮在純白大圓角
   卡片上；色盤只有白／淺灰／灰／黑，黑色是唯一點綴色，主行動是黑膠囊
   白字按鈕。極致留白、同心圓角、克制的拱形與星芒裝飾，語意色只剩
   低飽和的評分圖示與回饋文字。
-- **SF Symbols 級圖示系統**：30 個向量圖示共用 24x24 設計網格、統一
+- **SF Symbols 級圖示系統**：31 個向量圖示共用 24x24 設計網格、統一
   線寬與圓角端點、單色雙層次，嚴禁彩色 emoji。圖示先行、文字精簡：
-  工具列與底部動作圖示＋短標籤、開關列 Apple 設定頁式圖示徽章、卡片
-  標籤與進度／連勝／正確率皆由圖示領軍，狀態切換時圖示同步提亮呼吸。
+  調整面板內 Apple 設定頁式圖示徽章、卡片標籤由圖示領軍，狀態切換時
+  圖示同步提亮呼吸。
 - **流體動效**：介面像原生 iOS App 一樣滑順 — 分段控制的白色膠囊以
   阻尼彈簧滑動、開關是 `UISwitch` 級彈性滑塊（含按壓微拉長）、按鈕
   按壓微縮回彈、翻卡、方向性滑動淡入淡出、面板高度平滑長高收合、
