@@ -86,7 +86,7 @@ const state = { cards: pool, stats: {}, daily: {}, lang: "zh",
 state.stats[m.cardId(pool[0])] = { right: 3, wrong: 1, favorite: true };
 const backup = m.makeBackup(state, "2026-12-25T00:00:00Z");
 assert.equal(backup.kind, "cardmark-backup");
-assert.equal(backup.app_version, "3.4.2");
+assert.equal(backup.app_version, "3.4.3");
 assert.equal(Object.values(backup.stats)[0].question, pool[0].q);
 // Desktop-shaped backup (foreign key + q/a) re-keys to mobile id.
 const desktopBackup = { kind: "cardmark-backup", backup_version: 1,
@@ -105,19 +105,13 @@ assert.equal(sum.cards, pool.length);
 assert.equal(sum.favorite, true);
 console.log("mobile v3.4 tests OK");
 
-// v3.4.2: tap-to-flip action + gesture classification
-const flip = (over) => m.tapFlipAction({ hasCard: true, revealed: false,
-  practiceKind: "normal", hasMcOptions: false, ...over });
-assert.equal(flip({}), "reveal");
-assert.equal(flip({ revealed: true }), "hide");
-assert.equal(flip({ hasCard: false }), null);
-assert.equal(flip({ practiceKind: "mc", hasMcOptions: true }), null);
-assert.equal(flip({ practiceKind: "exam", hasMcOptions: true }), null);
-assert.equal(flip({ practiceKind: "exam", hasMcOptions: false }), "reveal");
-assert.equal(m.classifyCardGesture(2, 3, 120), "tap");
+// v3.4.3: tapping the card is inert; only swipes classify, and
+// the UI only grades a swipe after the button revealed the answer.
+assert.equal(m.tapFlipAction, undefined);
+assert.equal(m.classifyCardGesture(2, 3, 120), null);       // tap: inert
 assert.equal(m.classifyCardGesture(90, 10, 200), "swipe-right");
 assert.equal(m.classifyCardGesture(-90, 10, 200), "swipe-left");
 assert.equal(m.classifyCardGesture(90, 200, 200), null);  // scroll
 assert.equal(m.classifyCardGesture(30, 5, 200), null);    // drag
 assert.equal(m.classifyCardGesture(2, 2, 900), null);     // long press
-console.log("mobile tap-flip tests OK");
+console.log("mobile no-tap-flip tests OK");
