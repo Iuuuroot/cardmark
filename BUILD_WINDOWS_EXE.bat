@@ -30,6 +30,7 @@ python -m PyInstaller --noconfirm --clean --onefile --windowed ^
   --name md-flashdrill ^
   --add-data "sample_deck.md;." ^
   --add-data "examples;examples" ^
+  --add-data "fonts;fonts" ^
   flashdrill_app.py
 if errorlevel 1 (
   echo [ERROR] PyInstaller build failed.
