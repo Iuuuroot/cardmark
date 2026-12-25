@@ -1,6 +1,6 @@
 name: Build Windows EXE
 
-# Builds the standalone md-flashdrill.exe on a Windows runner and
+# Builds the standalone cardmark.exe on a Windows runner and
 # publishes it to a GitHub Release:
 #   * tag push (v*)     -> release for that exact tag
 #   * push to main      -> release v<version> read from flashdrill.py
@@ -24,7 +24,7 @@ concurrency:
 
 jobs:
   build-exe:
-    name: Build md-flashdrill.exe
+    name: Build cardmark.exe
     runs-on: windows-latest
 
     steps:
@@ -53,11 +53,12 @@ jobs:
       - name: Install PyInstaller and Pillow (image upload)
         run: python -m pip install --upgrade pyinstaller pillow
 
-      - name: Build md-flashdrill.exe
+      - name: Build cardmark.exe
         shell: bash
         run: |
           python -m PyInstaller --noconfirm --clean --onefile --windowed \
-            --name md-flashdrill \
+            --name cardmark \
+            --icon assets/icon.ico \
             --add-data "sample_deck.md;." \
             --add-data "examples;examples" \
             --add-data "fonts;fonts" \
@@ -66,24 +67,27 @@ jobs:
       - name: Upload EXE artifact
         uses: actions/upload-artifact@v4
         with:
-          name: md-flashdrill-windows-exe
-          path: dist/md-flashdrill.exe
+          name: cardmark-windows-exe
+          path: dist/cardmark.exe
           retention-days: 30
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.version.outputs.tag }}
-          name: md-flashdrill ${{ steps.version.outputs.tag }}
+          name: CardMark ${{ steps.version.outputs.tag }}
           make_latest: true
           body: |
-            ## md-flashdrill ${{ steps.version.outputs.tag }} — Windows EXE
+            ## CardMark ${{ steps.version.outputs.tag }} — Windows EXE
 
-            Download **`md-flashdrill.exe`** below and double-click to start.
+            Download **`cardmark.exe`** below and double-click to start.
             No Python installation is required.
 
             - Desktop GUI (English / 繁體中文) with SM-2 spaced repetition
-            - **v3.1.0 themes**: pure-white light background plus a night
+            - **v3.2.0 CardMark**: renamed from MD-FLASHDRILL with a new
+              cat icon; your old progress migrates automatically from
+              `%APPDATA%\md-flashdrill` (kept, not deleted)
+            - **Themes**: pure-white light background plus a night
               theme (☀/☾ header toggle, remembered) on desktop + mobile
             - **Dashboard**: due today, totals, accuracy, study
               streak and a last-7-days chart on the home screen
@@ -99,12 +103,12 @@ jobs:
             - Due / missed / starred review, tag filtering, shuffle,
               reverse and typed-answer modes
             - Statistics panel, deck checking, CSV / Anki TSV export
-            - Progress is stored in `%APPDATA%\md-flashdrill\stats.json`
-            - 📱 Android: `md-flashdrill-v<version>.apk` is attached to
+            - Progress is stored in `%APPDATA%\cardmark\stats.json`
+            - 📱 Android: `cardmark-v<version>.apk` is attached to
               this same release by the APK workflow
 
             ---
 
-            下載下方的 **`md-flashdrill.exe`**，雙擊即可開始，不需安裝 Python。
-            進度會儲存在 `%APPDATA%\md-flashdrill\stats.json`。
-          files: dist/md-flashdrill.exe
+            下載下方的 **`cardmark.exe`**，雙擊即可開始，不需安裝 Python。
+            進度會儲存在 `%APPDATA%\cardmark\stats.json`（舊版 md-flashdrill 資料會自動遷移，不會刪除）。
+          files: dist/cardmark.exe

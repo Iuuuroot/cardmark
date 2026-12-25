@@ -25,7 +25,7 @@ concurrency:
 
 jobs:
   build-apk:
-    name: Build md-flashdrill APK
+    name: Build CardMark APK
     runs-on: ubuntu-latest
 
     steps:
@@ -70,6 +70,9 @@ jobs:
       - name: Sync web assets into Android project
         run: npx cap sync android
 
+      - name: Generate Android launcher icons (cat icon)
+        run: npx capacitor-assets generate --android
+
       - name: Build debug APK (installable without signing keys)
         working-directory: android
         run: ./gradlew assembleDebug
@@ -77,34 +80,38 @@ jobs:
       - name: Rename APK with version
         run: |
           cp android/app/build/outputs/apk/debug/app-debug.apk \
-             "md-flashdrill-v${{ steps.version.outputs.version }}.apk"
-          ls -lh md-flashdrill-*.apk
+             "cardmark-v${{ steps.version.outputs.version }}.apk"
+          ls -lh cardmark-*.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: md-flashdrill-android-apk
-          path: md-flashdrill-v${{ steps.version.outputs.version }}.apk
+          name: cardmark-android-apk
+          path: cardmark-v${{ steps.version.outputs.version }}.apk
           retention-days: 30
 
       - name: Publish APK to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.version.outputs.tag }}
-          name: md-flashdrill ${{ steps.version.outputs.tag }}
+          name: CardMark ${{ steps.version.outputs.tag }}
           make_latest: true
           append_body: true
           body: |
 
             ## 📱 Android APK
 
-            Download **`md-flashdrill-v${{ steps.version.outputs.version }}.apk`**
+            Download **`cardmark-v${{ steps.version.outputs.version }}.apk`**
             below, open it on your Android phone and allow installs from
             your browser/files app when prompted. This is a debug-signed
             build, so Android may warn about an unknown developer — that
             is expected for a sideloaded open-source build.
+            Note: v3.2.0 renamed the app to **CardMark** with a new
+            package id (`com.iuuuroot.cardmark`), so Android treats it
+            as a new app — install fresh; old MD-FLASHDRILL data does
+            not carry over automatically.
 
-            下載下方的 **`md-flashdrill-v${{ steps.version.outputs.version }}.apk`**，
+            下載下方的 **`cardmark-v${{ steps.version.outputs.version }}.apk`**，
             在 Android 手機開啟安裝；系統若提示允許「安裝未知應用程式」，
-            同意即可。這是 debug 簽章版本，出現未知開發者警告是正常的。
-          files: md-flashdrill-v${{ steps.version.outputs.version }}.apk
+            同意即可。這是 debug 簽章版本，出現未知開發者警告是正常的。注意：v3.2.0 改名 CardMark 且換了 package id，手機會視為新 App 需重新安裝，舊版資料不會自動移轉。
+          files: cardmark-v${{ steps.version.outputs.version }}.apk
