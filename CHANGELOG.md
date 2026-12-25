@@ -2,6 +2,28 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.4.4] - 2026-12-25
+
+### Fixed
+
+- **APK fixed signing + versionCode bump**: the Android workflow
+  now signs the release APK with a fixed key — the
+  password-protected keystore lives in the repo at
+  `signing/cardmark-release.keystore` (alias `cardmark`, key
+  password = store password) and only its password is kept in
+  the `ANDROID_KEYSTORE_PASSWORD` GitHub Secret (shared with the
+  Play AAB workflow) — and bumps `versionCode` from
+  `github.run_number` (`versionName` = app version), so newer
+  APKs install **over** older ones keeping app data. Previously
+  every CI run produced a debug APK with a fresh ephemeral debug
+  key and a static versionCode, so Android refused overwrite
+  installs ("app not installed"). Without the password secret
+  the workflow falls back to a debug APK and warns in the log
+  that it cannot overwrite-update.
+  First migration only: uninstall the old debug-signed build once
+  (export a progress backup first), then future updates are
+  in-place.
+
 ## [3.4.3] - 2026-12-25
 
 ### Fixed

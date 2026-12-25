@@ -231,10 +231,19 @@ with any static host) and open the URL in the phone browser, then
 also carries **`cardmark-v<version>.apk`** (Capacitor wrapping
 the same `mobile/` app, built by `.github/workflows/build-apk.yml`).
 Download it on the phone, open it, and allow installs from your
-browser/files app when prompted. It is a debug-signed sideload
-build, so Android may warn about an unknown developer — expected
-for an open-source build without a Play Store signing key.
-Progress lives in the app's `localStorage` on the phone.
+browser/files app when prompted. Android may warn about an
+unknown developer — expected for a sideloaded open-source build.
+Since v3.4.4 the APK is signed with a fixed key (the
+password-protected keystore is in the repo at
+`signing/cardmark-release.keystore`; only its password is a
+GitHub Secret) and a monotonically increasing `versionCode`,
+so newer versions
+install **over** the previous one keeping your data. First time
+only: if you installed an older debug-signed build (≤ v3.4.3),
+Android refuses the update — export a progress backup in the
+app, uninstall the old build once, install the new one, then
+restore the backup. Progress lives in the app's `localStorage`
+on the phone.
 
 > **Renamed in v3.2.0:** MD-FLASHDRILL is now **CardMark**. The
 > Android package id changed to `com.iuuuroot.cardmark`, so the
@@ -627,10 +636,15 @@ SM-2 排程存 `localStorage`、到期／全部／錯題／收藏模式、洗牌
 **Android APK**：每個 [GitHub Release](https://github.com/Iuuuroot/cardmark/releases)
 也附 **`cardmark-v<version>.apk`**（Capacitor 包裝同一個
 `mobile/`，由 `.github/workflows/build-apk.yml` 建置）。在手機下載
-後開啟安裝，系統提示允許「安裝未知應用程式」時同意即可。這是
-debug 簽章的側載版本，Android 可能警告未知開發者 — 沒有 Play
-商店簽章金鑰的開源建置屬正常現象。進度存在手機 App 的
-`localStorage`。
+後開啟安裝，系統提示允許「安裝未知應用程式」時同意即可。側載
+版本 Android 可能警告未知開發者，屬正常現象。自 v3.4.4 起 APK
+以固定金鑰簽章（密碼保護的 keystore 放在 repo 的
+`signing/cardmark-release.keystore`，只有密碼存 GitHub
+Secret）、versionCode 每版遞增，新版可直接覆蓋更新並
+保留進度。第一次需注意：若你裝的是舊的 debug 簽章版
+（≤ v3.4.3），Android 會拒絕覆蓋安裝 — 請先在 App 內匯出
+進度備份、解除安裝舊版一次、安裝新版，再還原備份，之後就
+不用再解除安裝。進度存在手機 App 的 `localStorage`。
 
 > **v3.2.0 改名：** MD-FLASHDRILL 改名為 **CardMark**。Android
 > package id 改為 `com.iuuuroot.cardmark`，手機會視為全新 App，
