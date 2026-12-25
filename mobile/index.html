@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#c9d2d0">
+<title>MD-FLASHDRILL</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div>
+    <div class="kicker">FLASHCARDS · SM-2</div>
+    <h1>MD-FLASHDRILL</h1>
+  </div>
+  <button id="lang" class="pill ghost">English</button>
+</header>
+
+<section class="dashboard" aria-label="dashboard">
+  <div><strong id="m-due">0</strong><span data-i18n="due">今日到期</span></div>
+  <div><strong id="m-total">0</strong><span data-i18n="total">總卡數</span></div>
+  <div><strong id="m-acc">—</strong><span data-i18n="acc">正確率</span></div>
+  <div><strong id="m-streak">0</strong><span data-i18n="streak">連續學習</span></div>
+</section>
+
+<nav class="modes">
+  <button class="mode on" data-mode="all" data-i18n="all">全部</button>
+  <button class="mode" data-mode="due" data-i18n="dueM">到期</button>
+  <button class="mode" data-mode="missed" data-i18n="missed">錯題</button>
+  <button class="mode" data-mode="favorites" data-i18n="fav">收藏</button>
+  <button id="shuffle" class="mode" data-i18n="shuffle">洗牌</button>
+</nav>
+
+<div class="search-row">
+  <input id="search" type="search" autocomplete="off">
+  <button id="star" class="star" aria-label="star">☆</button>
+</div>
+<div id="results" hidden></div>
+
+<main>
+  <div id="card-wrap"><article id="card"></article></div>
+  <p id="empty" class="note" hidden></p>
+  <div id="done" hidden>
+    <p id="done-text" class="done-text"></p>
+    <button id="again" class="pill black" data-i18n="again">再練一次</button>
+  </div>
+  <button id="reveal" class="pill black big" data-i18n="reveal">顯示答案</button>
+  <div id="grades">
+    <button class="grade" data-grade="1"></button>
+    <button class="grade" data-grade="2"></button>
+    <button class="grade" data-grade="3"></button>
+    <button class="grade" data-grade="4"></button>
+  </div>
+  <div class="bar"><div id="bar-fill"></div></div>
+  <div class="meta"><span id="progress"></span><span id="session-acc"></span></div>
+  <p class="hint" data-i18n="hint">點卡片翻面 · 左右滑評分</p>
+</main>
+
+<footer class="tools">
+  <label class="pill ghost" for="import-file" data-i18n="import">匯入 .md</label>
+  <input id="import-file" type="file" accept=".md,.markdown,.txt,text/markdown" hidden>
+  <button id="export" class="pill ghost" data-i18n="export">匯出 .md</button>
+  <button id="sample" class="pill ghost" data-i18n="sample">範例</button>
+  <label class="pill ghost" for="photo-file" data-i18n="photo">拍照/選圖</label>
+  <input id="photo-file" type="file" accept="image/*" capture="environment" hidden>
+  <button id="add" class="pill black" data-i18n="add">新增卡</button>
+</footer>
+<p id="storage" class="storage"></p>
+
+<div id="sheet" hidden>
+  <div class="sheet-card">
+    <img id="photo-preview" alt="" hidden>
+    <input id="f-q" type="text">
+    <input id="f-a" type="text">
+    <input id="f-tags" type="text">
+    <div class="sheet-actions">
+      <button id="sheet-cancel" class="pill ghost" data-i18n="cancel">取消</button>
+      <button id="sheet-save" class="pill black" data-i18n="save">儲存</button>
+    </div>
+  </div>
+</div>
+<div id="toast"></div>
+<script src="app.js"></script>
+</body>
+</html>
