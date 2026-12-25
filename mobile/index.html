@@ -17,6 +17,7 @@
     <h1>CARDMARK</h1>
   </div>
   <div class="header-actions">
+    <button id="stats-open" class="pill ghost" data-i18n="statsPage">統計</button>
     <button id="theme" class="pill ghost" aria-label="theme">☾ 夜晚</button>
     <button id="lang" class="pill ghost">English</button>
   </div>
@@ -27,13 +28,6 @@
   <div><strong id="m-total">0</strong><span data-i18n="total">總卡數</span></div>
   <div><strong id="m-acc">—</strong><span data-i18n="acc">正確率</span></div>
   <div><strong id="m-streak">0</strong><span data-i18n="streak">連續學習</span></div>
-</section>
-<section class="goal-heat" aria-label="goal and heatmap">
-  <div class="goal-row"><span id="goal-text"></span>
-    <button id="goal-edit" class="pill ghost" data-i18n="dailyGoal">每日目標</button></div>
-  <div class="goal-bar"><div id="goal-fill"></div></div>
-  <div class="heat-label" data-i18n="heatmap">近 12 週</div>
-  <div id="heatmap" class="heatmap" aria-label="heatmap"></div>
 </section>
 
 <nav class="modes">
@@ -48,9 +42,20 @@
 </nav>
 
 <div class="deck-row">
-  <select id="deck-select" aria-label="deck"></select>
+  <button id="deck-open" class="deck-open" aria-haspopup="dialog">
+    <span id="deck-name"></span><span class="deck-chevron" aria-hidden="true">⌄</span>
+  </button>
   <button id="deck-star" class="star" aria-label="star deck">☆</button>
   <span id="deck-meta" class="deck-meta"></span>
+</div>
+<div id="deck-sheet" hidden>
+  <div class="sheet-card deck-card" role="dialog" aria-modal="true">
+    <div class="deck-sheet-head">
+      <h2 data-i18n="deckTitle">選擇牌組</h2>
+      <button id="deck-close" class="pill ghost" data-i18n="statsBack">← 返回</button>
+    </div>
+    <div id="deck-list"></div>
+  </div>
 </div>
 <p id="exam-bar" class="exam-bar" hidden></p>
 
@@ -176,6 +181,49 @@
     </div>
   </div>
 </div>
+<section id="stats-page" hidden aria-label="statistics">
+  <div class="stats-head">
+    <button id="stats-back" class="pill ghost" data-i18n="statsBack">← 返回</button>
+    <h2 data-i18n="statsPage">統計</h2>
+  </div>
+  <div class="stats-hero">
+    <div class="stats-date">
+      <div class="stats-today" data-i18n="statsToday">今天</div>
+      <div id="stats-date"></div>
+      <div id="stats-weekday"></div>
+      <div id="stats-goal-done"></div>
+      <div id="stats-goal-sub"></div>
+      <button id="goal-edit" class="pill ghost" data-i18n="dailyGoal">每日目標</button>
+    </div>
+    <div class="stats-ring-wrap">
+      <svg class="stats-ring" viewBox="0 0 120 120" aria-hidden="true">
+        <circle class="ring-track" cx="60" cy="60" r="52"></circle>
+        <circle id="stats-ring-fill" class="ring-fill" cx="60" cy="60" r="52"></circle>
+      </svg>
+      <div id="stats-percent">0%</div>
+    </div>
+  </div>
+  <div class="stats-metrics">
+    <div><strong id="s-streak">0</strong><span data-i18n="statsStreak">連續學習</span></div>
+    <div><strong id="s-total-reviewed">0</strong><span data-i18n="statsTotalReviewed">總複習數</span></div>
+    <div><strong id="s-acc">—</strong><span data-i18n="acc">正確率</span></div>
+    <div><strong id="s-due">0</strong><span data-i18n="due">今日到期</span></div>
+  </div>
+  <div class="stats-panel">
+    <div class="heat-label" data-i18n="heatmap">近 12 週</div>
+    <p class="heat-legend" data-i18n="heatmapLegend">顏色越深 = 當天複習越多（0 / 1–4 / 5–9 / 10–19 / 20+ 張），黑框是今天</p>
+    <div id="heatmap" class="heatmap" aria-label="heatmap"></div>
+    <div class="heat-scale" aria-hidden="true">
+      <span data-i18n="heatLess">少</span>
+      <i class="heat-cell"></i><i class="heat-cell l1"></i><i class="heat-cell l2"></i><i class="heat-cell l3"></i><i class="heat-cell l4"></i>
+      <span data-i18n="heatMore">多</span>
+    </div>
+  </div>
+  <div class="stats-panel">
+    <div class="heat-label" data-i18n="statsWeek">近 7 天</div>
+    <div id="stats-week" class="stats-week"></div>
+  </div>
+</section>
 <div id="toast"></div>
 <script src="app.js"></script>
 </body>

@@ -111,9 +111,6 @@ main{margin-top:14px}
 .hint-text{margin-top:10px;color:var(--muted);font-size:16px;line-height:1.5}
 
 .deck-row{margin-top:10px;display:flex;gap:10px;align-items:center}
-#deck-select{flex:1;border:1px solid var(--hair);border-radius:999px;
-  padding:12px 16px;font-size:14px;font-weight:600;background:var(--panel);
-  color:var(--fg);outline:none;min-width:0}
 .deck-meta{color:var(--muted);font-size:12px;white-space:nowrap}
 .exam-bar{margin:10px 0 0;text-align:center;color:var(--red);
   font-weight:700;font-size:15px}
@@ -178,3 +175,103 @@ main{margin-top:14px}
 .browser-sort{display:flex;gap:8px;flex-wrap:wrap}
 .browser-sort .pill{padding:8px 13px;font-size:12px}
 .browser-sort .pill.on{background:var(--accent);color:var(--accent-fg)}
+
+/* v3.5.1: statistics page, custom deck sheet, no clipped text.
+   粉圓 has tall glyphs: every control gets line-height >= 1.5 and
+   a min-height so Chinese text is never cut top/bottom. */
+button,input,textarea,select{line-height:1.5}
+input,select{min-height:52px}
+.pill,.mode,.grade{line-height:1.5}
+#search,.sheet-card input{line-height:1.5;min-height:54px}
+.deck-row{align-items:stretch}
+.deck-open{flex:1;min-width:0;display:flex;align-items:center;
+  justify-content:space-between;gap:10px;border:1px solid var(--hair);
+  border-radius:999px;padding:12px 20px;min-height:56px;
+  font-size:16px;font-weight:600;line-height:1.5;background:var(--panel);
+  color:var(--fg);cursor:pointer;text-align:left}
+.deck-open:active{transform:scale(.97)}
+#deck-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  line-height:1.5;padding:2px 0}
+.deck-chevron{color:var(--faint);font-size:18px;line-height:1;flex:0 0 auto}
+#deck-sheet{position:fixed;inset:0;background:var(--scrim);display:flex;
+  align-items:flex-end;justify-content:center;z-index:15;
+  opacity:0;transition:opacity .22s}
+#deck-sheet[hidden]{display:none}
+#deck-sheet.show{opacity:1}
+.deck-card{transform:translateY(28px);transition:transform .26s cubic-bezier(.22,1,.36,1);
+  max-height:82vh}
+#deck-sheet.show .deck-card{transform:translateY(0)}
+.deck-sheet-head{display:flex;justify-content:space-between;
+  align-items:center;gap:12px}
+.deck-sheet-head h2{margin:0;font-size:20px;line-height:1.5}
+#deck-list{display:flex;flex-direction:column;gap:10px;overflow-y:auto;
+  padding:2px}
+.deck-item{display:flex;align-items:center;gap:10px;background:var(--card);
+  border:1px solid var(--hair);border-radius:24px;padding:10px 12px 10px 20px}
+.deck-item.current{border-color:var(--accent);border-width:2px}
+.deck-item-main{flex:1;min-width:0;border:0;background:none;color:var(--fg);
+  text-align:left;cursor:pointer;padding:6px 0;line-height:1.5}
+.deck-item-name{display:block;font-size:17px;font-weight:700;
+  line-height:1.5;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.deck-item-meta{display:block;font-size:13px;color:var(--muted);
+  line-height:1.5;margin-top:2px}
+.deck-item-star{width:44px;height:44px;font-size:22px;flex:0 0 auto}
+.deck-check{width:28px;text-align:center;font-size:20px;font-weight:800;
+  color:var(--accent);flex:0 0 auto}
+body.stats-open{overflow:hidden}
+#stats-page{position:fixed;inset:0;z-index:14;background:var(--bg);
+  overflow-y:auto;padding:20px 18px calc(28px + env(safe-area-inset-bottom));
+  max-width:560px;margin:0 auto}
+#stats-page[hidden]{display:none}
+.stats-head{display:flex;align-items:center;gap:16px}
+.stats-head h2{margin:0;font-size:24px;line-height:1.5}
+.stats-hero{margin-top:16px;background:var(--panel);
+  border:1px solid var(--hair);border-radius:30px;padding:24px;
+  display:flex;justify-content:space-between;align-items:center;gap:16px;
+  box-shadow:0 12px 28px var(--shadow)}
+.stats-today{font-size:11px;letter-spacing:.28em;color:var(--faint);
+  font-weight:700;line-height:1.5}
+#stats-date{font-size:42px;font-weight:800;line-height:1.35;margin-top:4px}
+#stats-weekday{font-size:17px;color:var(--muted);line-height:1.5}
+#stats-goal-done{font-size:16px;font-weight:700;line-height:1.5;margin-top:12px}
+#stats-goal-sub{font-size:14px;color:var(--muted);line-height:1.5;margin:2px 0 12px}
+.stats-ring-wrap{position:relative;width:132px;height:132px;flex:0 0 auto}
+.stats-ring{width:132px;height:132px;transform:rotate(-90deg)}
+.stats-ring circle{fill:none;stroke-width:11;stroke-linecap:round}
+.ring-track{stroke:var(--track)}
+.ring-fill{stroke:var(--accent);transition:stroke-dashoffset .5s}
+.ring-fill.reached{stroke:var(--green)}
+#stats-percent{position:absolute;inset:0;display:flex;align-items:center;
+  justify-content:center;font-family:Georgia,serif;font-size:34px;
+  font-weight:700;line-height:1.2}
+.stats-metrics{margin-top:14px;display:grid;grid-template-columns:1fr 1fr;
+  gap:12px}
+.stats-metrics div{background:var(--panel);border:1px solid var(--hair);
+  border-radius:26px;padding:18px 10px;text-align:center}
+.stats-metrics strong{display:block;font-family:Georgia,serif;
+  font-size:28px;line-height:1.35}
+.stats-metrics span{font-size:13px;color:var(--faint);line-height:1.5}
+.stats-panel{margin-top:14px;background:var(--panel);
+  border:1px solid var(--hair);border-radius:30px;padding:20px 22px;
+  box-shadow:0 10px 24px var(--shadow)}
+.stats-panel .heat-label{margin-top:0;font-size:14px;letter-spacing:.08em;
+  color:var(--fg)}
+.heat-legend{color:var(--muted);font-size:13px;line-height:1.6;margin:8px 0 4px}
+.stats-panel .heatmap{grid-template-rows:repeat(7,17px);
+  grid-auto-columns:17px;gap:4px;padding:6px 2px}
+.stats-panel .heat-cell{width:17px;height:17px;border-radius:5px}
+.heat-scale{display:flex;align-items:center;gap:5px;margin-top:8px;
+  color:var(--faint);font-size:12px;line-height:1.5}
+.heat-scale .heat-cell{width:15px;height:15px}
+.stats-week{display:flex;gap:8px;align-items:stretch;height:168px;
+  margin-top:14px}
+.week-col{flex:1;display:flex;flex-direction:column;align-items:center;
+  gap:7px}
+.week-count{font-size:14px;font-weight:700;line-height:1.4}
+.week-bar-track{flex:1;width:100%;max-width:42px;display:flex;
+  align-items:flex-end;background:var(--track);border-radius:12px;
+  overflow:hidden}
+.week-bar{width:100%;background:color-mix(in srgb,var(--green) 65%,var(--track));
+  border-radius:12px;transition:height .4s}
+.week-col.today .week-bar{background:var(--accent)}
+.week-day{font-size:13px;color:var(--faint);line-height:1.5}

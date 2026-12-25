@@ -282,7 +282,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.5.0",
+    app_version: "3.5.1",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -419,6 +419,43 @@ function heatmapData(daily, weeks = 12, today = new Date()) {
       isToday: offset === 0 });
   }
   return out;
+}
+function statsSummary(cards, stats, daily, goal, today = new Date()) {
+  // Dedicated Statistics page numbers (v3.5.1), mirrors desktop
+  // flashdrill.statistics_page_data.
+  cards = cards || []; stats = stats || {}; daily = daily || {};
+  const right = cards.reduce(
+    (n, c) => n + ((stats[cardId(c)] || {}).right || 0), 0);
+  const wrong = cards.reduce(
+    (n, c) => n + ((stats[cardId(c)] || {}).wrong || 0), 0);
+  const goalInfo = dailyGoalProgress(daily, goal, today);
+  const week = [];
+  for (let offset = 6; offset >= 0; offset--) {
+    const day = new Date(today);
+    day.setDate(day.getDate() - offset);
+    const key = day.toISOString().slice(0, 10);
+    const entry = daily[key] || {};
+    week.push({ date: key, weekday: (day.getDay() + 6) % 7,
+                reviewed: entry.reviewed || 0,
+                correct: entry.correct || 0, isToday: offset === 0 });
+  }
+  return {
+    year: today.getFullYear(), month: today.getMonth() + 1,
+    day: today.getDate(), weekday: (today.getDay() + 6) % 7,
+    todayReviewed: goalInfo.today, dailyGoal: goalInfo.goal,
+    goalRemaining: goalInfo.remaining, goalRatio: goalInfo.ratio,
+    goalPercent: goalInfo.goal
+      ? Math.round(100 * goalInfo.today / goalInfo.goal) : 100,
+    goalReached: goalInfo.reached,
+    streakDays: streakDays(daily, today),
+    totalReviewed: Object.values(daily).reduce(
+      (n, e) => n + ((e && e.reviewed) || 0), 0),
+    totalCards: cards.length,
+    accuracy: (right + wrong) ? right / (right + wrong) : 0,
+    right, wrong,
+    due: cards.filter((c) => isDue(stats[cardId(c)], today)).length,
+    heatmap: heatmapData(daily, 12, today), week,
+  };
 }
 function normalizeQuestion(text) {
   return normalizeChoice(String(text || "")
@@ -673,7 +710,7 @@ if (typeof module !== "undefined" && module.exports) {
                      speechText, detectSpeechLanguage, makeMultipleChoice,
                      examReport, makeBackup, parseBackup, mergeBackupData,
                      deckSummary, classifyCardGesture, isLeech, cleanDailyGoal,
-                     dailyGoalProgress, heatmapData, normalizeQuestion,
+                     dailyGoalProgress, heatmapData, statsSummary, normalizeQuestion,
                      duplicateQuestions, cardAccuracy, sortCards,
                      parseImportText, escapeHtml, markdownToHtml,
                      printableHtml,
@@ -720,6 +757,15 @@ if (typeof document !== "undefined") {
       goalProgress: "今日目標 {today}/{goal}",
       goalReached: "🎉 今日目標達成！{today}/{goal}",
       goalSaved: "✓ 每日目標已設為 {goal} 張", heatmap: "近 12 週",
+      statsPage: "統計", statsBack: "← 返回", statsToday: "今天",
+      statsDate: "{month} 月 {day} 日", statsWeekday: "星期{weekday}",
+      weekdays: "一二三四五六日",
+      statsGoalDone: "今日完成 {today} / {goal} 張",
+      statsGoalRemaining: "還差 {count} 張達標",
+      statsStreak: "連續學習", statsTotalReviewed: "總複習數",
+      heatmapLegend: "顏色越深 = 當天複習越多（0 / 1–4 / 5–9 / 10–19 / 20+ 張），黑框是今天",
+      heatLess: "少", heatMore: "多", statsWeek: "近 7 天",
+      deckTitle: "選擇牌組", deckCurrent: "目前牌組",
       browser: "瀏覽器", browserTitle: "卡片瀏覽器",
       editCard: "編輯卡", deleteCard: "刪除卡",
       deleteConfirm: "確定刪除這張卡？此動作無法復原。",
@@ -777,6 +823,15 @@ if (typeof document !== "undefined") {
       goalReached: "🎉 Daily goal reached! {today}/{goal}",
       goalSaved: "✓ Daily goal set to {goal} cards",
       heatmap: "Last 12 weeks",
+      statsPage: "Statistics", statsBack: "← Back", statsToday: "Today",
+      statsDate: "{month}/{day}", statsWeekday: "{weekday}",
+      weekdays: "Mon Tue Wed Thu Fri Sat Sun",
+      statsGoalDone: "{today} / {goal} cards today",
+      statsGoalRemaining: "{count} more to reach the goal",
+      statsStreak: "Study streak", statsTotalReviewed: "Total reviews",
+      heatmapLegend: "Darker = more reviews that day (0 / 1-4 / 5-9 / 10-19 / 20+), outlined cell is today",
+      heatLess: "Less", heatMore: "More", statsWeek: "Last 7 days",
+      deckTitle: "Choose deck", deckCurrent: "Current deck",
       browser: "Browser", browserTitle: "Card browser",
       editCard: "Edit card", deleteCard: "Delete card",
       deleteConfirm: "Delete this card? This cannot be undone.",
@@ -882,22 +937,6 @@ if (typeof document !== "undefined") {
     $("m-acc").textContent =
       (right + wrong) ? Math.round(100 * right / (right + wrong)) + "%" : "—";
     $("m-streak").textContent = streakDays(state.daily) + " " + t("days");
-    const goal = dailyGoalProgress(state.daily, state.dailyGoal);
-    $("goal-text").textContent = t(
-      goal.reached ? "goalReached" : "goalProgress",
-      { today: goal.today, goal: goal.goal });
-    const fill = $("goal-fill");
-    fill.style.width = Math.round(goal.ratio * 100) + "%";
-    fill.classList.toggle("reached", goal.reached);
-    const heat = $("heatmap");
-    heat.innerHTML = "";
-    for (const day of heatmapData(state.daily, 12)) {
-      const cell = document.createElement("div");
-      cell.className = "heat-cell l" + day.level +
-        (day.isToday ? " today" : "");
-      cell.title = day.date + " · " + day.reviewed;
-      heat.appendChild(cell);
-    }
   }
   function start(jumpTo, keepKind) {
     if (!keepKind) {
@@ -923,6 +962,7 @@ if (typeof document !== "undefined") {
   function current() { return queue[index] || null; }
   function render() {
     dashboard();
+    if (!$("stats-page").hidden) renderStats();
     document.querySelectorAll("[data-i18n]").forEach((el) => {
       el.textContent = t(el.dataset.i18n);
     });
@@ -1010,27 +1050,127 @@ if (typeof document !== "undefined") {
     if (exam && index >= queue.length) { finishExam(false); return; }
     render();
   }
-  function renderDecks() {
-    const select = $("deck-select");
-    const order = state.decks.map((d, i) => i)
-      .sort((a, b) => (state.decks[b].favorite ? 1 : 0) -
-                      (state.decks[a].favorite ? 1 : 0));
-    select.innerHTML = "";
-    for (const i of order) {
-      const d = state.decks[i];
-      const opt = document.createElement("option");
-      opt.value = i;
-      opt.textContent = (d.favorite ? "★ " : "") + d.name +
-        ` (${d.cards.length})`;
-      select.appendChild(opt);
+  function renderStats() {
+    const data = statsSummary(state.cards, state.stats, state.daily,
+                              state.dailyGoal);
+    const weekdays = state.lang === "en"
+      ? t("weekdays").split(" ") : [...t("weekdays")];
+    $("stats-date").textContent =
+      t("statsDate", { month: data.month, day: data.day });
+    $("stats-weekday").textContent =
+      t("statsWeekday", { weekday: weekdays[data.weekday] || "" });
+    $("stats-goal-done").textContent = t("statsGoalDone",
+      { today: data.todayReviewed, goal: data.dailyGoal });
+    $("stats-goal-sub").textContent = data.goalReached
+      ? t("goalReached", { today: data.todayReviewed,
+                           goal: data.dailyGoal })
+      : t("statsGoalRemaining", { count: data.goalRemaining });
+    $("stats-percent").textContent = data.goalPercent + "%";
+    const ring = $("stats-ring-fill");
+    const circumference = 2 * Math.PI * 52;
+    ring.style.strokeDasharray = circumference;
+    ring.style.strokeDashoffset =
+      circumference * (1 - data.goalRatio);
+    ring.classList.toggle("reached", data.goalReached);
+    $("s-streak").textContent = data.streakDays + " " + t("days");
+    $("s-total-reviewed").textContent = data.totalReviewed;
+    $("s-acc").textContent = (data.right + data.wrong)
+      ? Math.round(data.accuracy * 100) + "%" : "—";
+    $("s-due").textContent = data.due;
+    const heat = $("heatmap");
+    heat.innerHTML = "";
+    for (const day of data.heatmap) {
+      const cell = document.createElement("div");
+      cell.className = "heat-cell l" + day.level +
+        (day.isToday ? " today" : "");
+      cell.title = day.date + " · " + day.reviewed;
+      heat.appendChild(cell);
     }
-    select.value = state.activeDeck;
+    const weekEl = $("stats-week");
+    weekEl.innerHTML = "";
+    const peak = Math.max(1, ...data.week.map((d) => d.reviewed));
+    for (const day of data.week) {
+      const col = document.createElement("div");
+      col.className = "week-col" + (day.isToday ? " today" : "");
+      const pct = Math.round(100 * day.reviewed / peak);
+      col.innerHTML = `<span class="week-count">${day.reviewed}</span>` +
+        `<div class="week-bar-track"><div class="week-bar" ` +
+        `style="height:${Math.max(day.reviewed ? 8 : 3, pct)}%"></div></div>` +
+        `<span class="week-day">${esc(weekdays[day.weekday] || "")}</span>`;
+      weekEl.appendChild(col);
+    }
+  }
+  function openStats() {
+    renderStats();
+    $("stats-page").hidden = false;
+    document.body.classList.add("stats-open");
+    $("stats-page").scrollTop = 0;
+  }
+  function closeStats() {
+    $("stats-page").hidden = true;
+    document.body.classList.remove("stats-open");
+  }
+  function renderDecks() {
+    // v3.5.1: custom in-app deck sheet — no native <select> popup.
     const active = state.decks[state.activeDeck];
+    $("deck-name").textContent =
+      (active.favorite ? "★ " : "") + active.name +
+      ` (${active.cards.length})`;
     const sum = deckSummary(active, state.stats);
     $("deck-meta").textContent =
       t("deckMeta", { cards: sum.cards, due: sum.due });
     $("deck-star").textContent = active.favorite ? "★" : "☆";
     $("deck-star").classList.toggle("on", !!active.favorite);
+    const list = $("deck-list");
+    list.innerHTML = "";
+    const order = state.decks.map((d, i) => i)
+      .sort((a, b) => (state.decks[b].favorite ? 1 : 0) -
+                      (state.decks[a].favorite ? 1 : 0));
+    for (const i of order) {
+      const d = state.decks[i];
+      const dsum = deckSummary(d, state.stats);
+      const row = document.createElement("div");
+      row.className = "deck-item" +
+        (i === state.activeDeck ? " current" : "");
+      const main = document.createElement("button");
+      main.className = "deck-item-main";
+      main.innerHTML =
+        `<span class="deck-item-name">${esc(d.name)}</span>` +
+        `<span class="deck-item-meta">${esc(t("deckMeta",
+          { cards: dsum.cards, due: dsum.due }))}` +
+        (i === state.activeDeck
+          ? ` · ${esc(t("deckCurrent"))}` : "") + "</span>";
+      main.addEventListener("click", () => {
+        closeDeckSheet();
+        if (i !== state.activeDeck) switchDeck(i);
+      });
+      const star = document.createElement("button");
+      star.className = "star deck-item-star" +
+        (d.favorite ? " on" : "");
+      star.textContent = d.favorite ? "★" : "☆";
+      star.setAttribute("aria-label", "star deck");
+      star.addEventListener("click", () => {
+        d.favorite = !d.favorite;
+        if (d.favorite) toast(t("deckStarred"));
+        save(); renderDecks();
+      });
+      const check = document.createElement("span");
+      check.className = "deck-check";
+      check.textContent = i === state.activeDeck ? "✓" : "";
+      row.append(main, star, check);
+      list.appendChild(row);
+    }
+  }
+  function openDeckSheet() {
+    renderDecks();
+    $("deck-sheet").hidden = false;
+    requestAnimationFrame(() =>
+      $("deck-sheet").classList.add("show"));
+  }
+  function closeDeckSheet() {
+    const sheet = $("deck-sheet");
+    sheet.classList.remove("show");
+    setTimeout(() => { sheet.hidden = true; }, 220);
   }
   function switchDeck(i) {
     if (!state.decks[i]) return;
@@ -1254,9 +1394,13 @@ if (typeof document !== "undefined") {
     $("exam-sheet").hidden = true;
     startExam(count, minutes);
   });
-  $("deck-select").addEventListener("change", (e) => {
-    switchDeck(Number(e.target.value));
+  $("deck-open").addEventListener("click", openDeckSheet);
+  $("deck-close").addEventListener("click", closeDeckSheet);
+  $("deck-sheet").addEventListener("click", (e) => {
+    if (e.target === $("deck-sheet")) closeDeckSheet();
   });
+  $("stats-open").addEventListener("click", openStats);
+  $("stats-back").addEventListener("click", closeStats);
   $("deck-star").addEventListener("click", () => {
     const deck = state.decks[state.activeDeck];
     deck.favorite = !deck.favorite;
@@ -1546,7 +1690,7 @@ if (typeof document !== "undefined") {
     state.dailyGoal = cleanDailyGoal($("goal-input").value);
     $("goal-sheet").hidden = true;
     toast(t("goalSaved", { goal: state.dailyGoal }));
-    render();
+    render(); renderStats();
   });
   $("import-csv-file").addEventListener("change", async (e) => {
     const file = e.target.files[0];

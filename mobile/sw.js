@@ -1,4 +1,4 @@
-const CACHE = "cardmark-v3.5.0";
+const CACHE = "cardmark-v3.5.1";
 const SHELL = ["./", "index.html", "style.css", "app.js",
                "manifest.json", "icon-192.png", "icon-512.png",
                "fonts/jf-openhuninn-2.1.woff2"];
