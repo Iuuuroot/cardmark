@@ -79,7 +79,7 @@ class TestHuninnMobile(unittest.TestCase):
         self.assertIn('"jf open huninn"', question)
         sw = (ROOT / "mobile" / "sw.js").read_text(encoding="utf-8")
         self.assertIn("fonts/jf-openhuninn-2.1.woff2", sw)
-        self.assertIn("cardmark-v3.5.0", sw)
+        self.assertIn("cardmark-v3.5.1", sw)
 
 
 class TestMigrationPosixPaths(unittest.TestCase):

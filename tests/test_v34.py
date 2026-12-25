@@ -208,7 +208,7 @@ class BackupTests(unittest.TestCase):
             state.stats = {state.cards[0].id: {"right": 2, "wrong": 0}}
             backup = state.make_backup({"language": "en"})
             self.assertEqual(backup["kind"], "cardmark-backup")
-            self.assertEqual(backup["app_version"], "3.5.0")
+            self.assertEqual(backup["app_version"], "3.5.1")
             state.stats = {}
             settings = state.apply_backup(
                 flashdrill.parse_backup(backup), "merge")
@@ -220,12 +220,12 @@ class BackupTests(unittest.TestCase):
 
 class WiringTests(unittest.TestCase):
     def test_version_340_everywhere(self):
-        self.assertEqual(flashdrill.__version__, "3.5.0")
-        self.assertIn('version = "3.5.0"',
+        self.assertEqual(flashdrill.__version__, "3.5.1")
+        self.assertIn('version = "3.5.1"',
                       (ROOT / "pyproject.toml").read_text("utf-8"))
         package = json.loads((ROOT / "package.json").read_text("utf-8"))
-        self.assertEqual(package["version"], "3.5.0")
-        self.assertIn("cardmark-v3.5.0",
+        self.assertEqual(package["version"], "3.5.1")
+        self.assertIn("cardmark-v3.5.1",
                       (ROOT / "mobile" / "sw.js").read_text("utf-8"))
 
     def test_desktop_and_mobile_have_v34_controls(self):
@@ -236,7 +236,7 @@ class WiringTests(unittest.TestCase):
             self.assertIn(token, desktop)
         html = (ROOT / "mobile" / "index.html").read_text("utf-8")
         for token in ('id="speak-q"', 'id="mc-mode"', 'id="exam-mode"',
-                      'id="deck-select"', 'id="backup-export"',
+                      'id="deck-open"', 'id="deck-sheet"', 'id="backup-export"',
                       'id="backup-file"', "multiple"):
             self.assertIn(token, html)
         js = (ROOT / "mobile" / "app.js").read_text("utf-8")

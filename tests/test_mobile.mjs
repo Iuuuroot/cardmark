@@ -86,7 +86,7 @@ const state = { cards: pool, stats: {}, daily: {}, lang: "zh",
 state.stats[m.cardId(pool[0])] = { right: 3, wrong: 1, favorite: true };
 const backup = m.makeBackup(state, "2026-12-25T00:00:00Z");
 assert.equal(backup.kind, "cardmark-backup");
-assert.equal(backup.app_version, "3.5.0");
+assert.equal(backup.app_version, "3.5.1");
 assert.equal(Object.values(backup.stats)[0].question, pool[0].q);
 // Desktop-shaped backup (foreign key + q/a) re-keys to mobile id.
 const desktopBackup = { kind: "cardmark-backup", backup_version: 1,
@@ -116,7 +116,7 @@ assert.equal(m.classifyCardGesture(30, 5, 200), null);    // drag
 assert.equal(m.classifyCardGesture(2, 2, 900), null);     // long press
 console.log("mobile no-tap-flip tests OK");
 
-// v3.5.0: leech, goal/heatmap, import, browser sort, markdown, print.
+// v3.5.1: leech, goal/heatmap, import, browser sort, markdown, print.
 assert.equal(m.isLeech({ wrong: 4 }), true);
 assert.equal(m.isLeech({ wrong: 2, right: 1, ease: 1.5 }), true);
 assert.equal(m.isLeech({ wrong: 1, right: 5 }), false);
@@ -164,3 +164,20 @@ assert.ok(printHtml.includes("Printable flashcards"));
 assert.ok(printHtml.includes("&lt;b&gt;Q&lt;/b&gt;"));
 assert.ok(printHtml.includes("<strong>A</strong>"));
 console.log("mobile v3.5 tests OK");
+
+// v3.5.1: statistics page summary (mirrors desktop page data).
+const summary = m.statsSummary(pool, {}, {
+  "2026-12-24": { reviewed: 5, correct: 4 },
+  "2026-12-25": { reviewed: 8, correct: 6 },
+  "2026-12-26": { reviewed: 14, correct: 12 },
+}, 20, new Date("2026-12-26T12:00:00Z"));
+assert.equal(summary.month, 12);
+assert.equal(summary.day, 26);
+assert.equal(summary.todayReviewed, 14);
+assert.equal(summary.goalPercent, 70);
+assert.equal(summary.goalRemaining, 6);
+assert.equal(summary.totalReviewed, 27);
+assert.equal(summary.heatmap.length, 84);
+assert.equal(summary.week.length, 7);
+assert.equal(summary.week[6].reviewed, 14);
+console.log("mobile v3.5.1 stats tests OK");

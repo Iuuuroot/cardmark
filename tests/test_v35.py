@@ -1,4 +1,4 @@
-"""v3.5.0 complete card library tests (core + desktop state)."""
+"""v3.5.1 complete card library tests (core + desktop state)."""
 import json
 import os
 from unittest import mock
@@ -227,19 +227,19 @@ class DesktopStateTests(unittest.TestCase):
         self.assertEqual(app.CONTROL_ICONS["mode_leeches"], "missed")
 
     def test_version_synced(self):
-        self.assertEqual(flashdrill.__version__, "3.5.0")
-        self.assertIn('version = "3.5.0"',
+        self.assertEqual(flashdrill.__version__, "3.5.1")
+        self.assertIn('version = "3.5.1"',
                       (ROOT / "pyproject.toml").read_text(
                           encoding="utf-8"))
         package = json.loads(
             (ROOT / "package.json").read_text(encoding="utf-8"))
-        self.assertEqual(package["version"], "3.5.0")
-        self.assertIn("cardmark-v3.5.0",
+        self.assertEqual(package["version"], "3.5.1")
+        self.assertIn("cardmark-v3.5.1",
                       (ROOT / "mobile" / "sw.js").read_text(
                           encoding="utf-8"))
         mobile = (ROOT / "mobile" / "app.js").read_text(
             encoding="utf-8")
-        self.assertIn('app_version: "3.5.0"', mobile)
+        self.assertIn('app_version: "3.5.1"', mobile)
         self.assertIn("markdownToHtml", mobile)
         index = (ROOT / "mobile" / "index.html").read_text(
             encoding="utf-8")
