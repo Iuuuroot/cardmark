@@ -228,7 +228,7 @@ class StatsMigrationTests(unittest.TestCase):
             path = Path(tmp) / "stats.json"
             save_stats({"abc": {"right": 1}}, path)
             data = json.loads(path.read_text(encoding="utf-8"))
-            self.assertEqual(data["version"], 2)
+            self.assertEqual(data["version"], 3)
             self.assertEqual(load_stats(path)["abc"]["right"], 1)
 
 

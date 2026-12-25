@@ -198,7 +198,7 @@ class AppStateTests(unittest.TestCase):
         session.grade(1)  # Again -> becomes a missed card
         self.assertTrue(self.stats_file.exists())
         payload = json.loads(self.stats_file.read_text(encoding="utf-8"))
-        self.assertEqual(payload["version"], 2)
+        self.assertEqual(payload["version"], 3)
         self.assertEqual(len(payload["cards"]), 1)
         # A fresh AppState sees the missed card.
         reloaded = app.AppState(stats_file=self.stats_file)
