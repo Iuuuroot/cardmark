@@ -247,7 +247,7 @@ class AppStateV3Tests(unittest.TestCase):
                     "mode_favorites", "summary_again"):
             self.assertIn(key, app.CONTROL_ICONS)
             self.assertIn(app.CONTROL_ICONS[key], app.ICONS)
-        self.assertEqual(flashdrill.__version__, "3.4.1")
+        self.assertEqual(flashdrill.__version__, "3.4.2")
 
 
 if __name__ == "__main__":

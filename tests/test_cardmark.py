@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 class TestRename(unittest.TestCase):
     def test_names_and_version(self):
-        self.assertEqual(flashdrill.__version__, "3.4.1")
+        self.assertEqual(flashdrill.__version__, "3.4.2")
         self.assertEqual(app.DISPLAY_NAME, "CardMark")
         self.assertEqual(app.WORDMARK, "CARDMARK")
         self.assertEqual(app.APP_NAME, "cardmark")
@@ -22,13 +22,13 @@ class TestRename(unittest.TestCase):
     def test_packaging_metadata(self):
         pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
         self.assertIn('name = "cardmark"', pyproject)
-        self.assertIn('version = "3.4.1"', pyproject)
+        self.assertIn('version = "3.4.2"', pyproject)
         self.assertIn('cardmark = "flashdrill:main"', pyproject)
         self.assertIn('flashdrill = "flashdrill:main"', pyproject)
         self.assertIn("github.com/Iuuuroot/cardmark", pyproject)
         package = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))
         self.assertEqual(package["name"], "cardmark")
-        self.assertEqual(package["version"], "3.4.1")
+        self.assertEqual(package["version"], "3.4.2")
         cap = json.loads(
             (ROOT / "capacitor.config.json").read_text(encoding="utf-8"))
         self.assertEqual(cap["appName"], "CardMark")
@@ -46,7 +46,7 @@ class TestRename(unittest.TestCase):
         self.assertIn('LEGACY_KEY = "mdflashdrill.mobile.v1"', js)
         self.assertIn("localStorage.setItem(KEY, legacy)", js)
         sw = (ROOT / "mobile" / "sw.js").read_text(encoding="utf-8")
-        self.assertIn("cardmark-v3.4.1", sw)
+        self.assertIn("cardmark-v3.4.2", sw)
 
     def test_workflow_artifact_names(self):
         exe = (ROOT / ".github/workflows/build-exe.yml").read_text(
