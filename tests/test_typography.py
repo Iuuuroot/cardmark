@@ -27,8 +27,9 @@ class TestBundledFonts(unittest.TestCase):
             # TrueType sfnt magic.
             self.assertEqual(data[:4], b"\x00\x01\x00\x00", name)
             total += len(data)
-        # Embedding budget: the whole type system under ~2 MB.
-        self.assertLess(total, 2_000_000)
+        # Embedding budget: Latin faces ~1.2 MB plus the full-coverage
+        # huninn CJK face (~4.9 MB) — still small inside a ~19 MB exe.
+        self.assertLess(total, 7_000_000)
 
     def test_licences_ship_with_fonts(self):
         for name in app.FONT_LICENSE_FILES:
@@ -41,6 +42,10 @@ class TestBundledFonts(unittest.TestCase):
         self.assertIn("Playfair Display", playfair)
         inter = (FONTS / "OFL-Inter.txt").read_text(encoding="utf-8")
         self.assertIn("Inter", inter)
+        huninn = (FONTS / "OFL-openhuninn.txt").read_text(
+            encoding="utf-8")
+        self.assertIn("jf open huninn", huninn)
+        self.assertIn("justfont", huninn)
 
     def test_bundled_paths_resolve(self):
         paths = app.bundled_font_paths(FONTS)
