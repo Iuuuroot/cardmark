@@ -64,7 +64,6 @@ CSV/Anki export are all built in.
 | ⏱️ Timed exam (v3.4) | Set question count + minutes (default 20 questions / 10 minutes), live countdown, auto hand-in at zero, report card with score / accuracy / time / missed list, and one-tap retry-missed |
 | 🗂️ Deck library (v3.4) | Desktop **Decks** panel lists current / starred / recent decks with card + due counts and one-tap switching (star to pin). Mobile imports several `.md` files at once into a switchable library (custom in-app deck picker bottom sheet + star + counts) |
 | 💾 Progress backup (v3.4) | Export a JSON backup (stats + favourites + daily records + settings, versioned and timestamped) and restore with **merge** (keeps newer progress, never erases) or **overwrite**, after confirmation. The same file interchanges between desktop and mobile — records carry question/answer so each side re-keys them |
-
 | ✏️ Edit / delete cards (v3.5) | Edit the current card's Q/A/Hint/Tags in place (written back to the deck file, photo syntax preserved) or delete it after confirmation — desktop + mobile. Built-in examples are copied to your personal decks first, never modified |
 | 📥 Import CSV/TSV/Anki (v3.5) | Import `.csv`, `.tsv` or Anki plain-text exports (`#separator`/`#columns` honoured, Front/Back or 題目/答案 headers, quoted fields, `<br>`/HTML cleanup) as a new deck; duplicate questions are skipped with warnings. CLI: `cardmark --import in.csv --output deck.md` |
 | 🔥 Statistics page + daily goal (v3.5.1) | Dedicated Statistics page (toolbar / top button): today's date, daily-goal completion % ring, streak, total reviews, accuracy, due count, GitHub-style 12-week heatmap with legend, and 7-day bars. The home dashboard keeps only concise numbers; mobile deck picking is a custom in-app bottom sheet (no native dropdown) |
@@ -524,7 +523,6 @@ both via the official Google Fonts repository, plus **jf open
 | ⏱️ 計時考試（v3.4） | 自訂題數與時間（預設 20 題 10 分鐘）、倒數計時、時間到自動交卷、成績單（分數／答對率／用時／錯題清單）與一鍵重練錯題 |
 | 🗂️ 牌組管理（v3.4） | 桌面**牌組**面板列出目前／收藏／最近牌組，顯示卡數與到期數，一鍵切換、星號收藏；手機可一次匯入多個 `.md` 成牌組庫（自製底部 sheet 牌組選擇＋星號＋計數） |
 | 💾 進度備份（v3.4） | 匯出 JSON 備份（進度＋收藏＋每日紀錄＋設定，含版本與時間），還原可選**合併**（保留較新進度、不抹除）或**覆蓋**，還原前先確認。同一個檔案桌面手機互通 — 紀錄帶題目／答案，兩邊各自重新對應 |
-
 | ✏️ 編輯／刪除卡片（v3.5） | 直接編輯目前卡的題目／答案／Hint／標籤並寫回牌組檔（照片語法保留），或確認後刪除 — 桌面＋手機都有。內建範例會先複製成個人牌組，絕不改到範例 |
 | 📥 匯入 CSV/TSV/Anki（v3.5） | 匯入 `.csv`、`.tsv` 或 Anki 純文字匯出（支援 `#separator`／`#columns`、Front/Back 或題目／答案表頭、引號跳脫、`<br>`／HTML 清理）成新牌組；重複題目自動跳過並提示。CLI：`cardmark --import in.csv --output deck.md` |
 | 🔥 統計頁＋每日目標（v3.5.1） | 獨立「統計」頁面（工具列／頂部按鈕）：今天日期、每日目標完成百分比圓環、連續天數、總複習數、正確率、到期數、近 12 週熱力圖（附圖例）、近 7 天長條。主畫面儀表板只留簡潔數字；手機選牌組改 App 內自製底部 sheet，不用原生下拉彈窗 |
