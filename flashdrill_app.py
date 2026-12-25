@@ -1,10 +1,15 @@
 #!/usr/bin/env python3
 """md-flashdrill desktop GUI — the Windows ``.exe`` entry point.
 
-Zero dependencies: the interface is built with the standard-library
-``tkinter`` toolkit and every piece of flashcard logic (parsing, SM-2
-scheduling, filtering, export, statistics) is imported from the
-:mod:`flashdrill` core module.  Nothing is duplicated here.
+The interface is built with the standard-library ``tkinter`` toolkit
+and every piece of flashcard logic (parsing, SM-2 scheduling,
+filtering, export, statistics) is imported from the :mod:`flashdrill`
+core module.  Nothing is duplicated here.  The one optional
+dependency is Pillow, used to decode photo-card images (JPEG/WebP
+from a phone camera, EXIF orientation, rounded corners); the
+Windows exe bundles it, and without it the app still runs — PNG/GIF
+photos render through Tk itself and other formats show a graceful
+placeholder instead of crashing.
 
 Run it directly during development::
 
@@ -29,8 +34,11 @@ import argparse
 import json
 import os
 import random
+import re
+import shutil
 import sys
 import time
+from datetime import datetime
 from pathlib import Path
 from typing import Callable, Optional, Sequence
 
@@ -43,6 +51,13 @@ try:  # tkinter is part of the standard library but may be absent on
 except ImportError:  # pragma: no cover - exercised only without Tk
     tk = None  # type: ignore[assignment]
     filedialog = messagebox = scrolledtext = ttk = None  # type: ignore[assignment]
+
+try:  # Pillow decodes phone photos (JPEG/WebP, EXIF rotation).
+    from PIL import Image, ImageDraw, ImageOps, ImageTk
+except ImportError:  # pragma: no cover - exercised by forcing the flag
+    Image = ImageDraw = ImageOps = ImageTk = None  # type: ignore[assignment]
+
+PILLOW_AVAILABLE = Image is not None
 
 __version__ = flashdrill.__version__
 
@@ -136,6 +151,20 @@ STRINGS: dict[str, dict[str, str]] = {
     "zh": {
         "title": "MD-FLASHDRILL — Markdown 字卡練習",
         "open_files": "開啟",
+        "photo": "照片",
+        "photo_title": "新增照片卡",
+        "photo_choose_title": "選擇照片",
+        "photo_question": "題目（可留空）",
+        "photo_answer": "答案（必填）",
+        "photo_tags": "標籤（以空格分隔）",
+        "photo_target": "儲存到 {deck}，照片放在旁邊的 assets 資料夾",
+        "photo_save": "儲存照片卡",
+        "cancel": "取消",
+        "photo_saved": "✓ 已加入照片卡",
+        "photo_answer_required": "請先填寫答案",
+        "photo_missing": "〔照片遺失：{path}〕",
+        "photo_needs_pillow": "〔此格式需要 Pillow 才能顯示：{path}〕",
+        "photo_preview_unavailable": "無法預覽此照片，仍可儲存",
         "open_folder": "資料夾",
         "load_examples": "範例",
         "language": "語言",
@@ -193,6 +222,21 @@ STRINGS: dict[str, dict[str, str]] = {
     "en": {
         "title": "MD-FLASHDRILL — Markdown Flashcard Drills",
         "open_files": "Open",
+        "photo": "Photo",
+        "photo_title": "New photo card",
+        "photo_choose_title": "Choose a photo",
+        "photo_question": "Question (optional)",
+        "photo_answer": "Answer (required)",
+        "photo_tags": "Tags (space-separated)",
+        "photo_target": "Saved to {deck}, photo in its assets folder",
+        "photo_save": "Save photo card",
+        "cancel": "Cancel",
+        "photo_saved": "✓ Photo card added",
+        "photo_answer_required": "Please fill in the answer first",
+        "photo_missing": "[Photo missing: {path}]",
+        "photo_needs_pillow": "[Install Pillow to view this format: {path}]",
+        "photo_preview_unavailable": "Preview unavailable — you can "
+                                     "still save it",
         "open_folder": "Folder",
         "load_examples": "Examples",
         "language": "Language",
@@ -476,6 +520,192 @@ class AppState:
     def export(self, fmt: str, mode: str = "all",
                tag: Optional[str] = None) -> str:
         return flashdrill.export_cards(self.select(mode, tag), fmt)
+
+    # -- photo cards ---------------------------------------------------
+    def photo_target_deck(self) -> Path:
+        """Deck a new photo card is appended to.
+
+        The currently open deck when there is one; the built-in
+        examples live inside the exe and are not writable, so with
+        only examples (or nothing) loaded, photo cards go to a
+        personal ``decks/my-photos.md`` in the app-data folder.
+        """
+        builtin = {str(p.resolve()) for p in builtin_deck_paths()}
+        for path in self.deck_paths:
+            if str(Path(path).resolve()) not in builtin:
+                return Path(path)
+        return app_data_dir() / "decks" / "my-photos.md"
+
+    def add_photo_card(self, image_path: Path, question: str,
+                       answer: str, tags: Sequence[str] = (),
+                       now: Optional[datetime] = None) -> tuple[Path, Card]:
+        """Save a photo card, reload, and return (deck, new card)."""
+        deck = self.photo_target_deck()
+        _asset, block = save_photo_card(
+            Path(image_path), deck, question, answer, tags, now=now)
+        if deck in self.deck_paths:
+            self.load_paths(self.deck_paths)
+        else:
+            self.load_paths([deck])
+        parsed, _issues = flashdrill.parse_text(block, str(deck))
+        wanted = parsed[0].id if parsed else None
+        for card in self.cards:
+            if card.id == wanted:
+                return deck, card
+        return deck, self.cards[-1]  # pragma: no cover - defensive
+
+
+# ---------------------------------------------------------------------------
+# Photo cards (v2.8.0) — upload a phone photo, drill it as a card
+#
+# The photo file is copied next to its deck under ``assets/`` with a
+# timestamped name (never overwriting), and the card is appended to
+# the deck as plain Markdown: ``Q: ![photo](assets/...)``.  The deck
+# stays a normal text file — diffable, portable, and the photo
+# travels with it.  All helpers here are pure or plain file I/O so
+# they unit-test headlessly; only load_tk_photo touches Tk/Pillow.
+# ---------------------------------------------------------------------------
+
+PHOTO_EXTENSIONS = flashdrill.IMAGE_EXTENSIONS
+PHOTO_ASSETS_DIR = "assets"
+# Card photos are capped so a portrait phone shot never squeezes the
+# question/answer off the card; the cap also shrinks with the card
+# height at render time (see _set_card_text).
+PHOTO_MAX_HEIGHT = 280
+PHOTO_ANSWER_MAX_HEIGHT = 220
+
+
+def is_photo_file(path: Path) -> bool:
+    return Path(path).suffix.lower() in PHOTO_EXTENSIONS
+
+
+def parse_tag_input(text: str) -> list[str]:
+    """Tags field text -> clean tag list (``#cat, cute`` -> both)."""
+    return sorted({part.lstrip("#").strip().lower()
+                   for part in re.split(r"[,\s]+", text or "")
+                   if part.strip("# ")})
+
+
+def photo_asset_name(original: str, now: Optional[datetime] = None,
+                     existing: Sequence[str] = ()) -> str:
+    """Timestamped asset filename that never collides.
+
+    ``IMG_1234.JPG`` -> ``img-1234-20261225-154500.jpg``; a second
+    upload in the same second gets ``-2``, ``-3``, ...
+    """
+    now = now or datetime.now()
+    path = Path(original)
+    stem = re.sub(r"[^A-Za-z0-9]+", "-", path.stem).strip("-").lower()
+    stem = stem or "photo"
+    suffix = path.suffix.lower() or ".jpg"
+    stamp = now.strftime("%Y%m%d-%H%M%S")
+    taken = set(existing)
+    candidate = f"{stem}-{stamp}{suffix}"
+    counter = 2
+    while candidate in taken:
+        candidate = f"{stem}-{stamp}-{counter}{suffix}"
+        counter += 1
+    return candidate
+
+
+def save_photo_card(image_path: Path, deck_path: Path, question: str,
+                    answer: str, tags: Sequence[str] = (),
+                    now: Optional[datetime] = None) -> tuple[Path, str]:
+    """Copy ``image_path`` into ``<deck dir>/assets/`` and append the
+    card to ``deck_path`` (created with a heading when new).
+
+    Returns ``(asset_path, markdown_block)``.
+    """
+    image_path, deck_path = Path(image_path), Path(deck_path)
+    assets = deck_path.parent / PHOTO_ASSETS_DIR
+    assets.mkdir(parents=True, exist_ok=True)
+    existing = [p.name for p in assets.iterdir()] if assets.is_dir() else []
+    asset = assets / photo_asset_name(image_path.name, now, existing)
+    shutil.copyfile(image_path, asset)
+    block = flashdrill.format_photo_card(
+        f"{PHOTO_ASSETS_DIR}/{asset.name}", question, answer, list(tags))
+    deck_path.parent.mkdir(parents=True, exist_ok=True)
+    if deck_path.exists():
+        current = deck_path.read_text(encoding="utf-8")
+        separator = "" if current.endswith("\n\n") else \
+            "\n" if current.endswith("\n") else "\n\n"
+        deck_path.write_text(current + separator + block,
+                             encoding="utf-8")
+    else:
+        deck_path.write_text("# My Photos\n\n" + block, encoding="utf-8")
+    return asset, block
+
+
+def fit_image_size(width: int, height: int, max_width: int,
+                   max_height: int) -> tuple[int, int]:
+    """Aspect-preserving fit inside the box; never upscales (pure)."""
+    if width <= 0 or height <= 0:
+        return (max(1, max_width), max(1, max_height))
+    scale = min(max_width / width, max_height / height, 1.0)
+    return (max(1, round(width * scale)), max(1, round(height * scale)))
+
+
+def photo_decode_plan(path: Path,
+                      pillow_available: bool = PILLOW_AVAILABLE) -> str:
+    """How a photo would be decoded: ``pillow`` / ``tk`` / ``none``.
+
+    Pillow handles every accepted format.  Without it, Tk's own
+    PhotoImage covers PNG/GIF (Tk 8.6+); JPEG/WebP/BMP then degrade
+    to a placeholder rather than an error.
+    """
+    if pillow_available:
+        return "pillow"
+    if Path(path).suffix.lower() in (".png", ".gif"):
+        return "tk"
+    return "none"
+
+
+def _rounded_photo(image, radius: int, background: str):
+    """Pillow image with rounded corners on the card-face colour."""
+    if radius <= 0:
+        return image
+    mask = Image.new("L", image.size, 0)
+    ImageDraw.Draw(mask).rounded_rectangle(
+        (0, 0, image.width - 1, image.height - 1), radius, fill=255)
+    backdrop = Image.new("RGB", image.size, background)
+    backdrop.paste(image, (0, 0), mask)
+    return backdrop
+
+
+def load_tk_photo(path: Path, max_width: int, max_height: int,
+                  background: str = "#fbfcfb", radius: int = 18):
+    """Decode ``path`` to a Tk image fitted in the box, or ``None``.
+
+    Phone photos get EXIF orientation applied and rounded corners;
+    any failure (missing file, corrupt data, no Pillow for JPEG)
+    returns ``None`` so callers show a placeholder, never crash.
+    The caller must keep a reference to the returned image.
+    """
+    path = Path(path)
+    if not path.is_file():
+        return None
+    plan = photo_decode_plan(path)
+    try:
+        if plan == "pillow":
+            with Image.open(path) as opened:
+                image = ImageOps.exif_transpose(opened).convert("RGB")
+            size = fit_image_size(image.width, image.height,
+                                  max_width, max_height)
+            if size != image.size:
+                image = image.resize(size, Image.LANCZOS)
+            image = _rounded_photo(
+                image, min(radius, size[0] // 2, size[1] // 2), background)
+            return ImageTk.PhotoImage(image)
+        if plan == "tk" and tk is not None:
+            image = tk.PhotoImage(file=str(path))
+            factor = max(1, -(-image.width() // max(1, max_width)),
+                         -(-image.height() // max(1, max_height)))
+            if factor > 1:
+                image = image.subsample(factor, factor)
+            return image
+    except Exception:  # corrupt/unsupported photo -> placeholder
+        return None
+    return None
 
 
 # ---------------------------------------------------------------------------
@@ -1179,11 +1409,16 @@ ICONS: dict[str, tuple] = {
                 ("line", ((4, 16.5), (20, 16.5)), 1),
                 ("oval", (13.5, 4.8, 5.4, 5.4), 0),
                 ("oval", (5.1, 13.8, 5.4, 5.4), 0)),
+    "camera": (("rect", (3, 7.5, 18, 12.5, 3), 0),
+               ("line", ((8.5, 7.5), (10, 4.8), (14, 4.8),
+                         (15.5, 7.5)), 0),
+               ("oval", (9.2, 10.7, 5.6, 5.6), 1),
+               ("dot", (18.2, 10.6, 0.95), 1)),
 }
 
 # Which glyph each control wears — one registry, no ad-hoc choices.
 CONTROL_ICONS = {
-    "open_files": "doc", "open_folder": "folder",
+    "open_files": "doc", "open_folder": "folder", "photo": "camera",
     "load_examples": "book", "start": "restart",
     "mode_all": "stack", "mode_due": "clock", "mode_missed": "missed",
     "tag": "tag", "language": "globe",
@@ -1892,6 +2127,10 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self._adjust_open = False
         self._typed_open = False
         self._card_icons: list = []  # (canvas, glyph, base colour)
+        self._card_photos: list = []  # embedded photo widgets + images
+        self._photo_dialog = None
+        self._photo_resize_after = None
+        self._card_photo_width = 0
 
         self._build_ui()
         self._apply_language()
@@ -2014,7 +2253,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             deco.create_line(x1, y1, x2, y2, fill=COLORS["muted"], width=1.25,
                              capstyle="round")
 
-        # One slim toolbar: open / adjust / start.  Everything else
+        # One slim toolbar: open / photo / adjust / start.  Else
         # lives in the collapsible adjust panel below, so the main
         # screen is header, card, answer, grades, progress — nothing
         # competing with the card.
@@ -2024,6 +2263,10 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             toolbar, anim, command=self._open_files, height=38,
             radius=RADIUS["pill"], icon=CONTROL_ICONS["open_files"])
         self.btn_open.pack(side="left", padx=(0, SPACE["item"]))
+        self.btn_photo = AnimatedButton(
+            toolbar, anim, command=self._add_photo, height=38,
+            radius=RADIUS["pill"], icon=CONTROL_ICONS["photo"])
+        self.btn_photo.pack(side="left", padx=(0, SPACE["item"]))
         self.btn_adjust = AnimatedButton(
             toolbar, anim, command=self._toggle_adjust, height=38,
             radius=RADIUS["pill"], icon=CONTROL_ICONS["adjust"])
@@ -2344,6 +2587,15 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self._layout_card()
         if self._stats_open:
             self._place_stats(self.stats_panel.winfo_height())
+        # A photo fitted to the old card width is refitted (debounced)
+        # when the window is resized by a meaningful amount.
+        if self._card_photos and abs(
+                self.txt_card.winfo_width() - 92
+                - self._card_photo_width) > 48:
+            if self._photo_resize_after is not None:
+                self.after_cancel(self._photo_resize_after)
+            self._photo_resize_after = self.after(
+                180, self._render_current)
 
     def _set_card_dy(self, value: float) -> None:
         self._card_dy = value
@@ -2441,6 +2693,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                         direction: int = 1) -> None:
         self.title(self._t("title"))
         self.btn_open.configure(text=self._t("open_files"))
+        self.btn_photo.configure(text=self._t("photo"))
         self.btn_folder.configure(text=self._t("open_folder"))
         self.btn_examples.configure(text=self._t("load_examples"))
         self.seg_mode.set_options(
@@ -2598,6 +2851,153 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         if paths:
             self._load(paths)
 
+    # -- photo upload ----------------------------------------------------
+    def _add_photo(self) -> None:
+        patterns = " ".join(f"*{ext}" for ext in PHOTO_EXTENSIONS)
+        chosen = filedialog.askopenfilename(
+            title=self._t("photo_choose_title"),
+            filetypes=[(self._t("photo"), patterns),
+                       ("All files", "*.*")])
+        if chosen:
+            self._open_photo_dialog(Path(chosen))
+
+    def _open_photo_dialog(self, image_path: Path) -> None:
+        """Preview sheet: photo, optional question, answer, tags."""
+        if self._photo_dialog is not None:
+            self._photo_dialog.destroy()
+        window = tk.Toplevel(self)
+        self._photo_dialog = window
+        window.title(self._t("photo_title"))
+        window.configure(bg=COLORS["panel"])
+        window.geometry("560x780")
+        window.minsize(480, 640)
+        window.transient(self)
+        page = 32
+        body = tk.Frame(window, bg=COLORS["panel"])
+        body.pack(fill="both", expand=True, padx=page, pady=22)
+
+        header = tk.Frame(body, bg=COLORS["panel"])
+        header.pack(fill="x")
+        badge = IconBadge(header, self.animator, CONTROL_ICONS["photo"],
+                          bg=COLORS["panel"])
+        badge.pack(side="left", padx=(0, 12))
+        title_text = self._t("photo_title")
+        tk.Label(header, text=letterspace(title_text),
+                 bg=COLORS["panel"], fg=COLORS["fg"],
+                 font=(text_font_family(title_text, FONT_SEMIBOLD,
+                                        FONT_CJK),
+                       13, "bold" if contains_cjk(title_text)
+                       else "normal")).pack(side="left", pady=(5, 0))
+
+        preview = tk.Label(body, bg=COLORS["panel"], bd=0,
+                           highlightthickness=0)
+        preview.pack(fill="x", pady=(18, 8))
+        image = load_tk_photo(image_path, 496, 236,
+                              background=COLORS["panel"], radius=16)
+        if image is not None:
+            preview.configure(image=image)
+            preview.image = image  # keep the reference alive
+        else:
+            preview.configure(
+                text=self._t("photo_preview_unavailable"),
+                fg=COLORS["muted"], font=(FONT_MEDIUM, 12), pady=48)
+        target = self.state.photo_target_deck()
+        target_text = self._t("photo_target", deck=target.name)
+        tk.Label(body, text=target_text, bg=COLORS["panel"],
+                 fg=COLORS["faint"],
+                 font=self._ui_font(target_text, 11)).pack(anchor="w")
+
+        entries = {}
+        for key in ("photo_question", "photo_answer", "photo_tags"):
+            label_text = self._t(key)
+            tk.Label(body, text=letterspace(label_text),
+                     bg=COLORS["panel"], fg=COLORS["faint"],
+                     font=(text_font_family(label_text, FONT_SEMIBOLD,
+                                            FONT_CJK),
+                           TYPE_SCALE["label"],
+                           "bold" if contains_cjk(label_text)
+                           else "normal")).pack(anchor="w",
+                                                pady=(13, 5))
+            entry = tk.Entry(
+                body, font=(FONT, 14), bg=COLORS["card"],
+                fg=COLORS["fg"], insertbackground=COLORS["fg"],
+                relief="flat", highlightthickness=1,
+                highlightbackground=COLORS["hairline"],
+                highlightcolor=COLORS["accent"])
+            entry.pack(fill="x", ipady=9)
+            entries[key] = entry
+        self._photo_entries = entries
+        self._photo_image_path = Path(image_path)
+        self._photo_hint = tk.Label(
+            body, text="", bg=COLORS["panel"], fg=COLORS["red"],
+            font=self._ui_font(self._t("photo_answer_required"), 11))
+        self._photo_hint.pack(anchor="w", pady=(10, 0))
+
+        actions = tk.Frame(body, bg=COLORS["panel"])
+        actions.pack(fill="x", pady=(14, 0))
+        btn_cancel = AnimatedButton(
+            actions, self.animator, text=self._t("cancel"),
+            command=window.destroy, height=48, radius=RADIUS["pill"],
+            fill=COLORS["badge"], bg=COLORS["panel"])
+        btn_cancel.pack(side="left", padx=(0, 12))
+        btn_save = AnimatedButton(
+            actions, self.animator, text=self._t("photo_save"),
+            command=self._save_photo_dialog, height=48, bold=True,
+            radius=RADIUS["pill"], fill=COLORS["accent"], fg="#ffffff",
+            bg=COLORS["panel"], icon=CONTROL_ICONS["photo"])
+        btn_save.pack(side="left", fill="x", expand=True)
+        self._photo_save_button = btn_save
+        entries["photo_answer"].bind(
+            "<Return>", lambda _e: self._save_photo_dialog())
+        window.bind("<Escape>", lambda _e: window.destroy())
+        entries["photo_question"].focus_set()
+        window.grab_set()
+
+    def _save_photo_dialog(self) -> None:
+        answer = self._photo_entries["photo_answer"].get().strip()
+        if not answer:
+            self._photo_hint.configure(
+                text=self._t("photo_answer_required"))
+            self._photo_entries["photo_answer"].focus_set()
+            return
+        question = self._photo_entries["photo_question"].get().strip()
+        tags = parse_tag_input(self._photo_entries["photo_tags"].get())
+        try:
+            deck, card = self.state.add_photo_card(
+                self._photo_image_path, question, answer, tags)
+        except OSError as error:
+            self._photo_hint.configure(text=str(error))
+            return
+        if self._photo_dialog is not None:
+            self._photo_dialog.destroy()
+            self._photo_dialog = None
+        self.settings["recent_decks"] = [
+            str(p) for p in self.state.deck_paths]
+        save_settings(self.settings, self.settings_file)
+        # Jump straight to the new card: clear filters that could hide
+        # it, start a fresh session, land on the photo.
+        self._mode_index = 0
+        self.seg_mode.select(0, animate=False)
+        self.badge_mode.set_icon(CONTROL_ICONS["mode_all"])
+        self.var_shuffle.set(False)
+        self.var_reverse.set(False)
+        self._refresh_tags()
+        self.cmb_tag.current(0)
+        self._refresh_status()
+        self._start_session("slide", 1)
+        if self.session is not None:
+            for index, candidate in enumerate(self.session.cards):
+                if candidate.id == card.id:
+                    self.session.index = index
+                    self.session.revealed = False
+                    break
+            self._show_current("slide", 1)
+        self._refresh_summary()
+        saved_text = f"{self._t('photo_saved')} · {deck.name}"
+        self.lbl_summary.configure(
+            text=saved_text, font=self._ui_font(saved_text, 11))
+        self.after(4000, self._refresh_summary)
+
     def _refresh_tags(self) -> None:
         current = self._selected_tag()
         tags = list(self.state.all_tags())
@@ -2662,8 +3062,44 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         for canvas, _glyph, _colour in self._card_icons:
             canvas.destroy()
         self._card_icons = []
+        for widget, _image in self._card_photos:
+            widget.destroy()
+        self._card_photos = []
         self.txt_card.delete("1.0", "end")
         for text, tag in chunks:
+            if text.startswith("\0photo:"):
+                # Embedded photo, fitted to the card width (recomputed
+                # on window resize), aspect preserved, rounded corners.
+                path = Path(text[len("\0photo:"):])
+                max_w = max(240, self.txt_card.winfo_width() - 92)
+                cap = PHOTO_ANSWER_MAX_HEIGHT if tag == "answer" \
+                    else PHOTO_MAX_HEIGHT
+                # Leave room for the label + question/answer text so
+                # the whole card face stays visible without scrolling.
+                room = self.txt_card.winfo_height() - 202
+                max_h = max(140, min(cap, room)) if room > 0 else cap
+                self._card_photo_width = max_w
+                image = load_tk_photo(path, max_w, max_h,
+                                      background=COLORS["card"])
+                if image is None:
+                    key = "photo_needs_pillow" \
+                        if photo_decode_plan(path) == "none" \
+                        else "photo_missing"
+                    self.txt_card.insert(
+                        "end", self._t(key, path=path.name) + "\n", "muted")
+                    continue
+                label = tk.Label(self.txt_card, image=image,
+                                 bg=COLORS["card"], bd=0,
+                                 highlightthickness=0)
+                self._card_photos.append((label, image))
+                self.txt_card.tag_configure("photo_center",
+                                            justify="center")
+                start = self.txt_card.index("end-1c")
+                self.txt_card.window_create("end", window=label,
+                                            align="center")
+                self.txt_card.insert("end", "\n")
+                self.txt_card.tag_add("photo_center", start, "end-1c")
+                continue
             if text.startswith("\0icon:"):
                 # Embedded glyph before a card label — same registry,
                 # same stroke, optically centred on the label line.
@@ -2688,6 +3124,27 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         faded = lerp_color(COLORS["card"], colour, self._card_fade)
         draw_icon(canvas, glyph, 11, 10, 18, faded,
                   secondary=lerp_color(faded, COLORS["card"], 0.45))
+
+    def _content_chunks(self, text: str, source: str,
+                        tag: Optional[str]) -> list[tuple[str, Optional[str]]]:
+        """Card content as chunks, photos embedded where Markdown puts
+        them; surrounding text keeps its tag, photos resolve relative
+        to the deck file the card came from."""
+        chunks: list[tuple[str, Optional[str]]] = []
+        for segment in flashdrill.split_image_segments(text):
+            if segment[0] == "text":
+                if segment[1].strip():
+                    chunks.append((segment[1].strip("\n") + "\n", tag))
+            else:
+                _kind, _alt, reference = segment
+                path = flashdrill.resolve_image_path(source, reference)
+                if path is None:
+                    chunks.append((f"[{reference}]\n", "muted"))
+                else:
+                    chunks.append((f"\0photo:{path}", tag))
+        if not chunks:
+            chunks.append(("\n", tag))
+        return chunks
 
     def _render_current(self) -> None:
         session = self.session
@@ -2716,8 +3173,9 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             chunks: list[tuple[str, Optional[str]]] = [
                 ("\0icon:" + CONTROL_ICONS[prompt_key], None),
                 (letterspace(self._t(prompt_key)) + "\n", "label"),
-                (session.prompt + "\n", None),
             ]
+            chunks.extend(self._content_chunks(
+                session.prompt, card.source, None))
             if card.tags:
                 chunks.append(("\n" + "   ".join(
                     "#" + t.upper() for t in card.tags) + "\n", "muted"))
@@ -2728,7 +3186,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                     ("\0icon:" + CONTROL_ICONS[revealed_key], None))
                 chunks.append(
                     (letterspace(self._t(revealed_key)) + "\n", "label"))
-                chunks.append((session.expected + "\n", "answer"))
+                chunks.extend(self._content_chunks(
+                    session.expected, card.source, "answer"))
                 if session.last_typed_correct is not None:
                     key = "correct" if session.last_typed_correct \
                         else "not_quite"

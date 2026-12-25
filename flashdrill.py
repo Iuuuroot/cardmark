@@ -10,6 +10,8 @@ Features
 * Cloze deletions: ``The capital of France is {{Paris}}.``
 * SM-2 spaced repetition (Again / Hard / Good / Easy)
 * Reverse mode, typed-answer mode, due-only and missed-only review
+* Photo cards: Markdown images ``![photo](assets/x.jpg)`` in a
+  question or answer (the GUI renders them; the CLI stays text)
 * Deck checking, statistics reports, CSV and Anki (TSV) export
 """
 
@@ -29,13 +31,22 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from pathlib import Path
 
-__version__ = "2.7.1"
+__version__ = "2.8.0"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 
 _TAG_RE = re.compile(r"(?<!\S)#([A-Za-z0-9][A-Za-z0-9_\-/]*)")
 _CLOZE_RE = re.compile(r"\{\{(.+?)\}\}", re.DOTALL)
 _FENCE_RE = re.compile(r"^\s*(```|~~~)")
+# Markdown image: ![alt](path) or ![alt](path "title").  Paths with
+# spaces must be <angle-bracketed> in Markdown; the GUI writes plain
+# relative paths under assets/, so the simple form is all we need.
+_IMAGE_RE = re.compile(
+    r"!\[([^\]]*)\]\(\s*(?:<([^>]+)>|([^\s)]+))"
+    r"(?:\s+(?:\"[^\"]*\"|'[^']*'))?\s*\)")
+
+# Photo formats the GUI accepts for upload / rendering.
+IMAGE_EXTENSIONS = (".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp")
 
 GRADES = {1: ("Again", 0), 2: ("Hard", 3), 3: ("Good", 4), 4: ("Easy", 5)}
 _GRADE_ALIASES = {"y": 3, "yes": 3, "n": 1, "no": 1,
@@ -226,6 +237,99 @@ def check_cards(cards: list[Card], issues: list[Issue]) -> list[Issue]:
     return sorted(result, key=lambda i: (i.source, i.line))
 
 
+# ---------------------------------------------------------------------------
+# Photo cards (Markdown images)
+#
+# A photo card is an ordinary card whose question (or answer) contains
+# a Markdown image, e.g. ``Q: ![photo](assets/cat-20261225-154500.jpg)``.
+# Parsing never treats the image specially, so the CLI, SM-2, export
+# and checking all keep working; only renderers (the GUI) resolve the
+# path — relative to the deck file the card came from — and draw it.
+# ---------------------------------------------------------------------------
+
+def extract_images(text: str) -> list[tuple[str, str]]:
+    """All ``(alt, path)`` Markdown images in ``text``, in order."""
+    return [(m.group(1), m.group(2) or m.group(3))
+            for m in _IMAGE_RE.finditer(text or "")]
+
+
+def split_image_segments(text: str) -> list[tuple]:
+    """Split card text into ``("text", str)`` / ``("image", alt, path)``.
+
+    Renderers walk the segments and draw text and photos interleaved;
+    empty text segments are dropped.
+    """
+    segments: list[tuple] = []
+    pos = 0
+    for match in _IMAGE_RE.finditer(text or ""):
+        if match.start() > pos:
+            segments.append(("text", text[pos:match.start()]))
+        segments.append(("image", match.group(1),
+                         match.group(2) or match.group(3)))
+        pos = match.end()
+    if pos < len(text or ""):
+        segments.append(("text", text[pos:]))
+    return segments
+
+
+def strip_images(text: str) -> str:
+    """Card text with Markdown images removed (for typed answers)."""
+    return _IMAGE_RE.sub("", text or "")
+
+
+def resolve_image_path(source: str, reference: str) -> Path | None:
+    """Resolve an image reference against its deck file's folder.
+
+    Returns ``None`` for remote/data references (never fetched).
+    """
+    reference = (reference or "").strip()
+    if not reference or re.match(r"^(?:[a-z][a-z0-9+.-]*:)?//",
+                                  reference, re.IGNORECASE) \
+            or reference.lower().startswith(("data:", "mailto:")):
+        return None
+    path = Path(reference)
+    if path.is_absolute():
+        return path
+    base = Path(source).parent if source else Path(".")
+    return base / path
+
+
+def image_warnings(cards: list[Card]) -> list[Issue]:
+    """Warnings (never errors) for card images missing on disk.
+
+    ``--check`` prints these but still exits 0 when the deck itself
+    is sound: a moved photo should not fail a deck check.
+    """
+    warnings: list[Issue] = []
+    for card in cards:
+        for _alt, reference in extract_images(
+                card.question + "\n" + card.answer):
+            path = resolve_image_path(card.source, reference)
+            if path is not None and not path.is_file():
+                warnings.append(Issue(
+                    card.source, card.line,
+                    f"warning: image not found: {reference}"))
+    return warnings
+
+
+def format_photo_card(image_reference: str, question: str, answer: str,
+                      tags: list[str] | None = None,
+                      alt: str = "photo") -> str:
+    """Markdown block for one photo card, in the plain Q:/A: format."""
+    lines = [f"Q: ![{alt}]({image_reference})"]
+    question = (question or "").strip()
+    if question:
+        lines.extend(question.splitlines())
+    answer_lines = (answer or "").strip().splitlines() or [""]
+    lines.append(f"A: {answer_lines[0]}")
+    lines.extend(answer_lines[1:])
+    clean_tags = sorted({t.lstrip("#").strip().lower()
+                         for t in (tags or []) if t.strip("# ")})
+    if clean_tags:
+        lines.append("Tags: " + " ".join(clean_tags))
+    return "\n".join(lines) + "\n"
+
+
 def _blank_record(card: Card | None = None) -> dict:
     rec = {"right": 0, "wrong": 0, "ease": DEFAULT_EASE, "interval": 0,
            "reps": 0, "due": None, "last_reviewed": None}
@@ -385,7 +489,8 @@ def stats_report(cards: list[Card], stats: dict[str, dict],
 
 
 def normalize_answer(text: str) -> str:
-    text = text.casefold().strip()
+    # A photo in the expected answer is not something to type.
+    text = strip_images(text).casefold().strip()
     text = re.sub(r"[^\w\s]", " ", text, flags=re.UNICODE)
     return re.sub(r"\s+", " ", text).strip()
 
@@ -560,6 +665,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.check:
         problems = check_cards(cards, issues)
+        # Missing photo files warn but never fail the check.
+        for warning in image_warnings(cards):
+            print(str(warning))
         if problems:
             for problem in problems:
                 print(str(problem))

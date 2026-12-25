@@ -2,6 +2,33 @@
 
 All notable changes to md-flashdrill are documented here.
 
+## [2.8.0] - 2026-12-25
+
+### Added
+
+- **Photo cards （拍照上傳）**: the desktop GUI toolbar gains a
+  **Photo / 照片** button (new `camera` glyph, 32 icons total).
+  Pick a phone photo (JPG/PNG/WebP/GIF/BMP), preview it in a white
+  sheet in the same design language, add an optional question, the
+  answer and tags, and save. The photo is copied into an `assets/`
+  folder beside the deck with a timestamped filename (never
+  overwritten), the card is appended to the deck as plain Markdown
+  (`Q: ![photo](assets/...)`), and the drill jumps straight to the
+  new card. With only the built-in examples open, photo cards are
+  saved to a personal `decks/my-photos.md` in the app-data folder.
+- **Photo rendering in cards**: Markdown images in a question or
+  answer render inline — aspect preserved, rounded corners, height
+  capped, refitted on window resize, EXIF orientation honoured, text
+  and photo interleaved. A missing photo shows a graceful
+  placeholder; CLI `--check` warns about missing image files without
+  failing, and typed-answer checking ignores the image markup.
+- **Pillow as the one optional dependency**: bundled into the
+  Windows exe by both the GitHub Actions workflow and
+  `BUILD_WINDOWS_EXE.bat`; from source it is the `gui` extra
+  (`pip install ".[gui]"`). Without Pillow the app still runs —
+  PNG/GIF photos render through Tk itself and other formats show a
+  placeholder. The CLI remains zero-dependency.
+
 ## [2.7.1] - 2026-12-25
 
 ### Changed
