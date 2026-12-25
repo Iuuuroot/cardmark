@@ -65,6 +65,15 @@ CSV/Anki export are all built in.
 | 🗂️ Deck library (v3.4) | Desktop **Decks** panel lists current / starred / recent decks with card + due counts and one-tap switching (star to pin). Mobile imports several `.md` files at once into a switchable library (dropdown + star + counts) |
 | 💾 Progress backup (v3.4) | Export a JSON backup (stats + favourites + daily records + settings, versioned and timestamped) and restore with **merge** (keeps newer progress, never erases) or **overwrite**, after confirmation. The same file interchanges between desktop and mobile — records carry question/answer so each side re-keys them |
 
+| ✏️ Edit / delete cards (v3.5) | Edit the current card's Q/A/Hint/Tags in place (written back to the deck file, photo syntax preserved) or delete it after confirmation — desktop + mobile. Built-in examples are copied to your personal decks first, never modified |
+| 📥 Import CSV/TSV/Anki (v3.5) | Import `.csv`, `.tsv` or Anki plain-text exports (`#separator`/`#columns` honoured, Front/Back or 題目/答案 headers, quoted fields, `<br>`/HTML cleanup) as a new deck; duplicate questions are skipped with warnings. CLI: `cardmark --import in.csv --output deck.md` |
+| 🔥 Heatmap + daily goal (v3.5) | GitHub-style 12-week (84-day) study heatmap and a daily goal (default 20 cards, adjustable) with progress bar and a reached celebration, on the desktop + mobile dashboard |
+| ⚠ Leech cards (v3.5) | Cards missed ≥4 times or with ease ≤1.6 are auto-flagged as leeches (badge on the card) with a dedicated **Leeches** mode / `--leeches-only` |
+| 🗂️ Card browser (v3.5) | Searchable card list sorted by due / accuracy / newest / question, multi-select bulk star, delete (confirmed) and add-tags |
+| **B** Markdown formatting (v3.5) | `**bold**`, `*italic*`, `` `code` ``, links, bullet/numbered lists and fenced code render on the card (desktop + mobile); raw HTML is escaped, `javascript:` links stay plain text |
+| 🔁 Duplicate detection (v3.5) | `--check` and import flag duplicate questions after normalization (case/punctuation/emphasis-insensitive) |
+| 🖨️ Printable HTML (v3.5) | Export a standalone printable HTML Q/A table (bilingual headings, `@media print`) — open in a browser and print / save as PDF. CLI: `--export print` |
+
 ## Installation
 
 ```bash
@@ -355,7 +364,9 @@ Decks may be Markdown files or directories (searched recursively for
 | `--type` | Type your answer; checked automatically |
 | `--stats` | Print a statistics report and exit |
 | `--check` | Validate decks; exit `1` if problems are found |
-| `--export csv\|anki` | Export selected cards and exit |
+| `--leeches-only` | Only leech cards (wrong ≥ 4 or ease ≤ 1.6) |
+| `--import FILE` | Import CSV/TSV/Anki txt, write Markdown deck to `--output` or stdout (duplicates skipped) |
+| `--export csv\|anki\|print` | Export selected cards (print = printable HTML) and exit |
 | `--output FILE` | Write export output to `FILE` instead of stdout |
 | `--no-color` | Disable ANSI colors (also honors `NO_COLOR`) |
 | `--stats-file FILE` | Stats file path (default `.flashdrill_stats.json`) |
@@ -513,6 +524,15 @@ both via the official Google Fonts repository, plus **jf open
 | ⏱️ 計時考試（v3.4） | 自訂題數與時間（預設 20 題 10 分鐘）、倒數計時、時間到自動交卷、成績單（分數／答對率／用時／錯題清單）與一鍵重練錯題 |
 | 🗂️ 牌組管理（v3.4） | 桌面**牌組**面板列出目前／收藏／最近牌組，顯示卡數與到期數，一鍵切換、星號收藏；手機可一次匯入多個 `.md` 成牌組庫（下拉切換＋星號＋計數） |
 | 💾 進度備份（v3.4） | 匯出 JSON 備份（進度＋收藏＋每日紀錄＋設定，含版本與時間），還原可選**合併**（保留較新進度、不抹除）或**覆蓋**，還原前先確認。同一個檔案桌面手機互通 — 紀錄帶題目／答案，兩邊各自重新對應 |
+
+| ✏️ 編輯／刪除卡片（v3.5） | 直接編輯目前卡的題目／答案／Hint／標籤並寫回牌組檔（照片語法保留），或確認後刪除 — 桌面＋手機都有。內建範例會先複製成個人牌組，絕不改到範例 |
+| 📥 匯入 CSV/TSV/Anki（v3.5） | 匯入 `.csv`、`.tsv` 或 Anki 純文字匯出（支援 `#separator`／`#columns`、Front/Back 或題目／答案表頭、引號跳脫、`<br>`／HTML 清理）成新牌組；重複題目自動跳過並提示。CLI：`cardmark --import in.csv --output deck.md` |
+| 🔥 熱力圖＋每日目標（v3.5） | GitHub 風格近 12 週（84 天）學習熱力圖＋每日目標（預設 20 張、可調整）進度條，達成時提示，桌面＋手機儀表板都有 |
+| ⚠ 困難卡（v3.5） | 錯 ≥4 次或 ease ≤1.6 自動標記困難卡（卡面小標記），有專屬**困難卡**模式／`--leeches-only` |
+| 🗂️ 卡片瀏覽器（v3.5） | 可搜尋卡片列表，依到期／正確率／新增／題目排序，多選批量收藏、刪除（需確認）、加標籤 |
+| **B** Markdown 格式（v3.5） | `**粗體**`、`*斜體*`、`` `code` ``、連結、清單與 code block 直接在卡面渲染（桌面＋手機）；原始 HTML 會跳脫，`javascript:` 連結只顯示文字 |
+| 🔁 重複卡偵測（v3.5） | `--check` 與匯入都會偵測正規化後相同的題目（忽略大小寫／標點／強調符號） |
+| 🖨️ 列印 HTML（v3.5） | 匯出可列印的獨立 HTML 題目／答案表格（雙語標題、`@media print`），瀏覽器開啟即可列印／存 PDF。CLI：`--export print` |
 
 ### 安裝
 
@@ -748,7 +768,9 @@ flashdrill [OPTIONS] DECK [DECK ...]
 | `--type` | 打字作答，自動批改 |
 | `--stats` | 印出統計報告後離開 |
 | `--check` | 檢查牌組；有問題時 exit `1` |
-| `--export csv\|anki` | 匯出選取的卡片後離開 |
+| `--leeches-only` | 只練困難卡（錯 ≥ 4 次或 ease ≤ 1.6） |
+| `--import FILE` | 匯入 CSV/TSV/Anki txt，寫成 Markdown 牌組到 `--output` 或 stdout（重複題目跳過） |
+| `--export csv\|anki\|print` | 匯出選取的卡片後離開（print = 列印 HTML） |
 | `--output FILE` | 把匯出結果寫到 `FILE` 而非 stdout |
 | `--no-color` | 停用 ANSI 顏色（也支援 `NO_COLOR`） |
 | `--stats-file FILE` | 統計檔案路徑（預設 `.flashdrill_stats.json`） |

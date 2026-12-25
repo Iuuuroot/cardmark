@@ -424,6 +424,42 @@ STRINGS: dict[str, dict[str, str]] = {
         "backup_overwrite": "覆蓋還原",
         "backup_done": "✓ 已還原進度（{mode}）",
         "backup_bad": "無法還原：{error}",
+        "mode_leeches": "困難卡",
+        "leech_badge": "⚠ 困難卡",
+        "library": "卡片庫",
+        "browser": "瀏覽器",
+        "browser_title": "卡片瀏覽器",
+        "edit_card": "編輯卡",
+        "edit_card_title": "編輯卡片",
+        "delete_card": "刪除卡",
+        "delete_confirm": "確定刪除這張卡？此動作無法復原。",
+        "delete_many_confirm": "確定刪除選取的 {count} 張卡？此動作無法復原。",
+        "card_saved": "✓ 卡片已更新",
+        "card_deleted": "✓ 卡片已刪除",
+        "cards_deleted": "✓ 已刪除 {count} 張卡",
+        "import_csv": "匯入 CSV",
+        "import_title": "匯入 CSV / TSV / Anki",
+        "import_done": "✓ 已匯入 {count} 張卡到 {deck}",
+        "import_none": "沒有可匯入的卡片（重複或空白列已跳過）",
+        "print_export": "列印 HTML",
+        "print_title": "儲存列印 HTML",
+        "daily_goal": "每日目標",
+        "daily_goal_title": "每日目標（張）",
+        "goal_progress": "今日目標 {today}/{goal}",
+        "goal_reached": "🎉 今日目標達成！{today}/{goal}",
+        "goal_saved": "✓ 每日目標已設為 {goal} 張",
+        "heatmap": "近 12 週",
+        "sort_due": "排序：到期",
+        "sort_accuracy": "排序：正確率",
+        "sort_added": "排序：新增",
+        "sort_question": "排序：題目",
+        "bulk_favorite": "批量收藏",
+        "bulk_delete": "批量刪除",
+        "bulk_tag": "加標籤",
+        "bulk_tag_hint": "標籤（空格分隔）",
+        "bulk_done": "✓ 已處理 {count} 張卡",
+        "browser_hint": "搜尋題目 / 答案 / #標籤，可多選（Ctrl/Shift）",
+        "hint_field": "提示 Hint（可留空）",
     },
     "en": {
         "title": "CARDMARK — Markdown Flashcard Drills",
@@ -592,10 +628,48 @@ STRINGS: dict[str, dict[str, str]] = {
         "backup_overwrite": "Overwrite restore",
         "backup_done": "✓ Progress restored ({mode})",
         "backup_bad": "Could not restore: {error}",
+        "mode_leeches": "Leeches",
+        "leech_badge": "⚠ Leech",
+        "library": "Library",
+        "browser": "Browser",
+        "browser_title": "Card browser",
+        "edit_card": "Edit card",
+        "edit_card_title": "Edit card",
+        "delete_card": "Delete card",
+        "delete_confirm": "Delete this card? This cannot be undone.",
+        "delete_many_confirm": "Delete the {count} selected cards? "
+                                "This cannot be undone.",
+        "card_saved": "✓ Card updated",
+        "card_deleted": "✓ Card deleted",
+        "cards_deleted": "✓ {count} cards deleted",
+        "import_csv": "Import CSV",
+        "import_title": "Import CSV / TSV / Anki",
+        "import_done": "✓ Imported {count} cards to {deck}",
+        "import_none": "No importable cards (duplicates/blanks skipped)",
+        "print_export": "Print HTML",
+        "print_title": "Save printable HTML",
+        "daily_goal": "Daily goal",
+        "daily_goal_title": "Daily goal (cards)",
+        "goal_progress": "Today {today}/{goal}",
+        "goal_reached": "🎉 Daily goal reached! {today}/{goal}",
+        "goal_saved": "✓ Daily goal set to {goal} cards",
+        "heatmap": "Last 12 weeks",
+        "sort_due": "Sort: due",
+        "sort_accuracy": "Sort: accuracy",
+        "sort_added": "Sort: newest",
+        "sort_question": "Sort: question",
+        "bulk_favorite": "Star selected",
+        "bulk_delete": "Delete selected",
+        "bulk_tag": "Add tags",
+        "bulk_tag_hint": "Tags (space-separated)",
+        "bulk_done": "✓ {count} cards updated",
+        "browser_hint": "Search question / answer / #tag; "
+                        "multi-select with Ctrl/Shift",
+        "hint_field": "Hint (optional)",
     },
 }
 
-MODES = ("all", "due", "missed", "favorites")
+MODES = ("all", "due", "missed", "favorites", "leeches")
 
 
 def translate(language: str, key: str, **kwargs) -> str:
@@ -882,6 +956,7 @@ class AppState:
             missed_only=(mode == "missed"),
             due_only=(mode == "due"),
             favorites_only=(mode == "favorites"),
+            leeches_only=(mode == "leeches"),
         )
         if shuffle:
             random.Random(seed).shuffle(selected)
@@ -969,6 +1044,130 @@ class AppState:
         if card is None:  # pragma: no cover - defensive
             card = self.cards[-1]
         return deck, card
+
+    # -- v3.5 card library: edit / delete / bulk / import / print --
+    def _writable_card_source(self, card: Card) -> tuple[Path, Card]:
+        """Deck file that may be rewritten for ``card``.
+
+        Built-in example decks live inside the exe/repo and must
+        never be modified: the first edit/delete materializes a
+        personal copy under app-data and reloads from there.
+        """
+        builtin = {str(p.resolve()) for p in builtin_deck_paths()}
+        source = Path(card.source) if card.source else self.text_target_deck()
+        if str(source.resolve()) not in builtin:
+            return source, card
+        target_dir = app_data_dir() / "decks"
+        target_dir.mkdir(parents=True, exist_ok=True)
+        target = target_dir / source.name
+        if not target.exists():
+            target.write_text(source.read_text(encoding="utf-8"),
+                              encoding="utf-8")
+        paths = [target if str(Path(p).resolve()) in builtin else Path(p)
+                 for p in self.deck_paths] or [target]
+        # De-duplicate while keeping order (sample + examples).
+        seen, unique = set(), []
+        for path in paths:
+            if str(path) not in seen:
+                seen.add(str(path)); unique.append(path)
+        self.load_paths(unique)
+        for candidate in self.cards:
+            if candidate.id == card.id and candidate.line == card.line:
+                return target, candidate
+        for candidate in self.cards:
+            if candidate.id == card.id:
+                return target, candidate
+        return target, card
+
+    def edit_card(self, card: Card, question: str, answer: str,
+                  hint: str = "", tags: Sequence[str] = ()) -> Card:
+        """Rewrite a card in its deck file; returns the fresh card."""
+        path, current = self._writable_card_source(card)
+        text = path.read_text(encoding="utf-8")
+        path.write_text(flashdrill.replace_card_in_text(
+            text, current, question, answer, hint, list(tags)),
+            encoding="utf-8")
+        self.load_paths(self.deck_paths or [path])
+        new_id = flashdrill.Card(question.strip(), answer.strip()).id
+        for candidate in self.cards:
+            if candidate.id == new_id:
+                return candidate
+        return self.cards[-1] if self.cards else current
+
+    def delete_cards(self, cards: Sequence[Card]) -> int:
+        """Delete cards from their deck files (grouped by source)."""
+        by_source: dict[str, list[Card]] = {}
+        for card in cards:
+            _path, current = self._writable_card_source(card)
+            by_source.setdefault(current.source, []).append(current)
+        removed = 0
+        for source, group in by_source.items():
+            path = Path(source)
+            text = path.read_text(encoding="utf-8")
+            path.write_text(
+                flashdrill.delete_cards_from_text(text, group),
+                encoding="utf-8")
+            removed += len(group)
+        if self.deck_paths:
+            self.load_paths(self.deck_paths)
+        return removed
+
+    def bulk_favorite(self, cards: Sequence[Card]) -> int:
+        for card in cards:
+            flashdrill.set_favorite(self.stats, card, True)
+        self.save_stats()
+        return len(cards)
+
+    def bulk_add_tags(self, cards: Sequence[Card],
+                      tags: Sequence[str]) -> int:
+        by_source: dict[str, list[Card]] = {}
+        for card in cards:
+            _path, current = self._writable_card_source(card)
+            by_source.setdefault(current.source, []).append(current)
+        for source, group in by_source.items():
+            path = Path(source)
+            path.write_text(flashdrill.add_tags_in_text(
+                path.read_text(encoding="utf-8"), group, list(tags)),
+                encoding="utf-8")
+        if self.deck_paths:
+            self.load_paths(self.deck_paths)
+        return len(cards)
+
+    def import_file(self, path: Path) -> tuple[Path, list[Card], list[str]]:
+        """Import CSV/TSV/Anki txt as a new deck in app-data.
+
+        Duplicates against the currently loaded cards are skipped
+        with warnings.  Returns (deck path, imported, warnings).
+        """
+        path = Path(path)
+        imported, warnings = flashdrill.parse_import_text(
+            path.read_text(encoding="utf-8-sig"), fmt=path.suffix,
+            source=str(path), existing=self.cards)
+        target_dir = app_data_dir() / "decks" / "imported"
+        target_dir.mkdir(parents=True, exist_ok=True)
+        target = target_dir / (path.stem + ".md")
+        suffix = 2
+        while target.exists():
+            target = target_dir / f"{path.stem}-{suffix}.md"
+            suffix += 1
+        target.write_text(flashdrill.cards_to_deck_text(
+            imported, title=path.stem or "Imported"), encoding="utf-8")
+        if imported:
+            self.load_paths([target])
+        return target, imported, warnings
+
+    def browser_cards(self, query: str = "",
+                      sort: str = "added") -> list[Card]:
+        return flashdrill.sort_cards(
+            flashdrill.search_cards(self.cards, query), self.stats, sort)
+
+    def printable_html(self, language: str = "zh",
+                       mode: str = "all",
+                       tag: Optional[str] = None) -> str:
+        cards = self.select(mode, tag)
+        title = self.deck_paths[0].stem if self.deck_paths else "CardMark"
+        return flashdrill.printable_html(cards, title=title,
+                                         language=language)
 
     def deck_summaries(self) -> list[dict]:
         return flashdrill.deck_summaries(self.cards, self.stats)
@@ -2166,7 +2365,11 @@ CONTROL_ICONS = {
     "hint": "bulb", "next_card": "arrow_right",
     "speak_question": "speaker", "speak_answer": "speaker",
     "decks": "stack", "multiple_choice": "target", "exam": "clock",
-    "backup_export": "export", "backup_import": "doc",
+     "backup_export": "export", "backup_import": "doc",
+    "mode_leeches": "missed", "library": "cards", "browser": "search",
+    "edit_card": "paste", "delete_card": "missed",
+    "import_csv": "doc", "print_export": "export",
+    "daily_goal": "target",
 }
 
 
@@ -2386,6 +2589,10 @@ class AnimatedButton(tk.Canvas if tk is not None else object):  # type: ignore[m
             self._fit_width()
         if "icon" in kwargs:
             self.set_icon(kwargs.pop("icon"))
+        if "fill" in kwargs:
+            self.fill = kwargs.pop("fill")
+        if "fg" in kwargs:
+            self.fg = kwargs.pop("fg")
         if "state" in kwargs:
             self._state = kwargs.pop("state")
             super().configure(
@@ -3319,6 +3526,9 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             self.language = "zh"
         self._reduce_motion = bool(self.settings.get("reduce_motion", False))
         self.theme = apply_theme(self.settings.get("theme", "light"))
+        self.daily_goal = flashdrill.clean_daily_goal(
+            self.settings.get("daily_goal",
+                              flashdrill.DEFAULT_DAILY_GOAL))
         self.animator = Animator(
             self, reduce_motion=lambda: self._reduce_motion)
         self.session: Optional[SessionController] = None
@@ -3356,6 +3566,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self._exam_after = None
         self._decks_dialog = None
         self._exam_dialog = None
+        self._browser_dialog = None
+        self._edit_dialog = None
 
         self._build_ui()
         # Ctrl+V pastes a clipboard image into a new card — but never
@@ -3529,7 +3741,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         # Dashboard strip: due / total / accuracy / streak + 7-day
         # bars, one quiet white rounded surface above the card.
         self.dashboard = tk.Canvas(
-            self, height=100, bg=COLORS["bg"], highlightthickness=0, bd=0)
+            self, height=150, bg=COLORS["bg"], highlightthickness=0, bd=0)
         self.dashboard.pack(fill="x", padx=page, pady=(10, 0))
         self.dashboard.bind("<Configure>", lambda _e: self._draw_dashboard())
 
@@ -3565,8 +3777,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self.badge_mode, self.lbl_mode, _ = row_label(
             mode_row, CONTROL_ICONS["mode_all"], "mode")
         self.seg_mode = SegmentedControl(
-            mode_row, anim, ["", "", "", ""], selected=0,
-            command=self._on_mode, width=392, bg=white)
+            mode_row, anim, ["", "", "", "", ""], selected=0,
+            command=self._on_mode, width=524, bg=white)
         self.seg_mode.pack(side="left", padx=(14, 0))
         self.cmb_tag = RoundedDropdown(mode_row, self, bg=white)
         self.cmb_tag.pack(side="right", pady=(0, 0))
@@ -3668,6 +3880,38 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         for btn in (self.btn_mc, self.btn_exam,
                     self.btn_backup_export, self.btn_backup_import):
             btn.pack(side="left", padx=(14, 0))
+        divider(panel)
+        library_row = row(panel)
+        _badge, self.lbl_library, _ = row_label(
+            library_row, CONTROL_ICONS["library"], "library")
+        self.btn_browser = AnimatedButton(
+            library_row, anim, command=self._open_browser, height=36,
+            radius=RADIUS["pill"], fill=COLORS["badge"], bg=white,
+            icon=CONTROL_ICONS["browser"])
+        self.btn_edit_card = AnimatedButton(
+            library_row, anim, command=self._open_edit_card, height=36,
+            radius=RADIUS["pill"], fill=COLORS["badge"], bg=white,
+            icon=CONTROL_ICONS["edit_card"])
+        self.btn_delete_card = AnimatedButton(
+            library_row, anim, command=self._delete_current_card,
+            height=36, radius=RADIUS["pill"], fill=COLORS["badge"],
+            bg=white, icon=CONTROL_ICONS["delete_card"])
+        self.btn_import_csv = AnimatedButton(
+            library_row, anim, command=self._import_csv, height=36,
+            radius=RADIUS["pill"], fill=COLORS["badge"], bg=white,
+            icon=CONTROL_ICONS["import_csv"])
+        self.btn_print = AnimatedButton(
+            library_row, anim, command=self._export_print, height=36,
+            radius=RADIUS["pill"], fill=COLORS["badge"], bg=white,
+            icon=CONTROL_ICONS["print_export"])
+        self.btn_goal = AnimatedButton(
+            library_row, anim, command=self._open_goal_dialog,
+            height=36, radius=RADIUS["pill"], fill=COLORS["badge"],
+            bg=white, icon=CONTROL_ICONS["daily_goal"])
+        for btn in (self.btn_browser, self.btn_edit_card,
+                    self.btn_delete_card, self.btn_import_csv,
+                    self.btn_print, self.btn_goal):
+            btn.pack(side="left", padx=(12, 0))
 
         # Card — the single focal point, floating on the cool mist field.
         self.card_outer = tk.Frame(self, bg=COLORS["bg"])
@@ -3743,6 +3987,25 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             self.txt_card.tag_configure(
                 cjk_tag, font=(FONT_CJK, size), foreground=colour,
                 spacing2=5)
+        # v3.5 Markdown formatting tags (bold/italic/code/link/list).
+        # Question-size and answer-size variants so emphasis never
+        # shrinks the card typography.
+        for prefix, size in (("mdq", TYPE_SCALE["card_question"]),
+                             ("mda", TYPE_SCALE["card_answer"])):
+            self.txt_card.tag_configure(
+                f"{prefix}_bold", font=(FONT_SEMIBOLD, size, "bold"))
+            self.txt_card.tag_configure(
+                f"{prefix}_bold_cjk", font=(FONT_CJK, size, "bold"))
+            self.txt_card.tag_configure(
+                f"{prefix}_italic", font=(FONT_DISPLAY, size, "italic"))
+            self.txt_card.tag_configure(
+                f"{prefix}_code", font=("Consolas", max(13, size - 5)),
+                background=COLORS["track"])
+            self.txt_card.tag_configure(
+                f"{prefix}_link", font=(FONT_MEDIUM, size),
+                foreground=COLORS["teal"], underline=True)
+            self.txt_card.tag_configure(
+                f"{prefix}_list", lmargin1=26, lmargin2=26)
         self.card_outer.bind("<Configure>", self._on_card_resize)
         # v3.4.3: clicking the card body deliberately does nothing
         # (no reveal, no press/flip animation) — only the
@@ -4104,7 +4367,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         # Section labels are tracked micro-labels; switch rows stay in
         # the readable UI voice.  CJK strings route to the CJK family.
         for label, key in ((self.lbl_mode, "mode"),
-                           (self.lbl_more, "more")):
+                           (self.lbl_more, "more"),
+                           (self.lbl_library, "library")):
             text = self._t(key)
             label.configure(
                 text=letterspace(text),
@@ -4128,6 +4392,12 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self.btn_exam.configure(text=self._t("exam"))
         self.btn_backup_export.configure(text=self._t("backup_export"))
         self.btn_backup_import.configure(text=self._t("backup_import"))
+        self.btn_browser.configure(text=self._t("browser"))
+        self.btn_edit_card.configure(text=self._t("edit_card"))
+        self.btn_delete_card.configure(text=self._t("delete_card"))
+        self.btn_import_csv.configure(text=self._t("import_csv"))
+        self.btn_print.configure(text=self._t("print_export"))
+        self.btn_goal.configure(text=self._t("daily_goal"))
         practice = self._t("multiple_choice")
         self.lbl_practice.configure(
             text=letterspace(practice),
@@ -4156,7 +4426,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self._show_current(transition, direction)
 
     # -- adjust panel / summary -------------------------------------------
-    ADJUST_HEIGHT = 332
+    ADJUST_HEIGHT = 388
 
     def _toggle_adjust(self) -> None:
         self._adjust_open = not self._adjust_open
@@ -4756,7 +5026,9 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             widget.destroy()
         self._card_photos = []
         self.txt_card.delete("1.0", "end")
-        for text, tag in chunks:
+        for chunk in chunks:
+            text, tag = chunk[0], chunk[1]
+            md_styles = chunk[2] if len(chunk) > 2 else ()
             if text.startswith("\0photo:"):
                 # Embedded photo, fitted to the card width (recomputed
                 # on window resize), aspect preserved, rounded corners.
@@ -4805,6 +5077,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                                             align="center")
                 self.txt_card.insert("end", " ")
                 continue
+            base_tag = tag
             if contains_cjk(text):
                 tag = {None: "question_cjk", "answer": "answer_cjk",
                        "display_body": "display_body_cjk",
@@ -4812,7 +5085,14 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                        "label": "label_cjk", "muted": "muted_cjk",
                        "good": "good_cjk",
                        "bad": "bad_cjk"}.get(tag, tag)
-            self.txt_card.insert("end", text, tag or ())
+            tags = [tag] if tag else []
+            prefix = "mda" if base_tag == "answer" else "mdq"
+            for style in md_styles:
+                name = f"{prefix}_{style}"
+                if style == "bold" and contains_cjk(text):
+                    name += "_cjk"
+                tags.append(name)
+            self.txt_card.insert("end", text, tuple(tags))
         self.txt_card.configure(state="disabled")
         self.txt_card.see("1.0")
 
@@ -4827,11 +5107,24 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         """Card content as chunks, photos embedded where Markdown puts
         them; surrounding text keeps its tag, photos resolve relative
         to the deck file the card came from."""
-        chunks: list[tuple[str, Optional[str]]] = []
+        chunks: list[tuple] = []
         for segment in flashdrill.split_image_segments(text):
             if segment[0] == "text":
                 if segment[1].strip():
-                    chunks.append((segment[1].strip("\n") + "\n", tag))
+                    # v3.5 Markdown formatting -> styled sub-chunks.
+                    for md in flashdrill.markdown_segments(
+                            segment[1].strip("\n")):
+                        if md["kind"] == "image":
+                            path = flashdrill.resolve_image_path(
+                                source, md["src"])
+                            chunks.append(
+                                (f"\0photo:{path}", tag) if path
+                                else (f"[{md['src']}]\n", "muted"))
+                        elif md["text"]:
+                            chunks.append(
+                                (md["text"], tag,
+                                 tuple(md.get("styles") or ())))
+                    chunks.append(("\n", tag))
             else:
                 _kind, _alt, reference = segment
                 path = flashdrill.resolve_image_path(source, reference)
@@ -4876,6 +5169,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             if card.tags:
                 chunks.append(("\n" + "   ".join(
                     "#" + t.upper() for t in card.tags) + "\n", "muted"))
+            if flashdrill.is_leech(self.state.stats.get(card.id)):
+                chunks.append((self._t("leech_badge") + "\n", "bad"))
             if session.hint_shown and not session.revealed:
                 chunks.append(("\0icon:" + CONTROL_ICONS["hint"], None))
                 chunks.append(
@@ -5072,6 +5367,11 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             self.exam.answer(card, grade >= 3)
         self.ent_typed.delete(0, "end")
         self._show_current("slide", 1)
+        goal = flashdrill.daily_goal_progress(
+            self.state.daily, self.daily_goal)
+        if goal["reached"] and goal["today"] == goal["goal"]:
+            self._flash_summary(self._t(
+                "goal_reached", today=goal["today"], goal=goal["goal"]))
         if self.session.finished:
             if self.exam is not None:
                 self._finish_exam()
@@ -5434,7 +5734,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         window.protocol("WM_DELETE_WINDOW", close)
 
     def _backup_settings(self) -> dict:
-        keep = ("language", "theme", "reduce_motion",
+        keep = ("language", "theme", "reduce_motion", "daily_goal",
                 "deck_history", "favorite_decks")
         return {k: self.settings[k] for k in keep if k in self.settings}
 
@@ -5549,44 +5849,54 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             canvas.create_text(
                 x + 2, 52, anchor="w", text=label, fill=COLORS["faint"],
                 font=self._ui_font(label, 10))
+        # Daily goal progress bar (v3.5) under the metrics.
+        goal = flashdrill.daily_goal_progress(
+            self.state.daily, self.daily_goal)
+        goal_text = self._t(
+            "goal_reached" if goal["reached"] else "goal_progress",
+            today=goal["today"], goal=goal["goal"])
+        canvas.create_text(
+            28, 76, anchor="w", text=goal_text,
+            fill=COLORS["green"] if goal["reached"] else COLORS["muted"],
+            font=self._ui_font(goal_text, 11, semibold=goal["reached"]))
+        bar_x, bar_y, bar_w = 28, 92, max(120, metrics_w - 40)
+        _round_rect(canvas, bar_x, bar_y, bar_w, 10, 5,
+                    fill=COLORS["track"], outline="")
+        filled = bar_w * goal["ratio"]
+        if filled > 0:
+            _round_rect(canvas, bar_x, bar_y, max(10, filled), 10, 5,
+                        fill=COLORS["green"] if goal["reached"]
+                        else COLORS["accent"], outline="")
         today_text = self._t("dashboard_today",
                              count=data["today_reviewed"])
         canvas.create_text(
-            28, h - 18, anchor="w", text=today_text,
+            28, h - 20, anchor="w", text=today_text,
             fill=COLORS["muted"], font=self._ui_font(today_text, 10))
-        # Last-7-days bars, black for today, mist-grey for the rest.
-        week = data["week"]
-        peak = max([d["reviewed"] for d in week] + [1])
+        # Study heatmap: last 12 weeks x 7 days (v3.5), intensity
+        # by reviewed count, today outlined.
+        heat_label = self._t("heatmap")
         chart_x = w - chart_w - 18
-        week_label = self._t("dashboard_week")
         canvas.create_text(
-            chart_x, 16, anchor="w", text=letterspace(week_label),
-            fill=COLORS["faint"], font=self._ui_font(week_label, 9))
-        bar_area_w = chart_w - 8
-        slot = bar_area_w / 7
-        base_y = h - 26
-        max_bar_h = 38
-        weekday_zh = "一二三四五六日"
-        weekday_en = "MTWTFSS"
-        for i, day in enumerate(week):
-            cx = chart_x + slot * i + slot / 2
-            bar_h = max(3, max_bar_h * day["reviewed"] / peak)
-            colour = COLORS["accent"] if day["is_today"] \
-                else COLORS["track"]
-            if day["reviewed"] and not day["is_today"]:
-                colour = lerp_color(COLORS["track"], COLORS["muted"], 0.55)
-            _round_rect(canvas, cx - 8, base_y - bar_h, 16, bar_h, 8,
-                        fill=colour, outline="")
-            if day["reviewed"]:
-                canvas.create_text(
-                    cx, base_y - bar_h - 9, text=str(day["reviewed"]),
-                    fill=COLORS["muted"], font=(FONT_NUM, 9))
-            glyph = (weekday_zh if self.language == "zh"
-                     else weekday_en)[day["weekday"]]
-            canvas.create_text(
-                cx, base_y + 11, text=glyph,
-                fill=COLORS["fg"] if day["is_today"] else COLORS["faint"],
-                font=self._ui_font(glyph, 9))
+            chart_x, 16, anchor="w", text=letterspace(heat_label),
+            fill=COLORS["faint"], font=self._ui_font(heat_label, 9))
+        heat = flashdrill.heatmap_data(self.state.daily, weeks=12)
+        cell = min(13, max(9, (chart_w - 8) // 12))
+        gap = 3
+        shades = [COLORS["track"],
+                  lerp_color(COLORS["track"], COLORS["green"], 0.35),
+                  lerp_color(COLORS["track"], COLORS["green"], 0.6),
+                  lerp_color(COLORS["track"], COLORS["green"], 0.85),
+                  COLORS["green"]]
+        for i, day in enumerate(heat):
+            col, row = divmod(i, 7)
+            x = chart_x + col * (cell + gap)
+            y = 28 + row * (cell + gap)
+            if y + cell > h - 8:
+                continue
+            _round_rect(canvas, x, y, cell, cell, 4,
+                        fill=shades[day["level"]],
+                        outline=COLORS["accent"] if day["is_today"]
+                        else "")
 
     def _toggle_favorite(self) -> None:
         session = self.session
@@ -5944,6 +6254,374 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self._show_current("slide", 1)
 
     # -- panels / export -------------------------------------------------
+    # -- v3.5 card library dialogs --------------------------------------
+    def _current_card(self):
+        session = self.session
+        return session.current if session is not None else None
+
+    def _after_library_change(self, card=None) -> None:
+        self._refresh_tags()
+        self._refresh_status()
+        if card is not None:
+            self._jump_to_card(card)
+        else:
+            self._start_session("fade")
+        self._refresh_summary()
+        self._draw_dashboard()
+
+    def _open_edit_card(self, card=None) -> None:
+        card = card or self._current_card()
+        if card is None:
+            return
+        if self._edit_dialog is not None:
+            self._edit_dialog.lift()
+            return
+        window, body, header = self._sheet_dialog(
+            "edit_card_title", "640x680")
+        self._edit_dialog = window
+        badge = IconBadge(header, self.animator,
+                          CONTROL_ICONS["edit_card"],
+                          bg=COLORS["panel"])
+        badge.pack(side="left", padx=(0, 12))
+        fields = {}
+        specs = (("new_card_question", card.question, 3),
+                 ("new_card_answer", card.answer, 3),
+                 ("hint_field", card.hint, 2),
+                 ("photo_tags", " ".join(card.tags), 1))
+        for key, value, height in specs:
+            label_text = self._t(key)
+            tk.Label(body, text=letterspace(label_text),
+                     bg=COLORS["panel"], fg=COLORS["faint"],
+                     font=self._ui_font(label_text, 10,
+                                        semibold=True)).pack(
+                         anchor="w", pady=(14, 5))
+            text = tk.Text(body, height=height, wrap="word",
+                           font=(FONT_CJK, 14), bg=COLORS["card"],
+                           fg=COLORS["fg"], relief="flat", bd=0,
+                           highlightthickness=1,
+                           highlightbackground=COLORS["hairline"],
+                           padx=14, pady=10)
+            text.insert("1.0", value)
+            text.pack(fill="x")
+            fields[key] = text
+        hint = tk.Label(body, text="", bg=COLORS["panel"],
+                        fg=COLORS["red"], font=self._ui_font("x", 11))
+        hint.pack(anchor="w", pady=(8, 0))
+
+        def close():
+            self._edit_dialog = None
+            window.destroy()
+
+        def save():
+            question = fields["new_card_question"].get(
+                "1.0", "end").strip()
+            answer = fields["new_card_answer"].get(
+                "1.0", "end").strip()
+            if not question or not answer:
+                hint.configure(text=self._t("new_card_required"))
+                return
+            try:
+                fresh = self.state.edit_card(
+                    card, question, answer,
+                    fields["hint_field"].get("1.0", "end").strip(),
+                    parse_tag_input(
+                        fields["photo_tags"].get("1.0", "end")))
+            except (OSError, ValueError) as error:
+                hint.configure(text=str(error))
+                return
+            close()
+            self._after_library_change(fresh)
+            self._flash_summary(self._t("card_saved"))
+
+        actions = tk.Frame(body, bg=COLORS["panel"])
+        actions.pack(fill="x", pady=(12, 0))
+        AnimatedButton(
+            actions, self.animator, text=self._t("cancel"),
+            command=close, height=48, radius=RADIUS["pill"],
+            fill=COLORS["badge"], bg=COLORS["panel"]).pack(
+                side="left", padx=(0, 10))
+        AnimatedButton(
+            actions, self.animator, text=self._t("new_card_save"),
+            command=save, height=48, bold=True, radius=RADIUS["pill"],
+            fill=COLORS["accent"], fg=COLORS["accent_fg"],
+            bg=COLORS["panel"],
+            icon=CONTROL_ICONS["edit_card"]).pack(
+                side="left", fill="x", expand=True)
+        window.bind("<Escape>", lambda _e: close())
+        window.protocol("WM_DELETE_WINDOW", close)
+        fields["new_card_question"].focus_set()
+
+    def _delete_current_card(self, card=None) -> None:
+        card = card or self._current_card()
+        if card is None:
+            return
+        if not messagebox.askyesno(self._t("delete_card"),
+                                   self._t("delete_confirm")):
+            return
+        try:
+            self.state.delete_cards([card])
+        except (OSError, ValueError) as error:
+            messagebox.showerror(self._t("title"), str(error))
+            return
+        self._after_library_change()
+        self._flash_summary(self._t("card_deleted"))
+
+    def _open_browser(self) -> None:
+        if self._browser_dialog is not None:
+            self._browser_dialog.lift()
+            return
+        window, body, header = self._sheet_dialog(
+            "browser_title", "760x700")
+        self._browser_dialog = window
+        badge = IconBadge(header, self.animator,
+                          CONTROL_ICONS["browser"], bg=COLORS["panel"])
+        badge.pack(side="left", padx=(0, 12))
+        entry = RoundedEntry(body, font=(FONT_CJK, 14), height=46,
+                             fill=COLORS["card"], bg=COLORS["panel"],
+                             radius=RADIUS["input"] + 4)
+        entry.pack(fill="x", pady=(16, 6))
+        lbl_hint = tk.Label(body, text=self._t("browser_hint"),
+                            bg=COLORS["panel"], fg=COLORS["faint"],
+                            font=self._ui_font(
+                                self._t("browser_hint"), 11))
+        lbl_hint.pack(anchor="w")
+        sort_row = tk.Frame(body, bg=COLORS["panel"])
+        sort_row.pack(fill="x", pady=(10, 0))
+        self._browser_sort = "added"
+        sort_buttons = {}
+        results_frame = tk.Frame(body, bg=COLORS["panel"])
+        results_frame.pack(fill="both", expand=True, pady=(10, 0))
+        scrollbar = tk.Scrollbar(
+            results_frame, width=8, bg=COLORS["track"],
+            troughcolor=COLORS["panel"],
+            activebackground=COLORS["faint"],
+            highlightthickness=0, bd=0)
+        scrollbar.pack(side="right", fill="y")
+        listbox = tk.Listbox(
+            results_frame, font=(FONT, 13), bg=COLORS["card"],
+            fg=COLORS["fg"], selectbackground=COLORS["accent"],
+            selectforeground=COLORS["accent_fg"], relief="flat", bd=0,
+            highlightthickness=1,
+            highlightbackground=COLORS["hairline"],
+            activestyle="none", selectmode="extended",
+            yscrollcommand=scrollbar.set)
+        listbox.pack(side="left", fill="both", expand=True)
+        scrollbar.configure(command=listbox.yview)
+        self._browser_cards: list = []
+
+        def refresh(_event=None):
+            self._browser_cards = self.state.browser_cards(
+                entry.get().strip(), self._browser_sort)
+            listbox.delete(0, "end")
+            for card in self._browser_cards:
+                rec = self.state.stats.get(card.id, {})
+                acc = flashdrill.card_accuracy(rec)
+                marks = ("★ " if rec.get("favorite") else "") + \
+                    ("⚠ " if flashdrill.is_leech(rec) else "")
+                question = flashdrill.strip_images(
+                    card.question).replace("\n", " ").strip() or "🖼"
+                meta = f"due {rec.get('due') or 'new'}"
+                if acc is not None:
+                    meta += f" · {acc:.0%}"
+                tags = " ".join("#" + t for t in card.tags)
+                listbox.insert(
+                    "end",
+                    f"{marks}{question}  →  "
+                    f"{flashdrill.strip_images(card.answer).replace(chr(10), ' ')}"
+                    f"   [{meta}] {tags}"[:130])
+            for key, btn in sort_buttons.items():
+                btn.configure(
+                    fill=COLORS["accent"] if key == self._browser_sort
+                    else COLORS["badge"],
+                    fg=COLORS["accent_fg"] if key == self._browser_sort
+                    else COLORS["fg"])
+
+        def set_sort(key):
+            self._browser_sort = key
+            refresh()
+
+        for key in ("due", "accuracy", "added", "question"):
+            btn = AnimatedButton(
+                sort_row, self.animator,
+                text=self._t(f"sort_{key}"),
+                command=lambda k=key: set_sort(k), height=36,
+                radius=RADIUS["pill"], fill=COLORS["badge"],
+                bg=COLORS["panel"])
+            btn.pack(side="left", padx=(0, 8))
+            sort_buttons[key] = btn
+
+        def selected():
+            return [self._browser_cards[i]
+                    for i in listbox.curselection()]
+
+        tag_entry = RoundedEntry(body, font=(FONT_CJK, 13), height=42,
+                                 fill=COLORS["card"],
+                                 bg=COLORS["panel"],
+                                 radius=RADIUS["input"] + 4)
+        tag_entry.pack(fill="x", pady=(10, 0))
+
+        def close():
+            self._browser_dialog = None
+            window.destroy()
+
+        def jump(_event=None):
+            cards = selected()
+            if cards:
+                close()
+                self._jump_to_card(cards[0])
+
+        def bulk_favorite():
+            cards = selected()
+            if cards:
+                self.state.bulk_favorite(cards)
+                refresh()
+                self._draw_dashboard()
+                self._flash_summary(
+                    self._t("bulk_done", count=len(cards)))
+
+        def bulk_delete():
+            cards = selected()
+            if not cards:
+                return
+            if not messagebox.askyesno(
+                    self._t("bulk_delete"),
+                    self._t("delete_many_confirm", count=len(cards))):
+                return
+            try:
+                removed = self.state.delete_cards(cards)
+            except (OSError, ValueError) as error:
+                messagebox.showerror(self._t("title"), str(error))
+                return
+            refresh()
+            self._after_library_change()
+            self._flash_summary(
+                self._t("cards_deleted", count=removed))
+
+        def bulk_tag():
+            cards = selected()
+            tags = parse_tag_input(tag_entry.get())
+            if not cards or not tags:
+                return
+            try:
+                self.state.bulk_add_tags(cards, tags)
+            except (OSError, ValueError) as error:
+                messagebox.showerror(self._t("title"), str(error))
+                return
+            tag_entry.delete(0, "end")
+            refresh()
+            self._refresh_tags()
+            self._flash_summary(
+                self._t("bulk_done", count=len(cards)))
+
+        actions = tk.Frame(body, bg=COLORS["panel"])
+        actions.pack(fill="x", pady=(12, 0))
+        for text_key, command in (
+                ("bulk_favorite", bulk_favorite),
+                ("bulk_tag", bulk_tag),
+                ("bulk_delete", bulk_delete),
+                ("edit_card", lambda: selected() and
+                 (close(), self._open_edit_card(selected()[0]))),
+                ("start", jump)):
+            AnimatedButton(
+                actions, self.animator, text=self._t(text_key),
+                command=command, height=42, radius=RADIUS["pill"],
+                fill=COLORS["badge"], bg=COLORS["panel"]).pack(
+                    side="left", fill="x", expand=True, padx=(0, 8))
+        entry.bind("<KeyRelease>", refresh)
+        listbox.bind("<Double-Button-1>", jump)
+        window.bind("<Escape>", lambda _e: close())
+        window.protocol("WM_DELETE_WINDOW", close)
+        refresh()
+        entry.focus_set()
+
+    def _import_csv(self) -> None:
+        chosen = filedialog.askopenfilename(
+            title=self._t("import_title"),
+            filetypes=[("CSV/TSV/Anki", "*.csv *.tsv *.txt"),
+                       ("All files", "*.*")])
+        if not chosen:
+            return
+        try:
+            deck, imported, warnings = self.state.import_file(
+                Path(chosen))
+        except (OSError, ValueError) as error:
+            messagebox.showerror(self._t("title"), str(error))
+            return
+        if not imported:
+            body = self._t("import_none")
+            if warnings:
+                body += "\n\n" + "\n".join(warnings)
+            self._show_text_dialog(self._t("import_title"), body)
+            return
+        self.settings["recent_decks"] = [
+            str(p) for p in self.state.deck_paths]
+        save_settings(self.settings, self.settings_file)
+        self._after_library_change()
+        message = self._t("import_done", count=len(imported),
+                          deck=deck.name)
+        self._flash_summary(message)
+        if warnings:
+            self._show_text_dialog(
+                self._t("import_title"),
+                message + "\n\n" + "\n".join(warnings))
+
+    def _export_print(self) -> None:
+        chosen = filedialog.asksaveasfilename(
+            title=self._t("print_title"), defaultextension=".html",
+            initialfile="cardmark-print.html",
+            filetypes=[("HTML", "*.html"), ("All files", "*.*")])
+        if not chosen:
+            return
+        Path(chosen).write_text(
+            self.state.printable_html(
+                self.language, self._selected_mode(),
+                self._selected_tag()), encoding="utf-8")
+        messagebox.showinfo(
+            self._t("title"),
+            self._t("export_done",
+                    cards=len(self.state.select(
+                        self._selected_mode(), self._selected_tag())),
+                    path=chosen))
+
+    def _open_goal_dialog(self) -> None:
+        window, body, header = self._sheet_dialog(
+            "daily_goal_title", "440x340")
+        badge = IconBadge(header, self.animator,
+                          CONTROL_ICONS["daily_goal"],
+                          bg=COLORS["panel"])
+        badge.pack(side="left", padx=(0, 12))
+        entry = RoundedEntry(body, font=(FONT, 18), height=52,
+                             fill=COLORS["card"], bg=COLORS["panel"],
+                             radius=RADIUS["input"] + 4)
+        entry.pack(fill="x", pady=(22, 0))
+        entry.insert(0, str(self.daily_goal))
+
+        def save():
+            self.daily_goal = flashdrill.clean_daily_goal(entry.get())
+            self.settings["daily_goal"] = self.daily_goal
+            save_settings(self.settings, self.settings_file)
+            window.destroy()
+            self._draw_dashboard()
+            self._flash_summary(
+                self._t("goal_saved", goal=self.daily_goal))
+
+        actions = tk.Frame(body, bg=COLORS["panel"])
+        actions.pack(fill="x", pady=(18, 0))
+        AnimatedButton(
+            actions, self.animator, text=self._t("cancel"),
+            command=window.destroy, height=48,
+            radius=RADIUS["pill"], fill=COLORS["badge"],
+            bg=COLORS["panel"]).pack(side="left", padx=(0, 10))
+        AnimatedButton(
+            actions, self.animator, text=self._t("new_card_save"),
+            command=save, height=48, bold=True,
+            radius=RADIUS["pill"], fill=COLORS["accent"],
+            fg=COLORS["accent_fg"], bg=COLORS["panel"]).pack(
+                side="left", fill="x", expand=True)
+        entry.bind("<Return>", lambda _e: save())
+        window.bind("<Escape>", lambda _e: window.destroy())
+        entry.focus_set()
+
     def _fill_stats(self) -> int:
         stats = self.state.statistics()
         lines = [

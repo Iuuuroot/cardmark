@@ -2,6 +2,34 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.5.0] - 2026-12-25
+
+### Added
+
+- **Complete card library** (desktop + mobile): edit the current
+  card's Q/A/Hint/Tags in place (written back to the deck file,
+  photo syntax preserved; built-in examples are copied to personal
+  decks first) and delete with confirmation.
+- **CSV / TSV / Anki import**: `#separator`/`#columns` headers,
+  Front/Back or 題目/答案 column mapping, quoted fields,
+  `<br>`/HTML cleanup, duplicate questions skipped with warnings.
+  CLI `--import FILE [--output deck.md]`.
+- **Study heatmap + daily goal**: 12-week (84-day) heatmap and a
+  daily goal (default 20, adjustable, persisted) with progress
+  bar and reached celebration on both dashboards.
+- **Leech cards**: wrong ≥ 4 or ease ≤ 1.6 auto-flagged with a
+  card badge and a dedicated Leeches mode (`--leeches-only`).
+- **Card browser**: searchable list sorted by due / accuracy /
+  newest / question, multi-select bulk star / delete / add-tags.
+- **Markdown formatting** on cards: **bold**, *italic*, `code`,
+  links, lists, fenced code; raw HTML escaped, unsafe link
+  schemes stay plain text (XSS-safe on mobile).
+- **Duplicate detection**: `--check` and import flag normalized
+  duplicate questions.
+- **Printable HTML export**: standalone bilingual Q/A table with
+  print CSS (`--export print`; desktop save dialog, mobile
+  download) for browser print / PDF.
+
 ## [3.4.5] - 2026-12-25
 
 ### Fixed
