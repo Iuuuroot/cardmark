@@ -95,21 +95,22 @@ class TestTypeScale(unittest.TestCase):
 
 class TestAllCapsWordmark(unittest.TestCase):
     def test_wordmark_is_all_caps_display_name(self):
-        self.assertEqual(app.WORDMARK, "MD-FLASHDRILL")
+        self.assertEqual(app.WORDMARK, "CARDMARK")
         self.assertEqual(app.WORDMARK, app.WORDMARK.upper())
         # Technical name (paths / repo / commands) stays lowercase.
-        self.assertEqual(app.APP_NAME, "md-flashdrill")
+        self.assertEqual(app.APP_NAME, "cardmark")
+        self.assertEqual(app.DISPLAY_NAME, "CardMark")
         self.assertEqual(app.WORDMARK.lower(), app.APP_NAME)
 
     def test_window_titles_use_all_caps_wordmark(self):
         for lang in ("zh", "en"):
             self.assertTrue(
-                app.STRINGS[lang]["title"].startswith("MD-FLASHDRILL"),
+                app.STRINGS[lang]["title"].startswith("CARDMARK"),
                 lang)
 
     def test_wordmark_tracking_and_size(self):
         spaced = app.letterspace(app.WORDMARK)
-        self.assertEqual(spaced.replace("\u2009", ""), "MD-FLASHDRILL")
+        self.assertEqual(spaced.replace("\u2009", ""), "CARDMARK")
         self.assertIn("\u2009", spaced)
         # All-caps runs wider: stepped down from 38, still the
         # largest rung of the ladder.
@@ -119,11 +120,11 @@ class TestAllCapsWordmark(unittest.TestCase):
 
     def test_readme_headings_use_all_caps_wordmark(self):
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
-        self.assertIn("# 🃏 MD-FLASHDRILL", readme)
-        self.assertIn("### MD-FLASHDRILL —", readme)
+        self.assertIn("# 🃏 CardMark", readme)
+        self.assertIn("### CardMark —", readme)
         # Technical names in the README stay lowercase.
-        self.assertIn("github.com/Iuuuroot/md-flashdrill", readme)
-        self.assertIn("`md-flashdrill.exe`", readme)
+        self.assertIn("github.com/Iuuuroot/cardmark", readme)
+        self.assertIn("`cardmark.exe`", readme)
 
 
 class TestLetterspacingAndCjkRouting(unittest.TestCase):

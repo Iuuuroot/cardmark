@@ -1,0 +1,140 @@
+"""v3.2.0 rename to CardMark: names, data migration, icons, store kit."""
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+import flashdrill
+import flashdrill_app as app
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+class TestRename(unittest.TestCase):
+    def test_names_and_version(self):
+        self.assertEqual(flashdrill.__version__, "3.2.0")
+        self.assertEqual(app.DISPLAY_NAME, "CardMark")
+        self.assertEqual(app.WORDMARK, "CARDMARK")
+        self.assertEqual(app.APP_NAME, "cardmark")
+        self.assertEqual(app.LEGACY_APP_NAME, "md-flashdrill")
+
+    def test_packaging_metadata(self):
+        pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+        self.assertIn('name = "cardmark"', pyproject)
+        self.assertIn('version = "3.2.0"', pyproject)
+        self.assertIn('cardmark = "flashdrill:main"', pyproject)
+        self.assertIn('flashdrill = "flashdrill:main"', pyproject)
+        self.assertIn("github.com/Iuuuroot/cardmark", pyproject)
+        package = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))
+        self.assertEqual(package["name"], "cardmark")
+        self.assertEqual(package["version"], "3.2.0")
+        cap = json.loads(
+            (ROOT / "capacitor.config.json").read_text(encoding="utf-8"))
+        self.assertEqual(cap["appName"], "CardMark")
+        self.assertEqual(cap["appId"], "com.iuuuroot.cardmark")
+
+    def test_mobile_branding_and_key_migration(self):
+        html = (ROOT / "mobile" / "index.html").read_text(encoding="utf-8")
+        self.assertIn("<title>CardMark</title>", html)
+        self.assertIn("<h1>CARDMARK</h1>", html)
+        manifest = json.loads(
+            (ROOT / "mobile" / "manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest["name"], "CardMark")
+        js = (ROOT / "mobile" / "app.js").read_text(encoding="utf-8")
+        self.assertIn('const KEY = "cardmark.mobile.v1"', js)
+        self.assertIn('LEGACY_KEY = "mdflashdrill.mobile.v1"', js)
+        self.assertIn("localStorage.setItem(KEY, legacy)", js)
+        sw = (ROOT / "mobile" / "sw.js").read_text(encoding="utf-8")
+        self.assertIn("cardmark-v3.2.0", sw)
+
+    def test_workflow_artifact_names(self):
+        exe = (ROOT / ".github/workflows/build-exe.yml").read_text(
+            encoding="utf-8")
+        self.assertIn("--name cardmark", exe)
+        self.assertIn("--icon assets/icon.ico", exe)
+        self.assertIn("dist/cardmark.exe", exe)
+        apk = (ROOT / ".github/workflows/build-apk.yml").read_text(
+            encoding="utf-8")
+        self.assertIn("cardmark-v${{ steps.version.outputs.version }}.apk", apk)
+        self.assertIn("capacitor-assets generate --android", apk)
+        aab = (ROOT / ".github/workflows/build-aab.yml").read_text(
+            encoding="utf-8")
+        self.assertIn("bundleRelease", aab)
+        self.assertIn("ANDROID_KEYSTORE_BASE64", aab)
+
+
+class TestLegacyMigration(unittest.TestCase):
+    def _dirs(self, tmp):
+        env = {"XDG_DATA_HOME": tmp}
+        new = app.app_data_dir(env=env, platform="linux", home=Path(tmp))
+        legacy = app.app_data_dir(env=env, platform="linux",
+                                  home=Path(tmp), name=app.LEGACY_APP_NAME)
+        return env, new, legacy
+
+    def test_copies_missing_files_and_keeps_legacy(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            env, new, legacy = self._dirs(tmp)
+            (legacy / "decks").mkdir(parents=True)
+            (legacy / "stats.json").write_text("{}", encoding="utf-8")
+            (legacy / "settings.json").write_text(
+                '{"theme": "night"}', encoding="utf-8")
+            (legacy / "decks" / "my-cards.md").write_text(
+                "Q: a\nA: b\n", encoding="utf-8")
+            copied = app.migrate_legacy_data(
+                env=env, platform="linux", home=Path(tmp))
+            self.assertEqual(
+                sorted(copied),
+                ["decks/my-cards.md", "settings.json", "stats.json"])
+            self.assertTrue((new / "stats.json").exists())
+            self.assertTrue((legacy / "stats.json").exists())  # kept
+
+    def test_never_overwrites_existing_new_data(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            env, new, legacy = self._dirs(tmp)
+            legacy.mkdir(parents=True)
+            new.mkdir(parents=True)
+            (legacy / "stats.json").write_text("old", encoding="utf-8")
+            (new / "stats.json").write_text("new", encoding="utf-8")
+            copied = app.migrate_legacy_data(
+                env=env, platform="linux", home=Path(tmp))
+            self.assertEqual(copied, [])
+            self.assertEqual(
+                (new / "stats.json").read_text(encoding="utf-8"), "new")
+
+    def test_no_legacy_no_op_and_override_no_op(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            env, _new, _legacy = self._dirs(tmp)
+            self.assertEqual(app.migrate_legacy_data(
+                env=env, platform="linux", home=Path(tmp)), [])
+            self.assertEqual(app.migrate_legacy_data(
+                env={"CARDMARK_HOME": tmp}, platform="linux",
+                home=Path(tmp)), [])
+
+
+class TestIconsAndStoreKit(unittest.TestCase):
+    def test_icon_assets_exist(self):
+        for rel in ("assets/icon.png", "assets/icon.ico",
+                    "resources/icon.png", "resources/icon-foreground.png",
+                    "resources/icon-background.png",
+                    "mobile/icon-192.png", "mobile/icon-512.png",
+                    "store/icon-512.png"):
+            path = ROOT / rel
+            self.assertTrue(path.exists() and path.stat().st_size > 0, rel)
+
+    def test_store_kit_files(self):
+        for rel in ("store/README.md", "store/listing.md",
+                    "store/privacy.html", "store/content-rating.md",
+                    "store/closed-testing.md", "store/screenshots.md",
+                    "store/signing.md"):
+            self.assertTrue((ROOT / rel).exists(), rel)
+        privacy = (ROOT / "store/privacy.html").read_text(encoding="utf-8")
+        self.assertIn("不收集", privacy)
+        self.assertIn("do <strong>not collect", privacy)
+        listing = (ROOT / "store/listing.md").read_text(encoding="utf-8")
+        self.assertIn("你的 Markdown 筆記就是字卡", listing)
+        self.assertIn("Your Markdown notes are already flashcards", listing)
+
+
+if __name__ == "__main__":
+    unittest.main()

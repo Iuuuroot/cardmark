@@ -58,26 +58,26 @@ class PathLogicTests(unittest.TestCase):
         result = app.app_data_dir(env=env, platform="win32",
                                   home=Path("/home/me"))
         self.assertEqual(
-            result, Path(r"C:\Users\me\AppData\Roaming") / "md-flashdrill")
+            result, Path(r"C:\Users\me\AppData\Roaming") / "cardmark")
         stats = app.default_stats_path(env=env, platform="win32",
                                        home=Path("/home/me"))
         self.assertEqual(stats.name, "stats.json")
-        self.assertEqual(stats.parent.name, "md-flashdrill")
+        self.assertEqual(stats.parent.name, "cardmark")
 
     def test_linux_xdg_and_fallback(self):
         xdg = app.app_data_dir(env={"XDG_DATA_HOME": "/data"},
                                platform="linux", home=Path("/home/me"))
-        self.assertEqual(xdg, Path("/data/md-flashdrill"))
+        self.assertEqual(xdg, Path("/data/cardmark"))
         fallback = app.app_data_dir(env={}, platform="linux",
                                     home=Path("/home/me"))
-        self.assertEqual(fallback, Path("/home/me/.local/share/md-flashdrill"))
+        self.assertEqual(fallback, Path("/home/me/.local/share/cardmark"))
 
     def test_macos_path(self):
         result = app.app_data_dir(env={}, platform="darwin",
                                   home=Path("/Users/me"))
         self.assertEqual(
             result,
-            Path("/Users/me/Library/Application Support/md-flashdrill"))
+            Path("/Users/me/Library/Application Support/cardmark"))
 
     def test_env_overrides(self):
         env = {"FLASHDRILL_HOME": "/tmp/fd-home",
