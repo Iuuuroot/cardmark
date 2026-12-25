@@ -149,7 +149,7 @@ jobs:
             your browser/files app when prompted. Android may warn about
             an unknown developer — that is expected for a sideloaded
             open-source build.
-            **v3.4.4 fixed signing**: the APK is now signed with a fixed
+            **v3.4.5**: app icon white edge line removed. **v3.4.4 fixed signing**: the APK is now signed with a fixed
             key and a monotonically increasing versionCode, so future
             versions install **over** the previous one keeping your
             data. First time only: if you installed an older
@@ -165,7 +165,7 @@ jobs:
             下載下方的 **`cardmark-v${{ steps.version.outputs.version }}.apk`**，
             在 Android 手機開啟安裝；系統若提示允許「安裝未知應用程式」，
             同意即可。側載版本出現未知開發者警告是正常的。
-            **v3.4.4 固定簽章**：APK 改用固定金鑰簽章、versionCode
+            **v3.4.5**：圖示白邊線移除。**v3.4.4 固定簽章**：APK 改用固定金鑰簽章、versionCode
             每版遞增，之後的新版可直接覆蓋更新並保留進度。第一次
             需注意：若你裝的是舊的 debug 簽章版，Android 會拒絕覆蓋
             安裝 — 請先在 App 內匯出進度備份、解除安裝舊版一次、
