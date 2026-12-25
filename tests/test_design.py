@@ -1,6 +1,8 @@
-"""Headless tests for the v2.5.0 sage-mist light design tokens.
+"""Headless tests for the v2.6.0 cool-mist light design tokens.
 
-The design contract (from the reference artwork): a soft sage field,
+The design contract: a cool blue-grey mist field (de-yellowed —
+the blue channel sits at or above red, so it never reads
+yellow-green),
 content floating on white cards, a white / light-grey / grey / black
 palette with black as the single accent, desaturated semantics,
 concentric corner radii, readable contrast, and a system-sans font
@@ -45,9 +47,9 @@ class TestPaletteRestraint(unittest.TestCase):
                 "pill_fg", "fg", "muted", "faint")
     SEMANTICS = ("green", "red", "orange", "teal")
 
-    def test_sage_field_and_white_cards(self):
+    def test_cool_mist_field_and_white_cards(self):
         bg = app.COLORS["bg"]
-        self.assertEqual(bg, "#c7d0c8")
+        self.assertEqual(bg, "#c9d2d0")
         self.assertGreater(luminance(bg), 0.45)
         self.assertLess(saturation(bg), 0.20)
         r, g, b = app.parse_color(bg)
@@ -57,6 +59,18 @@ class TestPaletteRestraint(unittest.TestCase):
             self.assertGreater(luminance(app.COLORS[name]), 0.85, name)
             self.assertGreater(luminance(app.COLORS[name]),
                                luminance(bg), name)
+
+    def test_background_is_not_yellow(self):
+        # Yellow-green reads as R close to G with B trailing.  The
+        # cool mist keeps blue at/above red and the hue in the
+        # blue-grey-green sector, for every field-adjacent token.
+        for name in ("bg", "void", "shadow", "track", "hairline",
+                     "badge"):
+            r, g, b = app.parse_color(app.COLORS[name])
+            self.assertGreaterEqual(b, r, f"{name} reads yellow")
+            hue = colorsys.rgb_to_hsv(r / 255, g / 255, b / 255)[0]
+            self.assertGreaterEqual(hue, 0.38, f"{name} hue too warm")
+            self.assertLessEqual(hue, 0.58, f"{name} hue too blue")
 
     def test_surfaces_are_neutral(self):
         for name in self.SURFACES:
