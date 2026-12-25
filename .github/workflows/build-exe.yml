@@ -1,0 +1,88 @@
+name: Build Windows EXE
+
+# Builds the standalone md-flashdrill.exe on a Windows runner and
+# publishes it to a GitHub Release:
+#   * tag push (v*)     -> release for that exact tag
+#   * push to main      -> release v<version> read from flashdrill.py
+#   * manual dispatch   -> same as push to main
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-exe:
+    name: Build md-flashdrill.exe
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Determine release version
+        id: version
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          else
+            version=$(python -c "import flashdrill; print(flashdrill.__version__)")
+            echo "tag=v${version}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install PyInstaller
+        run: python -m pip install --upgrade pyinstaller
+
+      - name: Build md-flashdrill.exe
+        shell: bash
+        run: |
+          python -m PyInstaller --noconfirm --clean --onefile --windowed \
+            --name md-flashdrill \
+            --add-data "sample_deck.md;." \
+            --add-data "examples;examples" \
+            flashdrill_app.py
+
+      - name: Upload EXE artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: md-flashdrill-windows-exe
+          path: dist/md-flashdrill.exe
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: md-flashdrill ${{ steps.version.outputs.tag }}
+          make_latest: true
+          body: |
+            ## md-flashdrill ${{ steps.version.outputs.tag }} — Windows EXE
+
+            Download **`md-flashdrill.exe`** below and double-click to start.
+            No Python installation is required.
+
+            - Desktop GUI (English / 繁體中文) with SM-2 spaced repetition
+            - Open Markdown decks or folders, or start with the built-in examples
+            - Due / missed review, tag filtering, shuffle, reverse and typed-answer modes
+            - Statistics panel, deck checking, CSV / Anki TSV export
+            - Progress is stored in `%APPDATA%\md-flashdrill\stats.json`
+
+            ---
+
+            下載下方的 **`md-flashdrill.exe`**，雙擊即可開始，不需安裝 Python。
+            進度會儲存在 `%APPDATA%\md-flashdrill\stats.json`。
+          files: dist/md-flashdrill.exe
