@@ -190,9 +190,188 @@ function streakDays(daily, today = new Date()) {
   return streak;
 }
 
+
+/* ---- v3.4.0 pure helpers: TTS, multiple choice, exam, backup ---- */
+function speechText(text) {
+  return String(text || "")
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
+    .replace(/```[a-zA-Z0-9_-]*/g, " ").replace(/```/g, " ")
+    .replace(/\{\{|\}\}/g, "")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/[#>*_`~|]+/g, " ")
+    .replace(/\s+/g, " ").trim();
+}
+
+function detectSpeechLanguage(text) {
+  const clean = speechText(text);
+  const count = (re) => (clean.match(re) || []).length;
+  const kana = count(/[\u3040-\u30ff]/g);
+  const han = count(/[\u4e00-\u9fff]/g);
+  const hangul = count(/[\uac00-\ud7a3]/g);
+  if (kana && kana >= han / 4) return "ja-JP";
+  if (hangul > han && hangul > 0) return "ko-KR";
+  if (han) return "zh-TW";
+  return "en-US";
+}
+
+function normalizeChoice(text) {
+  return speechText(text).toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim();
+}
+
+function makeMultipleChoice(card, pool, rng = Math.random) {
+  const correct = speechText(card.a) || String(card.a || "").trim();
+  const seen = new Set([normalizeChoice(card.a)]);
+  const sameTag = [], other = [];
+  for (const c of pool || []) {
+    if (cardId(c) === cardId(card)) continue;
+    const clean = speechText(c.a) || String(c.a || "").trim();
+    const key = normalizeChoice(c.a);
+    if (!clean || !key || seen.has(key)) continue;
+    seen.add(key);
+    ((c.tags || []).some((t) => (card.tags || []).includes(t))
+      ? sameTag : other).push(clean);
+  }
+  if (!sameTag.length && !other.length) return null;
+  const ranked = (items) => items.slice()
+    .sort(() => rng() - 0.5)
+    .sort((x, y) => Math.abs(x.length - correct.length) -
+                    Math.abs(y.length - correct.length));
+  const options = [...ranked(sameTag), ...ranked(other)].slice(0, 3);
+  options.push(correct);
+  for (let i = options.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [options[i], options[j]] = [options[j], options[i]];
+  }
+  return { options, correctIndex: options.indexOf(correct), correct };
+}
+
+function examReport(total, results, elapsedSeconds, limitSeconds) {
+  const correct = Object.values(results || {}).filter(Boolean).length;
+  const elapsed = Math.max(0, Math.round(elapsedSeconds || 0));
+  return {
+    total, answered: Object.keys(results || {}).length, correct,
+    accuracy: total ? correct / total : 0,
+    score: total ? Math.round(100 * correct / total) : 0,
+    elapsedSeconds: elapsed,
+    elapsedText: `${Math.floor(elapsed / 60)}m ` +
+      `${String(elapsed % 60).padStart(2, "0")}s`,
+    expired: limitSeconds != null && elapsedSeconds >= limitSeconds,
+  };
+}
+
+/* Backup format is shared with desktop: every stats record carries
+   question/answer so the other side can re-key it with its own
+   card-id function. */
+const BACKUP_KIND = "cardmark-backup";
+function makeBackup(state, exportedAt) {
+  const byId = {};
+  for (const deck of state.decks || [{ cards: state.cards || [] }]) {
+    for (const c of deck.cards || []) byId[cardId(c)] = c;
+  }
+  const stats = {};
+  for (const [key, rec] of Object.entries(state.stats || {})) {
+    const entry = { ...rec };
+    const card = byId[key];
+    if (card) {
+      if (entry.question == null) entry.question = card.q;
+      if (entry.answer == null) entry.answer = card.a;
+    }
+    stats[key] = entry;
+  }
+  return {
+    app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
+    app_version: "3.4.0",
+    exported_at: exportedAt || new Date().toISOString(),
+    stats, daily: state.daily || {},
+    settings: { language: state.lang, theme: state.theme,
+                mode: state.mode, shuffle: !!state.shuffle },
+    decks: (state.decks || []).map((d) => ({
+      name: d.name, favorite: !!d.favorite, cards: d.cards })),
+    active_deck: state.activeDeck || 0,
+  };
+}
+
+function parseBackup(data) {
+  if (typeof data === "string") {
+    try { data = JSON.parse(data); }
+    catch (e) { throw new Error("not a CardMark backup (bad JSON)"); }
+  }
+  if (!data || data.kind !== BACKUP_KIND) {
+    throw new Error("not a CardMark backup file");
+  }
+  if ((data.backup_version || 0) > 1) {
+    throw new Error("backup was made by a newer CardMark version");
+  }
+  return { stats: data.stats || {}, daily: data.daily || {},
+           settings: data.settings || {}, decks: data.decks || null,
+           active_deck: data.active_deck || 0,
+           exported_at: data.exported_at || "",
+           app_version: data.app_version || "" };
+}
+
+function recordStrength(rec) {
+  return [(rec.right || 0) + (rec.wrong || 0),
+          String(rec.last_reviewed || rec.last || "")];
+}
+
+function mergeBackupData(current, backup, mode = "merge") {
+  if (mode !== "merge" && mode !== "overwrite") {
+    throw new Error("unknown restore mode: " + mode);
+  }
+  const incoming = {};
+  for (const [key, rec] of Object.entries(backup.stats || {})) {
+    if (!rec || typeof rec !== "object") continue;
+    const entry = { ...rec };
+    const id = (entry.question != null && entry.answer != null)
+      ? cardId({ q: String(entry.question), a: String(entry.answer) })
+      : key;
+    incoming[id] = entry;
+  }
+  let stats, daily;
+  if (mode === "overwrite") {
+    stats = incoming;
+    daily = JSON.parse(JSON.stringify(backup.daily || {}));
+  } else {
+    stats = JSON.parse(JSON.stringify(current.stats || {}));
+    for (const [id, entry] of Object.entries(incoming)) {
+      const old = stats[id];
+      const [en, ed] = recordStrength(entry);
+      const [on, od] = old ? recordStrength(old) : [-1, ""];
+      if (!old || en > on || (en === on && ed >= od)) {
+        if (old && old.favorite) entry.favorite = true;
+        stats[id] = entry;
+      } else if (entry.favorite) {
+        old.favorite = true;
+      }
+    }
+    daily = JSON.parse(JSON.stringify(current.daily || {}));
+    for (const [day, entry] of Object.entries(backup.daily || {})) {
+      if (!entry || typeof entry !== "object") continue;
+      const old = daily[day] || {};
+      daily[day] = {
+        reviewed: Math.max(old.reviewed || 0, entry.reviewed || 0),
+        correct: Math.max(old.correct || 0, entry.correct || 0) };
+    }
+  }
+  return { stats, daily, settings: backup.settings || {},
+           decks: backup.decks || null,
+           active_deck: backup.active_deck || 0 };
+}
+
+function deckSummary(deck, stats) {
+  const cards = (deck && deck.cards) || [];
+  return { name: (deck && deck.name) || "—", cards: cards.length,
+           due: cards.filter((c) => isDue((stats || {})[cardId(c)])).length,
+           favorite: !!(deck && deck.favorite) };
+}
+
 if (typeof module !== "undefined" && module.exports) {
   module.exports = { SAMPLE_DECK, parseDeck, cardId, sm2Update, isDue,
-                     searchCards, filterCards, formatDeck, streakDays, hintFor };
+                     searchCards, filterCards, formatDeck, streakDays, hintFor,
+                     speechText, detectSpeechLanguage, makeMultipleChoice,
+                     examReport, makeBackup, parseBackup, mergeBackupData,
+                     deckSummary, BACKUP_KIND };
 }
 
 /* ---------------- browser UI ---------------- */
@@ -211,7 +390,25 @@ if (typeof document !== "undefined") {
       done: "練習完成！", again: "再練一次", hint: "點卡片翻面 · 左右滑評分",
       required: "題目和答案都要填", storage: "儲存空間約 {mb} MB（照片多時請留意）",
       sample: "範例", themeLight: "☀ 淺色", themeNight: "☾ 夜晚",
-      hint: "💡 提示", next: "下一題 →", album: "選圖", camera: "拍照" },
+      hint: "💡 提示", next: "下一題 →", album: "選圖", camera: "拍照",
+      speakQ: "🔊 朗讀題目", speakA: "🔊 朗讀答案",
+      ttsNo: "這台裝置不支援語音朗讀", ttsEmpty: "沒有可朗讀的文字",
+      mcMode: "選擇題", examMode: "計時考試",
+      mcCorrect: "✓ 答對了", mcWrong: "✗ 正確答案：{a}",
+      mcNo: "牌組卡片太少，無法產生選項",
+      examTitle: "計時考試", examCount: "題數", examMinutes: "時間（分鐘）",
+      examStart: "開始考試", examBar: "⏱ 剩 {time} · 第 {i}/{n} 題",
+      examDone: "考試成績單：分數 {score} · 答對 {c}/{n}（{acc}）· 用時 {time}",
+      examTimeUp: "時間到，自動交卷。", examMissed: "錯題 {n} 張",
+      retryMissed: "重練錯題",
+      deckMeta: "{cards} 張 · 到期 {due}", sampleDeck: "範例牌組",
+      myDeck: "我的牌組", deckStarred: "★ 已收藏牌組",
+      backupExport: "匯出備份", backupImport: "匯入備份",
+      backupTitle: "進度備份 / 還原",
+      backupChoose: "備份來自 {when}。合併保留較新的進度；覆蓋完全取代目前進度與牌組。",
+      backupMerge: "合併還原", backupOverwrite: "覆蓋還原",
+      backupDone: "✓ 已還原進度", backupBad: "無法還原：{e}",
+      backupExported: "✓ 備份已匯出" },
     en: { due: "Due today", total: "Total", acc: "Accuracy", streak: "Streak",
       days: "days", all: "All", dueM: "Due", missed: "Missed", fav: "Starred",
       shuffle: "Shuffle", search: "Search question / answer / #tag",
@@ -229,7 +426,27 @@ if (typeof document !== "undefined") {
       required: "Fill in both fields",
       storage: "Storage ≈ {mb} MB (watch photo cards)", sample: "Sample",
       themeLight: "☀ Light", themeNight: "☾ Night",
-      hint: "💡 Hint", next: "Next →", album: "Album", camera: "Camera" },
+      hint: "💡 Hint", next: "Next →", album: "Album", camera: "Camera",
+      speakQ: "🔊 Read question", speakA: "🔊 Read answer",
+      ttsNo: "Speech is not supported on this device",
+      ttsEmpty: "Nothing to read aloud",
+      mcMode: "Multiple choice", examMode: "Timed exam",
+      mcCorrect: "✓ Correct", mcWrong: "✗ Correct answer: {a}",
+      mcNo: "Too few cards to build options",
+      examTitle: "Timed exam", examCount: "Questions",
+      examMinutes: "Time (minutes)", examStart: "Start exam",
+      examBar: "⏱ {time} left · Q {i}/{n}",
+      examDone: "Exam report: score {score} · {c}/{n} correct ({acc}) · {time}",
+      examTimeUp: "Time is up — handed in automatically.",
+      examMissed: "{n} missed", retryMissed: "Retry missed",
+      deckMeta: "{cards} cards · {due} due", sampleDeck: "Sample deck",
+      myDeck: "My deck", deckStarred: "★ Deck starred",
+      backupExport: "Export backup", backupImport: "Import backup",
+      backupTitle: "Progress backup / restore",
+      backupChoose: "Backup from {when}. Merge keeps newer progress; overwrite replaces progress and decks.",
+      backupMerge: "Merge restore", backupOverwrite: "Overwrite restore",
+      backupDone: "✓ Progress restored", backupBad: "Could not restore: {e}",
+      backupExported: "✓ Backup exported" },
   };
   const KEY = "cardmark.mobile.v1";
   const LEGACY_KEY = "mdflashdrill.mobile.v1";
@@ -242,11 +459,30 @@ if (typeof document !== "undefined") {
     }
   }
   catch (e) { state = null; }
-  if (!state || !Array.isArray(state.cards)) {
+  if (!state || (!Array.isArray(state.cards) &&
+                  !Array.isArray(state.decks))) {
     state = { cards: parseDeck(SAMPLE_DECK), stats: {}, daily: {},
               lang: "zh", mode: "all", shuffle: false, theme: "light" };
   }
   if (state.theme !== "night") state.theme = "light";
+  // v3.4 multi-deck: decks[] is the library, cards mirrors active.
+  if (!Array.isArray(state.decks) || !state.decks.length) {
+    state.decks = [{ name: state.lang === "en" ? "Sample deck" : "範例牌組",
+                     favorite: false, cards: state.cards || [] }];
+    state.activeDeck = 0;
+  }
+  state.decks = state.decks.filter(
+    (d) => d && Array.isArray(d.cards));
+  if (!state.decks.length) {
+    state.decks = [{ name: "範例牌組", favorite: false,
+                     cards: parseDeck(SAMPLE_DECK) }];
+  }
+  if (!(state.activeDeck >= 0 && state.activeDeck < state.decks.length)) {
+    state.activeDeck = 0;
+  }
+  state.cards = state.decks[state.activeDeck].cards;
+  state.stats = state.stats || {};
+  state.daily = state.daily || {};
   function applyTheme() {
     document.documentElement.dataset.theme = state.theme;
     const meta = document.querySelector('meta[name="theme-color"]');
@@ -256,6 +492,10 @@ if (typeof document !== "undefined") {
   let queue = [], index = 0, revealed = false, reviewed = 0, correct = 0;
   let hintShown = false;
   let pendingPhoto = null;
+  // v3.4 practice kinds
+  let practiceKind = "normal";  // normal | mc | exam
+  let mcCurrent = null, mcAnswered = false, mcFeedback = "";
+  let exam = null, examTimer = null, pendingBackup = null;
 
   const t = (k, vars) => {
     let s = (STR[state.lang] || STR.zh)[k] || k;
@@ -265,6 +505,9 @@ if (typeof document !== "undefined") {
     return s;
   };
   function save() {
+    if (state.decks && state.decks[state.activeDeck]) {
+      state.decks[state.activeDeck].cards = state.cards;
+    }
     try { localStorage.setItem(KEY, JSON.stringify(state)); }
     catch (e) { toast("⚠ localStorage full / 儲存空間不足"); }
     const mb = (JSON.stringify(state).length / 1048576).toFixed(2);
@@ -296,7 +539,13 @@ if (typeof document !== "undefined") {
       (right + wrong) ? Math.round(100 * right / (right + wrong)) + "%" : "—";
     $("m-streak").textContent = streakDays(state.daily) + " " + t("days");
   }
-  function start(jumpTo) {
+  function start(jumpTo, keepKind) {
+    if (!keepKind) {
+      practiceKind = "normal";
+      exam = null;
+      if (examTimer) { clearInterval(examTimer); examTimer = null; }
+    }
+    mcCurrent = null; mcAnswered = false; mcFeedback = "";
     queue = filterCards(state.cards, state.stats, state.mode);
     if (state.shuffle) {
       for (let i = queue.length - 1; i > 0; i--) {
@@ -366,11 +615,22 @@ if (typeof document !== "undefined") {
       ? t("progress", { i: Math.min(index + 1, total), n: total }) : "";
     $("session-acc").textContent =
       reviewed ? Math.round(100 * correct / reviewed) + "%" : "";
+    renderDecks();
+    renderMc();
+    $("mc-mode").classList.toggle("on", practiceKind === "mc");
+    $("exam-mode").classList.toggle("on", practiceKind === "exam");
+    $("speak-q").disabled = !card;
+    $("speak-a").disabled = !card || !revealed;
+    if (practiceKind !== "normal" && mcCurrent) {
+      $("reveal").hidden = true;
+      document.querySelectorAll(".grade").forEach((b) => b.disabled = true);
+    }
     save();
   }
   function grade(g) {
     const card = current();
     if (!card || !revealed) return;
+    if (exam) exam.results[cardId(card)] = g >= 3;
     const id = cardId(card);
     const rec = state.stats[id] || (state.stats[id] = {});
     if (rec.favorite) { /* keep star across reviews */ }
@@ -380,7 +640,184 @@ if (typeof document !== "undefined") {
     entry.reviewed++; if (g >= 2) entry.correct++;
     reviewed++; if (g >= 2) correct++;
     index++; revealed = false; hintShown = false;
+    mcCurrent = null; mcAnswered = false;
+    if (exam && index >= queue.length) { finishExam(false); return; }
     render();
+  }
+  function renderDecks() {
+    const select = $("deck-select");
+    const order = state.decks.map((d, i) => i)
+      .sort((a, b) => (state.decks[b].favorite ? 1 : 0) -
+                      (state.decks[a].favorite ? 1 : 0));
+    select.innerHTML = "";
+    for (const i of order) {
+      const d = state.decks[i];
+      const opt = document.createElement("option");
+      opt.value = i;
+      opt.textContent = (d.favorite ? "★ " : "") + d.name +
+        ` (${d.cards.length})`;
+      select.appendChild(opt);
+    }
+    select.value = state.activeDeck;
+    const active = state.decks[state.activeDeck];
+    const sum = deckSummary(active, state.stats);
+    $("deck-meta").textContent =
+      t("deckMeta", { cards: sum.cards, due: sum.due });
+    $("deck-star").textContent = active.favorite ? "★" : "☆";
+    $("deck-star").classList.toggle("on", !!active.favorite);
+  }
+  function switchDeck(i) {
+    if (!state.decks[i]) return;
+    state.decks[state.activeDeck].cards = state.cards;
+    state.activeDeck = i;
+    state.cards = state.decks[i].cards;
+    state.mode = "all";
+    start();
+  }
+  function speak(which) {
+    const card = current();
+    if (!card) return;
+    const text = speechText(which === "question" ? card.q : card.a);
+    if (!text) { toast(t("ttsEmpty")); return; }
+    if (!("speechSynthesis" in window) ||
+        typeof SpeechSynthesisUtterance === "undefined") {
+      toast(t("ttsNo"));
+      return;
+    }
+    const utter = new SpeechSynthesisUtterance(text);
+    utter.lang = detectSpeechLanguage(text);
+    const voice = speechSynthesis.getVoices()
+      .find((v) => v.lang === utter.lang) ||
+      speechSynthesis.getVoices()
+        .find((v) => v.lang && v.lang.startsWith(utter.lang.slice(0, 2)));
+    if (voice) utter.voice = voice;
+    speechSynthesis.cancel();
+    speechSynthesis.speak(utter);
+  }
+  function renderMc() {
+    const box = $("mc-options");
+    const card = current();
+    if (practiceKind === "normal" || !card) {
+      box.hidden = true;
+      $("mc-feedback").hidden = true;
+      if (!card) mcCurrent = null;
+      return;
+    }
+    if (!mcCurrent || mcCurrent.cardId !== cardId(card)) {
+      const built = makeMultipleChoice(card, state.cards);
+      mcCurrent = built ? { cardId: cardId(card), ...built } : null;
+      mcAnswered = false;
+      if (!built) { box.hidden = true; return; }
+    }
+    box.hidden = false;
+    box.innerHTML = "";
+    mcCurrent.options.forEach((option, i) => {
+      const btn = document.createElement("button");
+      btn.className = "mc-option";
+      btn.textContent = "ABCD"[i] + ". " + option;
+      btn.disabled = mcAnswered;
+      btn.addEventListener("click", () => answerMc(i));
+      box.appendChild(btn);
+    });
+    const fb = $("mc-feedback");
+    fb.hidden = !mcFeedback;
+    fb.textContent = mcFeedback;
+  }
+  function answerMc(i) {
+    const card = current();
+    if (!card || !mcCurrent || mcAnswered) return;
+    const ok = i === mcCurrent.correctIndex;
+    mcAnswered = true;
+    mcFeedback = ok ? t("mcCorrect")
+                    : t("mcWrong", { a: mcCurrent.correct });
+    document.querySelectorAll(".mc-option").forEach((btn, j) => {
+      btn.disabled = true;
+      if (j === mcCurrent.correctIndex) btn.classList.add("right");
+      else if (j === i) btn.classList.add("wrong");
+    });
+    const fb = $("mc-feedback");
+    fb.hidden = false;
+    fb.textContent = mcFeedback;
+    setTimeout(() => {
+      revealed = true;
+      grade(ok ? 3 : 1);
+    }, 950);
+  }
+  function startExam(count, minutes) {
+    let cards = filterCards(state.cards, state.stats, state.mode);
+    if (!cards.length) cards = state.cards.slice();
+    for (let i = cards.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [cards[i], cards[j]] = [cards[j], cards[i]];
+    }
+    queue = cards.slice(0, Math.max(1, count));
+    index = 0; revealed = false; reviewed = 0; correct = 0;
+    hintShown = false; mcCurrent = null; mcAnswered = false;
+    mcFeedback = "";
+    practiceKind = "exam";
+    exam = { results: {}, startedAt: Date.now(),
+             limitSeconds: Math.max(60, minutes * 60),
+             total: queue.length, missed: [] };
+    if (examTimer) clearInterval(examTimer);
+    examTimer = setInterval(tickExam, 250);
+    tickExam();
+    render();
+  }
+  function tickExam() {
+    if (!exam) return;
+    const elapsed = (Date.now() - exam.startedAt) / 1000;
+    const remaining = Math.max(0, exam.limitSeconds - elapsed);
+    const bar = $("exam-bar");
+    bar.hidden = false;
+    const mm = Math.floor(remaining / 60);
+    const ss = String(Math.floor(remaining % 60)).padStart(2, "0");
+    bar.textContent = t("examBar", { time: `${mm}:${ss}`,
+      i: Math.min(index + 1, queue.length), n: queue.length });
+    if (remaining <= 0) finishExam(true);
+  }
+  function finishExam(timeUp) {
+    if (!exam) return;
+    const elapsed = Math.min((Date.now() - exam.startedAt) / 1000,
+                             exam.limitSeconds);
+    const report = examReport(exam.total, exam.results, elapsed,
+                              exam.limitSeconds);
+    const missed = queue.filter((c) => !exam.results[cardId(c)]);
+    exam = null;
+    practiceKind = "normal";
+    if (examTimer) { clearInterval(examTimer); examTimer = null; }
+    $("exam-bar").hidden = true;
+    index = queue.length;
+    revealed = false;
+    render();
+    $("done").hidden = false;
+    $("card-wrap").hidden = true;
+    $("grades").hidden = true;
+    $("reveal").hidden = true;
+    $("hint-next").hidden = true;
+    $("mc-options").hidden = true;
+    $("done-text").textContent =
+      (timeUp ? t("examTimeUp") + " " : "") +
+      t("examDone", { score: report.score, c: report.correct,
+        n: report.total,
+        acc: Math.round(report.accuracy * 100) + "%",
+        time: report.elapsedText }) +
+      " · " + t("examMissed", { n: missed.length }) +
+      (missed.length ? "\n" + missed.slice(0, 8).map((c) =>
+        "• " + speechText(c.q).slice(0, 40) + " → " +
+        speechText(c.a).slice(0, 40)).join("\n") : "");
+    $("done-text").style.whiteSpace = "pre-line";
+    const again = $("again");
+    again.textContent = missed.length ? t("retryMissed") : t("again");
+    again.onclick = () => {
+      again.onclick = null;
+      again.textContent = t("again");
+      if (missed.length) {
+        queue = missed.slice();
+        index = 0; revealed = false; reviewed = 0; correct = 0;
+        practiceKind = "normal";
+        render();
+      } else start();
+    };
   }
   // controls
   document.querySelectorAll(".mode").forEach((b) =>
@@ -417,6 +854,42 @@ if (typeof document !== "undefined") {
   $("next").addEventListener("click", () => {
     if (!current()) return;
     index++; revealed = false; hintShown = false;  // skip: no grading
+    mcCurrent = null; mcAnswered = false;
+    if (exam && index >= queue.length) { finishExam(false); return; }
+    render();
+  });
+  $("speak-q").addEventListener("click", () => speak("question"));
+  $("speak-a").addEventListener("click", () => speak("answer"));
+  $("mc-mode").addEventListener("click", () => {
+    if (practiceKind === "mc") { start(); return; }
+    if (state.cards.length < 2) { toast(t("mcNo")); return; }
+    practiceKind = "mc";
+    start(null, true);
+    if (!mcCurrent && current()) toast(t("mcNo"));
+  });
+  $("exam-mode").addEventListener("click", () => {
+    $("exam-title").textContent = t("examTitle");
+    $("exam-count-label").textContent = t("examCount");
+    $("exam-minutes-label").textContent = t("examMinutes");
+    $("exam-start").textContent = t("examStart");
+    $("exam-sheet").hidden = false;
+  });
+  $("exam-cancel").addEventListener("click", () => {
+    $("exam-sheet").hidden = true;
+  });
+  $("exam-start").addEventListener("click", () => {
+    const count = Math.max(1, parseInt($("exam-count").value) || 20);
+    const minutes = Math.max(1, parseFloat($("exam-minutes").value) || 10);
+    $("exam-sheet").hidden = true;
+    startExam(count, minutes);
+  });
+  $("deck-select").addEventListener("change", (e) => {
+    switchDeck(Number(e.target.value));
+  });
+  $("deck-star").addEventListener("click", () => {
+    const deck = state.decks[state.activeDeck];
+    deck.favorite = !deck.favorite;
+    if (deck.favorite) toast(t("deckStarred"));
     render();
   });
   // swipe: tap flips (click), swipe right = Good, left = Again
@@ -459,15 +932,103 @@ if (typeof document !== "undefined") {
   });
   // import / export
   $("import-file").addEventListener("change", async (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
-    const cards = parseDeck(await file.text());
-    if (cards.length) {
-      state.cards = cards; state.mode = "all";
-      toast(t("imported", { n: cards.length }));
-      start();
+    const files = [...e.target.files];
+    if (!files.length) return;
+    let firstNew = -1, total = 0;
+    for (const file of files) {
+      const cards = parseDeck(await file.text());
+      if (!cards.length) continue;
+      const name = file.name.replace(/\.(md|markdown|txt)$/i, "");
+      const existing = state.decks.findIndex((d) => d.name === name);
+      if (existing >= 0) {
+        state.decks[existing].cards = cards;
+        if (firstNew < 0) firstNew = existing;
+      } else {
+        state.decks.push({ name, favorite: false, cards });
+        if (firstNew < 0) firstNew = state.decks.length - 1;
+      }
+      total += cards.length;
     }
     e.target.value = "";
+    if (firstNew >= 0) {
+      toast(t("imported", { n: total }));
+      switchDeck(firstNew);
+    }
+  });
+  $("backup-export").addEventListener("click", () => {
+    const blob = new Blob(
+      [JSON.stringify(makeBackup(state), null, 2)],
+      { type: "application/json;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "cardmark-backup-" +
+      new Date().toISOString().slice(0, 10).replace(/-/g, "") + ".json";
+    a.click();
+    URL.revokeObjectURL(a.href);
+    toast(t("backupExported"));
+  });
+  $("backup-file").addEventListener("change", async (e) => {
+    const file = e.target.files[0];
+    e.target.value = "";
+    if (!file) return;
+    try {
+      pendingBackup = parseBackup(await file.text());
+    } catch (err) {
+      toast(t("backupBad", { e: err.message }));
+      return;
+    }
+    $("backup-title").textContent = t("backupTitle");
+    $("backup-text").textContent = t("backupChoose", {
+      when: String(pendingBackup.exported_at || "?")
+        .slice(0, 19).replace("T", " ") });
+    $("backup-merge").textContent = t("backupMerge");
+    $("backup-overwrite").textContent = t("backupOverwrite");
+    $("backup-sheet").hidden = false;
+  });
+  function applyPendingBackup(mode) {
+    if (!pendingBackup) return;
+    const merged = mergeBackupData(state, pendingBackup, mode);
+    state.stats = merged.stats;
+    state.daily = merged.daily;
+    if (merged.decks && merged.decks.length) {
+      const clean = merged.decks.filter(
+        (d) => d && Array.isArray(d.cards));
+      if (clean.length) {
+        if (mode === "overwrite") {
+          state.decks = clean;
+          state.activeDeck = Math.min(merged.active_deck || 0,
+                                      clean.length - 1);
+        } else {
+          for (const deck of clean) {
+            if (!state.decks.some((d) => d.name === deck.name)) {
+              state.decks.push(deck);
+            }
+          }
+        }
+      }
+    }
+    const settings = merged.settings || {};
+    if (settings.language === "zh" || settings.language === "en") {
+      state.lang = settings.language;
+    }
+    if (settings.theme === "light" || settings.theme === "night") {
+      state.theme = settings.theme;
+      applyTheme();
+    }
+    state.cards = state.decks[state.activeDeck].cards;
+    state.mode = "all";
+    pendingBackup = null;
+    $("backup-sheet").hidden = true;
+    toast(t("backupDone"));
+    start();
+  }
+  $("backup-merge").addEventListener("click",
+    () => applyPendingBackup("merge"));
+  $("backup-overwrite").addEventListener("click",
+    () => applyPendingBackup("overwrite"));
+  $("backup-cancel").addEventListener("click", () => {
+    pendingBackup = null;
+    $("backup-sheet").hidden = true;
   });
   $("export").addEventListener("click", () => {
     const blob = new Blob([formatDeck(state.cards)],
@@ -479,7 +1040,14 @@ if (typeof document !== "undefined") {
     URL.revokeObjectURL(a.href);
   });
   $("sample").addEventListener("click", () => {
-    state.cards = parseDeck(SAMPLE_DECK); state.mode = "all"; start();
+    const name = t("sampleDeck");
+    let i = state.decks.findIndex((d) => d.name === name);
+    if (i < 0) {
+      state.decks.push({ name, favorite: false,
+                         cards: parseDeck(SAMPLE_DECK) });
+      i = state.decks.length - 1;
+    }
+    switchDeck(i);
   });
   // add card (text + photo)
   function openSheet(photo) {

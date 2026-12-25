@@ -35,7 +35,16 @@
   <button class="mode" data-mode="missed" data-i18n="missed">錯題</button>
   <button class="mode" data-mode="favorites" data-i18n="fav">收藏</button>
   <button id="shuffle" class="mode" data-i18n="shuffle">洗牌</button>
+  <button id="mc-mode" class="mode" data-i18n="mcMode">選擇題</button>
+  <button id="exam-mode" class="mode" data-i18n="examMode">計時考試</button>
 </nav>
+
+<div class="deck-row">
+  <select id="deck-select" aria-label="deck"></select>
+  <button id="deck-star" class="star" aria-label="star deck">☆</button>
+  <span id="deck-meta" class="deck-meta"></span>
+</div>
+<p id="exam-bar" class="exam-bar" hidden></p>
 
 <div class="search-row">
   <input id="search" type="search" autocomplete="off">
@@ -51,9 +60,13 @@
     <button id="again" class="pill black" data-i18n="again">再練一次</button>
   </div>
   <button id="reveal" class="pill black big" data-i18n="reveal">顯示答案</button>
+  <div id="mc-options" hidden></div>
+  <p id="mc-feedback" class="mc-feedback" hidden></p>
   <div id="hint-next" class="hint-next">
     <button id="hint" class="pill ghost" data-i18n="hint">💡 提示</button>
     <button id="next" class="pill ghost" data-i18n="next">下一題 →</button>
+    <button id="speak-q" class="pill ghost" data-i18n="speakQ">🔊 朗讀題目</button>
+    <button id="speak-a" class="pill ghost" data-i18n="speakA">🔊 朗讀答案</button>
   </div>
   <div id="grades">
     <button class="grade" data-grade="1"></button>
@@ -68,7 +81,10 @@
 
 <footer class="tools">
   <label class="pill ghost" for="import-file" data-i18n="import">匯入 .md</label>
-  <input id="import-file" type="file" accept=".md,.markdown,.txt,text/markdown" hidden>
+  <input id="import-file" type="file" accept=".md,.markdown,.txt,text/markdown" multiple hidden>
+  <button id="backup-export" class="pill ghost" data-i18n="backupExport">匯出備份</button>
+  <label class="pill ghost" for="backup-file" data-i18n="backupImport">匯入備份</label>
+  <input id="backup-file" type="file" accept=".json,application/json" hidden>
   <button id="export" class="pill ghost" data-i18n="export">匯出 .md</button>
   <button id="sample" class="pill ghost" data-i18n="sample">範例</button>
   <label class="pill ghost" for="camera-file" data-i18n="camera">拍照</label>
@@ -89,6 +105,30 @@
       <button id="sheet-cancel" class="pill ghost" data-i18n="cancel">取消</button>
       <button id="sheet-save" class="pill black" data-i18n="save">儲存</button>
     </div>
+  </div>
+</div>
+<div id="exam-sheet" hidden>
+  <div class="sheet-card">
+    <h2 id="exam-title"></h2>
+    <label id="exam-count-label"></label>
+    <input id="exam-count" type="number" min="1" value="20">
+    <label id="exam-minutes-label"></label>
+    <input id="exam-minutes" type="number" min="1" value="10">
+    <div class="sheet-actions">
+      <button id="exam-cancel" class="pill ghost" data-i18n="cancel">取消</button>
+      <button id="exam-start" class="pill black"></button>
+    </div>
+  </div>
+</div>
+<div id="backup-sheet" hidden>
+  <div class="sheet-card">
+    <h2 id="backup-title"></h2>
+    <p id="backup-text" class="backup-text"></p>
+    <div class="sheet-actions">
+      <button id="backup-merge" class="pill black"></button>
+      <button id="backup-overwrite" class="pill ghost"></button>
+    </div>
+    <button id="backup-cancel" class="pill ghost" data-i18n="cancel">取消</button>
   </div>
 </div>
 <div id="toast"></div>
