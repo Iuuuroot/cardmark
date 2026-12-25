@@ -67,7 +67,7 @@ assert.ok(m.hintFor({ q: "q", a: "Resource not found", tags: ["web"] })
 assert.equal(m.parseDeck(m.formatDeck(hinted))[0].hint, hinted[0].hint);
 console.log("mobile logic tests OK");
 
-// v3.4.0: TTS language, multiple choice, exam, backup interop, decks
+// v3.4.1: TTS language, multiple choice, exam, backup interop, decks
 assert.equal(m.detectSpeechLanguage("台灣最高的山"), "zh-TW");
 assert.equal(m.detectSpeechLanguage("What is HTTP?"), "en-US");
 assert.equal(m.speechText("![cat](a.jpg) **Hi** {{there}}"), "Hi there");
@@ -86,7 +86,7 @@ const state = { cards: pool, stats: {}, daily: {}, lang: "zh",
 state.stats[m.cardId(pool[0])] = { right: 3, wrong: 1, favorite: true };
 const backup = m.makeBackup(state, "2026-12-25T00:00:00Z");
 assert.equal(backup.kind, "cardmark-backup");
-assert.equal(backup.app_version, "3.4.0");
+assert.equal(backup.app_version, "3.4.1");
 assert.equal(Object.values(backup.stats)[0].question, pool[0].q);
 // Desktop-shaped backup (foreign key + q/a) re-keys to mobile id.
 const desktopBackup = { kind: "cardmark-backup", backup_version: 1,

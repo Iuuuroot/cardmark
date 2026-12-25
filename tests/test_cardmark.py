@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 class TestRename(unittest.TestCase):
     def test_names_and_version(self):
-        self.assertEqual(flashdrill.__version__, "3.4.0")
+        self.assertEqual(flashdrill.__version__, "3.4.1")
         self.assertEqual(app.DISPLAY_NAME, "CardMark")
         self.assertEqual(app.WORDMARK, "CARDMARK")
         self.assertEqual(app.APP_NAME, "cardmark")
@@ -22,13 +22,13 @@ class TestRename(unittest.TestCase):
     def test_packaging_metadata(self):
         pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
         self.assertIn('name = "cardmark"', pyproject)
-        self.assertIn('version = "3.4.0"', pyproject)
+        self.assertIn('version = "3.4.1"', pyproject)
         self.assertIn('cardmark = "flashdrill:main"', pyproject)
         self.assertIn('flashdrill = "flashdrill:main"', pyproject)
         self.assertIn("github.com/Iuuuroot/cardmark", pyproject)
         package = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))
         self.assertEqual(package["name"], "cardmark")
-        self.assertEqual(package["version"], "3.4.0")
+        self.assertEqual(package["version"], "3.4.1")
         cap = json.loads(
             (ROOT / "capacitor.config.json").read_text(encoding="utf-8"))
         self.assertEqual(cap["appName"], "CardMark")
@@ -46,7 +46,7 @@ class TestRename(unittest.TestCase):
         self.assertIn('LEGACY_KEY = "mdflashdrill.mobile.v1"', js)
         self.assertIn("localStorage.setItem(KEY, legacy)", js)
         sw = (ROOT / "mobile" / "sw.js").read_text(encoding="utf-8")
-        self.assertIn("cardmark-v3.4.0", sw)
+        self.assertIn("cardmark-v3.4.1", sw)
 
     def test_workflow_artifact_names(self):
         exe = (ROOT / ".github/workflows/build-exe.yml").read_text(
@@ -121,6 +121,28 @@ class TestIconsAndStoreKit(unittest.TestCase):
                     "store/icon-512.png"):
             path = ROOT / rel
             self.assertTrue(path.exists() and path.stat().st_size > 0, rel)
+
+    def test_icon_full_bleed_black_corners_2048(self):
+        # v3.4.1: no white frame — master is 2048 and corners black.
+        import struct
+        data = (ROOT / "assets/icon.png").read_bytes()
+        self.assertEqual(data[:8], b"\x89PNG\r\n\x1a\n")
+        width, height = struct.unpack(">II", data[16:24])
+        self.assertEqual((width, height), (2048, 2048))
+        try:
+            from PIL import Image
+        except ImportError:
+            self.skipTest("Pillow not installed")
+        for rel in ("assets/icon.png", "resources/icon.png",
+                    "resources/icon-background.png",
+                    "mobile/icon-192.png", "mobile/icon-512.png",
+                    "store/icon-512.png"):
+            img = Image.open(ROOT / rel).convert("RGB")
+            w, h = img.size
+            for xy in ((0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)):
+                self.assertEqual(img.getpixel(xy), (0, 0, 0), (rel, xy))
+        fg = Image.open(ROOT / "resources/icon-foreground.png")
+        self.assertEqual(fg.getpixel((0, 0))[3], 0)  # transparent corner
 
     def test_store_kit_files(self):
         for rel in ("store/README.md", "store/listing.md",
