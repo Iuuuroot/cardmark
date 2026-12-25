@@ -1,6 +1,6 @@
 <div align="center">
 
-# 🃏 md-flashdrill
+# 🃏 MD-FLASHDRILL
 
 ### Your Markdown notes are already flashcards. Drill them.
 
@@ -48,7 +48,7 @@ CSV/Anki export are all built in.
 | 📊 Statistics | `--stats` reports reviewed / due / mastered / accuracy / tags |
 | 📤 Export | CSV, or Anki-importable TSV (`--export csv\|anki`) |
 | 🎨 Terminal polish | Progress bar, colors (`NO_COLOR` honored), streaks, session summary |
-| 🖥️ Desktop GUI | Cool-mist light tkinter app: clean one-focus layout, white floating cards, black pill actions, SF Symbols-grade icons, iOS fluid motion, EN/繁中 UI |
+| 🖥️ Desktop GUI | Cool-mist light tkinter app: clean one-focus layout, white floating cards, black pill actions, SF Symbols-grade icons, iOS fluid motion, fashion editorial typography (bundled Playfair Display + Inter), EN/繁中 UI |
 | 🪟 Windows EXE | Single-file `md-flashdrill.exe`, examples embedded, no Python needed |
 | 🪶 Zero dependencies | Python 3.9+ standard library only |
 
@@ -110,6 +110,19 @@ dependencies) shares the exact same core logic as the CLI:
   with white text. Generous whitespace, concentric corner radii,
   a quiet arch-and-sparkle motif, and semantic colours only as
   small desaturated grade glyphs.
+- **Fashion editorial typography**: two bundled OFL families carry
+  the interface on every machine — **Playfair Display SemiBold**, a
+  high-contrast display serif, for the all-caps magazine-masthead
+  wordmark **MD-FLASHDRILL** (tracked `FLASHCARDS · SM-2` folio
+  line above) and the card question; **Inter** Regular / Medium /
+  SemiBold for buttons, labels, answers and numbers. Section
+  labels are letterspaced micro-labels, tags are uppercase folio
+  marks, and the type scale (masthead 35 / question 27 / answer 20 /
+  body 12 / micro-label 10) does the
+  hierarchy work. Fonts in `fonts/` are registered privately at
+  startup (never installed system-wide) with system-font fallback;
+  Chinese routes to the platform Traditional-Chinese font
+  (Microsoft JhengHei UI / PingFang TC / Noto Sans CJK TC).
 - **SF Symbols-grade icons**: 31 vector glyphs on one 24x24 grid,
   single stroke weight, round terminals, two tonal layers, no emoji.
   Icon-first controls with short labels, Apple-Settings icon badges
@@ -268,6 +281,7 @@ md-flashdrill/
 ├── flashdrill_app.py    # Desktop GUI (tkinter) — the .exe entry point
 ├── BUILD_WINDOWS_EXE.bat # One-click Windows packaging (PyInstaller)
 ├── .github/workflows/   # CI: build + publish md-flashdrill.exe releases
+├── fonts/               # Bundled OFL fonts (Playfair Display + Inter) + licences
 ├── sample_deck.md       # Starter deck demonstrating every format feature
 ├── examples/            # Ready-to-drill example decks
 │   ├── python-basics.md
@@ -277,7 +291,8 @@ md-flashdrill/
 │   ├── test_flashdrill_app.py  # GUI controller / path logic (headless)
 │   ├── test_animation.py       # Fluid-motion engine (headless)
 │   ├── test_design.py          # Design tokens / restraint (headless)
-│   └── test_icons.py           # SF Symbols-grade icon system (headless)
+│   ├── test_icons.py           # SF Symbols-grade icon system (headless)
+│   └── test_typography.py      # Bundled fonts / type scale (headless)
 ├── pyproject.toml       # Packaging metadata (pip install .)
 ├── CHANGELOG.md
 ├── CONTRIBUTING.md
@@ -299,13 +314,21 @@ python3 -m unittest discover -s tests -v
 
 Distributed under the [MIT License](LICENSE).
 
+Bundled fonts are third-party works under the SIL Open Font
+License 1.1, with licence texts in `fonts/`: **Playfair Display**
+(© 2017 The Playfair Display Project Authors,
+<https://github.com/clauseggers/Playfair-Display>) and **Inter**
+(© 2020 The Inter Project Authors, <https://github.com/rsms/inter>),
+both via the official Google Fonts repository. See
+[`fonts/README.md`](fonts/README.md).
+
 © 2026 Iuuuroot
 
 ---
 
 ## 繁體中文版
 
-### 你的 Markdown 筆記本來就是字卡，直接拿來練。
+### MD-FLASHDRILL — 你的 Markdown 筆記本來就是字卡，直接拿來練。
 
 **md-flashdrill** 是一個零依賴的 Python CLI 工具，把純 Markdown 的
 `Q:`/`A:` 筆記變成終端機互動字卡練習，並以 SM-2 演算法安排複習間隔。
@@ -338,7 +361,7 @@ Distributed under the [MIT License](LICENSE).
 | 📊 統計報告 | `--stats` 顯示已複習／到期／已精通／正確率／標籤 |
 | 📤 匯出 | CSV，或可匯入 Anki 的 TSV（`--export csv\|anki`） |
 | 🎨 終端體驗 | 進度條、顏色（支援 `NO_COLOR`）、連勝、session 總結 |
-| 🖥️ 桌面 GUI | 冷霧淺色 tkinter 應用：簡潔單焦點版面、白卡浮層、黑膠囊主按鈕、SF Symbols 級圖示、iOS 流體動效、中英雙語介面 |
+| 🖥️ 桌面 GUI | 冷霧淺色 tkinter 應用：簡潔單焦點版面、白卡浮層、黑膠囊主按鈕、SF Symbols 級圖示、iOS 流體動效、時尚編輯排版（內嵌 Playfair Display + Inter）、中英雙語介面 |
 | 🪟 Windows EXE | 單檔 `md-flashdrill.exe`，內建範例牌組，不需安裝 Python |
 | 🪶 零依賴 | 只用 Python 3.9+ 標準函式庫 |
 
@@ -389,6 +412,15 @@ GUI（`flashdrill_app.py`，標準函式庫 tkinter，零依賴）與 CLI 共用
   卡片上；色盤只有白／淺灰／灰／黑，黑色是唯一點綴色，主行動是黑膠囊
   白字按鈕。極致留白、同心圓角、克制的拱形與星芒裝飾，語意色只剩
   低飽和的評分圖示與回饋文字。
+- **時尚編輯排版**：內嵌兩套 OFL 開源字體，任何機器打開都是同一張臉 —
+  **Playfair Display SemiBold** 高對比展示襯線負責全大寫雜誌刊頭
+  wordmark **MD-FLASHDRILL**（上方字距拉開的 `FLASHCARDS · SM-2`
+  微標籤）與卡片題目；**Inter** Regular／Medium／SemiBold 負責
+  按鈕、標籤、答案與數字。區塊標籤是字距拉開的微標籤、標籤是
+  全大寫刊頭式記號，字級階梯（刊頭 35／題目 27／答案 20／內文
+  12／微標籤 10）撐起全部層次。`fonts/` 內
+  字體啟動時私下註冊（不裝進系統），失敗自動 fallback 系統字；中文
+  走平台繁中字（微軟正黑體／蘋方／Noto Sans CJK TC）。
 - **SF Symbols 級圖示系統**：31 個向量圖示共用 24x24 設計網格、統一
   線寬與圓角端點、單色雙層次，嚴禁彩色 emoji。圖示先行、文字精簡：
   調整面板內 Apple 設定頁式圖示徽章、卡片標籤由圖示領軍，狀態切換時
@@ -537,6 +569,7 @@ md-flashdrill/
 ├── flashdrill_app.py    # 桌面 GUI（tkinter）— .exe 入口
 ├── BUILD_WINDOWS_EXE.bat # Windows 一鍵打包（PyInstaller）
 ├── .github/workflows/   # CI：build 並發佈 md-flashdrill.exe release
+├── fonts/               # 內嵌 OFL 字體（Playfair Display + Inter）與授權檔
 ├── sample_deck.md       # 展示所有格式功能的入門牌組
 ├── examples/            # 可直接練習的範例牌組
 │   ├── python-basics.md
@@ -546,7 +579,8 @@ md-flashdrill/
 │   ├── test_flashdrill_app.py  # GUI controller／路徑邏輯（headless）
 │   ├── test_animation.py       # 流體動效引擎（headless）
 │   ├── test_design.py          # 設計 token／淺色契約（headless）
-│   └── test_icons.py           # SF Symbols 級圖示系統（headless）
+│   ├── test_icons.py           # SF Symbols 級圖示系統（headless）
+│   └── test_typography.py      # 內嵌字體／字級階梯（headless）
 ├── pyproject.toml       # 打包 metadata（pip install .）
 ├── CHANGELOG.md
 ├── CONTRIBUTING.md
@@ -566,5 +600,11 @@ python3 -m unittest discover -s tests -v
 ### 授權條款
 
 本專案採用 [MIT License](LICENSE) 授權。
+
+內嵌字體為第三方作品，採 SIL Open Font License 1.1，授權全文在
+`fonts/` 內：**Playfair Display**（© 2017 The Playfair Display
+Project Authors）與 **Inter**（© 2020 The Inter Project Authors），
+皆取自 Google Fonts 官方 repo。詳見
+[`fonts/README.md`](fonts/README.md)。
 
 © 2026 Iuuuroot

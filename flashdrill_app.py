@@ -11,10 +11,12 @@ Run it directly during development::
     python flashdrill_app.py
 
 or build the standalone Windows executable with ``BUILD_WINDOWS_EXE.bat``
-(PyInstaller ``--onefile --windowed``).  The bundled ``sample_deck.md``
-and ``examples/`` decks are embedded with ``--add-data`` and located at
-runtime through :func:`resource_path`, which understands PyInstaller's
-``sys._MEIPASS`` extraction directory.
+(PyInstaller ``--onefile --windowed``).  The bundled ``sample_deck.md``, ``examples/`` decks and ``fonts/``
+(Playfair Display + Inter, SIL OFL) are embedded with ``--add-data``
+and located at runtime through :func:`resource_path`, which understands
+PyInstaller's ``sys._MEIPASS`` extraction directory.  The fonts are
+registered privately at startup (never installed system-wide); if
+registration fails for any reason the UI falls back to system fonts.
 
 The session logic lives in :class:`SessionController` and
 :class:`AppState`, neither of which touches a single Tk widget, so the
@@ -44,7 +46,8 @@ except ImportError:  # pragma: no cover - exercised only without Tk
 
 __version__ = flashdrill.__version__
 
-APP_NAME = "md-flashdrill"
+APP_NAME = "md-flashdrill"  # technical name: paths, repo, commands
+WORDMARK = "MD-FLASHDRILL"  # display name: masthead + window title
 
 # ---------------------------------------------------------------------------
 # Paths: bundled resources, per-user data, settings
@@ -131,7 +134,7 @@ def save_settings(settings: dict, path: Optional[Path] = None) -> None:
 
 STRINGS: dict[str, dict[str, str]] = {
     "zh": {
-        "title": "md-flashdrill — Markdown 字卡練習",
+        "title": "MD-FLASHDRILL — Markdown 字卡練習",
         "open_files": "開啟",
         "open_folder": "資料夾",
         "load_examples": "範例",
@@ -188,7 +191,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "next_review": "下次複習：{days} 天後（{due}）",
     },
     "en": {
-        "title": "md-flashdrill — Markdown Flashcard Drills",
+        "title": "MD-FLASHDRILL — Markdown Flashcard Drills",
         "open_files": "Open",
         "open_folder": "Folder",
         "load_examples": "Examples",
@@ -854,12 +857,61 @@ def concentric_radius(outer: float, padding: float) -> float:
     return max(0.0, outer - padding)
 
 
-# System sans stack, best first; resolved against installed families
-# at startup so Windows gets Segoe UI / JhengHei UI, macOS SF/PingFang.
-FONT_STACK = ("SF Pro Display", "SF Pro Text", "Segoe UI",
-              "Microsoft JhengHei UI", "PingFang TC", "Noto Sans TC",
+# ---------------------------------------------------------------------------
+# Fashion editorial typography (v2.7.0; all-caps wordmark v2.7.1)
+#
+# Two bundled OFL families carry the whole interface, registered
+# privately at startup so the Windows .exe looks identical everywhere:
+#   * Playfair Display SemiBold — high-contrast display serif for the
+#     masthead wordmark and the card question (the fashion voice).
+#   * Inter Regular / Medium / SemiBold — the quiet UI sans for
+#     buttons, labels, answers and numbers.
+# Chinese has no glyphs in either family, so CJK text is deliberately
+# routed to the platform's Traditional-Chinese system font (JhengHei UI
+# on Windows, PingFang TC on macOS, Noto Sans CJK TC on Linux) instead
+# of relying on unpredictable per-glyph substitution for UI labels.
+# Card content keeps the display/UI family and lets the platform fall
+# back per glyph, so a Chinese question renders in a CJK serif/sans
+# companion rather than tofu.  Every stack ends in a system font, so a
+# missing or unregistrable bundled font degrades gracefully.
+FONT_FILES = {
+    "PlayfairDisplay-SemiBold.ttf": "Playfair Display SemiBold",
+    "Inter-Regular.ttf": "Inter",
+    "Inter-Medium.ttf": "Inter Medium",
+    "Inter-SemiBold.ttf": "Inter SemiBold",
+}
+FONT_LICENSE_FILES = ("OFL-PlayfairDisplay.txt", "OFL-Inter.txt")
+
+FONT_DISPLAY_STACK = ("Playfair Display SemiBold", "Playfair Display",
+                      "Georgia", "Times New Roman", "DejaVu Serif")
+FONT_STACK = ("Inter", "SF Pro Text", "Segoe UI", "Helvetica Neue",
               "DejaVu Sans")
+FONT_MEDIUM_STACK = ("Inter Medium", "Inter", "SF Pro Text",
+                     "Segoe UI", "DejaVu Sans")
+FONT_SEMIBOLD_STACK = ("Inter SemiBold", "Inter", "SF Pro Display",
+                       "Segoe UI", "DejaVu Sans")
+FONT_CJK_STACK = ("Microsoft JhengHei UI", "Microsoft JhengHei",
+                  "PingFang TC", "Noto Sans TC", "Noto Sans CJK TC",
+                  "DejaVu Sans")
+# Pure numbers keep a fixed-width face so counting values never jitter
+# (Tk cannot switch on Inter's tabular-figure OpenType feature).
 FONT_NUM_STACK = ("SF Mono", "Consolas", "DejaVu Sans Mono")
+
+# Editorial type scale (pt): masthead > question > answer > body >
+# button > micro-label.  The contrast between levels is the design.
+TYPE_SCALE = {
+    # All-caps Playfair runs wider than lowercase, so the masthead
+    # steps down 38 -> 35 to keep clear air before the arch motif
+    # and language switch even at the minimum window width.
+    "wordmark": 35,
+    "kicker": 10,
+    "card_question": 27,
+    "card_answer": 20,
+    "body": 12,
+    "button": 12,
+    "label": 10,
+    "micro": 11,
+}
 
 
 def choose_font_family(stack, available) -> str:
@@ -871,8 +923,113 @@ def choose_font_family(stack, available) -> str:
     return stack[-1]
 
 
-FONT = "Segoe UI"
+# Resolved against installed/registered families in _build_ui.
+FONT = "Inter"
+FONT_MEDIUM = "Inter Medium"
+FONT_SEMIBOLD = "Inter SemiBold"
+FONT_DISPLAY = "Playfair Display SemiBold"
+FONT_CJK = "Microsoft JhengHei UI"
 FONT_NUM = "Consolas"
+
+
+def contains_cjk(text: str) -> bool:
+    """True when ``text`` contains a CJK ideograph/kana/hangul (pure)."""
+    return any("\u3400" <= ch <= "\u9fff" or "\uf900" <= ch <= "\ufaff"
+               or "\u3040" <= ch <= "\u30ff" or "\uac00" <= ch <= "\ud7a3"
+               for ch in text or "")
+
+
+def text_font_family(text: str, latin_family: str, cjk_family: str) -> str:
+    """Family for a UI string: CJK system font iff it contains CJK."""
+    return cjk_family if contains_cjk(text) else latin_family
+
+
+def letterspace(text: str) -> str:
+    """Editorial letterspacing for micro-labels (pure).
+
+    Tk has no letter-spacing, so tracked-out labels are built with
+    thin spaces (U+2009, present in Inter and CJK system fonts):
+    Latin micro-labels are upper-cased like a magazine folio line,
+    CJK labels get a wider track between characters.
+    """
+    text = (text or "").strip()
+    if not text:
+        return text
+    if contains_cjk(text):
+        return "\u2009\u2009".join(text.replace(" ", ""))
+    words = text.upper().split(" ")
+    return "\u2009\u2009\u2009".join(
+        "\u2009".join(word) for word in words if word)
+
+
+def bundled_font_paths(font_dir: Optional[Path] = None) -> list[Path]:
+    """Bundled TTF paths that actually exist (dev and _MEIPASS modes)."""
+    directory = Path(font_dir) if font_dir is not None \
+        else resource_path("fonts")
+    return [directory / name for name in FONT_FILES
+            if (directory / name).is_file()]
+
+
+def register_bundled_fonts(platform: Optional[str] = None,
+                           font_dir: Optional[Path] = None) -> list[Path]:
+    """Register bundled fonts privately for this process only.
+
+    Windows: ``AddFontResourceExW`` with ``FR_PRIVATE`` — the fonts are
+    visible to this process, never installed, and vanish on exit.
+    Linux: fontconfig's app-font set, which Tk/Xft then resolves.
+    macOS: CoreText registration scoped to the process.
+    Any failure (missing files, missing library, wrong platform) is
+    swallowed and reported as an empty/partial list: the caller falls
+    back to system font stacks and the app never crashes over a font.
+    """
+    platform = sys.platform if platform is None else platform
+    paths = bundled_font_paths(font_dir)
+    if not paths:
+        return []
+    registered: list[Path] = []
+    try:
+        if platform.startswith("win"):
+            import ctypes
+            fr_private = 0x10
+            add_font = ctypes.windll.gdi32.AddFontResourceExW  # type: ignore[attr-defined]
+            add_font.restype = ctypes.c_int
+            for path in paths:
+                if add_font(str(path), fr_private, 0):
+                    registered.append(path)
+        elif platform == "darwin":
+            import ctypes
+            import ctypes.util
+            core_text = ctypes.CDLL(
+                ctypes.util.find_library("CoreText")
+                or "/System/Library/Frameworks/CoreText.framework/CoreText")
+            core_foundation = ctypes.CDLL(
+                ctypes.util.find_library("CoreFoundation")
+                or "/System/Library/Frameworks/CoreFoundation.framework"
+                   "/CoreFoundation")
+            for path in paths:
+                url = core_foundation.CFURLCreateFromFileSystemRepresentation(
+                    None, str(path).encode("utf-8"), len(str(path)), False)
+                if not url:
+                    continue
+                # kCTFontManagerScopeProcess = 1
+                ok = core_text.CTFontManagerRegisterFontsForURL(url, 1, None)
+                core_foundation.CFRelease(url)
+                if ok:
+                    registered.append(path)
+        else:
+            import ctypes
+            import ctypes.util
+            library = ctypes.util.find_library("fontconfig") \
+                or "libfontconfig.so.1"
+            fontconfig = ctypes.CDLL(library)
+            fontconfig.FcConfigAppFontAddFile.restype = ctypes.c_int
+            for path in paths:
+                if fontconfig.FcConfigAppFontAddFile(
+                        None, str(path).encode("utf-8")):
+                    registered.append(path)
+    except Exception:  # fonts must never take the app down
+        return registered
+    return registered
 
 
 def _round_rect(canvas, x, y, w, h, r, **kwargs):
@@ -1214,7 +1371,9 @@ class AnimatedButton(tk.Canvas if tk is not None else object):  # type: ignore[m
         self._hover = 0.0
         self._pressed = False
         self._height = height
-        self._font = (FONT, font_size, "bold" if bold else "normal")
+        self._font_size = font_size
+        self._bold = bold
+        self._font = self._effective_font()
         self._radius = radius
         self._min_width = min_width
         self._dot = dot
@@ -1232,10 +1391,18 @@ class AnimatedButton(tk.Canvas if tk is not None else object):  # type: ignore[m
         self.bind("<ButtonPress-1>", self._on_press)
         self.bind("<ButtonRelease-1>", self._on_release)
 
+    def _effective_font(self):
+        """Inter Medium/SemiBold for Latin, CJK system font for 中文."""
+        latin = FONT_SEMIBOLD if self._bold else FONT_MEDIUM
+        family = text_font_family(self._text, latin, FONT_CJK)
+        style = "bold" if (self._bold and family == FONT_CJK) else "normal"
+        return (family, self._font_size, style)
+
     # -- ttk-like compatibility -----------------------------------------
     def configure(self, **kwargs):  # type: ignore[override]
         if "text" in kwargs:
             self._text = kwargs.pop("text")
+            self._font = self._effective_font()
             self._fit_width()
         if "icon" in kwargs:
             self.set_icon(kwargs.pop("icon"))
@@ -1478,7 +1645,11 @@ class SegmentedControl(tk.Canvas if tk is not None else object):  # type: ignore
                               / max(1.0, slot))
             colour = lerp_color(COLORS["muted"], COLORS["pill_fg"],
                                 proximity)
-            font = (FONT, 11, "bold" if proximity > 0.6 else "normal")
+            latin = FONT_SEMIBOLD if proximity > 0.6 else FONT_MEDIUM
+            family = text_font_family(label, latin, FONT_CJK)
+            font = (family, 11,
+                    "bold" if proximity > 0.6 and family == FONT_CJK
+                    else "normal")
             text_x = centre
             if icon:
                 # Glyph + label as one optically centred unit; the
@@ -1541,7 +1712,8 @@ class IOSSwitch(tk.Canvas if tk is not None else object):  # type: ignore[misc]
     config = configure
 
     def _fit_width(self) -> None:
-        label_w = _text_width(self, self._text, (FONT, 11)) if self._text else 0
+        label_w = _text_width(self, self._text, (FONT_MEDIUM, 11)) \
+            if self._text else 0
         self._label_w = label_w
         badge_w = ICON_BADGE_SIZE + 10 if self._icon else 0
         super().configure(
@@ -1626,7 +1798,7 @@ class IOSSwitch(tk.Canvas if tk is not None else object):  # type: ignore[misc]
             label_x = ICON_BADGE_SIZE + 10
         if self._text:
             self.create_text(label_x, h / 2, text=self._text, anchor="w",
-                             fill=COLORS["muted"], font=(FONT, 11))
+                             fill=COLORS["muted"], font=(FONT_MEDIUM, 11))
         tx = self._track_x()
         ty = (h - self.TRACK_H) / 2.0
         track = lerp_color("#ccd5d2", COLORS["accent"], clamp(self._t))
@@ -1693,6 +1865,9 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                  language: str = "zh") -> None:
         if tk is None:  # pragma: no cover
             raise RuntimeError("tkinter is not available on this system")
+        # Private font registration must precede root creation so
+        # fontconfig/GDI resolve Playfair + Inter from the first frame.
+        register_bundled_fonts()
         super().__init__()
         self.state = state or AppState()
         self.settings_file = settings_file or settings_path()
@@ -1738,12 +1913,19 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
 
     # -- construction --------------------------------------------------
     def _build_ui(self) -> None:
-        # Resolve the system font stack against installed families.
-        global FONT, FONT_NUM
+        # Resolve bundled-first stacks against registered/installed
+        # families; every stack ends in a system font as fallback.
+        global FONT, FONT_MEDIUM, FONT_SEMIBOLD, FONT_DISPLAY, FONT_CJK
+        global FONT_NUM
         try:
             import tkinter.font as tkfont
             available = tkfont.families(self)
             FONT = choose_font_family(FONT_STACK, available)
+            FONT_MEDIUM = choose_font_family(FONT_MEDIUM_STACK, available)
+            FONT_SEMIBOLD = choose_font_family(FONT_SEMIBOLD_STACK,
+                                               available)
+            FONT_DISPLAY = choose_font_family(FONT_DISPLAY_STACK, available)
+            FONT_CJK = choose_font_family(FONT_CJK_STACK, available)
             FONT_NUM = choose_font_family(FONT_NUM_STACK, available)
         except Exception:  # pragma: no cover - font listing is best-effort
             pass
@@ -1764,14 +1946,17 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             pass
         style.configure(".", background=COLORS["bg"],
                         foreground=COLORS["fg"], font=(FONT, 11))
+        style.configure("TCombobox", font=(FONT_MEDIUM, 11))
         style.configure("TFrame", background=COLORS["bg"])
         style.configure("TLabel", background=COLORS["bg"],
                         foreground=COLORS["muted"])
         style.configure("Muted.TLabel", foreground=COLORS["muted"])
         style.configure("Title.TLabel", foreground=COLORS["fg"],
-                        font=(FONT, 27, "bold"))
+                        font=(FONT_DISPLAY, TYPE_SCALE["wordmark"]))
+        style.configure("Kicker.TLabel", foreground=COLORS["faint"],
+                        font=(FONT_SEMIBOLD, TYPE_SCALE["kicker"]))
         style.configure("Subtitle.TLabel", foreground=COLORS["muted"],
-                        font=(FONT, 12))
+                        font=(FONT, TYPE_SCALE["micro"]))
         style.configure("Num.TLabel", foreground=COLORS["muted"],
                         font=(FONT_NUM, 11))
         style.configure("TCombobox", fieldbackground=COLORS["panel"],
@@ -1793,10 +1978,16 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         header.pack(fill="x")
         heading = ttk.Frame(header)
         heading.pack(side="left")
-        ttk.Label(heading, text="md-flashdrill",
-                  style="Title.TLabel").pack(anchor="w")
+        # Magazine masthead: tracked folio line over a display-serif
+        # wordmark, status as the quiet standfirst below.
+        ttk.Label(heading, text=letterspace("Flashcards · SM-2"),
+                  style="Kicker.TLabel").pack(anchor="w")
+        # All-caps wordmark, subtly tracked (Playfair's thin space is
+        # only ~0.05 em) for the fashion-masthead voice.
+        ttk.Label(heading, text=letterspace(WORDMARK),
+                  style="Title.TLabel").pack(anchor="w", pady=(1, 0))
         self.lbl_status = ttk.Label(heading, style="Subtitle.TLabel")
-        self.lbl_status.pack(anchor="w", pady=(3, 0))
+        self.lbl_status.pack(anchor="w", pady=(2, 0))
         self.seg_language = SegmentedControl(
             header, anim, ["繁體中文", "English"],
             selected=0 if self.language == "zh" else 1,
@@ -1807,7 +1998,12 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         # the same monochrome line language as the icon system.
         deco = tk.Canvas(header, width=44, height=56, bg=COLORS["bg"],
                          highlightthickness=0, bd=0)
+        self._header_deco = deco
         deco.pack(side="right", padx=(0, 18))
+        # The all-caps wordmark is wide: on narrow windows the arch
+        # motif yields (hidden below 900 px) instead of being crowded
+        # by the masthead; it returns when there is room again.
+        self.bind("<Configure>", self._on_window_resize)
         deco.create_arc(10, 8, 38, 36, start=0, extent=180,
                         style="arc", outline=COLORS["faint"], width=1.25)
         deco.create_line(10, 22, 10, 50, fill=COLORS["faint"], width=1.25)
@@ -1841,7 +2037,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         # One quiet summary line: current mode + active options, so the
         # collapsed state still says exactly how the session is set up.
         self.lbl_summary = ttk.Label(
-            self, style="Subtitle.TLabel", font=(FONT, 11))
+            self, style="Subtitle.TLabel", font=(FONT_MEDIUM, 11))
         self.lbl_summary.pack(fill="x", padx=page, pady=(12, 0))
 
         # Adjust panel — white, height-morphing, Apple Settings rows.
@@ -1869,7 +2065,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             badge = IconBadge(parent, anim, icon, bg=white)
             badge.pack(side="left", padx=(0, 12))
             label = tk.Label(parent, bg=white, fg=COLORS["fg"],
-                             font=(FONT, 12))
+                             font=(FONT_MEDIUM, TYPE_SCALE["body"]))
             label.pack(side="left", pady=(6, 0))
             return badge, label, text_key
 
@@ -1966,10 +2162,12 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                                  highlightthickness=0, bd=0)
         self.card_bg.place(x=0, y=0, relwidth=1, relheight=1)
         self.txt_card = scrolledtext.ScrolledText(
-            self.card_outer, wrap="word", font=(FONT, 24),
+            self.card_outer, wrap="word",
+            font=(FONT_DISPLAY, TYPE_SCALE["card_question"]),
             bg=COLORS["card"], fg=COLORS["fg"],
             insertbackground=COLORS["fg"], relief="flat",
-            padx=34, pady=30, spacing1=4, spacing3=8, state="disabled",
+            padx=38, pady=32, spacing1=4, spacing2=7, spacing3=8,
+            state="disabled",
             highlightthickness=0, bd=0)
         frame = getattr(self.txt_card, "frame", None)
         if frame is not None:
@@ -1985,18 +2183,25 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             "bad": COLORS["red"],
         }
         self.txt_card.tag_configure(
-            "label", font=(FONT, 11, "bold"),
-            foreground=self._tag_colours["label"], spacing3=10)
+            "label", font=(FONT_SEMIBOLD, TYPE_SCALE["label"]),
+            foreground=self._tag_colours["label"], spacing3=12)
         self.txt_card.tag_configure(
-            "answer", font=(FONT, 20),
-            foreground=self._tag_colours["answer"])
+            "answer", font=(FONT, TYPE_SCALE["card_answer"]),
+            foreground=self._tag_colours["answer"], spacing2=5)
         self.txt_card.tag_configure(
-            "muted", font=(FONT, 12), foreground=self._tag_colours["muted"])
+            "muted", font=(FONT_MEDIUM, TYPE_SCALE["label"]),
+            foreground=self._tag_colours["muted"])
         self.txt_card.tag_configure(
-            "good", font=(FONT, 13, "bold"),
+            "body", font=(FONT, 14), foreground=COLORS["muted"],
+            spacing2=5)
+        self.txt_card.tag_configure(
+            "display_body", font=(FONT_DISPLAY, TYPE_SCALE["card_answer"]),
+            foreground=COLORS["fg"], spacing2=5)
+        self.txt_card.tag_configure(
+            "good", font=(FONT_SEMIBOLD, 13),
             foreground=self._tag_colours["good"])
         self.txt_card.tag_configure(
-            "bad", font=(FONT, 13, "bold"),
+            "bad", font=(FONT_SEMIBOLD, 13),
             foreground=self._tag_colours["bad"])
         self.card_outer.bind("<Configure>", self._on_card_resize)
         self._layout_card()
@@ -2069,7 +2274,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self.stats_panel.pack_propagate(False)
         self.lbl_stats = tk.Label(
             self.stats_panel, bg=COLORS["panel"], fg=COLORS["muted"],
-            font=(FONT, 12), justify="left", anchor="nw")
+            font=(FONT, TYPE_SCALE["body"]), justify="left", anchor="nw")
         self.lbl_stats.pack(fill="both", expand=True, padx=24, pady=16)
         self.stats_panel.bind(
             "<Configure>",
@@ -2122,6 +2327,18 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self.txt_card.place(x=x + inset, y=y + inset, width=text_w,
                             height=max(10, h - 10 - 2 * inset))
         self.txt_card.configure(bg=face)
+
+    def _on_window_resize(self, event) -> None:
+        if event.widget is not self:
+            return
+        deco = getattr(self, "_header_deco", None)
+        if deco is None:
+            return
+        if event.width < 900 and deco.winfo_ismapped():
+            deco.pack_forget()
+        elif event.width >= 900 and not deco.winfo_ismapped():
+            deco.pack(side="right", padx=(0, 18),
+                      after=self.seg_language)
 
     def _on_card_resize(self, _event) -> None:
         self._layout_card()
@@ -2213,6 +2430,13 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
     def _t(self, key: str, **kwargs) -> str:
         return translate(self.language, key, **kwargs)
 
+    def _ui_font(self, text: str, size: int, semibold: bool = False):
+        """Font tuple for a UI string in the current language."""
+        latin = FONT_SEMIBOLD if semibold else FONT_MEDIUM
+        family = text_font_family(text, latin, FONT_CJK)
+        style = "bold" if semibold and family == FONT_CJK else "normal"
+        return (family, size, style)
+
     def _apply_language(self, transition: Optional[str] = None,
                         direction: int = 1) -> None:
         self.title(self._t("title"))
@@ -2225,12 +2449,24 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self.badge_mode.set_icon(
             CONTROL_ICONS[f"mode_{MODES[self._mode_index]}"])
         self.btn_adjust.configure(text=self._t("adjust"))
-        self.lbl_mode.configure(text=self._t("mode"))
-        self.lbl_more.configure(text=self._t("more"))
+        # Section labels are tracked micro-labels; switch rows stay in
+        # the readable UI voice.  CJK strings route to the CJK family.
+        for label, key in ((self.lbl_mode, "mode"),
+                           (self.lbl_more, "more")):
+            text = self._t(key)
+            label.configure(
+                text=letterspace(text),
+                font=(text_font_family(text, FONT_SEMIBOLD, FONT_CJK),
+                      TYPE_SCALE["label"],
+                      "bold" if contains_cjk(text) else "normal"))
         for label, key in self._switch_labels:
-            label.configure(text=self._t(key))
+            text = self._t(key)
+            label.configure(
+                text=text,
+                font=(text_font_family(text, FONT_MEDIUM, FONT_CJK),
+                      TYPE_SCALE["body"]))
         self.btn_start.configure(text=self._t("start"))
-        self.btn_reveal.configure(text=self._t("reveal"))
+        self.btn_reveal.configure(text=letterspace(self._t("reveal")))
         for btn, key in zip(self.grade_buttons,
                             ("grade_again", "grade_hard",
                              "grade_good", "grade_easy")):
@@ -2239,7 +2475,10 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self.btn_export_csv.configure(text=self._t("export_csv"))
         self.btn_export_anki.configure(text=self._t("export_anki"))
         self.btn_check.configure(text=self._t("check"))
-        self.lbl_typed.configure(text=self._t("your_answer"))
+        typed_text = self._t("your_answer")
+        self.lbl_typed.configure(
+            text=typed_text,
+            font=self._ui_font(typed_text, TYPE_SCALE["body"]))
         self.btn_check_typed.configure(text=self._t("check_answer"))
         self._refresh_tags()
         self._refresh_status()
@@ -2285,7 +2524,9 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                               ("reduce_motion", self.var_reduce)):
             if variable.get():
                 parts.append(self._t(key))
-        self.lbl_summary.configure(text="  ·  ".join(parts))
+        summary = "  ·  ".join(parts)
+        self.lbl_summary.configure(
+            text=summary, font=self._ui_font(summary, 11))
 
     def _on_language(self, index: int) -> None:
         direction = 1 if index == 1 else -1
@@ -2369,11 +2610,12 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
 
     def _refresh_status(self) -> None:
         if self.state.cards:
-            self.lbl_status.configure(text=self._t(
-                "loaded", cards=len(self.state.cards),
-                files=len(self.state.deck_paths)))
+            text = self._t("loaded", cards=len(self.state.cards),
+                           files=len(self.state.deck_paths))
         else:
-            self.lbl_status.configure(text=self._t("no_deck"))
+            text = self._t("no_deck")
+        self.lbl_status.configure(
+            text=text, font=self._ui_font(text, TYPE_SCALE["micro"]))
 
     def _selected_mode(self) -> str:
         return MODES[self._mode_index] \
@@ -2450,41 +2692,42 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
     def _render_current(self) -> None:
         session = self.session
         if session is None or not self.state.cards:
-            self._set_card_text([(self._t("no_deck"), "muted")])
+            self._set_card_text([(self._t("no_deck"), "body")])
             return
         if session.finished and session.total > 0:
             summary = session.summary()
             self._set_card_text([
                 ("\0icon:" + CONTROL_ICONS["session_done"], None),
-                (self._t("session_done") + "\n\n", "label"),
+                (letterspace(self._t("session_done")) + "\n\n", "label"),
                 (self._t("summary",
                          reviewed=summary["reviewed"],
                          correct=summary["correct"],
                          missed=summary["missed"],
                          accuracy=f"{summary['accuracy']:.0%}",
                          best=summary["best_streak"],
-                         elapsed=summary["elapsed_text"]), None),
+                         elapsed=summary["elapsed_text"]), "display_body"),
             ])
         elif session.total == 0:
-            self._set_card_text([(self._t("no_cards"), "muted")])
+            self._set_card_text([(self._t("no_cards"), "body")])
         else:
             card = session.current
             assert card is not None
             prompt_key = "answer" if session.reverse else "question"
             chunks: list[tuple[str, Optional[str]]] = [
                 ("\0icon:" + CONTROL_ICONS[prompt_key], None),
-                (self._t(prompt_key) + "\n", "label"),
+                (letterspace(self._t(prompt_key)) + "\n", "label"),
                 (session.prompt + "\n", None),
             ]
             if card.tags:
-                chunks.append(("\n" + " ".join("#" + t for t in card.tags)
-                               + "\n", "muted"))
+                chunks.append(("\n" + "   ".join(
+                    "#" + t.upper() for t in card.tags) + "\n", "muted"))
             if session.revealed:
                 revealed_key = "question" if session.reverse else "answer"
                 chunks.append(("\n", None))
                 chunks.append(
                     ("\0icon:" + CONTROL_ICONS[revealed_key], None))
-                chunks.append((self._t(revealed_key) + "\n", "label"))
+                chunks.append(
+                    (letterspace(self._t(revealed_key)) + "\n", "label"))
                 chunks.append((session.expected + "\n", "answer"))
                 if session.last_typed_correct is not None:
                     key = "correct" if session.last_typed_correct \
@@ -2515,8 +2758,10 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             return
         self.bar.set_value(session.progress)
         current = min(session.index + 1, session.total)
-        self.lbl_progress.configure(text=self._t(
-            "progress", current=current, total=session.total))
+        progress_text = self._t("progress", current=current,
+                                total=session.total)
+        self.lbl_progress.configure(
+            text=progress_text, font=self._ui_font(progress_text, 11))
         # Streak / accuracy numbers count smoothly to their new values.
         self.animator.animate(
             "num-streak", self._disp_streak, float(session.streak),
@@ -2609,7 +2854,10 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         if stats["tags"]:
             lines.append(self._t("stat_tags") + ": " + "   ".join(
                 f"#{tag} {count}" for tag, count in stats["tags"].items()))
-        self.lbl_stats.configure(text="\n".join(lines))
+        stats_text = "\n".join(lines)
+        self.lbl_stats.configure(
+            text=stats_text,
+            font=self._ui_font(stats_text, TYPE_SCALE["body"]))
         return min(200, 62 + 24 * len(lines))
 
     def _place_stats(self, height: float) -> None:
@@ -2653,7 +2901,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         window.geometry("560x480")
         window.configure(bg=COLORS["bg"])
         text = scrolledtext.ScrolledText(
-            window, wrap="word", font=(FONT, 12),
+            window, wrap="word", font=(FONT, TYPE_SCALE["body"]),
             bg=COLORS["card"], fg=COLORS["fg"], relief="flat",
             padx=22, pady=20, highlightthickness=0, bd=0)
         text.pack(fill="both", expand=True, padx=24, pady=24)

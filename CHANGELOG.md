@@ -2,6 +2,57 @@
 
 All notable changes to md-flashdrill are documented here.
 
+## [2.7.1] - 2026-12-25
+
+### Changed
+
+- **All-caps wordmark**: the desktop GUI masthead now reads
+  **MD-FLASHDRILL** in Playfair Display SemiBold with subtle
+  letterspacing, stepping down 38 → 35 pt because all-caps runs
+  wider, so it keeps clear air before the arch motif and language
+  switch. The window title (English and 繁體中文) and the README
+  main headings match. Technical names — repository, commands,
+  paths, `md-flashdrill.exe` — stay lowercase `md-flashdrill`.
+  Layout, palette, icons, motion and features are unchanged.
+
+## [2.7.0] - 2026-12-25
+
+### Changed
+
+- **Fashion editorial typography** for the desktop GUI: the plain
+  system sans is replaced by two bundled OFL families so the exe
+  looks designed on every Windows machine. **Playfair Display
+  SemiBold** (high-contrast display serif) sets the magazine-masthead
+  wordmark — tracked `FLASHCARDS · SM-2` folio line above — and the
+  card question; **Inter** Regular / Medium / SemiBold sets buttons,
+  labels, answers and numbers. Section labels (Question / Mode /
+  More, 題目／模式／更多) become letterspaced micro-labels, tags
+  become uppercase folio marks, the reveal pill is tracked out, and
+  the type scale (masthead 38 / question 27 / answer 20 / body 12 /
+  micro-label 10) carries the hierarchy. Layout, cool-mist palette,
+  icons and fluid motion from 2.6.0 are unchanged.
+- **Bundled fonts, privately registered**: static TTF instances
+  (variable fonts render unreliably through Tk/GDI) ship in `fonts/`
+  (~1.2 MB total) with their SIL OFL 1.1 licence texts, embedded by
+  both the GitHub Actions workflow and `BUILD_WINDOWS_EXE.bat`
+  (`--add-data "fonts;fonts"`). At startup they are registered for
+  this process only (`AddFontResourceExW` / `FR_PRIVATE` on Windows,
+  fontconfig app fonts on Linux, CoreText process scope on macOS);
+  any failure falls back to system font stacks without crashing.
+  Chinese UI text routes to the platform Traditional-Chinese font
+  (Microsoft JhengHei UI / PingFang TC / Noto Sans CJK TC) instead
+  of relying on glyph substitution; card content falls back per
+  glyph. Pure numbers keep a fixed-width face so counting values
+  never jitter.
+
+### Compatibility
+
+- CLI, core logic and the version-2 stats format are unchanged;
+  `flashdrill.py` only carries the new version number. New
+  `tests/test_typography.py` guards the font files, licences,
+  embedding budget, registration fallback, type scale and
+  letterspacing/CJK routing.
+
 ## [2.6.0] - 2026-12-25
 
 ### Changed
