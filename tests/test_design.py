@@ -5,8 +5,8 @@ the blue channel sits at or above red, so it never reads
 yellow-green),
 content floating on white cards, a white / light-grey / grey / black
 palette with black as the single accent, desaturated semantics,
-concentric corner radii, readable contrast, and a system-sans font
-stack.  These tests keep future edits honest.
+concentric corner radii, readable contrast, and a bundled-first
+editorial font stack (Playfair Display + Inter, system fallback).  These tests keep future edits honest.
 """
 
 import colorsys
@@ -136,19 +136,24 @@ class TestGeometryTokens(unittest.TestCase):
 
 
 class TestFontStack(unittest.TestCase):
-    def test_prefers_system_sans(self):
+    def test_prefers_bundled_then_system_sans(self):
+        self.assertEqual(
+            app.choose_font_family(app.FONT_STACK,
+                                   {"Inter", "Segoe UI", "DejaVu Sans"}),
+            "Inter")
         self.assertEqual(
             app.choose_font_family(app.FONT_STACK,
                                    {"Segoe UI", "DejaVu Sans"}),
             "Segoe UI")
         self.assertEqual(
-            app.choose_font_family(app.FONT_STACK,
+            app.choose_font_family(app.FONT_CJK_STACK,
                                    {"Microsoft JhengHei UI"}),
             "Microsoft JhengHei UI")
         self.assertEqual(
-            app.choose_font_family(app.FONT_STACK,
-                                   {"SF Pro Display", "Segoe UI"}),
-            "SF Pro Display")
+            app.choose_font_family(app.FONT_DISPLAY_STACK,
+                                   {"Playfair Display SemiBold",
+                                    "Georgia"}),
+            "Playfair Display SemiBold")
 
     def test_fallback_when_nothing_installed(self):
         self.assertEqual(app.choose_font_family(app.FONT_STACK, set()),
