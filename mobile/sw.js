@@ -1,6 +1,6 @@
-const CACHE = "md-flashdrill-v3.1.0";
+const CACHE = "cardmark-v3.2.0";
 const SHELL = ["./", "index.html", "style.css", "app.js",
-               "manifest.json", "icon.svg", "icon-192.png", "icon-512.png"];
+               "manifest.json", "icon-192.png", "icon-512.png"];
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL))
     .then(() => self.skipWaiting()));

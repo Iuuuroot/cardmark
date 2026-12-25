@@ -1,6 +1,6 @@
 {
-  "name": "MD-FLASHDRILL",
-  "short_name": "FLASHDRILL",
+  "name": "CardMark",
+  "short_name": "CardMark",
   "description": "Markdown flashcards with SM-2 spaced repetition",
   "lang": "zh-Hant",
   "start_url": ".",
@@ -11,7 +11,6 @@
   "theme_color": "#ffffff",
   "icons": [
     { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
-    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
-    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
   ]
 }

@@ -1,4 +1,4 @@
-/* MD-FLASHDRILL mobile (PWA + Capacitor) — logic + UI.
+/* CardMark mobile (PWA + Capacitor) — logic + UI.
    Pure helpers are exported for Node tests; DOM code only runs
    in a browser. */
 "use strict";
@@ -231,9 +231,16 @@ if (typeof document !== "undefined") {
       themeLight: "☀ Light", themeNight: "☾ Night",
       hint: "💡 Hint", next: "Next →", album: "Album", camera: "Camera" },
   };
-  const KEY = "mdflashdrill.mobile.v1";
+  const KEY = "cardmark.mobile.v1";
+  const LEGACY_KEY = "mdflashdrill.mobile.v1";
   let state;
-  try { state = JSON.parse(localStorage.getItem(KEY)) || null; }
+  try {
+    state = JSON.parse(localStorage.getItem(KEY)) || null;
+    if (!state) {  // migrate pre-v3.2 data, keep the old key intact
+      const legacy = localStorage.getItem(LEGACY_KEY);
+      if (legacy) { state = JSON.parse(legacy); localStorage.setItem(KEY, legacy); }
+    }
+  }
   catch (e) { state = null; }
   if (!state || !Array.isArray(state.cards)) {
     state = { cards: parseDeck(SAMPLE_DECK), stats: {}, daily: {},
@@ -467,7 +474,7 @@ if (typeof document !== "undefined") {
       { type: "text/markdown;charset=utf-8" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = "md-flashdrill-deck.md";
+    a.download = "cardmark-deck.md";
     a.click();
     URL.revokeObjectURL(a.href);
   });
