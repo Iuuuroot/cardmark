@@ -66,3 +66,41 @@ assert.ok(m.hintFor({ q: "q", a: "Resource not found", tags: ["web"] })
   .includes("#web"));
 assert.equal(m.parseDeck(m.formatDeck(hinted))[0].hint, hinted[0].hint);
 console.log("mobile logic tests OK");
+
+// v3.4.0: TTS language, multiple choice, exam, backup interop, decks
+assert.equal(m.detectSpeechLanguage("台灣最高的山"), "zh-TW");
+assert.equal(m.detectSpeechLanguage("What is HTTP?"), "en-US");
+assert.equal(m.speechText("![cat](a.jpg) **Hi** {{there}}"), "Hi there");
+const pool = m.parseDeck(m.SAMPLE_DECK);
+const mc = m.makeMultipleChoice(pool[0], pool, () => 0.42);
+assert.equal(mc.options.length, 4);
+assert.equal(new Set(mc.options).size, 4);
+assert.equal(mc.options[mc.correctIndex], pool[0].a);
+assert.equal(m.makeMultipleChoice(pool[0], pool.slice(0, 1)), null);
+const report = m.examReport(4, { a: true, b: false }, 95, 600);
+assert.equal(report.score, 25);
+assert.equal(report.elapsedText, "1m 35s");
+const state = { cards: pool, stats: {}, daily: {}, lang: "zh",
+  theme: "night", mode: "all", shuffle: false,
+  decks: [{ name: "範例", favorite: true, cards: pool }], activeDeck: 0 };
+state.stats[m.cardId(pool[0])] = { right: 3, wrong: 1, favorite: true };
+const backup = m.makeBackup(state, "2026-12-25T00:00:00Z");
+assert.equal(backup.kind, "cardmark-backup");
+assert.equal(backup.app_version, "3.4.0");
+assert.equal(Object.values(backup.stats)[0].question, pool[0].q);
+// Desktop-shaped backup (foreign key + q/a) re-keys to mobile id.
+const desktopBackup = { kind: "cardmark-backup", backup_version: 1,
+  stats: { abc123: { right: 9, wrong: 0, favorite: true,
+                     question: pool[1].q, answer: pool[1].a } },
+  daily: { "2026-12-25": { reviewed: 9, correct: 9 } },
+  settings: { language: "en", theme: "light" } };
+const merged = m.mergeBackupData(
+  { stats: {}, daily: { "2026-12-25": { reviewed: 2, correct: 2 } } },
+  m.parseBackup(JSON.stringify(desktopBackup)), "merge");
+assert.equal(merged.stats[m.cardId(pool[1])].right, 9);
+assert.equal(merged.daily["2026-12-25"].reviewed, 9);
+assert.throws(() => m.parseBackup('{"kind":"x"}'));
+const sum = m.deckSummary(state.decks[0], state.stats);
+assert.equal(sum.cards, pool.length);
+assert.equal(sum.favorite, true);
+console.log("mobile v3.4 tests OK");

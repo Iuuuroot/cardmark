@@ -1,4 +1,4 @@
-"""v3.3.0 rounded Chinese type: jf open huninn bundled everywhere.
+"""v3.4.0 rounded Chinese type: jf open huninn bundled everywhere.
 
 The toolbar Chinese （開啟／拍照圖片／搜尋／新增卡） must render in the
 rounded huninn face on desktop and mobile, with its OFL licence
@@ -79,7 +79,7 @@ class TestHuninnMobile(unittest.TestCase):
         self.assertIn('"jf open huninn"', question)
         sw = (ROOT / "mobile" / "sw.js").read_text(encoding="utf-8")
         self.assertIn("fonts/jf-openhuninn-2.1.woff2", sw)
-        self.assertIn("cardmark-v3.3.0", sw)
+        self.assertIn("cardmark-v3.4.0", sw)
 
 
 class TestMigrationPosixPaths(unittest.TestCase):
