@@ -67,7 +67,7 @@ class DesktopWiringTests(unittest.TestCase):
         self.assertIn("self._mc_current is not None", space)
 
     def test_version(self):
-        self.assertEqual(flashdrill.__version__, "3.5.1")
+        self.assertEqual(flashdrill.__version__, "3.5.2")
 
 
 class MobileWiringTests(unittest.TestCase):
