@@ -269,6 +269,11 @@ STRINGS: dict[str, dict[str, str]] = {
         "summary_again": "再練一次",
         "summary_missed": "只練錯題",
         "summary_no_missed": "全部答對，沒有錯題 🎉",
+        "theme": "主題",
+        "theme_light": "淺色",
+        "theme_night": "夜晚",
+        "hint": "提示",
+        "next_card": "下一題",
     },
     "en": {
         "title": "MD-FLASHDRILL — Markdown Flashcard Drills",
@@ -394,6 +399,11 @@ STRINGS: dict[str, dict[str, str]] = {
         "summary_again": "Practice again",
         "summary_missed": "Missed only",
         "summary_no_missed": "All correct — no missed cards 🎉",
+        "theme": "Theme",
+        "theme_light": "Light",
+        "theme_night": "Night",
+        "hint": "Hint",
+        "next_card": "Next",
     },
 }
 
@@ -434,6 +444,8 @@ class SessionController:
         self.index = 0
         self.revealed = False
         self.reviewed = 0
+        self.skipped = 0
+        self.hint_shown = False
         self.correct = 0
         self.streak = 0
         self.best_streak = 0
@@ -484,6 +496,27 @@ class SessionController:
         self.revealed = True
         return True
 
+    def skip(self) -> bool:
+        """下一題: advance without grading — no stats, no daily
+        count, no streak change.  Returns False when finished."""
+        if self.finished:
+            return False
+        self.skipped += 1
+        self.index += 1
+        self.revealed = False
+        self.hint_shown = False
+        self.last_typed_correct = None
+        return True
+
+    def show_hint(self, language: str = "zh") -> str:
+        """Reveal the hint (deck ``Hint:`` or auto) without
+        revealing the answer."""
+        card = self.current
+        if card is None:
+            return ""
+        self.hint_shown = True
+        return flashdrill.hint_for(card, language, reverse=self.reverse)
+
     def check_typed(self, typed: str) -> bool:
         """Reveal and compare a typed answer with the core normalizer."""
         if self.finished:
@@ -526,6 +559,7 @@ class SessionController:
         self.graded.append((card, grade))
 
         self.reviewed += 1
+        self.hint_shown = False
         if grade >= 2:  # Hard/Good/Easy count as recalled (matches CLI)
             self.correct += 1
             self.streak += 1
@@ -1392,34 +1426,82 @@ class Animator:
 # Tkinter GUI — cool mist light edition (bilingual)
 # ---------------------------------------------------------------------------
 
-# Design tokens — cool mist light edition (v2.6.0).
-# A cool blue-grey mist field (deliberately de-yellowed: blue channel
-# at or above red, so it reads fresh grey-green, never yellow-green),
-# content floating on pure-white large-radius cards, and a palette of
-# white / light grey / grey / black.  Black is the single accent
-# (primary pill, switch-on, progress); semantic colours survive only
-# as small desaturated icons and typed-answer feedback text.
-COLORS = {
-    "void": "#b7c3c1",      # deepest cool mist, behind everything
-    "bg": "#c9d2d0",        # cool mist field (B >= R: not yellow)
-    "panel": "#ffffff",     # white floating surface
-    "card": "#fbfcfb",      # near-white card face
-    "badge": "#edf1f0",     # light cool-grey icon-badge container
-    "track": "#e0e7e5",     # light cool-grey segmented / progress track
-    "hairline": "#d1dbd8",  # fine divider on white
-    "specular": "#ffffff",  # top-edge highlight
-    "pill": "#ffffff",
-    "pill_fg": "#111111",
-    "fg": "#111111",        # near-black primary label
-    "muted": "#4c5754",     # secondary label (readable on mist+white)
-    "faint": "#66716d",     # tertiary label
-    "accent": "#111111",    # black is the single accent
-    "green": "#4e7a5f",     # desaturated semantics (icons/text only)
-    "red": "#a85a54",
-    "orange": "#a9824f",
-    "teal": "#5e6e82",
-    "shadow": "#adb9b7",    # soft cool shadow under floating cards
+# Design tokens — pure-white light + night themes (v3.1.0).
+# Light: a pure-white field; cards/panels are a whisper-grey surface
+# (#f7f7f8) with a 1px hairline and soft shadow so layers still read
+# on white.  Night inverts the monochrome system: near-black field,
+# dark-grey cards, white labels, white pill with black text.  Black
+# (light) / white (night) stays the single accent; semantic colours
+# survive only as small desaturated icons and feedback text, lifted
+# slightly at night so they stay readable on dark surfaces.
+THEMES = {
+    "light": {
+        "void": "#f2f2f4",      # behind everything (popover shadow bed)
+        "bg": "#ffffff",        # pure-white field
+        "panel": "#f7f7f8",     # whisper-grey floating surface
+        "card": "#f7f7f8",      # card face, one step off the field
+        "badge": "#efeff1",     # icon-badge container
+        "track": "#e8e8ea",     # segmented / progress track
+        "hairline": "#e1e1e4",  # fine divider
+        "specular": "#ffffff",  # top-edge highlight
+        "pill": "#ffffff",      # selected segmented pill
+        "pill_fg": "#111111",
+        "fg": "#111111",        # near-black primary label
+        "muted": "#55565a",     # secondary label
+        "faint": "#76777c",     # tertiary label
+        "accent": "#111111",    # black is the single accent
+        "accent_fg": "#ffffff",  # text/icon on the accent pill
+        "green": "#4e7a5f",     # desaturated semantics (icons/text)
+        "red": "#a85a54",
+        "orange": "#a9824f",
+        "teal": "#5e6e82",
+        "shadow": "#e4e4e7",    # soft shadow under floating cards
+    },
+    "night": {
+        "void": "#000000",
+        "bg": "#0b0b0f",        # deep-black field
+        "panel": "#1a1a1f",     # dark-grey floating surface
+        "card": "#1c1c21",      # card face
+        "badge": "#26262c",
+        "track": "#2a2a30",
+        "hairline": "#33333a",
+        "specular": "#3a3a42",
+        "pill": "#3a3a42",      # selected segmented pill
+        "pill_fg": "#f5f5f7",
+        "fg": "#f5f5f7",        # near-white primary label
+        "muted": "#b8b8bf",
+        "faint": "#9a9aa2",
+        "accent": "#f5f5f7",    # white pill…
+        "accent_fg": "#111111",  # …with black text (inverted)
+        "green": "#8fb8a0",
+        "red": "#d79a94",
+        "orange": "#d3b183",
+        "teal": "#9db3cc",
+        "shadow": "#000000",
+    },
 }
+THEME_NAMES = tuple(THEMES)
+
+
+def normalize_theme(name) -> str:
+    """Unknown / missing theme settings fall back to light."""
+    return name if name in THEMES else "light"
+
+
+# Live token dict every widget reads at draw time.  apply_theme()
+# mutates it in place so existing references stay valid.
+COLORS = dict(THEMES["light"])
+CURRENT_THEME = "light"
+
+
+def apply_theme(name) -> str:
+    """Switch the live palette; returns the theme actually applied."""
+    global CURRENT_THEME
+    CURRENT_THEME = normalize_theme(name)
+    COLORS.clear()
+    COLORS.update(THEMES[CURRENT_THEME])
+    return CURRENT_THEME
+
 
 # Spacing scale (px): generous, consistent breathing room.
 SPACE = {"page": 40, "section": 24, "group": 16, "item": 10, "tight": 6}
@@ -1813,6 +1895,22 @@ ICONS: dict[str, tuple] = {
                               (9.7, 9.1)), 0),),
     "undo": (("arc", (5, 5, 14.5, 14.5, 55, 300), 0),
              ("line", ((5.2, 4.2), (5, 8.8), (9.4, 7.6)), 0)),
+    "sun": (("oval", (8, 8, 8, 8), 0),
+            ("line", ((12, 3), (12, 5.2)), 1),
+            ("line", ((12, 18.8), (12, 21)), 1),
+            ("line", ((3, 12), (5.2, 12)), 1),
+            ("line", ((18.8, 12), (21, 12)), 1),
+            ("line", ((5.6, 5.6), (7.2, 7.2)), 1),
+            ("line", ((16.8, 16.8), (18.4, 18.4)), 1),
+            ("line", ((18.4, 5.6), (16.8, 7.2)), 1),
+            ("line", ((7.2, 16.8), (5.6, 18.4)), 1)),
+    "arrow_right": (("line", ((4, 12), (19, 12)), 0),
+                    ("line", ((13.5, 5.5), (20, 12), (13.5, 18.5)), 0)),
+    "moon": (("curve", ((19.5, 15.5), (15.8, 18.6), (10.8, 18.9),
+                         (6.9, 15.6), (4.9, 11.3), (6.4, 6.7),
+                         (10.2, 4.2), (13.8, 4.3), (11.4, 7.2),
+                         (11.2, 11.2), (13.6, 14.6), (16.8, 15.4),
+                         (19.5, 15.5)), 0),),
 }
 
 # Which glyph each control wears — one registry, no ad-hoc choices.
@@ -1839,6 +1937,8 @@ CONTROL_ICONS = {
     "new_card": "plus", "favorite": "star",
     "favorited": "star_filled", "undo": "undo",
     "summary_again": "restart", "summary_missed": "missed",
+    "theme": "moon", "theme_light": "sun", "theme_night": "moon",
+    "hint": "bulb", "next_card": "arrow_right",
 }
 
 
@@ -2144,7 +2244,7 @@ class AnimatedButton(tk.Canvas if tk is not None else object):  # type: ignore[m
             fill = COLORS["panel"] if fill == COLORS["accent"] \
                 else lerp_color(fill, COLORS["bg"], 0.55)
         else:
-            target = "#ffffff" if fill == COLORS["accent"] else COLORS["badge"]
+            target = COLORS["bg"] if fill == COLORS["accent"] else COLORS["badge"]
             fill = lerp_color(fill, target,
                               0.10 * self._hover + 0.16 * press_glow)
         outline = "" if fill == COLORS["accent"] else COLORS["hairline"]
@@ -2453,7 +2553,7 @@ class IOSSwitch(tk.Canvas if tk is not None else object):  # type: ignore[misc]
                              fill=COLORS["muted"], font=(FONT_MEDIUM, 11))
         tx = self._track_x()
         ty = (h - self.TRACK_H) / 2.0
-        track = lerp_color("#ccd5d2", COLORS["accent"], clamp(self._t))
+        track = lerp_color(COLORS["track"], COLORS["accent"], clamp(self._t))
         _round_rect(self, tx, ty, self.TRACK_W, self.TRACK_H,
                     self.TRACK_H / 2, fill=track, outline="")
         thumb_x, thumb_w = toggle_thumb(
@@ -2466,10 +2566,10 @@ class IOSSwitch(tk.Canvas if tk is not None else object):  # type: ignore[misc]
         ty_thumb = ty + (self.TRACK_H - self.THUMB_D) / 2.0
         self.create_oval(tx + thumb_x, ty_thumb + 1.5,
                          tx + thumb_x + thumb_w, ty_thumb + 1.5 + self.THUMB_D,
-                         fill="#b5c1be", outline="")
+                         fill=COLORS["shadow"], outline="")
         self.create_oval(tx + thumb_x, ty_thumb,
                          tx + thumb_x + thumb_w, ty_thumb + self.THUMB_D,
-                         fill="#ffffff", outline="")
+                         fill=COLORS["pill"] if CURRENT_THEME == "light" else COLORS["accent"], outline="")
 
 
 class AnimatedProgress(tk.Canvas if tk is not None else object):  # type: ignore[misc]
@@ -2543,8 +2643,9 @@ class RoundedPanel(tk.Frame if tk is not None else object):  # type: ignore[misc
         canvas = self._canvas
         canvas.delete("all")
         # Diffuse shadow: stacked, near-background squircle layers.
-        for offset, shade in ((10, "#b9c5c2"), (6, "#aebbb8"),
-                              (3, "#a4b3b0")):
+        for offset, shade in ((10, lerp_color(COLORS["bg"], COLORS["shadow"], 0.55)),
+                              (6, lerp_color(COLORS["bg"], COLORS["shadow"], 0.75)),
+                              (3, COLORS["shadow"])): 
             _round_rect(canvas, 2, offset, w - 4, h - offset - 2,
                         self._radius, fill=shade, outline="")
         _round_rect(canvas, 1, 1, w - 2, h - 8, self._radius,
@@ -2762,8 +2863,9 @@ class RoundedPopover(tk.Canvas if tk is not None else object):  # type: ignore[m
         h = self._content_h * scale
         radius = RADIUS["menu"] * scale
         # Soft shadow layers inside the transparent margin.
-        for offset, shade in ((12, "#b4c0bd"), (8, "#a9b7b4"),
-                              (4, "#9fb0ac")):
+        for offset, shade in ((12, lerp_color(COLORS["bg"], COLORS["shadow"], 0.55)),
+                              (8, lerp_color(COLORS["bg"], COLORS["shadow"], 0.75)),
+                              (4, COLORS["shadow"])): 
             _round_rect(canvas, x + 1, y + offset * scale, w - 2,
                         h - 2, radius, fill=shade, outline="")
         # Frosted white shell + hairline + specular top edge.
@@ -2988,6 +3090,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         if self.language not in STRINGS:
             self.language = "zh"
         self._reduce_motion = bool(self.settings.get("reduce_motion", False))
+        self.theme = apply_theme(self.settings.get("theme", "light"))
         self.animator = Animator(
             self, reduce_motion=lambda: self._reduce_motion)
         self.session: Optional[SessionController] = None
@@ -3057,7 +3160,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             FONT_NUM = choose_font_family(FONT_NUM_STACK, available)
         except Exception:  # pragma: no cover - font listing is best-effort
             pass
-        self.geometry("1040x920")
+        self.geometry("1040x1000")
         self.minsize(760, 680)
         self.configure(bg=COLORS["bg"])
         style = ttk.Style(self)
@@ -3102,6 +3205,12 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             selected=0 if self.language == "zh" else 1,
             command=self._on_language, width=216)
         self.seg_language.pack(side="right", pady=(8, 0))
+        self.btn_theme = AnimatedButton(
+            header, anim, command=self._toggle_theme, height=38,
+            radius=RADIUS["pill"],
+            icon=CONTROL_ICONS[f"theme_{self.theme}"])
+        self.btn_theme.pack(side="right", padx=(0, SPACE["item"]),
+                            pady=(8, 0))
         # Quiet arch + sparkle motif echoing the reference artwork:
         # one thin arch outline and a single four-point star, drawn in
         # the same monochrome line language as the icon system.
@@ -3303,7 +3412,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             font=(FONT_DISPLAY, TYPE_SCALE["card_question"]),
             bg=COLORS["card"], fg=COLORS["fg"],
             insertbackground=COLORS["fg"], relief="flat",
-            padx=38, pady=32, spacing1=4, spacing2=7, spacing3=8,
+            padx=38, pady=16, spacing1=2, spacing2=5, spacing3=4,
             state="disabled",
             highlightthickness=0, bd=0)
         frame = getattr(self.txt_card, "frame", None)
@@ -3321,7 +3430,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         }
         self.txt_card.tag_configure(
             "label", font=(FONT_SEMIBOLD, TYPE_SCALE["label"]),
-            foreground=self._tag_colours["label"], spacing3=12)
+            foreground=self._tag_colours["label"], spacing3=6)
         self.txt_card.tag_configure(
             "answer", font=(FONT, TYPE_SCALE["card_answer"]),
             foreground=self._tag_colours["answer"], spacing2=5)
@@ -3334,6 +3443,9 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self.txt_card.tag_configure(
             "display_body", font=(FONT_DISPLAY, TYPE_SCALE["card_answer"]),
             foreground=COLORS["fg"], spacing2=5)
+        self.txt_card.tag_configure(
+            "hint_text", font=(FONT_MEDIUM, 13),
+            foreground=COLORS["muted"], spacing2=5)
         self.txt_card.tag_configure(
             "good", font=(FONT_SEMIBOLD, 13),
             foreground=self._tag_colours["good"])
@@ -3365,10 +3477,21 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         actions.pack(fill="x")
         self.btn_reveal = AnimatedButton(
             actions, anim, command=self._reveal, fill=COLORS["accent"],
-            fg="#ffffff", height=52, font_size=13, bold=True,
+            fg=COLORS["accent_fg"], height=52, font_size=13, bold=True,
             radius=RADIUS["pill"], icon=CONTROL_ICONS["reveal"],
             icon_size=20)
-        self.btn_reveal.pack(fill="x", pady=(0, 12))
+        self.btn_reveal.pack(fill="x", pady=(0, 10))
+        hint_row = ttk.Frame(actions)
+        hint_row.pack(fill="x", pady=(0, 10))
+        self.btn_hint = AnimatedButton(
+            hint_row, anim, command=self._show_hint, height=44,
+            radius=RADIUS["pill"], icon=CONTROL_ICONS["hint"])
+        self.btn_hint.pack(side="left", fill="x", expand=True,
+                           padx=(0, 12))
+        self.btn_next = AnimatedButton(
+            hint_row, anim, command=self._next_card, height=44,
+            radius=RADIUS["pill"], icon=CONTROL_ICONS["next_card"])
+        self.btn_next.pack(side="left", fill="x", expand=True)
         grade_row = ttk.Frame(actions)
         grade_row.pack(fill="x")
         self.grade_buttons: list[AnimatedButton] = []
@@ -3440,7 +3563,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self.btn_summary_again = AnimatedButton(
             summary_actions, anim, command=self._summary_again,
             height=44, bold=True, radius=RADIUS["pill"],
-            fill=COLORS["accent"], fg="#ffffff", bg=COLORS["panel"],
+            fill=COLORS["accent"], fg=COLORS["accent_fg"], bg=COLORS["panel"],
             icon=CONTROL_ICONS["summary_again"])
         self.btn_summary_again.pack(side="left", fill="x", expand=True,
                                     padx=(0, 10))
@@ -3464,6 +3587,9 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self.bind("<KeyPress-u>", lambda e: self._on_undo_key(e))
         self.bind_all("<Control-f>", lambda e: self._on_search_key(e))
         self.bind_all("<Control-n>", lambda e: self._on_new_card_key(e))
+        self.bind("<Right>", self._on_next_key)
+        self.bind("<KeyPress-n>", self._on_next_key)
+        self.bind("<KeyPress-h>", self._on_hint_key)
 
     # -- card geometry / transitions ------------------------------------
     def _layout_card(self) -> None:
@@ -3478,8 +3604,9 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         canvas = self.card_bg
         canvas.delete("all")
         # Extremely diffuse shadow: several large, near-bg layers.
-        for offset, shade in ((16, "#b6c2c0"), (11, "#adb9b7"),
-                              (7, "#a3b1af")):
+        for offset, shade in ((16, lerp_color(COLORS["bg"], COLORS["shadow"], 0.45)),
+                              (11, lerp_color(COLORS["bg"], COLORS["shadow"], 0.7)),
+                              (7, COLORS["shadow"])): 
             _round_rect(canvas, x + 1, y + offset, card_w - 2,
                         h - offset - 4, RADIUS["card"], fill=shade,
                         outline="")
@@ -3633,6 +3760,9 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self.badge_mode.set_icon(
             CONTROL_ICONS[f"mode_{MODES[self._mode_index]}"])
         self.btn_adjust.configure(text=self._t("adjust"))
+        self.btn_theme.configure(
+            text=self._t(f"theme_{self.theme}"),
+            icon=CONTROL_ICONS[f"theme_{self.theme}"])
         self.btn_search.configure(text=self._t("search"))
         self.btn_new_card.configure(text=self._t("new_card"))
         self.btn_undo.configure(text=self._t("undo"))
@@ -3662,6 +3792,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                       TYPE_SCALE["body"]))
         self.btn_start.configure(text=self._t("start"))
         self.btn_reveal.configure(text=letterspace(self._t("reveal")))
+        self.btn_hint.configure(text=self._t("hint"))
+        self.btn_next.configure(text=self._t("next_card"))
         for btn, key in zip(self.grade_buttons,
                             ("grade_again", "grade_hard",
                              "grade_good", "grade_easy")):
@@ -3720,6 +3852,46 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         summary = "  ·  ".join(parts)
         self.lbl_summary.configure(
             text=summary, font=self._ui_font(summary, 11))
+
+    def _toggle_theme(self) -> None:
+        """Flip light/night instantly, persist, keep session state."""
+        self.theme = apply_theme(
+            "night" if self.theme == "light" else "light")
+        self.settings["theme"] = self.theme
+        save_settings(self.settings, self.settings_file)
+        self._rebuild_ui()
+
+    def _rebuild_ui(self) -> None:
+        """Recreate every widget so stored fills pick up new tokens.
+
+        Session, deck, mode and option variables survive; only the
+        widget tree is rebuilt.  Adjust/stats/summary overlays close.
+        """
+        keep = {}
+        for name in ("var_shuffle", "var_reverse", "var_type"):
+            var = getattr(self, name, None)
+            keep[name] = bool(var.get()) if var is not None else False
+        for child in list(self.winfo_children()):
+            child.destroy()
+        self._adjust_open = False
+        self._stats_open = False
+        self._summary_open = False
+        self._typed_open = False
+        self._image_popover = None
+        self._tag_popover = None
+        self._card_icons = []
+        self._card_photos = []
+        self._card_dx = self._card_dy = 0.0
+        self._card_fade = 1.0
+        self._card_scale = 1.0
+        self.configure(bg=COLORS["bg"])
+        self._build_ui()
+        for name, value in keep.items():
+            getattr(self, name).set(value)
+        self._apply_language()
+        self.update_idletasks()
+        self._layout_card()
+        self._draw_dashboard()
 
     def _on_language(self, index: int) -> None:
         direction = 1 if index == 1 else -1
@@ -4002,7 +4174,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         btn_save = AnimatedButton(
             actions, self.animator, text=self._t("photo_save"),
             command=self._save_photo_dialog, height=48, bold=True,
-            radius=RADIUS["pill"], fill=COLORS["accent"], fg="#ffffff",
+            radius=RADIUS["pill"], fill=COLORS["accent"], fg=COLORS["accent_fg"],
             bg=COLORS["panel"], icon=CONTROL_ICONS["image"])
         btn_save.pack(side="left", fill="x", expand=True)
         self._photo_save_button = btn_save
@@ -4330,6 +4502,14 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             if card.tags:
                 chunks.append(("\n" + "   ".join(
                     "#" + t.upper() for t in card.tags) + "\n", "muted"))
+            if session.hint_shown and not session.revealed:
+                chunks.append(("\0icon:" + CONTROL_ICONS["hint"], None))
+                chunks.append(
+                    (letterspace(self._t("hint")) + "\n", "label"))
+                chunks.append((
+                    flashdrill.hint_for(card, self.language,
+                                        reverse=session.reverse)
+                    + "\n", "hint_text"))
             if session.revealed:
                 revealed_key = "question" if session.reverse else "answer"
                 chunks.append(("\n", None))
@@ -4348,6 +4528,14 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             self._set_card_text(chunks)
             if session.revealed:
                 self.txt_card.see("end")
+            elif session.hint_shown:
+                # Scroll just enough to show the hint while keeping
+                # the question on screen when it fits.
+                self.txt_card.update_idletasks()
+                box = self.txt_card.bbox("end-2c")
+                if box is None or box[1] + box[3] > \
+                        self.txt_card.winfo_height():
+                    self.txt_card.yview_moveto(0.24)
 
     def _show_current(self, transition: Optional[str] = None,
                       direction: int = 1) -> None:
@@ -4406,6 +4594,11 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self.btn_reveal.set_icon(
             CONTROL_ICONS["reveal_done"]
             if active and session.revealed else CONTROL_ICONS["reveal"])
+        self.btn_hint.configure(
+            state="normal" if active and not session.revealed
+            and not session.hint_shown else "disabled")
+        self.btn_next.configure(
+            state="normal" if active else "disabled")
         grade_state = ("normal" if active and session.revealed
                        else "disabled")
         for btn in self.grade_buttons:
@@ -4436,6 +4629,34 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
     def _reveal(self) -> None:
         if self.session is not None and self.session.reveal():
             self._show_current("flip")
+
+    def _show_hint(self) -> None:
+        if self.session is not None and not self.session.revealed:
+            self.session.show_hint(self.language)
+            self._show_current("fade")
+
+    def _next_card(self) -> None:
+        """下一題: skip without grading (no stats recorded)."""
+        if self.session is not None and self.session.skip():
+            self.ent_typed.delete(0, "end")
+            self._hide_summary()
+            self._show_current("slide", 1)
+            if self.session.finished:
+                delay = 0 if self._reduce_motion else SLIDE_MS + 60
+                self.after(delay, self._show_summary)
+
+    def _on_next_key(self, event):
+        # Plain N / Right only; Ctrl+N stays 新增卡 (bind_all above).
+        if self._typing(event) or event.state & 0x4:
+            return None
+        self._next_card()
+        return "break"
+
+    def _on_hint_key(self, event):
+        if self._typing(event) or event.state & 0x4:
+            return None
+        self._show_hint()
+        return "break"
 
     def _check_typed(self) -> None:
         if self.session is None or self.session.finished:
@@ -4515,7 +4736,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             colour = COLORS["accent"] if day["is_today"] \
                 else COLORS["track"]
             if day["reviewed"] and not day["is_today"]:
-                colour = "#9fb3ae"
+                colour = lerp_color(COLORS["track"], COLORS["muted"], 0.55)
             _round_rect(canvas, cx - 8, base_y - bar_h, 16, bar_h, 8,
                         fill=colour, outline="")
             if day["reviewed"]:
@@ -4632,7 +4853,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         listbox = tk.Listbox(
             results_frame, font=(FONT, 13), bg=COLORS["card"],
             fg=COLORS["fg"], selectbackground=COLORS["accent"],
-            selectforeground="#ffffff", relief="flat", bd=0,
+            selectforeground=COLORS["accent_fg"], relief="flat", bd=0,
             highlightthickness=1, highlightbackground=COLORS["hairline"],
             activestyle="none", yscrollcommand=scrollbar.set)
         listbox.pack(side="left", fill="both", expand=True)
@@ -4736,7 +4957,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         btn_save = AnimatedButton(
             actions, self.animator, text=self._t("new_card_save"),
             command=self._save_new_card, height=48, bold=True,
-            radius=RADIUS["pill"], fill=COLORS["accent"], fg="#ffffff",
+            radius=RADIUS["pill"], fill=COLORS["accent"], fg=COLORS["accent_fg"],
             bg=COLORS["panel"], icon=CONTROL_ICONS["new_card"])
         btn_save.pack(side="left", fill="x", expand=True)
         entries["new_card_answer"].bind(

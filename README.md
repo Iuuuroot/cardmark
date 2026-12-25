@@ -48,11 +48,13 @@ CSV/Anki export are all built in.
 | 📊 Statistics | `--stats` reports reviewed / due / mastered / accuracy / tags |
 | 📤 Export | CSV, or Anki-importable TSV (`--export csv\|anki`) |
 | 🎨 Terminal polish | Progress bar, colors (`NO_COLOR` honored), streaks, session summary |
-| 🖥️ Desktop GUI | Cool-mist light tkinter app: clean one-focus layout, white floating cards, black pill actions, SF Symbols-grade icons, iOS fluid motion, fashion editorial typography (bundled Playfair Display + Inter), EN/繁中 UI |
+| 🖥️ Desktop GUI | Pure-white light + night themes, tkinter app: clean one-focus layout, whisper-grey floating cards, black/white pill actions, SF Symbols-grade icons, iOS fluid motion, fashion editorial typography (bundled Playfair Display + Inter), EN/繁中 UI |
 | 🪟 Windows EXE | Single-file `md-flashdrill.exe`, examples embedded, no Python needed |
 | 📊 Dashboard (v3) | Due today, total cards, accuracy, study streak and a last-7-days chart on the home screen |
 | 🔎 Search & ⭐ favourites | Search question / answer / `#tag`, tap a result to drill it; star cards and drill starred-only |
+| 💡 Hint & ⏭️ Next | **Hint** button under Show answer (deck `Hint:` line, or auto first-letter/length/tags — never the full answer); **Next** skips a card without grading |
 | ↩️ Undo & summary | Undo the last grade (Ctrl+Z / U); end-of-round sheet with accuracy, time and grade distribution |
+| 🌙 Light / night themes | Pure-white light background or deep-black night theme (☀/☾ header toggle, remembered) on desktop and mobile |
 | 📱 Mobile PWA + Android APK | `mobile/` installs to the home screen (offline); every release also carries a sideloadable `md-flashdrill-v<version>.apk` |
 | 📸 Photo / image upload | **Take / upload photo** first, then upload one image, many at once, or paste from the clipboard (Ctrl+V) — each becomes a card, image in the question or the answer, copied to `assets/` beside the deck |
 | 🪶 Zero dependencies | CLI is Python 3.9+ standard library only; the GUI optionally uses Pillow for image decoding and clipboard paste (bundled in the exe) |
@@ -148,11 +150,16 @@ images still render and other formats show a placeholder) shares the exact same 
   reduce-motion switches and the folder / examples / statistics /
   export / check actions live in a collapsible **Adjust** panel —
   white Apple-Settings rows that height-morph open and closed.
-- **Cool-mist light design**: a de-yellowed blue-grey mist field
-  (`#C9D2D0`) with content floating on pure-white, large-radius
-  cards; the palette is white / light grey / grey / black, and
-  black is the single accent — the primary action is a black pill
-  with white text. Generous whitespace, concentric corner radii,
+- **Pure-white + night themes**: the light field is pure white
+  (`#FFFFFF`); cards and panels are whisper-grey (`#F7F7F8`) with
+  1px hairlines and soft shadows so layers read on white. The
+  palette is white / light grey / grey / black, black the single
+  accent — the primary action is a black pill with white text.
+  Tap **☾ Night / ☀ Light** in the header for the night theme:
+  deep-black field (`#0B0B0F`), dark-grey cards, white labels and
+  an inverted white pill with black text, applied to the
+  dashboard, search, menus, summary, switches and progress.
+  It switches instantly and is remembered (`settings.json`). Generous whitespace, concentric corner radii,
   a quiet arch-and-sparkle motif, and semantic colours only as
   small desaturated grade glyphs. Menus, the tag picker, fields
   and sheets are canvas-drawn squircle surfaces (continuous
@@ -192,8 +199,9 @@ executable yourself on Windows by double-clicking
 ## Mobile (PWA) & Android APK
 
 The `mobile/` folder is a self-contained progressive web app with
-the same design language (cool-mist background, white rounded
-cards, black pill actions): built-in sample deck, import `.md`
+the same design language (pure-white background, whisper-grey
+rounded cards, black pill actions, ☾/☀ night-theme toggle in the
+header, remembered in `localStorage`): built-in sample deck, import `.md`
 decks from the phone file picker, Q/A parsing with tags, cloze and
 Markdown images, tap/swipe to flip and grade 1–4, SM-2 scheduling
 in `localStorage`, due / all / missed / starred modes, shuffle,
@@ -253,6 +261,7 @@ outside cards are ignored, so decks can double as readable notes.
 # Geography
 
 Q: What is the capital of Japan? #geography #asia
+Hint: The largest city in the country.
 A: Tokyo
 
 Q: How do you print "hello" three times in Python?
@@ -279,6 +288,10 @@ Rules:
 - **Cloze**: `{{answer}}` inside a question is shown as `[...]`; when no
   `A:` line is given, the cloze text becomes the answer. Multiple clozes
   in one question are joined with `; `.
+- **Hints**: an optional `Hint:` line (before or after `A:`,
+  multi-line until a blank line) is shown by the **Hint** button
+  without revealing the answer. Cards without one get an auto hint
+  (first character + length + tags) that never spells out the answer.
 - A blank line between `Q:` and `A:` is allowed.
 - **Photo cards**: a Markdown image in the question or answer,
   `Q: ![photo](assets/cat.jpg)`, renders as a photo in the GUI
@@ -450,11 +463,13 @@ both via the official Google Fonts repository. See
 | 📊 統計報告 | `--stats` 顯示已複習／到期／已精通／正確率／標籤 |
 | 📤 匯出 | CSV，或可匯入 Anki 的 TSV（`--export csv\|anki`） |
 | 🎨 終端體驗 | 進度條、顏色（支援 `NO_COLOR`）、連勝、session 總結 |
-| 🖥️ 桌面 GUI | 冷霧淺色 tkinter 應用：簡潔單焦點版面、白卡浮層、黑膠囊主按鈕、SF Symbols 級圖示、iOS 流體動效、時尚編輯排版（內嵌 Playfair Display + Inter）、中英雙語介面 |
+| 🖥️ 桌面 GUI | 純白淺色 + 夜晚主題 tkinter 應用：簡潔單焦點版面、淺灰卡浮層、黑白膠囊主按鈕、SF Symbols 級圖示、iOS 流體動效、時尚編輯排版（內嵌 Playfair Display + Inter）、中英雙語介面 |
 | 🪟 Windows EXE | 單檔 `md-flashdrill.exe`，內建範例牌組，不需安裝 Python |
 | 📊 學習儀表板（v3） | 首頁一眼看今日到期、總卡數、正確率、連續學習天數與最近 7 天複習量 |
 | 🔎 搜尋與 ⭐ 收藏 | 搜尋題目／答案／`#標籤` 點結果直接練；星號收藏、只練收藏卡 |
+| 💡 提示與 ⏭️ 下一題 | 顯示答案下有**提示**鈕（牌組 `Hint:` 行，或自動開頭字／字數／標籤，絕不洩漏完整答案）；**下一題**不評分直接跳過 |
 | ↩️ 復原與總結 | 評錯可復原（Ctrl+Z / U）；一輪結束有正確率／用時／評分分布總結與再練一次／只練錯題 |
+| 🌙 淺色／夜晚主題 | 純白背景或深黑夜晚主題（頂部 ☀/☾ 切換、會記住），桌面與手機版都有 |
 | 📱 手機版 PWA + Android APK | `mobile/` 可加到主畫面離線使用；每個 release 附可直接安裝的 `md-flashdrill-v<version>.apk` |
 | 📸 拍照／圖片上傳 | **拍照上傳**領軍，再來上傳單張、多張批次，或 Ctrl+V 貼上剪貼簿圖片 — 每張變一張卡，圖片可放題目或答案，複製到牌組旁的 `assets/` |
 | 🪶 零依賴 | CLI 只用 Python 3.9+ 標準函式庫；GUI 可選 Pillow 解碼圖片與剪貼簿貼上（exe 已內建） |
@@ -530,9 +545,12 @@ GUI（`flashdrill_app.py`，標準函式庫 tkinter；唯一可選依賴是解�
   與進度。模式、標籤、洗牌／反向／打字／減少動態開關，以及資料夾／
   範例／統計／匯出／檢查，都收進可收合的**調整面板** — 白色 Apple
   設定列式排版，高度平滑展開收合。
-- **冷霧淺色設計**：去黃的藍灰霧面底（`#C9D2D0`），內容浮在純白大圓角
-  卡片上；色盤只有白／淺灰／灰／黑，黑色是唯一點綴色，主行動是黑膠囊
-  白字按鈕。極致留白、同心圓角、克制的拱形與星芒裝飾，語意色只剩
+- **純白 + 夜晚主題**：淺色背景是純白（`#FFFFFF`），卡片與面板用極淺灰
+  （`#F7F7F8`）加 1px 淺灰邊線與柔和陰影做出層次，不會白成一片；
+  色盤只有白／淺灰／灰／黑，黑色是唯一點綴色，主行動是黑膠囊白字。
+  點頂部 **☾ 夜晚／☀ 淺色** 切換夜晚主題：深黑底（`#0B0B0F`）、深灰
+  卡片、白字、白色膠囊黑字，儀表板／搜尋／選單／總結／開關／進度
+  全部套色，即時生效不用重開，選擇會記住（`settings.json`）。極致留白、同心圓角、克制的拱形與星芒裝飾，語意色只剩
   低飽和的評分圖示與回饋文字。選單、標籤下拉、輸入框與 sheet 全是
   canvas 自繪的 squircle 連續圓角曲面（柔和陰影），沒有方形原生元件。
 - **時尚編輯排版**：內嵌兩套 OFL 開源字體，任何機器打開都是同一張臉 —
@@ -544,7 +562,7 @@ GUI（`flashdrill_app.py`，標準函式庫 tkinter；唯一可選依賴是解�
   12／微標籤 10）撐起全部層次。`fonts/` 內
   字體啟動時私下註冊（不裝進系統），失敗自動 fallback 系統字；中文
   走平台繁中字（微軟正黑體／蘋方／Noto Sans CJK TC）。
-- **SF Symbols 級圖示系統**：40 個向量圖示共用 24x24 設計網格、統一
+- **SF Symbols 級圖示系統**：42 個向量圖示共用 24x24 設計網格、統一
   線寬與圓角端點、單色雙層次，嚴禁彩色 emoji。圖示先行、文字精簡：
   調整面板內 Apple 設定頁式圖示徽章、卡片標籤由圖示領軍，狀態切換時
   圖示同步提亮呼吸。
@@ -560,8 +578,8 @@ GUI（`flashdrill_app.py`，標準函式庫 tkinter；唯一可選依賴是解�
 
 ### 手機版（PWA）與 Android APK
 
-`mobile/` 是獨立的 PWA，設計延續桌面版（冷調藍灰霧背景、白卡大圓角、
-黑 pill 按鈕）：內建範例 deck、從手機檔案選擇匯入 `.md`、Q/A 解析
+`mobile/` 是獨立的 PWA，設計延續桌面版（純白背景、淺灰大圓角卡、
+黑 pill 按鈕，頂部 ☾/☀ 可切夜晚主題並記住選擇）：內建範例 deck、從手機檔案選擇匯入 `.md`、Q/A 解析
 （含標籤、cloze、Markdown 圖片顯示）、點按／滑動翻卡與 1–4 評分、
 SM-2 排程存 `localStorage`、到期／全部／錯題／收藏模式、洗牌、
 進度與正確率、搜尋、星號收藏、新增文字卡、拍照／選圖新增卡片
@@ -617,6 +635,7 @@ flashdrill examples/ --export anki --output deck.tsv
 # Geography
 
 Q: What is the capital of Japan? #geography #asia
+Hint: 全國最大的城市。
 A: Tokyo
 
 Q: How do you print "hello" three times in Python?
@@ -640,6 +659,9 @@ Q: In Python, you define a function with the {{def}} keyword.
   題目內的標籤不會顯示在題目文字中。
 - **Cloze 填空**：題目中的 `{{答案}}` 會顯示為 `[...]`；若沒有 `A:`
   行，填空內容就成為答案。同一題多個填空會以 `; ` 連接。
+- **提示**：可選的 `Hint:` 行（放在 `A:` 前或後皆可，多行到空行為止），
+  按**提示**鈕顯示但不翻答案。沒有 Hint 的卡會自動產生提示
+  （開頭字 + 字數 + 標籤），絕不洩漏完整答案。
 - `Q:` 與 `A:` 之間允許空行。
 - **照片卡**：題目或答案中的 Markdown 圖片
   `Q: ![photo](assets/cat.jpg)` 會在 GUI 顯示為照片（路徑相對於

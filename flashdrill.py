@@ -7,6 +7,7 @@ Features
 --------
 * Multi-line questions and answers, including fenced code blocks
 * Inline ``#tags`` and ``Tags:`` lines, with tag filtering
+* Optional ``Hint:`` lines shown on demand before revealing
 * Cloze deletions: ``The capital of France is {{Paris}}.``
 * SM-2 spaced repetition (Again / Hard / Good / Easy)
 * Reverse mode, typed-answer mode, due-only and missed-only review
@@ -33,7 +34,7 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from pathlib import Path
 
-__version__ = "3.0.0"
+__version__ = "3.1.0"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 
@@ -66,6 +67,7 @@ class Card:
     source: str = ""
     line: int = 0
     cloze: bool = False
+    hint: str = ""  # optional Hint: line, shown on demand
 
     @property
     def id(self) -> str:
@@ -77,7 +79,7 @@ class Card:
     def __getitem__(self, key: str):
         return {"q": self.question, "a": self.answer,
                 "question": self.question, "answer": self.answer,
-                "tags": self.tags}[key]
+                "tags": self.tags, "hint": self.hint}[key]
 
 
 @dataclass
@@ -109,6 +111,8 @@ def parse_text(text: str, source: str = "<text>") -> tuple[list[Card], list[Issu
     * ``A:`` starts the answer; following lines continue the answer.
     * A blank line ends the answer (but never inside a fenced code block).
     * ``Tags:`` adds tags; inline ``#tag`` in the question also works.
+    * ``Hint:`` adds an optional hint (multi-line until a blank line,
+      ``A:`` or ``Tags:``); shown on demand, never required.
     * ``{{cloze}}`` in the question becomes the answer when no ``A:`` given.
     * Headings and prose outside cards are ignored.
     """
@@ -118,6 +122,7 @@ def parse_text(text: str, source: str = "<text>") -> tuple[list[Card], list[Issu
 
     q_lines: list[str] = []
     a_lines: list[str] = []
+    hint_lines: list[str] = []
     tags: list[str] = []
     state: str | None = None
     card_line = 0
@@ -125,7 +130,7 @@ def parse_text(text: str, source: str = "<text>") -> tuple[list[Card], list[Issu
     fence_line = 0
 
     def finalize() -> None:
-        nonlocal q_lines, a_lines, tags, state
+        nonlocal q_lines, a_lines, hint_lines, tags, state
         if state is None:
             return
         question = "\n".join(q_lines).strip()
@@ -144,24 +149,28 @@ def parse_text(text: str, source: str = "<text>") -> tuple[list[Card], list[Issu
                 f"missing answer for question: {question.splitlines()[0][:60]!r}"))
         else:
             cards.append(Card(question=question, answer=answer,
-                              tags=sorted(set(tags)), source=source,
+                              tags=sorted(set(tags)),
+                              hint="\n".join(hint_lines).strip(),
+                              source=source,
                               line=card_line, cloze=is_cloze))
-        q_lines, a_lines, tags, state = [], [], [], None
+        q_lines, a_lines, hint_lines, tags, state = [], [], [], [], None
 
     for lineno, raw in enumerate(text.split("\n"), start=1):
         stripped = raw.strip()
         is_fence = bool(_FENCE_RE.match(raw))
 
         if in_fence:
-            (q_lines if state == "q" else a_lines).append(raw.rstrip())
+            target = {"q": q_lines, "hint": hint_lines}.get(state, a_lines)
+            target.append(raw.rstrip())
             if is_fence:
                 in_fence = False
             continue
 
-        if is_fence and state in ("q", "a"):
+        if is_fence and state in ("q", "a", "hint"):
             in_fence = True
             fence_line = lineno
-            (q_lines if state == "q" else a_lines).append(raw.rstrip())
+            target = {"q": q_lines, "hint": hint_lines}.get(state, a_lines)
+            target.append(raw.rstrip())
             continue
 
         if stripped.startswith("Q:"):
@@ -171,16 +180,21 @@ def parse_text(text: str, source: str = "<text>") -> tuple[list[Card], list[Issu
             first, found = _extract_tags(stripped[2:].strip())
             q_lines = [first] if first else []
             tags = list(found)
-        elif stripped.startswith("A:") and state in ("q", "tags"):
+        elif stripped.startswith("A:") and state in ("q", "tags", "hint"):
             state = "a"
             first = stripped[2:].strip()
             a_lines = [first] if first else []
-        elif stripped.lower().startswith("tags:") and state in ("q", "a", "tags"):
+        elif stripped.lower().startswith("hint:") and state in ("q", "a", "tags", "hint"):
+            state = "hint"
+            first = stripped[5:].strip()
+            if first:
+                hint_lines.append(first)
+        elif stripped.lower().startswith("tags:") and state in ("q", "a", "tags", "hint"):
             tags.extend(_parse_tags_line(stripped[5:]))
             if state == "q":
                 state = "tags"
         elif not stripped:
-            if state == "a":
+            if state in ("a", "hint"):
                 finalize()
         elif stripped.startswith("#") and state is None:
             continue
@@ -188,6 +202,8 @@ def parse_text(text: str, source: str = "<text>") -> tuple[list[Card], list[Issu
             q_lines.append(raw.rstrip())
         elif state == "a":
             a_lines.append(raw.rstrip())
+        elif state == "hint":
+            hint_lines.append(raw.rstrip())
 
     if in_fence:
         issues.append(Issue(source, fence_line, "unclosed code fence"))
@@ -198,6 +214,46 @@ def parse_text(text: str, source: str = "<text>") -> tuple[list[Card], list[Issu
 def parse_deck(path: Path) -> list[Card]:
     cards, _ = parse_text(Path(path).read_text(encoding="utf-8"), str(path))
     return cards
+
+
+def hint_for(card: Card, language: str = "zh",
+             reverse: bool = False) -> str:
+    """Hint text for a card: the deck's ``Hint:`` if present, else an
+    auto hint (first character + length + tags) that never contains
+    the full answer.  In reverse mode the expected text is the
+    question, so the auto hint describes that instead.
+    """
+    if card.hint and not reverse:
+        return card.hint
+    expected = card.question if reverse else card.answer
+    # Strip markdown images / code fences so the hint describes the
+    # words, not the markup.
+    text = re.sub(r"!\[[^\]]*\]\([^)]*\)", "", expected)
+    text = re.sub(r"^(```|~~~).*$", "", text, flags=re.MULTILINE)
+    text = " ".join(text.split())
+    parts: list[str] = []
+    compact = text.replace(" ", "")
+    if len(compact) >= 3:
+        first = compact[0]
+        parts.append(f"開頭是「{first}」" if language == "zh"
+                     else f"Starts with \u201c{first}\u201d")
+    if compact:
+        parts.append(f"共 {len(compact)} 字" if language == "zh"
+                     else f"{len(compact)} characters")
+    words = text.split()
+    if len(words) >= 3:
+        parts.append(f"{len(words)} 個詞" if language == "zh"
+                     else f"{len(words)} words")
+    if card.tags:
+        parts.append(" ".join("#" + t for t in card.tags))
+    if not parts:
+        return "想想看，答案就在題目附近。" if language == "zh" \
+            else "Think about the prompt once more."
+    hint = " · ".join(parts)
+    # Paranoia: a very short answer must never appear verbatim.
+    if compact and len(compact) <= 2 and compact in hint:
+        hint = hint.replace(compact, "…")
+    return hint
 
 
 def collect_deck_files(paths: list[Path]) -> tuple[list[Path], list[Path]]:
@@ -317,7 +373,8 @@ def image_warnings(cards: list[Card]) -> list[Issue]:
 def format_photo_card(image_reference: str, question: str, answer: str,
                       tags: list[str] | None = None,
                       alt: str = "photo",
-                      placement: str = "question") -> str:
+                      placement: str = "question",
+                      hint: str = "") -> str:
     """Markdown block for one image card, in the plain Q:/A: format.
 
     ``placement="question"`` (default) puts the image in the question
@@ -344,6 +401,11 @@ def format_photo_card(image_reference: str, question: str, answer: str,
         lines.append(f"A: {image}")
         if answer:
             lines.extend(answer.splitlines())
+    hint = (hint or "").strip()
+    if hint:
+        hint_lines = hint.splitlines()
+        lines.append(f"Hint: {hint_lines[0]}")
+        lines.extend(hint_lines[1:])
     clean_tags = sorted({t.lstrip("#").strip().lower()
                          for t in (tags or []) if t.strip("# ")})
     if clean_tags:
@@ -352,7 +414,8 @@ def format_photo_card(image_reference: str, question: str, answer: str,
 
 
 def format_text_card(question: str, answer: str,
-                     tags: list[str] | None = None) -> str:
+                     tags: list[str] | None = None,
+                     hint: str = "") -> str:
     """Markdown block for one plain text card (GUI 新增文字卡).
 
     Multi-line questions/answers keep their line breaks; both fields
@@ -370,6 +433,11 @@ def format_text_card(question: str, answer: str,
     lines.extend(question_lines[1:])
     lines.append(f"A: {answer_lines[0]}")
     lines.extend(answer_lines[1:])
+    hint = (hint or "").strip()
+    if hint:
+        hint_lines = hint.splitlines()
+        lines.append(f"Hint: {hint_lines[0]}")
+        lines.extend(hint_lines[1:])
     clean_tags = sorted({t.lstrip("#").strip().lower()
                          for t in (tags or []) if t.strip("# ")})
     if clean_tags:

@@ -1,9 +1,10 @@
 # Sample Flashcard Deck
 
 Try it: `python flashdrill.py sample_deck.md`
-This deck demonstrates tags, multi-line answers, code blocks and cloze cards.
+This deck demonstrates tags, multi-line answers, code blocks, cloze cards and hints.
 
 Q: What does HTTP 404 mean? #web #http
+Hint: The server looked, but the page is not there.
 A: Resource not found on the server.
 
 Q: What command initializes a new Git repository? #git

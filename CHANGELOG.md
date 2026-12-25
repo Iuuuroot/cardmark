@@ -2,6 +2,36 @@
 
 All notable changes to md-flashdrill are documented here.
 
+## [3.1.0] - 2026-12-25
+
+### Changed
+
+- **Pure-white light theme**: the cool-mist field is retired — the
+  light background is now pure white (`#ffffff`) on desktop and
+  mobile, with whisper-grey (`#f7f7f8`) cards/panels, 1px hairlines
+  and soft shadows keeping the layers readable on white.
+
+### Added
+
+- **Hint button** under Show answer (desktop + mobile, `H` key on
+  desktop): shows the deck's optional `Hint:` line — new in the
+  deck format, multi-line, before or after `A:` — or an auto hint
+  (first character + length + tags) that never contains the full
+  answer. The answer stays hidden.
+- **Next card （下一題）**: skip without grading — no stats, daily
+  count or streak change. Desktop button + `→` / `N` keys
+  (Ctrl+N still creates a card); mobile button beside Hint.
+- **Camera / Album split** (mobile): separate **拍照** (camera,
+  `capture`) and **選圖** (album, no `capture` so the Android
+  WebView opens the gallery picker) entries.
+- **Night theme** (desktop + mobile): deep-black field (`#0b0b0f`),
+  dark-grey cards, white labels and an inverted white pill with
+  black text. Every surface follows — dashboard, search, popovers,
+  summary sheet, switches, progress, grades and icons. Toggle with
+  the ☀/☾ button in the header; the choice persists
+  (`settings.json` on desktop, `localStorage` on mobile) and
+  applies instantly without restarting.
+
 ## [3.0.0] - 2026-12-25
 
 ### Added
