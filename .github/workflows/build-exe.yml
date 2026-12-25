@@ -84,6 +84,8 @@ jobs:
             No Python installation is required.
 
             - Desktop GUI (English / 繁體中文) with SM-2 spaced repetition
+            - **v3.3.0 rounded Chinese type**: bundled jf open 粉圓 2.1
+              (justfont, OFL) for all Chinese UI and card text
             - **v3.2.0 CardMark**: renamed from MD-FLASHDRILL with a new
               cat icon; your old progress migrates automatically from
               `%APPDATA%\md-flashdrill` (kept, not deleted)
