@@ -83,8 +83,13 @@ jobs:
             No Python installation is required.
 
             - Desktop GUI (English / 繁體中文) with SM-2 spaced repetition
-            - **v3.0.0 dashboard**: due today, totals, accuracy, study
+            - **v3.1.0 themes**: pure-white light background plus a night
+              theme (☀/☾ header toggle, remembered) on desktop + mobile
+            - **Dashboard**: due today, totals, accuracy, study
               streak and a last-7-days chart on the home screen
+            - **Hint** button (deck `Hint:` or auto hint) and **Next**
+              to skip without grading; mobile gets separate Camera /
+              Album photo entries
             - **Search** cards, **star favourites**, **undo** a grade
               (Ctrl+Z), add **text cards** in-app, and a session
               summary sheet with grade distribution
