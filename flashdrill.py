@@ -10,7 +10,7 @@ Features
 * Cloze deletions: ``The capital of France is {{Paris}}.``
 * SM-2 spaced repetition (Again / Hard / Good / Easy)
 * Reverse mode, typed-answer mode, due-only and missed-only review
-* Photo cards: Markdown images ``![photo](assets/x.jpg)`` in a
+* Image cards: Markdown images ``![image](assets/x.jpg)`` in a
   question or answer (the GUI renders them; the CLI stays text)
 * Deck checking, statistics reports, CSV and Anki (TSV) export
 """
@@ -31,7 +31,7 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from pathlib import Path
 
-__version__ = "2.8.0"
+__version__ = "2.9.0"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 
@@ -314,15 +314,34 @@ def image_warnings(cards: list[Card]) -> list[Issue]:
 
 def format_photo_card(image_reference: str, question: str, answer: str,
                       tags: list[str] | None = None,
-                      alt: str = "photo") -> str:
-    """Markdown block for one photo card, in the plain Q:/A: format."""
-    lines = [f"Q: ![{alt}]({image_reference})"]
+                      alt: str = "photo",
+                      placement: str = "question") -> str:
+    """Markdown block for one image card, in the plain Q:/A: format.
+
+    ``placement="question"`` (default) puts the image in the question
+    with optional question text under it; ``placement="answer"``
+    puts it in the answer with optional answer text under it, so the
+    question text carries the prompt.
+    """
+    if placement not in ("question", "answer"):
+        raise ValueError(f"unknown image placement: {placement!r}")
     question = (question or "").strip()
-    if question:
-        lines.extend(question.splitlines())
-    answer_lines = (answer or "").strip().splitlines() or [""]
-    lines.append(f"A: {answer_lines[0]}")
-    lines.extend(answer_lines[1:])
+    answer = (answer or "").strip()
+    image = f"![{alt}]({image_reference})"
+    if placement == "question":
+        lines = [f"Q: {image}"]
+        if question:
+            lines.extend(question.splitlines())
+        answer_lines = answer.splitlines() or [""]
+        lines.append(f"A: {answer_lines[0]}")
+        lines.extend(answer_lines[1:])
+    else:
+        question_lines = question.splitlines() or [""]
+        lines = [f"Q: {question_lines[0]}"]
+        lines.extend(question_lines[1:])
+        lines.append(f"A: {image}")
+        if answer:
+            lines.extend(answer.splitlines())
     clean_tags = sorted({t.lstrip("#").strip().lower()
                          for t in (tags or []) if t.strip("# ")})
     if clean_tags:

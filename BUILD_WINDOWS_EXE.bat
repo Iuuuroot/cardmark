@@ -17,7 +17,7 @@ if errorlevel 1 (
   exit /b 1
 )
 
-echo [1/3] Installing PyInstaller and Pillow (photo cards)...
+echo [1/3] Installing PyInstaller and Pillow (image upload)...
 python -m pip install --upgrade pyinstaller pillow
 if errorlevel 1 (
   echo [ERROR] Failed to install PyInstaller / Pillow.

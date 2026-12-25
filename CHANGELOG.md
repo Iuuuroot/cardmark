@@ -2,6 +2,33 @@
 
 All notable changes to md-flashdrill are documented here.
 
+## [2.9.0] - 2026-12-25
+
+### Added
+
+- **Image upload （上傳圖片）**: the toolbar **Photo / 照片** button
+  becomes **Image / 圖片** (new `image` glyph, 35 icons total) with
+  a small menu — **Upload image**, **Upload multiple**, and
+  **Paste image**. Multi-select walks the batch one preview sheet
+  at a time （第 n / 共 m 張） with skip-this-one, cancel-all, and a
+  **Use filenames as answers** quick path; saving lands on the
+  first new card with an added-count summary.
+- **Clipboard paste**: Ctrl+V anywhere outside a text field (or the
+  menu item) pastes a copied picture straight into the preview
+  sheet via Pillow `ImageGrab` — bundled in the exe; an empty
+  clipboard or missing Pillow shows a quiet hint, never a crash.
+  Text paste inside entries is untouched.
+- **Image placement**: the preview sheet gains an **Image in
+  Question / Answer** segmented control. Answer-side images write
+  the prompt as the question and the Markdown image under `A:`
+  (optional answer text below it); required-field wording follows
+  the placement. Formats, EXIF orientation, timestamped `assets/`
+  names and missing-image placeholders carry over from v2.8.0.
+- Drag-and-drop is intentionally not bundled: `tkinterdnd2` ships
+  native tkdnd binaries whose PyInstaller packaging could not be
+  verified on Windows here, so multi-select + paste cover the flow
+  without risking the exe build.
+
 ## [2.8.0] - 2026-12-25
 
 ### Added

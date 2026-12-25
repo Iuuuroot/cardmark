@@ -5,8 +5,9 @@ The interface is built with the standard-library ``tkinter`` toolkit
 and every piece of flashcard logic (parsing, SM-2 scheduling,
 filtering, export, statistics) is imported from the :mod:`flashdrill`
 core module.  Nothing is duplicated here.  The one optional
-dependency is Pillow, used to decode photo-card images (JPEG/WebP
-from a phone camera, EXIF orientation, rounded corners); the
+dependency is Pillow, used to decode image-card pictures (JPEG/WebP
+from a phone camera, EXIF orientation, rounded corners, clipboard
+paste); the
 Windows exe bundles it, and without it the app still runs — PNG/GIF
 photos render through Tk itself and other formats show a graceful
 placeholder instead of crashing.
@@ -52,10 +53,10 @@ except ImportError:  # pragma: no cover - exercised only without Tk
     tk = None  # type: ignore[assignment]
     filedialog = messagebox = scrolledtext = ttk = None  # type: ignore[assignment]
 
-try:  # Pillow decodes phone photos (JPEG/WebP, EXIF rotation).
-    from PIL import Image, ImageDraw, ImageOps, ImageTk
+try:  # Pillow decodes images (JPEG/WebP, EXIF rotation, clipboard).
+    from PIL import Image, ImageDraw, ImageGrab, ImageOps, ImageTk
 except ImportError:  # pragma: no cover - exercised by forcing the flag
-    Image = ImageDraw = ImageOps = ImageTk = None  # type: ignore[assignment]
+    Image = ImageDraw = ImageGrab = ImageOps = ImageTk = None  # type: ignore[assignment]
 
 PILLOW_AVAILABLE = Image is not None
 
@@ -151,20 +152,37 @@ STRINGS: dict[str, dict[str, str]] = {
     "zh": {
         "title": "MD-FLASHDRILL — Markdown 字卡練習",
         "open_files": "開啟",
-        "photo": "照片",
-        "photo_title": "新增照片卡",
-        "photo_choose_title": "選擇照片",
+        "photo": "圖片",
+        "image": "圖片",
+        "image_upload": "上傳圖片",
+        "image_upload_many": "多張上傳",
+        "image_paste": "貼上圖片",
+        "photo_title": "新增圖片卡",
+        "photo_choose_title": "選擇圖片",
         "photo_question": "題目（可留空）",
+        "photo_question_required": "題目（必填）",
         "photo_answer": "答案（必填）",
+        "photo_answer_optional": "答案文字（可留空）",
         "photo_tags": "標籤（以空格分隔）",
-        "photo_target": "儲存到 {deck}，照片放在旁邊的 assets 資料夾",
-        "photo_save": "儲存照片卡",
+        "photo_target": "儲存到 {deck}，圖片放在旁邊的 assets 資料夾",
+        "photo_save": "儲存圖片卡",
         "cancel": "取消",
-        "photo_saved": "✓ 已加入照片卡",
+        "photo_saved": "✓ 已加入圖片卡",
+        "images_saved": "✓ 已加入 {count} 張圖片卡",
         "photo_answer_required": "請先填寫答案",
-        "photo_missing": "〔照片遺失：{path}〕",
+        "photo_question_required_hint": "圖片放在答案時，請先填寫題目",
+        "photo_missing": "〔圖片遺失：{path}〕",
         "photo_needs_pillow": "〔此格式需要 Pillow 才能顯示：{path}〕",
-        "photo_preview_unavailable": "無法預覽此照片，仍可儲存",
+        "photo_preview_unavailable": "無法預覽此圖片，仍可儲存",
+        "image_placement": "圖片放在",
+        "image_in_question": "題目",
+        "image_in_answer": "答案",
+        "image_queue": "第 {current} / 共 {total} 張",
+        "image_skip": "跳過此張",
+        "image_cancel_all": "全部取消",
+        "image_quick_filename": "全部用檔名當答案",
+        "image_paste_empty": "剪貼簿裡沒有圖片，先複製一張圖片再貼上",
+        "image_paste_needs_pillow": "貼上圖片需要 Pillow（exe 已內建）",
         "open_folder": "資料夾",
         "load_examples": "範例",
         "language": "語言",
@@ -222,21 +240,40 @@ STRINGS: dict[str, dict[str, str]] = {
     "en": {
         "title": "MD-FLASHDRILL — Markdown Flashcard Drills",
         "open_files": "Open",
-        "photo": "Photo",
-        "photo_title": "New photo card",
-        "photo_choose_title": "Choose a photo",
+        "photo": "Image",
+        "image": "Image",
+        "image_upload": "Upload image",
+        "image_upload_many": "Upload multiple",
+        "image_paste": "Paste image",
+        "photo_title": "New image card",
+        "photo_choose_title": "Choose an image",
         "photo_question": "Question (optional)",
+        "photo_question_required": "Question (required)",
         "photo_answer": "Answer (required)",
+        "photo_answer_optional": "Answer text (optional)",
         "photo_tags": "Tags (space-separated)",
-        "photo_target": "Saved to {deck}, photo in its assets folder",
-        "photo_save": "Save photo card",
+        "photo_target": "Saved to {deck}, image in its assets folder",
+        "photo_save": "Save image card",
         "cancel": "Cancel",
-        "photo_saved": "✓ Photo card added",
+        "photo_saved": "✓ Image card added",
+        "images_saved": "✓ {count} image cards added",
         "photo_answer_required": "Please fill in the answer first",
-        "photo_missing": "[Photo missing: {path}]",
+        "photo_question_required_hint":
+            "Fill in the question when the image is the answer",
+        "photo_missing": "[Image missing: {path}]",
         "photo_needs_pillow": "[Install Pillow to view this format: {path}]",
         "photo_preview_unavailable": "Preview unavailable — you can "
                                      "still save it",
+        "image_placement": "Image in",
+        "image_in_question": "Question",
+        "image_in_answer": "Answer",
+        "image_queue": "Image {current} of {total}",
+        "image_skip": "Skip this one",
+        "image_cancel_all": "Cancel all",
+        "image_quick_filename": "Use filenames as answers",
+        "image_paste_empty": "No image on the clipboard — copy one first",
+        "image_paste_needs_pillow":
+            "Pasting images needs Pillow (bundled in the exe)",
         "open_folder": "Folder",
         "load_examples": "Examples",
         "language": "Language",
@@ -538,25 +575,48 @@ class AppState:
 
     def add_photo_card(self, image_path: Path, question: str,
                        answer: str, tags: Sequence[str] = (),
-                       now: Optional[datetime] = None) -> tuple[Path, Card]:
-        """Save a photo card, reload, and return (deck, new card)."""
+                       now: Optional[datetime] = None,
+                       placement: str = "question") -> tuple[Path, Card]:
+        """Save an image card, reload, and return (deck, new card)."""
+        deck, cards = self.add_image_cards(
+            [(Path(image_path), question, answer, tags, placement)],
+            now=now)
+        return deck, cards[0]
+
+    def add_image_cards(self, items: Sequence[tuple],
+                        now: Optional[datetime] = None
+                        ) -> tuple[Path, list[Card]]:
+        """Save several image cards, reload once, return (deck, cards).
+
+        Each item is ``(image_path, question, answer, tags)`` or the
+        same plus ``placement`` (``"question"`` / ``"answer"``).
+        """
         deck = self.photo_target_deck()
-        _asset, block = save_photo_card(
-            Path(image_path), deck, question, answer, tags, now=now)
+        blocks = []
+        for item in items:
+            image_path, question, answer, tags = item[:4]
+            placement = item[4] if len(item) > 4 else "question"
+            _asset, block = save_photo_card(
+                Path(image_path), deck, question, answer, tags,
+                now=now, placement=placement)
+            blocks.append(block)
         if deck in self.deck_paths:
             self.load_paths(self.deck_paths)
         else:
             self.load_paths([deck])
-        parsed, _issues = flashdrill.parse_text(block, str(deck))
-        wanted = parsed[0].id if parsed else None
-        for card in self.cards:
-            if card.id == wanted:
-                return deck, card
-        return deck, self.cards[-1]  # pragma: no cover - defensive
+        by_id = {card.id: card for card in self.cards}
+        cards = []
+        for block in blocks:
+            parsed, _issues = flashdrill.parse_text(block, str(deck))
+            if parsed and parsed[0].id in by_id:
+                cards.append(by_id[parsed[0].id])
+        if not cards and self.cards:  # pragma: no cover - defensive
+            cards = [self.cards[-1]]
+        return deck, cards
 
 
 # ---------------------------------------------------------------------------
-# Photo cards (v2.8.0) — upload a phone photo, drill it as a card
+# Image cards (v2.8.0 photo, v2.9.0 upload) — drill a picture
 #
 # The photo file is copied next to its deck under ``assets/`` with a
 # timestamped name (never overwriting), and the card is appended to
@@ -586,6 +646,101 @@ def parse_tag_input(text: str) -> list[str]:
                    if part.strip("# ")})
 
 
+class ImageUploadQueue:
+    """A batch of images being turned into cards, one sheet at a time.
+
+    Pure state (no Tk): the dialog asks for ``current``, then calls
+    ``advance(saved)`` on save/skip.  ``saved`` collects the cards
+    already written so finishing can jump to the first new one.
+    """
+
+    def __init__(self, paths: Sequence[Path]) -> None:
+        self.paths = [Path(p) for p in paths]
+        self.index = 0
+        self.saved: list = []
+        self.deck: Optional[Path] = None
+
+    @property
+    def total(self) -> int:
+        return len(self.paths)
+
+    @property
+    def current(self) -> Optional[Path]:
+        if 0 <= self.index < len(self.paths):
+            return self.paths[self.index]
+        return None
+
+    @property
+    def remaining(self) -> list[Path]:
+        return self.paths[self.index:]
+
+    @property
+    def done(self) -> bool:
+        return self.index >= len(self.paths)
+
+    def advance(self, card=None, deck: Optional[Path] = None) -> bool:
+        """Record an outcome and move on; True when more remain."""
+        if card is not None:
+            self.saved.append(card)
+        if deck is not None:
+            self.deck = deck
+        self.index += 1
+        return not self.done
+
+
+def filename_answer(path: Path) -> str:
+    """Quick-batch answer from a filename: ``red-cat_2.jpg`` -> text."""
+    stem = re.sub(r"[-_]+", " ", Path(path).stem).strip()
+    stem = re.sub(r"\s+", " ", stem)
+    return stem or "image"
+
+
+def grab_clipboard_image(grabber=None,
+                         directory: Optional[Path] = None,
+                         now: Optional[datetime] = None
+                         ) -> Optional[Path]:
+    """Clipboard image as a temp PNG file, or ``None`` when empty.
+
+    Uses Pillow's ``ImageGrab`` (bundled in the Windows exe).  On
+    Windows it may return a list of copied file paths instead of
+    pixels; the first image file wins.  No Pillow, an empty
+    clipboard, or any grab failure all return ``None`` — the caller
+    shows a quiet hint, never a crash.  ``grabber`` is injectable
+    for tests.
+    """
+    if grabber is None:
+        if ImageGrab is None:
+            return None
+        grabber = ImageGrab.grabclipboard
+    try:
+        grabbed = grabber()
+    except Exception:
+        return None
+    if grabbed is None:
+        return None
+    if isinstance(grabbed, (list, tuple)):
+        for entry in grabbed:
+            path = Path(str(entry))
+            if is_photo_file(path) and path.is_file():
+                return path
+        return None
+    if isinstance(grabbed, (str, Path)):
+        path = Path(grabbed)
+        return path if is_photo_file(path) and path.is_file() else None
+    # A Pillow image: persist it so the normal upload flow applies.
+    directory = Path(directory) if directory else \
+        app_data_dir() / "clipboard"
+    try:
+        directory.mkdir(parents=True, exist_ok=True)
+        name = photo_asset_name("clipboard.png", now,
+                                [p.name for p in directory.iterdir()])
+        target = directory / name
+        grabbed.convert("RGB").save(target, "PNG")
+    except Exception:
+        return None
+    return target
+
+
 def photo_asset_name(original: str, now: Optional[datetime] = None,
                      existing: Sequence[str] = ()) -> str:
     """Timestamped asset filename that never collides.
@@ -610,7 +765,8 @@ def photo_asset_name(original: str, now: Optional[datetime] = None,
 
 def save_photo_card(image_path: Path, deck_path: Path, question: str,
                     answer: str, tags: Sequence[str] = (),
-                    now: Optional[datetime] = None) -> tuple[Path, str]:
+                    now: Optional[datetime] = None,
+                    placement: str = "question") -> tuple[Path, str]:
     """Copy ``image_path`` into ``<deck dir>/assets/`` and append the
     card to ``deck_path`` (created with a heading when new).
 
@@ -623,7 +779,8 @@ def save_photo_card(image_path: Path, deck_path: Path, question: str,
     asset = assets / photo_asset_name(image_path.name, now, existing)
     shutil.copyfile(image_path, asset)
     block = flashdrill.format_photo_card(
-        f"{PHOTO_ASSETS_DIR}/{asset.name}", question, answer, list(tags))
+        f"{PHOTO_ASSETS_DIR}/{asset.name}", question, answer, list(tags),
+        placement=placement)
     deck_path.parent.mkdir(parents=True, exist_ok=True)
     if deck_path.exists():
         current = deck_path.read_text(encoding="utf-8")
@@ -1414,11 +1571,24 @@ ICONS: dict[str, tuple] = {
                          (15.5, 7.5)), 0),
                ("oval", (9.2, 10.7, 5.6, 5.6), 1),
                ("dot", (18.2, 10.6, 0.95), 1)),
+    "image": (("rect", (3.5, 5, 17, 14, 2.5), 0),
+              ("dot", (8.6, 9.6, 1.25), 1),
+              ("line", ((4.2, 17.8), (9.5, 12.2), (13.2, 15.4),
+                        (15.8, 13.2), (19.8, 17.8)), 0)),
+    "paste": (("rect", (6, 4.5, 12, 16, 2.5), 0),
+              ("rect", (9, 2.8, 6, 3.4, 1.4), 1),
+              ("line", ((9.5, 11), (14.5, 11)), 1),
+              ("line", ((9.5, 14.8), (14.5, 14.8)), 1)),
+    "stack_images": (("rect", (7, 7, 13.5, 12.5, 2.5), 0),
+                     ("line", ((4.5, 16.5), (4.5, 5.5), (15.5, 5.5)), 1),
+                     ("dot", (11, 11, 1.1), 1)),
 }
 
 # Which glyph each control wears — one registry, no ad-hoc choices.
 CONTROL_ICONS = {
     "open_files": "doc", "open_folder": "folder", "photo": "camera",
+    "image": "image", "image_upload": "image",
+    "image_upload_many": "stack_images", "image_paste": "paste",
     "load_examples": "book", "start": "restart",
     "mode_all": "stack", "mode_due": "clock", "mode_missed": "missed",
     "tag": "tag", "language": "globe",
@@ -2129,10 +2299,17 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self._card_icons: list = []  # (canvas, glyph, base colour)
         self._card_photos: list = []  # embedded photo widgets + images
         self._photo_dialog = None
+        self._image_queue: Optional[ImageUploadQueue] = None
+        self._image_placement = 0  # 0 = question, 1 = answer
+        self._image_menu = None
         self._photo_resize_after = None
         self._card_photo_width = 0
 
         self._build_ui()
+        # Ctrl+V pastes a clipboard image into a new card — but never
+        # hijacks text paste inside entries (see _on_paste_key).
+        self.bind_all("<Control-v>", self._on_paste_key)
+        self.bind_all("<Control-V>", self._on_paste_key)
         self._apply_language()
         self._restore_recent_or_examples()
         if not self._reduce_motion:
@@ -2253,7 +2430,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             deco.create_line(x1, y1, x2, y2, fill=COLORS["muted"], width=1.25,
                              capstyle="round")
 
-        # One slim toolbar: open / photo / adjust / start.  Else
+        # One slim toolbar: open / image / adjust / start.  Else
         # lives in the collapsible adjust panel below, so the main
         # screen is header, card, answer, grades, progress — nothing
         # competing with the card.
@@ -2263,10 +2440,11 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             toolbar, anim, command=self._open_files, height=38,
             radius=RADIUS["pill"], icon=CONTROL_ICONS["open_files"])
         self.btn_open.pack(side="left", padx=(0, SPACE["item"]))
-        self.btn_photo = AnimatedButton(
-            toolbar, anim, command=self._add_photo, height=38,
-            radius=RADIUS["pill"], icon=CONTROL_ICONS["photo"])
-        self.btn_photo.pack(side="left", padx=(0, SPACE["item"]))
+        self.btn_image = AnimatedButton(
+            toolbar, anim, command=self._show_image_menu, height=38,
+            radius=RADIUS["pill"], icon=CONTROL_ICONS["image"])
+        self.btn_image.pack(side="left", padx=(0, SPACE["item"]))
+        self.btn_photo = self.btn_image  # v2.8 name, kept as alias
         self.btn_adjust = AnimatedButton(
             toolbar, anim, command=self._toggle_adjust, height=38,
             radius=RADIUS["pill"], icon=CONTROL_ICONS["adjust"])
@@ -2693,7 +2871,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                         direction: int = 1) -> None:
         self.title(self._t("title"))
         self.btn_open.configure(text=self._t("open_files"))
-        self.btn_photo.configure(text=self._t("photo"))
+        self.btn_image.configure(text=self._t("image"))
         self.btn_folder.configure(text=self._t("open_folder"))
         self.btn_examples.configure(text=self._t("load_examples"))
         self.seg_mode.set_options(
@@ -2851,26 +3029,93 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         if paths:
             self._load(paths)
 
-    # -- photo upload ----------------------------------------------------
-    def _add_photo(self) -> None:
+    # -- image upload --------------------------------------------------
+    def _show_image_menu(self) -> None:
+        """Small menu under the Image button: upload / many / paste."""
+        menu = tk.Menu(
+            self, tearoff=0, bg=COLORS["panel"], fg=COLORS["fg"],
+            activebackground=COLORS["track"],
+            activeforeground=COLORS["fg"], bd=0, relief="flat",
+            font=self._ui_font(self._t("image_upload"), 12))
+        menu.add_command(label=self._t("image_upload"),
+                         command=self._add_photo)
+        menu.add_command(label=self._t("image_upload_many"),
+                         command=self._add_photos)
+        menu.add_command(label=f"{self._t('image_paste')}  Ctrl+V",
+                         command=self._paste_image)
+        self._image_menu = menu
+        x = self.btn_image.winfo_rootx()
+        y = self.btn_image.winfo_rooty() + self.btn_image.winfo_height() + 6
+        menu.tk_popup(x, y)
+
+    def _image_filetypes(self):
         patterns = " ".join(f"*{ext}" for ext in PHOTO_EXTENSIONS)
+        return [(self._t("image"), patterns), ("All files", "*.*")]
+
+    def _add_photo(self) -> None:
         chosen = filedialog.askopenfilename(
             title=self._t("photo_choose_title"),
-            filetypes=[(self._t("photo"), patterns),
-                       ("All files", "*.*")])
+            filetypes=self._image_filetypes())
         if chosen:
-            self._open_photo_dialog(Path(chosen))
+            self._open_image_queue([Path(chosen)])
+
+    def _add_photos(self) -> None:
+        chosen = filedialog.askopenfilenames(
+            title=self._t("photo_choose_title"),
+            filetypes=self._image_filetypes())
+        paths = [Path(p) for p in chosen if is_photo_file(Path(p))]
+        if paths:
+            self._open_image_queue(paths)
+
+    def _on_paste_key(self, _event=None):
+        """Ctrl+V: paste an image, unless typing in a text field."""
+        focus = self.focus_get()
+        if focus is not None and focus.winfo_class() in (
+                "Entry", "Text", "TEntry", "TCombobox"):
+            return None  # ordinary text paste wins inside fields
+        if self._photo_dialog is not None:
+            return None
+        self._paste_image()
+        return "break"
+
+    def _paste_image(self) -> None:
+        path = grab_clipboard_image()
+        if path is None:
+            key = "image_paste_empty" if PILLOW_AVAILABLE \
+                else "image_paste_needs_pillow"
+            self._flash_summary(self._t(key))
+            return
+        self._open_image_queue([path])
+
+    def _flash_summary(self, text: str) -> None:
+        self.lbl_summary.configure(
+            text=text, font=self._ui_font(text, 11))
+        self.after(4000, self._refresh_summary)
+
+    def _open_image_queue(self, paths: Sequence[Path]) -> None:
+        self._image_queue = ImageUploadQueue(paths)
+        self._image_placement = 0
+        current = self._image_queue.current
+        if current is not None:
+            self._open_photo_dialog(current)
 
     def _open_photo_dialog(self, image_path: Path) -> None:
-        """Preview sheet: photo, optional question, answer, tags."""
+        """Preview sheet: image, placement, question, answer, tags.
+
+        In a batch the sheet shows ``第 n / 共 m 張`` and offers skip /
+        cancel-all / quick-filename actions; saving advances the
+        queue until every image is a card (or skipped).
+        """
+        queue = self._image_queue
+        batch = queue is not None and queue.total > 1
         if self._photo_dialog is not None:
             self._photo_dialog.destroy()
         window = tk.Toplevel(self)
         self._photo_dialog = window
         window.title(self._t("photo_title"))
         window.configure(bg=COLORS["panel"])
-        window.geometry("560x780")
-        window.minsize(480, 640)
+        window.geometry("560x880" if batch else "560x840")
+        window.minsize(480, 700)
         window.transient(self)
         page = 32
         body = tk.Frame(window, bg=COLORS["panel"])
@@ -2878,7 +3123,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
 
         header = tk.Frame(body, bg=COLORS["panel"])
         header.pack(fill="x")
-        badge = IconBadge(header, self.animator, CONTROL_ICONS["photo"],
+        badge = IconBadge(header, self.animator, CONTROL_ICONS["image"],
                           bg=COLORS["panel"])
         badge.pack(side="left", padx=(0, 12))
         title_text = self._t("photo_title")
@@ -2888,11 +3133,19 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                                         FONT_CJK),
                        13, "bold" if contains_cjk(title_text)
                        else "normal")).pack(side="left", pady=(5, 0))
+        if batch:
+            progress = self._t("image_queue",
+                               current=queue.index + 1,
+                               total=queue.total)
+            tk.Label(header, text=progress, bg=COLORS["panel"],
+                     fg=COLORS["faint"],
+                     font=self._ui_font(progress, 11)).pack(
+                         side="right", pady=(7, 0))
 
         preview = tk.Label(body, bg=COLORS["panel"], bd=0,
                            highlightthickness=0)
-        preview.pack(fill="x", pady=(18, 8))
-        image = load_tk_photo(image_path, 496, 236,
+        preview.pack(fill="x", pady=(16, 8))
+        image = load_tk_photo(image_path, 496, 210,
                               background=COLORS["panel"], radius=16)
         if image is not None:
             preview.configure(image=image)
@@ -2900,24 +3153,38 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         else:
             preview.configure(
                 text=self._t("photo_preview_unavailable"),
-                fg=COLORS["muted"], font=(FONT_MEDIUM, 12), pady=48)
+                fg=COLORS["muted"], font=(FONT_MEDIUM, 12), pady=42)
         target = self.state.photo_target_deck()
         target_text = self._t("photo_target", deck=target.name)
         tk.Label(body, text=target_text, bg=COLORS["panel"],
                  fg=COLORS["faint"],
                  font=self._ui_font(target_text, 11)).pack(anchor="w")
 
+        # Placement: image as the prompt, or image as the reveal.
+        placement_row = tk.Frame(body, bg=COLORS["panel"])
+        placement_row.pack(fill="x", pady=(14, 0))
+        placement_text = self._t("image_placement")
+        tk.Label(placement_row, text=letterspace(placement_text),
+                 bg=COLORS["panel"], fg=COLORS["faint"],
+                 font=(text_font_family(placement_text, FONT_SEMIBOLD,
+                                        FONT_CJK),
+                       TYPE_SCALE["label"],
+                       "bold" if contains_cjk(placement_text)
+                       else "normal")).pack(side="left", pady=(9, 0))
+        self._seg_placement = SegmentedControl(
+            placement_row, self.animator,
+            [self._t("image_in_question"), self._t("image_in_answer")],
+            selected=self._image_placement,
+            command=self._on_placement, width=220, bg=COLORS["panel"])
+        self._seg_placement.pack(side="right")
+
         entries = {}
+        self._photo_labels = {}
         for key in ("photo_question", "photo_answer", "photo_tags"):
-            label_text = self._t(key)
-            tk.Label(body, text=letterspace(label_text),
-                     bg=COLORS["panel"], fg=COLORS["faint"],
-                     font=(text_font_family(label_text, FONT_SEMIBOLD,
-                                            FONT_CJK),
-                           TYPE_SCALE["label"],
-                           "bold" if contains_cjk(label_text)
-                           else "normal")).pack(anchor="w",
-                                                pady=(13, 5))
+            label = tk.Label(body, bg=COLORS["panel"],
+                             fg=COLORS["faint"])
+            label.pack(anchor="w", pady=(13, 5))
+            self._photo_labels[key] = label
             entry = tk.Entry(
                 body, font=(FONT, 14), bg=COLORS["card"],
                 fg=COLORS["fg"], insertbackground=COLORS["fg"],
@@ -2928,54 +3195,165 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             entries[key] = entry
         self._photo_entries = entries
         self._photo_image_path = Path(image_path)
+        self._refresh_placement_labels()
         self._photo_hint = tk.Label(
             body, text="", bg=COLORS["panel"], fg=COLORS["red"],
             font=self._ui_font(self._t("photo_answer_required"), 11))
         self._photo_hint.pack(anchor="w", pady=(10, 0))
 
+        if batch:
+            quick = AnimatedButton(
+                body, self.animator,
+                text=self._t("image_quick_filename"),
+                command=self._quick_filename_batch, height=40,
+                radius=RADIUS["pill"], fill=COLORS["badge"],
+                bg=COLORS["panel"], icon=CONTROL_ICONS["image_upload_many"])
+            quick.pack(fill="x", pady=(4, 0))
+
         actions = tk.Frame(body, bg=COLORS["panel"])
         actions.pack(fill="x", pady=(14, 0))
+        if batch:
+            btn_skip = AnimatedButton(
+                actions, self.animator, text=self._t("image_skip"),
+                command=self._skip_photo_dialog, height=48,
+                radius=RADIUS["pill"], fill=COLORS["badge"],
+                bg=COLORS["panel"])
+            btn_skip.pack(side="left", padx=(0, 10))
+            cancel_text, cancel_cmd = (self._t("image_cancel_all"),
+                                       self._cancel_image_queue)
+        else:
+            cancel_text, cancel_cmd = (self._t("cancel"),
+                                       self._cancel_image_queue)
         btn_cancel = AnimatedButton(
-            actions, self.animator, text=self._t("cancel"),
-            command=window.destroy, height=48, radius=RADIUS["pill"],
+            actions, self.animator, text=cancel_text,
+            command=cancel_cmd, height=48, radius=RADIUS["pill"],
             fill=COLORS["badge"], bg=COLORS["panel"])
-        btn_cancel.pack(side="left", padx=(0, 12))
+        btn_cancel.pack(side="left", padx=(0, 10))
         btn_save = AnimatedButton(
             actions, self.animator, text=self._t("photo_save"),
             command=self._save_photo_dialog, height=48, bold=True,
             radius=RADIUS["pill"], fill=COLORS["accent"], fg="#ffffff",
-            bg=COLORS["panel"], icon=CONTROL_ICONS["photo"])
+            bg=COLORS["panel"], icon=CONTROL_ICONS["image"])
         btn_save.pack(side="left", fill="x", expand=True)
         self._photo_save_button = btn_save
         entries["photo_answer"].bind(
             "<Return>", lambda _e: self._save_photo_dialog())
-        window.bind("<Escape>", lambda _e: window.destroy())
+        window.bind("<Escape>", lambda _e: self._cancel_image_queue())
+        window.protocol("WM_DELETE_WINDOW", self._cancel_image_queue)
         entries["photo_question"].focus_set()
         window.grab_set()
 
+    def _on_placement(self, index: int) -> None:
+        self._image_placement = int(index)
+        self._refresh_placement_labels()
+
+    def _placement_name(self) -> str:
+        return "answer" if self._image_placement == 1 else "question"
+
+    def _refresh_placement_labels(self) -> None:
+        """Required/optional wording follows the placement choice."""
+        in_answer = self._image_placement == 1
+        keys = {
+            "photo_question": "photo_question_required" if in_answer
+                              else "photo_question",
+            "photo_answer": "photo_answer_optional" if in_answer
+                            else "photo_answer",
+            "photo_tags": "photo_tags",
+        }
+        for entry_key, string_key in keys.items():
+            label = self._photo_labels.get(entry_key)
+            if label is None:
+                continue
+            text = self._t(string_key)
+            label.configure(
+                text=letterspace(text),
+                font=(text_font_family(text, FONT_SEMIBOLD, FONT_CJK),
+                      TYPE_SCALE["label"],
+                      "bold" if contains_cjk(text) else "normal"))
+
+    def _close_photo_dialog(self) -> None:
+        if self._photo_dialog is not None:
+            self._photo_dialog.destroy()
+            self._photo_dialog = None
+
+    def _advance_image_queue(self) -> None:
+        queue = self._image_queue
+        if queue is not None and not queue.done:
+            self._open_photo_dialog(queue.current)
+            return
+        self._finish_image_upload()
+
+    def _skip_photo_dialog(self) -> None:
+        if self._image_queue is not None:
+            self._image_queue.advance()
+        self._advance_image_queue()
+
+    def _cancel_image_queue(self) -> None:
+        queue = self._image_queue
+        self._close_photo_dialog()
+        if queue is not None and queue.saved:
+            self._finish_image_upload()
+        else:
+            self._image_queue = None
+
+    def _quick_filename_batch(self) -> None:
+        """Save current + remaining images, filename as the answer."""
+        queue = self._image_queue
+        if queue is None:
+            return
+        items = [(path, "", filename_answer(path), (), "question")
+                 for path in queue.remaining]
+        try:
+            deck, cards = self.state.add_image_cards(items)
+        except OSError as error:
+            self._photo_hint.configure(text=str(error))
+            return
+        queue.saved.extend(cards)
+        queue.deck = deck
+        queue.index = queue.total
+        self._close_photo_dialog()
+        self._finish_image_upload()
+
     def _save_photo_dialog(self) -> None:
+        question = self._photo_entries["photo_question"].get().strip()
         answer = self._photo_entries["photo_answer"].get().strip()
-        if not answer:
+        if self._placement_name() == "question" and not answer:
             self._photo_hint.configure(
                 text=self._t("photo_answer_required"))
             self._photo_entries["photo_answer"].focus_set()
             return
-        question = self._photo_entries["photo_question"].get().strip()
+        if self._placement_name() == "answer" and not question:
+            self._photo_hint.configure(
+                text=self._t("photo_question_required_hint"))
+            self._photo_entries["photo_question"].focus_set()
+            return
         tags = parse_tag_input(self._photo_entries["photo_tags"].get())
         try:
             deck, card = self.state.add_photo_card(
-                self._photo_image_path, question, answer, tags)
+                self._photo_image_path, question, answer, tags,
+                placement=self._placement_name())
         except OSError as error:
             self._photo_hint.configure(text=str(error))
             return
-        if self._photo_dialog is not None:
-            self._photo_dialog.destroy()
-            self._photo_dialog = None
+        if self._image_queue is None:
+            self._image_queue = ImageUploadQueue([self._photo_image_path])
+        self._image_queue.advance(card, deck)
+        self._close_photo_dialog()
+        self._advance_image_queue()
+
+    def _finish_image_upload(self) -> None:
+        queue = self._image_queue
+        self._image_queue = None
+        self._close_photo_dialog()
+        if queue is None or not queue.saved:
+            return
+        deck = queue.deck or self.state.photo_target_deck()
+        first = queue.saved[0]
         self.settings["recent_decks"] = [
             str(p) for p in self.state.deck_paths]
         save_settings(self.settings, self.settings_file)
-        # Jump straight to the new card: clear filters that could hide
-        # it, start a fresh session, land on the photo.
+        # Jump straight to the first new card: clear filters that
+        # could hide it, start a fresh session, land on the image.
         self._mode_index = 0
         self.seg_mode.select(0, animate=False)
         self.badge_mode.set_icon(CONTROL_ICONS["mode_all"])
@@ -2987,16 +3365,18 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self._start_session("slide", 1)
         if self.session is not None:
             for index, candidate in enumerate(self.session.cards):
-                if candidate.id == card.id:
+                if candidate.id == first.id:
                     self.session.index = index
                     self.session.revealed = False
                     break
             self._show_current("slide", 1)
         self._refresh_summary()
-        saved_text = f"{self._t('photo_saved')} · {deck.name}"
-        self.lbl_summary.configure(
-            text=saved_text, font=self._ui_font(saved_text, 11))
-        self.after(4000, self._refresh_summary)
+        if len(queue.saved) == 1:
+            saved_text = f"{self._t('photo_saved')} · {deck.name}"
+        else:
+            saved_text = (f"{self._t('images_saved', count=len(queue.saved))}"
+                          f" · {deck.name}")
+        self._flash_summary(saved_text)
 
     def _refresh_tags(self) -> None:
         current = self._selected_tag()

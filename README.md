@@ -50,8 +50,8 @@ CSV/Anki export are all built in.
 | 🎨 Terminal polish | Progress bar, colors (`NO_COLOR` honored), streaks, session summary |
 | 🖥️ Desktop GUI | Cool-mist light tkinter app: clean one-focus layout, white floating cards, black pill actions, SF Symbols-grade icons, iOS fluid motion, fashion editorial typography (bundled Playfair Display + Inter), EN/繁中 UI |
 | 🪟 Windows EXE | Single-file `md-flashdrill.exe`, examples embedded, no Python needed |
-| 📷 Photo cards | Upload a phone photo in the GUI, add an answer, drill it — photo copied to `assets/` beside the deck |
-| 🪶 Zero dependencies | CLI is Python 3.9+ standard library only; the GUI optionally uses Pillow for photo decoding (bundled in the exe) |
+| 🖼️ Image upload | Upload one image, many at once, or paste from the clipboard (Ctrl+V) — each becomes a card, image in the question or the answer, copied to `assets/` beside the deck |
+| 🪶 Zero dependencies | CLI is Python 3.9+ standard library only; the GUI optionally uses Pillow for image decoding and clipboard paste (bundled in the exe) |
 
 ## Installation
 
@@ -82,22 +82,30 @@ recently opened decks reopen automatically at startup.
 ### Desktop GUI
 
 The GUI (`flashdrill_app.py`, standard-library tkinter; Pillow is
-the one optional dependency, for photo decoding — bundled in the
+the one optional dependency, for image decoding and clipboard
+paste — bundled in the
 exe, or `pip install ".[gui]"` from source; without it PNG/GIF
-photos still render and other formats show a placeholder) shares the exact same core logic as the CLI:
+images still render and other formats show a placeholder) shares the exact same core logic as the CLI:
 
 - **Open** deck files (multi-select) or a whole folder, or load the
   built-in examples.
-- **Photo cards**: tap **Photo**, pick a picture from your phone
-  (JPG/PNG/WebP/GIF/BMP), preview it, add an optional question, the
-  answer and tags, and save — the photo is copied into an `assets/`
-  folder beside the deck (timestamped name, never overwritten), the
-  card is appended as plain Markdown `Q: ![photo](assets/...)`, and
-  the drill jumps straight to it. With only the built-in examples
-  open, photo cards go to a personal `decks/my-photos.md` in the
-  app-data folder. Photos render in the card with aspect preserved,
-  rounded corners and EXIF orientation honoured; a missing photo
-  shows a placeholder, and `--check` warns about it without failing.
+- **Image upload**: tap **Image** for a small menu — **Upload
+  image**, **Upload multiple**, or **Paste image** (or press
+  **Ctrl+V** anywhere outside a text field to paste a copied
+  picture). Each image (JPG/PNG/WebP/GIF/BMP) opens a preview sheet:
+  choose whether the image sits in the **question** or the
+  **answer**, add the other side's text and tags, and save. A batch
+  walks the images one sheet at a time (第 n / 共 m 張） with skip,
+  cancel-all, and a **Use filenames as answers** quick path. Images
+  are copied into an `assets/` folder beside the deck (timestamped
+  name, never overwritten), cards are appended as plain Markdown
+  (`Q: ![photo](assets/...)`, or the image under `A:`), and the
+  drill jumps straight to the first new card. With only the
+  built-in examples open, image cards go to a personal
+  `decks/my-photos.md` in the app-data folder. Images render in the
+  card with aspect preserved, rounded corners and EXIF orientation
+  honoured; a missing image shows a placeholder, and `--check`
+  warns about it without failing.
 - **Modes**: all cards, due review, or missed cards, plus a tag
   dropdown filter, shuffle, reverse, and typed-answer checking.
 - **Drill** with big, scrollable cards (multi-line and code-block
@@ -110,7 +118,7 @@ photos still render and other formats show a placeholder) shares the exact same 
 - **Bilingual UI**: switch between English and 繁體中文 (Traditional
   Chinese by default); the choice is remembered.
 - **Clean one-focus layout**: the main screen is just the header,
-  a slim Open / Photo / Adjust / Start toolbar, one summary line
+  a slim Open / Image / Adjust / Start toolbar, one summary line
   (mode · tag · active options), the card, the black Show-answer
   pill, grades and progress. Mode, tag, shuffle / reverse / typed /
   reduce-motion switches and the folder / examples / statistics /
@@ -136,7 +144,7 @@ photos still render and other formats show a placeholder) shares the exact same 
   startup (never installed system-wide) with system-font fallback;
   Chinese routes to the platform Traditional-Chinese font
   (Microsoft JhengHei UI / PingFang TC / Noto Sans CJK TC).
-- **SF Symbols-grade icons**: 32 vector glyphs on one 24x24 grid,
+- **SF Symbols-grade icons**: 35 vector glyphs on one 24x24 grid,
   single stroke weight, round terminals, two tonal layers, no emoji.
   Icon-first controls with short labels, Apple-Settings icon badges
   in the Adjust panel, glyph-led card labels; glyphs brighten and
@@ -311,7 +319,8 @@ md-flashdrill/
 │   ├── test_design.py          # Design tokens / restraint (headless)
 │   ├── test_icons.py           # SF Symbols-grade icon system (headless)
 │   ├── test_typography.py      # Bundled fonts / type scale (headless)
-│   └── test_photo.py           # Photo cards / assets / fallback (headless)
+│   ├── test_photo.py           # Photo cards / assets / fallback (headless)
+│   └── test_image_upload.py    # Batch queue / paste / placement (headless)
 ├── pyproject.toml       # Packaging metadata (pip install .)
 ├── CHANGELOG.md
 ├── CONTRIBUTING.md
@@ -382,8 +391,8 @@ both via the official Google Fonts repository. See
 | 🎨 終端體驗 | 進度條、顏色（支援 `NO_COLOR`）、連勝、session 總結 |
 | 🖥️ 桌面 GUI | 冷霧淺色 tkinter 應用：簡潔單焦點版面、白卡浮層、黑膠囊主按鈕、SF Symbols 級圖示、iOS 流體動效、時尚編輯排版（內嵌 Playfair Display + Inter）、中英雙語介面 |
 | 🪟 Windows EXE | 單檔 `md-flashdrill.exe`，內建範例牌組，不需安裝 Python |
-| 📷 照片卡 | GUI 上傳手機照片、填答案就能練 — 照片複製到牌組旁的 `assets/` |
-| 🪶 零依賴 | CLI 只用 Python 3.9+ 標準函式庫；GUI 可選 Pillow 解碼照片（exe 已內建） |
+| 🖼️ 圖片上傳 | 上傳單張、多張批次，或 Ctrl+V 貼上剪貼簿圖片 — 每張變一張卡，圖片可放題目或答案，複製到牌組旁的 `assets/` |
+| 🪶 零依賴 | CLI 只用 Python 3.9+ 標準函式庫；GUI 可選 Pillow 解碼圖片與剪貼簿貼上（exe 已內建） |
 
 ### 安裝
 
@@ -411,19 +420,23 @@ flashdrill sample_deck.md
 
 #### 桌面 GUI
 
-GUI（`flashdrill_app.py`，標準函式庫 tkinter；唯一可選依賴是解碼照片
-用的 Pillow — exe 已內建，從原始碼可用 `pip install ".[gui]"` 安裝；
-沒有 Pillow 時 PNG/GIF 照片仍可顯示，其他格式顯示佔位文字）與 CLI
+GUI（`flashdrill_app.py`，標準函式庫 tkinter；唯一可選依賴是解碼圖片
+與剪貼簿貼上用的 Pillow — exe 已內建，從原始碼可用 `pip install ".[gui]"` 安裝；
+沒有 Pillow 時 PNG/GIF 圖片仍可顯示，其他格式顯示佔位文字）與 CLI
 共用完全相同的核心邏輯：
 
 - **開啟**牌組檔案（可多選）或整個資料夾，或載入內建範例。
-- **照片卡**：點**照片**，選一張手機拍的照片（JPG/PNG/WebP/GIF/BMP），
-  預覽後填題目（可留空）、答案與標籤，儲存 — 照片會複製到牌組旁的
-  `assets/` 資料夾（檔名加時間戳、永不覆寫），卡片以純 Markdown
-  `Q: ![photo](assets/...)` 附加到牌組，並直接跳到這張卡開始練習。
-  若目前只有內建範例，照片卡會存到使用者資料目錄的
-  `decks/my-photos.md`。照片在卡片中保持比例、圓角顯示並支援 EXIF
-  方向；照片遺失時顯示佔位文字，`--check` 會警告但不報錯。
+- **圖片上傳**：點**圖片**開啟小選單 — **上傳圖片**、**多張上傳**、
+  **貼上圖片**（或在非輸入欄處按 **Ctrl+V** 直接貼上複製好的圖片）。
+  每張圖片（JPG/PNG/WebP/GIF/BMP）都會開預覽 sheet：選擇圖片放在
+  **題目**或**答案**，填另一邊的文字與標籤後儲存。多張批次會逐張
+  顯示（第 n / 共 m 張），可跳過此張、全部取消，或一鍵**全部用檔名
+  當答案**。圖片會複製到牌組旁的 `assets/` 資料夾（檔名加時間戳、
+  永不覆寫），卡片以純 Markdown（`Q: ![photo](assets/...)`，或圖片
+  放在 `A:` 底下）附加到牌組，並直接跳到第一張新卡開始練習。若目前
+  只有內建範例，圖片卡會存到使用者資料目錄的 `decks/my-photos.md`。
+  圖片在卡片中保持比例、圓角顯示並支援 EXIF 方向；圖片遺失時顯示
+  佔位文字，`--check` 會警告但不報錯。
 - **模式**：全部／到期複習／錯題複習，加上標籤下拉過濾、洗牌、反向、
   打字作答核對。
 - **練習**：大字卡片可捲動（多行與 code block 答案完整顯示），空白鍵
@@ -432,7 +445,7 @@ GUI（`flashdrill_app.py`，標準函式庫 tkinter；唯一可選依賴是解�
 - **面板**：統計（總卡數／已複習／到期／錯題／生涯正確率／標籤）以
   內嵌面板展開、牌組檢查問題清單、CSV／Anki TSV 匯出存檔對話框。
 - **雙語介面**：English／繁體中文切換（預設繁體中文），選擇會被記住。
-- **簡潔單焦點版面**：主畫面只有標題、一排「開啟／照片／調整／開始」工具列、
+- **簡潔單焦點版面**：主畫面只有標題、一排「開啟／圖片／調整／開始」工具列、
   一行狀態摘要（模式 · 標籤 · 啟用選項）、卡片、黑膠囊顯示答案、評分
   與進度。模式、標籤、洗牌／反向／打字／減少動態開關，以及資料夾／
   範例／統計／匯出／檢查，都收進可收合的**調整面板** — 白色 Apple
@@ -450,7 +463,7 @@ GUI（`flashdrill_app.py`，標準函式庫 tkinter；唯一可選依賴是解�
   12／微標籤 10）撐起全部層次。`fonts/` 內
   字體啟動時私下註冊（不裝進系統），失敗自動 fallback 系統字；中文
   走平台繁中字（微軟正黑體／蘋方／Noto Sans CJK TC）。
-- **SF Symbols 級圖示系統**：32 個向量圖示共用 24x24 設計網格、統一
+- **SF Symbols 級圖示系統**：35 個向量圖示共用 24x24 設計網格、統一
   線寬與圓角端點、單色雙層次，嚴禁彩色 emoji。圖示先行、文字精簡：
   調整面板內 Apple 設定頁式圖示徽章、卡片標籤由圖示領軍，狀態切換時
   圖示同步提亮呼吸。
@@ -614,7 +627,8 @@ md-flashdrill/
 │   ├── test_design.py          # 設計 token／淺色契約（headless）
 │   ├── test_icons.py           # SF Symbols 級圖示系統（headless）
 │   ├── test_typography.py      # 內嵌字體／字級階梯（headless）
-│   └── test_photo.py           # 照片卡／assets／降級（headless）
+│   ├── test_photo.py           # 照片卡／assets／降級（headless）
+│   └── test_image_upload.py    # 批次佇列／貼上／圖片位置（headless）
 ├── pyproject.toml       # 打包 metadata（pip install .）
 ├── CHANGELOG.md
 ├── CONTRIBUTING.md
