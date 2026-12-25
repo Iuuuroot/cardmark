@@ -54,6 +54,7 @@ jobs:
             --name md-flashdrill \
             --add-data "sample_deck.md;." \
             --add-data "examples;examples" \
+            --add-data "fonts;fonts" \
             flashdrill_app.py
 
       - name: Upload EXE artifact
