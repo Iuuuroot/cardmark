@@ -2,6 +2,21 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.5.2] - 2026-12-26
+
+### Fixed
+
+- **Mobile responsive layout**: the header is now two rows —
+  the CARDMARK masthead (fluid `clamp()` size) on its own line,
+  then Statistics / Night / language as three equal-width pills
+  below, so buttons never squeeze the masthead, wrap into tall
+  ovals, or change size between English and 繁體中文. Global
+  `overflow-x: hidden` plus `min-width: 0` on every row stops
+  the page shifting sideways; the mode pill row scrolls inside
+  the page. All buttons share one min-height/padding/font size
+  with `white-space: nowrap` (360–430 px widths verified by
+  CSS contract tests).
+
 ## [3.5.1] - 2026-12-26
 
 ### Changed
