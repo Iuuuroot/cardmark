@@ -16,6 +16,12 @@ on:
 permissions:
   contents: write
 
+# Serialize with the APK workflow so both publish to the same
+# release one after the other instead of racing.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build-exe:
     name: Build md-flashdrill.exe
@@ -77,12 +83,20 @@ jobs:
             No Python installation is required.
 
             - Desktop GUI (English / 繁體中文) with SM-2 spaced repetition
+            - **v3.0.0 dashboard**: due today, totals, accuracy, study
+              streak and a last-7-days chart on the home screen
+            - **Search** cards, **star favourites**, **undo** a grade
+              (Ctrl+Z), add **text cards** in-app, and a session
+              summary sheet with grade distribution
             - Image upload: one image, many at once, or paste with Ctrl+V;
               image in the question or the answer
             - Open Markdown decks or folders, or start with the built-in examples
-            - Due / missed review, tag filtering, shuffle, reverse and typed-answer modes
+            - Due / missed / starred review, tag filtering, shuffle,
+              reverse and typed-answer modes
             - Statistics panel, deck checking, CSV / Anki TSV export
             - Progress is stored in `%APPDATA%\md-flashdrill\stats.json`
+            - 📱 Android: `md-flashdrill-v<version>.apk` is attached to
+              this same release by the APK workflow
 
             ---
 
