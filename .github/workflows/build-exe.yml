@@ -84,6 +84,11 @@ jobs:
             No Python installation is required.
 
             - Desktop GUI (English / 繁體中文) with SM-2 spaced repetition
+            - **v3.4.0 study modes**: text-to-speech (system voices,
+              zh/en auto-detect), multiple-choice mode, timed exams
+              with a report card, a deck library (recent/starred,
+              card + due counts), and progress backup/restore
+              (merge or overwrite; files interchange with mobile)
             - **v3.3.0 rounded Chinese type**: bundled jf open 粉圓 2.1
               (justfont, OFL) for all Chinese UI and card text
             - **v3.2.0 CardMark**: renamed from MD-FLASHDRILL with a new
