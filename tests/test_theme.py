@@ -122,18 +122,18 @@ class TestThemePersistence(unittest.TestCase):
 
 class TestMobileTheme(unittest.TestCase):
     def test_mobile_css_has_both_palettes(self):
-        css = (ROOT / "mobile" / "style.css").read_text()
+        css = (ROOT / "mobile" / "style.css").read_text(encoding="utf-8")
         self.assertIn("--bg:#ffffff", css)
         self.assertIn('[data-theme="night"]', css)
         self.assertIn("--bg:#0b0b0f", css)
         self.assertNotIn("#c9d2d0", css)
 
     def test_mobile_toggle_persists_in_localstorage_state(self):
-        js = (ROOT / "mobile" / "app.js").read_text()
+        js = (ROOT / "mobile" / "app.js").read_text(encoding="utf-8")
         self.assertIn('theme: "light"', js)
         self.assertIn("dataset.theme", js)
         self.assertIn('$("theme").addEventListener', js)
-        html = (ROOT / "mobile" / "index.html").read_text()
+        html = (ROOT / "mobile" / "index.html").read_text(encoding="utf-8")
         self.assertIn('id="theme"', html)
 
 

@@ -119,13 +119,13 @@ class TestSkipNextCard(unittest.TestCase):
 
 class TestMobilePhotoInputs(unittest.TestCase):
     def test_camera_and_album_are_separate_inputs(self):
-        html = (ROOT / "mobile" / "index.html").read_text()
+        html = (ROOT / "mobile" / "index.html").read_text(encoding="utf-8")
         self.assertIn('id="camera-file"', html)
         self.assertIn('capture="environment"', html)
         self.assertIn('id="album-file"', html)
         album = html.split('id="album-file"')[1].split(">")[0]
         self.assertNotIn("capture", album)  # gallery picker opens
-        js = (ROOT / "mobile" / "app.js").read_text()
+        js = (ROOT / "mobile" / "app.js").read_text(encoding="utf-8")
         self.assertIn('$("camera-file").addEventListener', js)
         self.assertIn('$("album-file").addEventListener', js)
 
