@@ -281,7 +281,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.4.2",
+    app_version: "3.4.3",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -359,31 +359,18 @@ function mergeBackupData(current, backup, mode = "merge") {
            active_deck: backup.active_deck || 0 };
 }
 
-/* ---- v3.4.2 tap-to-flip ----
-   Tapping the card toggles the answer (tap again hides it), the
-   same on desktop.  While multiple-choice options are on screen
-   (MC mode, or an exam question with options) a tap must never
-   reveal the answer — picking an option is the only path.  An
-   exam question with no buildable options falls back to the
-   normal reveal/grade flow, so flipping stays allowed there. */
-function tapFlipAction(state) {
-  if (!state || !state.hasCard) return null;
-  if ((state.practiceKind === "mc" || state.practiceKind === "exam") &&
-      state.hasMcOptions) return null;
-  return state.revealed ? "hide" : "reveal";
-}
-
-/* Classify a pointer gesture on the card so a swipe-to-grade is
-   never mistaken for a tap (and a scroll/long-press for either):
-   a quick, near-still touch is a tap; a decisive horizontal move
-   is a swipe; anything else (vertical scroll, drag, long press)
-   does nothing. */
+/* ---- v3.4.3: only the Show-answer button reveals ----
+   Tapping/clicking the card body does nothing at all (no reveal,
+   no hide, no press/flip animation — v3.4.2's tap-to-flip and its
+   wobble are fully reverted).  A decisive horizontal swipe grades
+   (right = Good, left = Again) only after the answer is already
+   showing; swiping before revealing does nothing.  Scrolls,
+   drags, taps and long presses are all inert. */
 function classifyCardGesture(dx, dy, durationMs) {
   if (durationMs > 600) return null;
   if (Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.5) {
     return dx > 0 ? "swipe-right" : "swipe-left";
   }
-  if (Math.hypot(dx, dy) <= 12) return "tap";
   return null;
 }
 
@@ -399,7 +386,7 @@ if (typeof module !== "undefined" && module.exports) {
                      searchCards, filterCards, formatDeck, streakDays, hintFor,
                      speechText, detectSpeechLanguage, makeMultipleChoice,
                      examReport, makeBackup, parseBackup, mergeBackupData,
-                     deckSummary, tapFlipAction, classifyCardGesture,
+                     deckSummary, classifyCardGesture,
                      BACKUP_KIND };
 }
 
@@ -416,7 +403,7 @@ if (typeof document !== "undefined") {
       save: "儲存", cancel: "取消", qPh: "題目（必填）", aPh: "答案（必填）",
       tagsPh: "標籤（空格分隔）", added: "✓ 已加入卡片",
       imported: "✓ 已匯入 {n} 張卡", empty: "沒有符合條件的卡片，換個模式試試。",
-      done: "練習完成！", again: "再練一次", tapHint: "點卡片翻面 · 左右滑評分",
+      done: "練習完成！", again: "再練一次", revealHint: "按「顯示答案」看答案 · 顯示後左右滑評分",
       required: "題目和答案都要填", storage: "儲存空間約 {mb} MB（照片多時請留意）",
       sample: "範例", themeLight: "☀ 淺色", themeNight: "☾ 夜晚",
       hint: "💡 提示", next: "下一題 →", album: "選圖", camera: "拍照",
@@ -451,7 +438,7 @@ if (typeof document !== "undefined") {
       imported: "✓ Imported {n} cards",
       empty: "No cards match — try another mode.",
       done: "Session complete!", again: "Practice again",
-      tapHint: "Tap card to flip · swipe to grade",
+      revealHint: "Tap Show answer to reveal · swipe to grade once shown",
       required: "Fill in both fields",
       storage: "Storage ≈ {mb} MB (watch photo cards)", sample: "Sample",
       themeLight: "☀ Light", themeNight: "☾ Night",
@@ -644,7 +631,6 @@ if (typeof document !== "undefined") {
       ? t("progress", { i: Math.min(index + 1, total), n: total }) : "";
     $("session-acc").textContent =
       reviewed ? Math.round(100 * correct / reviewed) + "%" : "";
-    $("card").setAttribute("aria-pressed", revealed ? "true" : "false");
     renderDecks();
     renderMc();
     $("mc-mode").classList.toggle("on", practiceKind === "mc");
@@ -862,30 +848,15 @@ if (typeof document !== "undefined") {
     state.theme = state.theme === "night" ? "light" : "night";
     applyTheme(); render();  // render() saves state (theme persists)
   });
-  // Tap/click the card itself to flip: reveal, tap again to hide.
-  // The Show-answer button stays as the explicit path.
-  function flipCard() {
-    const action = tapFlipAction({
-      hasCard: !!current(), revealed, practiceKind,
-      hasMcOptions: !!mcCurrent });
-    if (!action) return false;
-    revealed = action === "reveal";
+  // v3.4.3: ONLY this button reveals the answer.  Tapping the
+  // card body does nothing (no reveal/hide, no animation).
+  function revealAnswer() {
+    if (!current() || revealed) return;
+    if (practiceKind !== "normal" && mcCurrent) return;
+    revealed = true;
     render();
-    const el = $("card");
-    el.classList.remove("flip-in");
-    void el.offsetWidth;  // restart the flip animation
-    el.classList.add("flip-in");
-    return true;
   }
-  $("reveal").addEventListener("click", () => {
-    if (!revealed) flipCard();
-  });
-  $("card").addEventListener("keydown", (e) => {
-    if (e.key === "Enter" || e.key === " ") {
-      e.preventDefault();
-      flipCard();
-    }
-  });
+  $("reveal").addEventListener("click", revealAnswer);
   document.querySelectorAll(".grade").forEach((b) =>
     b.addEventListener("click", () => grade(Number(b.dataset.grade))));
   $("star").addEventListener("click", () => {
@@ -942,43 +913,30 @@ if (typeof document !== "undefined") {
     if (deck.favorite) toast(t("deckStarred"));
     render();
   });
-  // Card gestures via Pointer Events (touch + mouse + pen in one
-  // path — a plain click listener proved unreliable in the Android
-  // WebView): tap flips, swipe right = Good, left = Again once the
-  // answer is showing; a swipe before revealing just reveals.
-  // classifyCardGesture keeps scrolls/drags/long-presses inert, and
-  // MC/exam options block both tap-flip and swipe grading so the
-  // answer can never leak or be bypassed.
+  // Card gestures via Pointer Events: swipe-to-grade only, and
+  // only once the answer is showing (revealed via the button).
+  // Taps/clicks on the card are inert — no reveal, no hide, no
+  // press scale/flip animation.  MC/exam options block swipe
+  // grading so the answer can never be bypassed.
   let press = null;
-  let lastGestureAt = 0;
   const cardEl = $("card");
   cardEl.addEventListener("pointerdown", (e) => {
     press = { id: e.pointerId, x: e.clientX, y: e.clientY,
               at: performance.now() };
-    cardEl.classList.add("pressed");
   });
   const endPress = (e, cancelled) => {
-    cardEl.classList.remove("pressed");
     if (!press || e.pointerId !== press.id) return;
     const gesture = cancelled ? null : classifyCardGesture(
       e.clientX - press.x, e.clientY - press.y,
       performance.now() - press.at);
     press = null;
-    if (!gesture) return;
-    lastGestureAt = performance.now();
-    if (gesture === "tap") { flipCard(); return; }
+    if (!gesture) return;               // tap/scroll/drag: inert
     if (mcCurrent && practiceKind !== "normal") return;
-    if (!revealed) flipCard();
-    else grade(gesture === "swipe-right" ? 3 : 1);
+    if (!revealed) return;              // swipe never reveals
+    grade(gesture === "swipe-right" ? 3 : 1);
   };
   cardEl.addEventListener("pointerup", (e) => endPress(e, false));
   cardEl.addEventListener("pointercancel", (e) => endPress(e, true));
-  // Fallback for engines without Pointer Events; suppressed right
-  // after a handled gesture so one tap never flips twice.
-  cardEl.addEventListener("click", () => {
-    if (performance.now() - lastGestureAt < 500) return;
-    flipCard();
-  });
   // search
   $("search").addEventListener("input", (e) => {
     const results = searchCards(state.cards, e.target.value);

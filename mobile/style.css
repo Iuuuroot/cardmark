@@ -58,20 +58,13 @@ h1{margin:2px 0 0;font-family:Georgia,"Playfair Display","jf open huninn","Noto 
 .result:last-child{border-bottom:0}
 .result.empty{color:var(--faint)}
 main{margin-top:14px}
+/* v3.4.3: tapping the card does nothing — no cursor, no press
+   scale, no flip animation (that wobble is gone).
+   touch-action:pan-y keeps vertical scrolling normal while
+   horizontal swipes can still grade after revealing. */
 #card{background:var(--card);border:1px solid var(--hair);border-radius:34px;min-height:300px;padding:30px 28px;
-  box-shadow:0 16px 34px var(--shadow);cursor:pointer;touch-action:pan-y;
-  user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;
-  transition:transform .16s ease;transform-origin:center}
-#card.pressed{transform:scale(.985)}
-#card.flip-in{animation:card-flip .34s ease}
-@keyframes card-flip{
-  0%{transform:perspective(900px) rotateX(0deg) scale(1)}
-  45%{transform:perspective(900px) rotateX(72deg) scale(.985)}
-  100%{transform:perspective(900px) rotateX(0deg) scale(1)}}
-@media (prefers-reduced-motion:reduce){
-  #card{transition:none}
-  #card.pressed{transform:none}
-  #card.flip-in{animation:none}}
+  box-shadow:0 16px 34px var(--shadow);touch-action:pan-y;
+  user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .label{font-size:11px;letter-spacing:.3em;color:var(--faint);font-weight:700}
 .q{margin-top:14px;font-family:Georgia,"jf open huninn","Noto Serif TC",serif;font-size:27px;line-height:1.35}
 .tags{margin-top:18px;color:var(--faint);font-size:12px;letter-spacing:.08em}
