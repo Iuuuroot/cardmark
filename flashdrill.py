@@ -13,6 +13,8 @@ Features
 * Image cards: Markdown images ``![image](assets/x.jpg)`` in a
   question or answer (the GUI renders them; the CLI stays text)
 * Deck checking, statistics reports, CSV and Anki (TSV) export
+* Study dashboard data: daily review counts, study streaks, search
+  across questions/answers/tags, and star favourites
 """
 
 from __future__ import annotations
@@ -31,7 +33,7 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from pathlib import Path
 
-__version__ = "2.9.1"
+__version__ = "3.0.0"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 
@@ -349,6 +351,32 @@ def format_photo_card(image_reference: str, question: str, answer: str,
     return "\n".join(lines) + "\n"
 
 
+def format_text_card(question: str, answer: str,
+                     tags: list[str] | None = None) -> str:
+    """Markdown block for one plain text card (GUI 新增文字卡).
+
+    Multi-line questions/answers keep their line breaks; both fields
+    are required so a half-empty card never lands in the deck.
+    """
+    question = (question or "").strip()
+    answer = (answer or "").strip()
+    if not question:
+        raise ValueError("question is required")
+    if not answer:
+        raise ValueError("answer is required")
+    question_lines = question.splitlines()
+    answer_lines = answer.splitlines()
+    lines = [f"Q: {question_lines[0]}"]
+    lines.extend(question_lines[1:])
+    lines.append(f"A: {answer_lines[0]}")
+    lines.extend(answer_lines[1:])
+    clean_tags = sorted({t.lstrip("#").strip().lower()
+                         for t in (tags or []) if t.strip("# ")})
+    if clean_tags:
+        lines.append("Tags: " + " ".join(clean_tags))
+    return "\n".join(lines) + "\n"
+
+
 def _blank_record(card: Card | None = None) -> dict:
     rec = {"right": 0, "wrong": 0, "ease": DEFAULT_EASE, "interval": 0,
            "reps": 0, "due": None, "last_reviewed": None}
@@ -358,18 +386,29 @@ def _blank_record(card: Card | None = None) -> dict:
     return rec
 
 
-def load_stats(path: Path = STATS_FILE,
-               cards: list[Card] | None = None) -> dict[str, dict]:
-    """Load stats, migrating the v1 format (keyed by question text)."""
+def _read_stats_payload(path: Path) -> dict:
     if not Path(path).exists():
         return {}
     try:
         data = json.loads(Path(path).read_text(encoding="utf-8"))
     except (json.JSONDecodeError, OSError):
         return {}
-    if not isinstance(data, dict):
+    return data if isinstance(data, dict) else {}
+
+
+def load_stats(path: Path = STATS_FILE,
+               cards: list[Card] | None = None) -> dict[str, dict]:
+    """Load per-card stats, migrating older formats.
+
+    v1 was keyed by question text; v2 wrapped cards in
+    ``{"version": 2, "cards": {...}}``; v3 adds a top-level
+    ``"daily"`` map of per-day review counts (see
+    :func:`load_daily`).  All three load here unchanged.
+    """
+    data = _read_stats_payload(path)
+    if not data:
         return {}
-    if data.get("version") == 2 and isinstance(data.get("cards"), dict):
+    if data.get("version") in (2, 3) and isinstance(data.get("cards"), dict):
         return data["cards"]
 
     by_question = {c.question: c for c in (cards or [])}
@@ -391,10 +430,153 @@ def load_stats(path: Path = STATS_FILE,
     return migrated
 
 
-def save_stats(stats: dict[str, dict], path: Path = STATS_FILE) -> None:
-    payload = {"version": 2, "cards": stats}
+def load_daily(path: Path = STATS_FILE) -> dict[str, dict]:
+    """Per-day review counts ``{"2026-12-25": {"reviewed": n,
+    "correct": m}}`` from a v3 stats file; ``{}`` for older files."""
+    daily = _read_stats_payload(path).get("daily")
+    if not isinstance(daily, dict):
+        return {}
+    clean: dict[str, dict] = {}
+    for day, entry in daily.items():
+        if not isinstance(entry, dict):
+            continue
+        try:
+            date.fromisoformat(str(day))
+        except ValueError:
+            continue
+        clean[str(day)] = {
+            "reviewed": max(0, int(entry.get("reviewed", 0))),
+            "correct": max(0, int(entry.get("correct", 0))),
+        }
+    return clean
+
+
+def save_stats(stats: dict[str, dict], path: Path = STATS_FILE,
+               daily: dict[str, dict] | None = None) -> None:
+    """Write v3 stats.  ``daily=None`` preserves any daily counts
+    already in the file, so older callers never erase the streak."""
+    if daily is None:
+        daily = load_daily(path)
+    payload = {"version": 3, "cards": stats, "daily": daily}
     Path(path).write_text(
         json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+
+
+def record_review_day(daily: dict[str, dict], grade: int,
+                      today: date | None = None) -> dict:
+    """Count one graded review in ``daily`` (mutates and returns it).
+
+    Grade >= 2 (Hard/Good/Easy) counts as correct, matching the
+    session accuracy rule everywhere else.
+    """
+    key = (today or date.today()).isoformat()
+    entry = daily.setdefault(key, {"reviewed": 0, "correct": 0})
+    entry["reviewed"] = int(entry.get("reviewed", 0)) + 1
+    if grade >= 2:
+        entry["correct"] = int(entry.get("correct", 0)) + 1
+    return entry
+
+
+def study_streak_days(daily: dict[str, dict],
+                      today: date | None = None) -> int:
+    """Consecutive study days ending today (or yesterday).
+
+    A streak is not broken just because today has no review yet:
+    counting back from yesterday keeps yesterday's streak alive
+    until the day actually ends.
+    """
+    today = today or date.today()
+
+    def studied(day: date) -> bool:
+        return int(daily.get(day.isoformat(), {}).get("reviewed", 0)) > 0
+
+    cursor = today if studied(today) else today - timedelta(days=1)
+    streak = 0
+    while studied(cursor):
+        streak += 1
+        cursor -= timedelta(days=1)
+    return streak
+
+
+def last_n_days(daily: dict[str, dict], n: int = 7,
+                today: date | None = None) -> list[dict]:
+    """The last ``n`` days (oldest first) for the dashboard bars."""
+    today = today or date.today()
+    days = []
+    for offset in range(n - 1, -1, -1):
+        day = today - timedelta(days=offset)
+        entry = daily.get(day.isoformat(), {})
+        days.append({
+            "date": day.isoformat(),
+            "weekday": day.weekday(),  # Monday = 0
+            "reviewed": int(entry.get("reviewed", 0)),
+            "correct": int(entry.get("correct", 0)),
+            "is_today": offset == 0,
+        })
+    return days
+
+
+def is_favorite(stats: dict[str, dict], card: Card) -> bool:
+    return bool(stats.get(card.id, {}).get("favorite"))
+
+
+def set_favorite(stats: dict[str, dict], card: Card,
+                 favorite: bool) -> bool:
+    """Persist a star on the card's stats record; returns new state."""
+    record = stats.setdefault(card.id, _blank_record(card))
+    record["question"], record["answer"] = card.question, card.answer
+    if favorite:
+        record["favorite"] = True
+    else:
+        record.pop("favorite", None)
+    return bool(favorite)
+
+
+def search_cards(cards: list[Card], query: str) -> list[Card]:
+    """Cards whose question, answer or tags match every query token.
+
+    Case-insensitive substring search; ``#tag`` tokens match tags,
+    image syntax is ignored so photo cards match their text.  An
+    empty query returns every card (browse mode).
+    """
+    tokens = [t.casefold() for t in (query or "").split() if t.strip()]
+    if not tokens:
+        return list(cards)
+    result = []
+    for card in cards:
+        haystack = " ".join([
+            strip_images(card.question),
+            strip_images(card.answer),
+            " ".join("#" + tag for tag in card.tags),
+            " ".join(card.tags),
+        ]).casefold()
+        if all(token in haystack for token in tokens):
+            result.append(card)
+    return result
+
+
+def dashboard_stats(cards: list[Card], stats: dict[str, dict],
+                    daily: dict[str, dict] | None = None,
+                    today: date | None = None) -> dict:
+    """Home-screen summary: due today, totals, accuracy, streak."""
+    today = today or date.today()
+    daily = daily or {}
+    right = sum(int(stats.get(c.id, {}).get("right", 0)) for c in cards)
+    wrong = sum(int(stats.get(c.id, {}).get("wrong", 0)) for c in cards)
+    return {
+        "total": len(cards),
+        "due": sum(1 for c in cards if is_due(stats.get(c.id), today)),
+        "reviewed_cards": sum(
+            1 for c in cards if stats.get(c.id, {}).get("last_reviewed")),
+        "favorites": sum(1 for c in cards if is_favorite(stats, c)),
+        "right": right,
+        "wrong": wrong,
+        "accuracy": (right / (right + wrong)) if (right + wrong) else 0.0,
+        "today_reviewed": int(
+            daily.get(today.isoformat(), {}).get("reviewed", 0)),
+        "streak_days": study_streak_days(daily, today),
+        "week": last_n_days(daily, 7, today),
+    }
 
 
 def sm2_update(rec: dict, grade: int, today: date | None = None) -> dict:
@@ -435,7 +617,7 @@ def is_due(rec: dict | None, today: date | None = None) -> bool:
 
 def filter_cards(cards: list[Card], stats: dict[str, dict],
                  tags: list[str] | None = None, missed_only: bool = False,
-                 due_only: bool = False,
+                 due_only: bool = False, favorites_only: bool = False,
                  today: date | None = None) -> list[Card]:
     wanted = {t.lstrip("#").lower() for t in (tags or [])}
     result = []
@@ -448,6 +630,8 @@ def filter_cards(cards: list[Card], stats: dict[str, dict],
                                and rec.get("wrong", 0) >= rec.get("right", 0)):
                 continue
         if due_only and not is_due(rec, today):
+            continue
+        if favorites_only and not (rec and rec.get("favorite")):
             continue
         result.append(card)
     return result
@@ -473,7 +657,8 @@ def export_cards(cards: list[Card], fmt: str) -> str:
 
 
 def stats_report(cards: list[Card], stats: dict[str, dict],
-                 today: date | None = None) -> str:
+                 today: date | None = None,
+                 daily: dict[str, dict] | None = None) -> str:
     today = today or date.today()
     total = len(cards)
     reviewed = sum(1 for c in cards if stats.get(c.id, {}).get("last_reviewed"))
@@ -498,7 +683,16 @@ def stats_report(cards: list[Card], stats: dict[str, dict],
         f"Mastered:       {mastered} (interval >= 21 days)",
         f"Total answers:  {right + wrong} ({right} right, {wrong} wrong)",
         f"Accuracy:       {accuracy:.1f}%",
+        f"Favourites:     {sum(1 for c in cards if is_favorite(stats, c))}",
     ]
+    if daily:
+        week = last_n_days(daily, 7, today)
+        lines.append(
+            f"Study streak:   {study_streak_days(daily, today)} day(s)")
+        lines.append(
+            "Last 7 days:    "
+            + " ".join(str(d["reviewed"]) for d in week)
+            + " reviews")
     if tag_counts:
         lines.append("")
         lines.append("Tags:")
@@ -552,10 +746,12 @@ def parse_grade(text: str) -> int | None:
 def run_drill(cards: list[Card], stats: dict[str, dict], *,
               reverse: bool = False, type_mode: bool = False,
               palette: Palette | None = None,
+              daily: dict[str, dict] | None = None,
               input_fn=input, print_fn=print) -> dict:
     palette = palette or Palette(False)
     total = len(cards)
     reviewed = correct = streak = best_streak = 0
+    grade_counts = {1: 0, 2: 0, 3: 0, 4: 0}
     started = time.monotonic()
 
     try:
@@ -599,6 +795,9 @@ def run_drill(cards: list[Card], stats: dict[str, dict], *,
             rec = stats.setdefault(card.id, _blank_record(card))
             rec["question"], rec["answer"] = card.question, card.answer
             sm2_update(rec, grade)
+            if daily is not None:
+                record_review_day(daily, grade)
+            grade_counts[grade] += 1
             reviewed += 1
             if grade >= 2:
                 correct += 1
@@ -616,7 +815,8 @@ def run_drill(cards: list[Card], stats: dict[str, dict], *,
 
     elapsed = time.monotonic() - started
     return {"reviewed": reviewed, "correct": correct,
-            "best_streak": best_streak, "elapsed": elapsed, "total": total}
+            "best_streak": best_streak, "elapsed": elapsed, "total": total,
+            "grade_counts": grade_counts}
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -642,6 +842,11 @@ def build_parser() -> argparse.ArgumentParser:
                         help="Drill only cards you previously missed")
     parser.add_argument("--due-only", action="store_true",
                         help="Drill only cards due for review (incl. new cards)")
+    parser.add_argument("--favorites-only", action="store_true",
+                        help="Drill only star-favourited cards")
+    parser.add_argument("--search", default=None, metavar="TEXT",
+                        help="Only cards whose question, answer or tags "
+                             "match TEXT")
     parser.add_argument("--reverse", action="store_true",
                         help="Show the answer first and recall the question")
     parser.add_argument("--type", dest="type_mode", action="store_true",
@@ -681,6 +886,7 @@ def main(argv: list[str] | None = None) -> int:
 
     cards, issues = load_decks(files)
     stats = load_stats(args.stats_file, cards)
+    daily = load_daily(args.stats_file)
 
     if args.check:
         problems = check_cards(cards, issues)
@@ -711,13 +917,19 @@ def main(argv: list[str] | None = None) -> int:
             print(f"#{tag}: {count}")
         return 0
 
+    if args.search:
+        cards = search_cards(cards, args.search)
     selected = filter_cards(cards, stats, tags=args.tag,
                             missed_only=args.missed_only,
-                            due_only=args.due_only)
+                            due_only=args.due_only,
+                            favorites_only=args.favorites_only)
 
     if args.stats:
         print(stats_report(selected if (args.tag or args.missed_only
-                                        or args.due_only) else cards, stats))
+                                        or args.due_only
+                                        or args.favorites_only
+                                        or args.search) else cards,
+                           stats, daily=daily))
         return 0
 
     if args.export:
@@ -746,9 +958,9 @@ def main(argv: list[str] | None = None) -> int:
     try:
         result = run_drill(selected, stats, reverse=args.reverse,
                            type_mode=args.type_mode,
-                           palette=Palette(color_enabled))
+                           palette=Palette(color_enabled), daily=daily)
     finally:
-        save_stats(stats, args.stats_file)
+        save_stats(stats, args.stats_file, daily=daily)
 
     if result["reviewed"]:
         accuracy = result["correct"] / result["reviewed"] * 100

@@ -50,6 +50,10 @@ CSV/Anki export are all built in.
 | 🎨 Terminal polish | Progress bar, colors (`NO_COLOR` honored), streaks, session summary |
 | 🖥️ Desktop GUI | Cool-mist light tkinter app: clean one-focus layout, white floating cards, black pill actions, SF Symbols-grade icons, iOS fluid motion, fashion editorial typography (bundled Playfair Display + Inter), EN/繁中 UI |
 | 🪟 Windows EXE | Single-file `md-flashdrill.exe`, examples embedded, no Python needed |
+| 📊 Dashboard (v3) | Due today, total cards, accuracy, study streak and a last-7-days chart on the home screen |
+| 🔎 Search & ⭐ favourites | Search question / answer / `#tag`, tap a result to drill it; star cards and drill starred-only |
+| ↩️ Undo & summary | Undo the last grade (Ctrl+Z / U); end-of-round sheet with accuracy, time and grade distribution |
+| 📱 Mobile PWA + Android APK | `mobile/` installs to the home screen (offline); every release also carries a sideloadable `md-flashdrill-v<version>.apk` |
 | 📸 Photo / image upload | **Take / upload photo** first, then upload one image, many at once, or paste from the clipboard (Ctrl+V) — each becomes a card, image in the question or the answer, copied to `assets/` beside the deck |
 | 🪶 Zero dependencies | CLI is Python 3.9+ standard library only; the GUI optionally uses Pillow for image decoding and clipboard paste (bundled in the exe) |
 
@@ -108,8 +112,26 @@ images still render and other formats show a placeholder) shares the exact same 
   card with aspect preserved, rounded corners and EXIF orientation
   honoured; a missing image shows a placeholder, and `--check`
   warns about it without failing.
-- **Modes**: all cards, due review, or missed cards, plus a tag
-  dropdown filter, shuffle, reverse, and typed-answer checking.
+- **Dashboard**: due today, total cards, lifetime accuracy, study
+  streak (consecutive days, from per-day review counts in the stats
+  file) and a last-7-days bar chart sit in one white strip above
+  the card.
+- **Search** (toolbar or Ctrl+F): type to match question, answer or
+  `#tag`; click a result to jump straight to that card. No match
+  shows a friendly hint, never a dead end.
+- **New text card** (toolbar or Ctrl+N): add Q/A/tags in-app; the
+  card is appended to the open deck (or `decks/my-cards.md` in the
+  app-data folder when only examples are open) and opened for drill.
+- **Star favourites**: star the current card; the star persists in
+  the stats file and **Starred** mode drills only starred cards.
+- **Undo**: graded by mistake? Undo button, **Ctrl+Z** or **U**
+  restores the card, its SM-2 record and the daily counts.
+- **Session summary**: finishing a round shows accuracy, time,
+  reviewed count and the Again/Hard/Good/Easy distribution, with
+  **Practice again** and **Missed only** actions.
+- **Modes**: all cards, due review, missed cards, or starred cards,
+  plus a tag dropdown filter, shuffle, reverse, and typed-answer
+  checking.
 - **Drill** with big, scrollable cards (multi-line and code-block
   answers included), Space to reveal, keys `1`–`4` or buttons to grade
   Again / Hard / Good / Easy, a progress bar, streaks, and a session
@@ -148,7 +170,7 @@ images still render and other formats show a placeholder) shares the exact same 
   startup (never installed system-wide) with system-font fallback;
   Chinese routes to the platform Traditional-Chinese font
   (Microsoft JhengHei UI / PingFang TC / Noto Sans CJK TC).
-- **SF Symbols-grade icons**: 35 vector glyphs on one 24x24 grid,
+- **SF Symbols-grade icons**: 40 vector glyphs on one 24x24 grid,
   single stroke weight, round terminals, two tonal layers, no emoji.
   Icon-first controls with short labels, Apple-Settings icon badges
   in the Adjust panel, glyph-led card labels; glyphs brighten and
@@ -166,6 +188,33 @@ Run it from source with `python3 flashdrill_app.py`, or build the
 executable yourself on Windows by double-clicking
 `BUILD_WINDOWS_EXE.bat` (PyInstaller `--onefile --windowed`, output in
 `dist\md-flashdrill.exe`).
+
+## Mobile (PWA) & Android APK
+
+The `mobile/` folder is a self-contained progressive web app with
+the same design language (cool-mist background, white rounded
+cards, black pill actions): built-in sample deck, import `.md`
+decks from the phone file picker, Q/A parsing with tags, cloze and
+Markdown images, tap/swipe to flip and grade 1–4, SM-2 scheduling
+in `localStorage`, due / all / missed / starred modes, shuffle,
+progress and accuracy, search, star favourites, add text cards,
+take/upload a photo card (downscaled before storing, with a
+storage-usage hint), export the deck back to `.md`, and
+繁體中文/English UI. A service worker caches the shell, so it
+works offline once installed.
+
+**Open it**: deploy the repo with GitHub Pages (or serve `mobile/`
+with any static host) and open the URL in the phone browser, then
+**Add to Home Screen**. Locally: `python3 -m http.server -d mobile`.
+
+**Android APK**: every [GitHub Release](https://github.com/Iuuuroot/md-flashdrill/releases)
+also carries **`md-flashdrill-v<version>.apk`** (Capacitor wrapping
+the same `mobile/` app, built by `.github/workflows/build-apk.yml`).
+Download it on the phone, open it, and allow installs from your
+browser/files app when prompted. It is a debug-signed sideload
+build, so Android may warn about an unknown developer — expected
+for an open-source build without a Play Store signing key.
+Progress lives in the app's `localStorage` on the phone.
 
 ## Quick Start
 
@@ -257,6 +306,8 @@ Decks may be Markdown files or directories (searched recursively for
 | `--tag TAG` | Only cards with this tag (repeatable; any match) |
 | `--list-tags` | List all tags with card counts and exit |
 | `--due-only` | Only cards due for review (including new cards) |
+| `--favorites-only` | Only star-favourited cards |
+| `--search TEXT` | Only cards whose question, answer or tags match `TEXT` |
 | `--missed-only` | Only cards you previously missed |
 | `--reverse` | Show the answer first, recall the question |
 | `--type` | Type your answer; checked automatically |
@@ -309,6 +360,9 @@ too, so `--tag python --export anki` exports only Python cards.
 md-flashdrill/
 ├── flashdrill.py        # Core + CLI: parser, SM-2, export, terminal drill
 ├── flashdrill_app.py    # Desktop GUI (tkinter) — the .exe entry point
+├── mobile/              # Mobile PWA (HTML/CSS/JS + manifest + service worker)
+├── capacitor.config.json # Capacitor config (Android APK wraps mobile/)
+├── package.json         # Capacitor dependencies + scripts
 ├── BUILD_WINDOWS_EXE.bat # One-click Windows packaging (PyInstaller)
 ├── .github/workflows/   # CI: build + publish md-flashdrill.exe releases
 ├── fonts/               # Bundled OFL fonts (Playfair Display + Inter) + licences
@@ -324,7 +378,9 @@ md-flashdrill/
 │   ├── test_icons.py           # SF Symbols-grade icon system (headless)
 │   ├── test_typography.py      # Bundled fonts / type scale (headless)
 │   ├── test_photo.py           # Photo cards / assets / fallback (headless)
-│   └── test_image_upload.py    # Batch queue / paste / placement (headless)
+│   ├── test_image_upload.py    # Batch queue / paste / placement (headless)
+│   ├── test_v3.py              # Dashboard / search / favourites / undo (headless)
+│   └── test_mobile.mjs         # Mobile JS logic (node tests/test_mobile.mjs)
 ├── pyproject.toml       # Packaging metadata (pip install .)
 ├── CHANGELOG.md
 ├── CONTRIBUTING.md
@@ -340,6 +396,7 @@ so it is fully unit-testable without opening a window.
 
 ```bash
 python3 -m unittest discover -s tests -v
+node tests/test_mobile.mjs   # mobile PWA logic
 ```
 
 ## License
@@ -395,6 +452,10 @@ both via the official Google Fonts repository. See
 | 🎨 終端體驗 | 進度條、顏色（支援 `NO_COLOR`）、連勝、session 總結 |
 | 🖥️ 桌面 GUI | 冷霧淺色 tkinter 應用：簡潔單焦點版面、白卡浮層、黑膠囊主按鈕、SF Symbols 級圖示、iOS 流體動效、時尚編輯排版（內嵌 Playfair Display + Inter）、中英雙語介面 |
 | 🪟 Windows EXE | 單檔 `md-flashdrill.exe`，內建範例牌組，不需安裝 Python |
+| 📊 學習儀表板（v3） | 首頁一眼看今日到期、總卡數、正確率、連續學習天數與最近 7 天複習量 |
+| 🔎 搜尋與 ⭐ 收藏 | 搜尋題目／答案／`#標籤` 點結果直接練；星號收藏、只練收藏卡 |
+| ↩️ 復原與總結 | 評錯可復原（Ctrl+Z / U）；一輪結束有正確率／用時／評分分布總結與再練一次／只練錯題 |
+| 📱 手機版 PWA + Android APK | `mobile/` 可加到主畫面離線使用；每個 release 附可直接安裝的 `md-flashdrill-v<version>.apk` |
 | 📸 拍照／圖片上傳 | **拍照上傳**領軍，再來上傳單張、多張批次，或 Ctrl+V 貼上剪貼簿圖片 — 每張變一張卡，圖片可放題目或答案，複製到牌組旁的 `assets/` |
 | 🪶 零依賴 | CLI 只用 Python 3.9+ 標準函式庫；GUI 可選 Pillow 解碼圖片與剪貼簿貼上（exe 已內建） |
 
@@ -442,8 +503,22 @@ GUI（`flashdrill_app.py`，標準函式庫 tkinter；唯一可選依賴是解�
   只有內建範例，圖片卡會存到使用者資料目錄的 `decks/my-photos.md`。
   圖片在卡片中保持比例、圓角顯示並支援 EXIF 方向；圖片遺失時顯示
   佔位文字，`--check` 會警告但不報錯。
-- **模式**：全部／到期複習／錯題複習，加上標籤下拉過濾、洗牌、反向、
-  打字作答核對。
+- **學習儀表板**：今日到期、總卡數、生涯正確率、連續學習天數（由
+  stats 檔的每日複習記錄計算）與最近 7 天複習量長條圖，收在一條
+  白色圓角帶裡，放在卡片上方。
+- **搜尋**（工具列或 Ctrl+F）：輸入關鍵字比對題目、答案或 `#標籤`，
+  點結果直接跳到該卡練習；無結果有友善提示。
+- **新增文字卡**（工具列或 Ctrl+N）：在 App 內填 Q/A/標籤，寫回目前
+  開啟的牌組（只有範例時存到使用者資料夾 `decks/my-cards.md`），
+  存好直接跳到新卡。
+- **星號收藏**：目前卡片一鍵收藏，狀態持久化在 stats 檔；**收藏**
+  模式只練收藏卡。
+- **復原評分**：評錯按復原鈕、**Ctrl+Z** 或 **U**，卡片位置、SM-2
+  記錄與每日統計一起還原。
+- **一輪總結**：練完顯示答對率、用時、複習張數與
+  再來一次／困難／良好／簡單評分分布，可**再練一次**或**只練錯題**。
+- **模式**：全部／到期複習／錯題複習／收藏，加上標籤下拉過濾、洗牌、
+  反向、打字作答核對。
 - **練習**：大字卡片可捲動（多行與 code block 答案完整顯示），空白鍵
   翻卡，鍵盤 `1`–`4` 或按鈕評分 Again / Hard / Good / Easy，含進度條、
   連勝與 session 總結。
@@ -469,7 +544,7 @@ GUI（`flashdrill_app.py`，標準函式庫 tkinter；唯一可選依賴是解�
   12／微標籤 10）撐起全部層次。`fonts/` 內
   字體啟動時私下註冊（不裝進系統），失敗自動 fallback 系統字；中文
   走平台繁中字（微軟正黑體／蘋方／Noto Sans CJK TC）。
-- **SF Symbols 級圖示系統**：35 個向量圖示共用 24x24 設計網格、統一
+- **SF Symbols 級圖示系統**：40 個向量圖示共用 24x24 設計網格、統一
   線寬與圓角端點、單色雙層次，嚴禁彩色 emoji。圖示先行、文字精簡：
   調整面板內 Apple 設定頁式圖示徽章、卡片標籤由圖示領軍，狀態切換時
   圖示同步提亮呼吸。
@@ -482,6 +557,28 @@ GUI（`flashdrill_app.py`，標準函式庫 tkinter；唯一可選依賴是解�
 從原始碼執行：`python3 flashdrill_app.py`；在 Windows 上想自己打包，
 雙擊 `BUILD_WINDOWS_EXE.bat` 即可（PyInstaller `--onefile --windowed`，
 輸出在 `dist\md-flashdrill.exe`）。
+
+### 手機版（PWA）與 Android APK
+
+`mobile/` 是獨立的 PWA，設計延續桌面版（冷調藍灰霧背景、白卡大圓角、
+黑 pill 按鈕）：內建範例 deck、從手機檔案選擇匯入 `.md`、Q/A 解析
+（含標籤、cloze、Markdown 圖片顯示）、點按／滑動翻卡與 1–4 評分、
+SM-2 排程存 `localStorage`、到期／全部／錯題／收藏模式、洗牌、
+進度與正確率、搜尋、星號收藏、新增文字卡、拍照／選圖新增卡片
+（自動縮圖後儲存，並顯示儲存空間用量提示）、匯出 deck `.md`、
+繁中／英文切換。Service worker 會快取外殼，安裝後離線可用。
+
+**開啟方式**：把 repo 部署到 GitHub Pages（或任何靜態主機 serve
+`mobile/`），用手機瀏覽器開啟網址後選「**加入主畫面**」即可。
+本機測試：`python3 -m http.server -d mobile`。
+
+**Android APK**：每個 [GitHub Release](https://github.com/Iuuuroot/md-flashdrill/releases)
+也附 **`md-flashdrill-v<version>.apk`**（Capacitor 包裝同一個
+`mobile/`，由 `.github/workflows/build-apk.yml` 建置）。在手機下載
+後開啟安裝，系統提示允許「安裝未知應用程式」時同意即可。這是
+debug 簽章的側載版本，Android 可能警告未知開發者 — 沒有 Play
+商店簽章金鑰的開源建置屬正常現象。進度存在手機 App 的
+`localStorage`。
 
 ### 快速開始
 
@@ -568,6 +665,8 @@ flashdrill [OPTIONS] DECK [DECK ...]
 | `--tag TAG` | 只練含此標籤的卡（可重複，任一符合即可） |
 | `--list-tags` | 列出所有標籤與卡片數後離開 |
 | `--due-only` | 只練到期的卡（包含新卡） |
+| `--favorites-only` | 只練星號收藏的卡 |
+| `--search TEXT` | 只練題目、答案或標籤符合 `TEXT` 的卡 |
 | `--missed-only` | 只練之前答錯的卡 |
 | `--reverse` | 先顯示答案，回想問題 |
 | `--type` | 打字作答，自動批改 |
@@ -619,6 +718,9 @@ Front、Back 與 Tags。標籤等過濾條件同樣適用於匯出，例如
 md-flashdrill/
 ├── flashdrill.py        # 核心 + CLI：parser、SM-2、匯出、終端練習
 ├── flashdrill_app.py    # 桌面 GUI（tkinter）— .exe 入口
+├── mobile/              # 手機版 PWA（HTML/CSS/JS + manifest + service worker）
+├── capacitor.config.json # Capacitor 設定（Android APK 包裝 mobile/）
+├── package.json         # Capacitor 依賴與 scripts
 ├── BUILD_WINDOWS_EXE.bat # Windows 一鍵打包（PyInstaller）
 ├── .github/workflows/   # CI：build 並發佈 md-flashdrill.exe release
 ├── fonts/               # 內嵌 OFL 字體（Playfair Display + Inter）與授權檔
@@ -634,7 +736,9 @@ md-flashdrill/
 │   ├── test_icons.py           # SF Symbols 級圖示系統（headless）
 │   ├── test_typography.py      # 內嵌字體／字級階梯（headless）
 │   ├── test_photo.py           # 照片卡／assets／降級（headless）
-│   └── test_image_upload.py    # 批次佇列／貼上／圖片位置（headless）
+│   ├── test_image_upload.py    # 批次佇列／貼上／圖片位置（headless）
+│   ├── test_v3.py              # 儀表板／搜尋／收藏／復原（headless）
+│   └── test_mobile.mjs         # 手機版 JS 邏輯（node tests/test_mobile.mjs）
 ├── pyproject.toml       # 打包 metadata（pip install .）
 ├── CHANGELOG.md
 ├── CONTRIBUTING.md

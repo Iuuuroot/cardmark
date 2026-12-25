@@ -2,6 +2,45 @@
 
 All notable changes to md-flashdrill are documented here.
 
+## [3.0.0] - 2026-12-25
+
+### Added
+
+- **Study dashboard**: a white rounded strip above the card shows
+  due today, total cards, lifetime accuracy, the consecutive-day
+  study streak, today's review count, and a canvas last-7-days bar
+  chart. Daily review counts are recorded in the stats file
+  (format v3, fully backward compatible: v1/v2 files load and
+  migrate, and older callers saving stats never erase daily data).
+- **Card search & browse** (toolbar / Ctrl+F): live search across
+  question, answer and `#tags`; click a result to jump to that
+  card. Empty results show a friendly hint.
+- **New text card** (toolbar / Ctrl+N): add Q/A/tags in-app,
+  appended to the open deck — or `decks/my-cards.md` in the
+  app-data folder when only the built-in examples are open — then
+  drill it immediately, mirroring the photo-card flow.
+- **Star favourites**: star the current card (persisted in the
+  stats record); a new **Starred / 收藏** mode drills only starred
+  cards. CLI gains `--favorites-only` and `--search TEXT`.
+- **Undo last grade**: Undo button, Ctrl+Z or U restores the card,
+  its SM-2 record, session counters and daily counts.
+- **Session summary sheet**: finishing a round shows accuracy,
+  time, reviewed count and the Again/Hard/Good/Easy distribution
+  as bars, with **Practice again** and **Missed only** actions
+  (replacing the old summary popup).
+- **Mobile PWA** (`mobile/`): installable, offline-capable single
+  page app in the same cool-mist design — sample deck, `.md`
+  import, tags/cloze/image rendering, tap/swipe flip and grading,
+  SM-2 in `localStorage`, due/all/missed/starred modes, shuffle,
+  search, favourites, text + photo cards (downscaled, storage
+  hint), deck `.md` export, 繁中/English.
+- **Android APK**: Capacitor config (`com.iuuuroot.mdflashdrill`,
+  `webDir: mobile`) plus `.github/workflows/build-apk.yml`
+  (Node 20 + Java 17, `cap add android` when missing, `cap sync`,
+  `gradlew assembleDebug`) publishing
+  `md-flashdrill-v<version>.apk` to the same GitHub Release as the
+  Windows EXE, with appended notes and a shared concurrency group.
+
 ## [2.9.1] - 2026-12-25
 
 ### Fixed

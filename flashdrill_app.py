@@ -32,6 +32,7 @@ whole behaviour is unit-testable headlessly (see ``tests/``).
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import os
 import random
@@ -236,7 +237,38 @@ STRINGS: dict[str, dict[str, str]] = {
         "stat_missed": "錯題",
         "stat_accuracy": "生涯正確率",
         "stat_tags": "標籤統計",
-        "next_review": "下次複習：{days} 天後（{due}）",
+                "next_review": "下次複習：{days} 天後（{due}）",
+        "mode_favorites": "收藏",
+        "dashboard_due": "今日到期",
+        "dashboard_total": "總卡數",
+        "dashboard_accuracy": "正確率",
+        "dashboard_streak": "連續學習",
+        "dashboard_days": "{days} 天",
+        "dashboard_week": "最近 7 天",
+        "dashboard_today": "今天已複習 {count} 張",
+        "search": "搜尋",
+        "search_title": "搜尋卡片",
+        "search_hint": "輸入題目、答案或 #標籤",
+        "search_empty": "找不到符合的卡片，換個關鍵字試試。",
+        "search_count": "共 {count} 張",
+        "new_card": "新增卡",
+        "new_card_title": "新增文字卡",
+        "new_card_question": "題目（必填）",
+        "new_card_answer": "答案（必填）",
+        "new_card_save": "儲存卡片",
+        "new_card_saved": "✓ 已加入文字卡",
+        "new_card_required": "題目和答案都要填寫",
+        "favorite": "收藏",
+        "favorited": "已收藏",
+        "undo": "復原",
+        "undo_done": "已復原上一次評分",
+        "summary_title": "本輪總結",
+        "summary_accuracy": "答對率",
+        "summary_time": "用時",
+        "summary_reviewed": "複習",
+        "summary_again": "再練一次",
+        "summary_missed": "只練錯題",
+        "summary_no_missed": "全部答對，沒有錯題 🎉",
     },
     "en": {
         "title": "MD-FLASHDRILL — Markdown Flashcard Drills",
@@ -330,11 +362,42 @@ STRINGS: dict[str, dict[str, str]] = {
         "stat_missed": "Missed",
         "stat_accuracy": "Lifetime accuracy",
         "stat_tags": "Tags",
-        "next_review": "Next review in {days} day(s) ({due})",
+                "next_review": "Next review in {days} day(s) ({due})",
+        "mode_favorites": "Starred",
+        "dashboard_due": "Due today",
+        "dashboard_total": "Total cards",
+        "dashboard_accuracy": "Accuracy",
+        "dashboard_streak": "Study streak",
+        "dashboard_days": "{days} days",
+        "dashboard_week": "Last 7 days",
+        "dashboard_today": "{count} reviewed today",
+        "search": "Search",
+        "search_title": "Search cards",
+        "search_hint": "Type a question, answer or #tag",
+        "search_empty": "No cards match — try another keyword.",
+        "search_count": "{count} card(s)",
+        "new_card": "New card",
+        "new_card_title": "New text card",
+        "new_card_question": "Question (required)",
+        "new_card_answer": "Answer (required)",
+        "new_card_save": "Save card",
+        "new_card_saved": "✓ Text card added",
+        "new_card_required": "Fill in both question and answer",
+        "favorite": "Star",
+        "favorited": "Starred",
+        "undo": "Undo",
+        "undo_done": "Last grade undone",
+        "summary_title": "Session summary",
+        "summary_accuracy": "Accuracy",
+        "summary_time": "Time",
+        "summary_reviewed": "Reviewed",
+        "summary_again": "Practice again",
+        "summary_missed": "Missed only",
+        "summary_no_missed": "All correct — no missed cards 🎉",
     },
 }
 
-MODES = ("all", "due", "missed")
+MODES = ("all", "due", "missed", "favorites")
 
 
 def translate(language: str, key: str, **kwargs) -> str:
@@ -358,12 +421,14 @@ class SessionController:
         type_mode: bool = False,
         on_grade: Optional[Callable[[Card, int, dict], None]] = None,
         clock: Callable[[], float] = time.monotonic,
+        daily: Optional[dict] = None,
     ) -> None:
         self.cards = list(cards)
         self.stats = stats
         self.reverse = reverse
         self.type_mode = type_mode
         self.on_grade = on_grade
+        self.daily = daily
         self._clock = clock
         self._started = clock()
         self.index = 0
@@ -373,6 +438,9 @@ class SessionController:
         self.streak = 0
         self.best_streak = 0
         self.last_typed_correct: Optional[bool] = None
+        self.grade_counts = {1: 0, 2: 0, 3: 0, 4: 0}
+        self.graded: list = []  # (card, grade) in order
+        self._undo_stack: list = []
 
     # -- state ---------------------------------------------------------
     @property
@@ -436,12 +504,26 @@ class SessionController:
         card = self.current
         if card is None or not self.revealed or grade not in flashdrill.GRADES:
             return None
+        # Snapshot everything undo must restore, before mutating.
+        self._undo_stack.append({
+            "card": card, "grade": grade, "index": self.index,
+            "record": copy.deepcopy(self.stats.get(card.id)),
+            "reviewed": self.reviewed, "correct": self.correct,
+            "streak": self.streak, "best_streak": self.best_streak,
+            "grade_counts": dict(self.grade_counts),
+            "daily": copy.deepcopy(self.daily) if self.daily is not None
+                     else None,
+        })
         record = self.stats.setdefault(card.id, {
             "right": 0, "wrong": 0, "ease": flashdrill.DEFAULT_EASE,
             "interval": 0, "reps": 0, "due": None, "last_reviewed": None,
         })
         record["question"], record["answer"] = card.question, card.answer
         flashdrill.sm2_update(record, grade)
+        if self.daily is not None:
+            flashdrill.record_review_day(self.daily, grade)
+        self.grade_counts[grade] += 1
+        self.graded.append((card, grade))
 
         self.reviewed += 1
         if grade >= 2:  # Hard/Good/Easy count as recalled (matches CLI)
@@ -458,6 +540,52 @@ class SessionController:
         self.last_typed_correct = None
         return record
 
+    @property
+    def can_undo(self) -> bool:
+        return bool(self._undo_stack)
+
+    @property
+    def missed_cards(self) -> list:
+        """Cards graded Again (1) this session, in order, deduped."""
+        seen, result = set(), []
+        for card, grade in self.graded:
+            if grade == 1 and card.id not in seen:
+                seen.add(card.id)
+                result.append(card)
+        return result
+
+    def undo(self) -> Optional[Card]:
+        """Restore the state before the last grade; return its card.
+
+        Stats record, daily counts, counters and position all go
+        back, and the card is shown revealed so it can be re-graded.
+        """
+        if not self._undo_stack:
+            return None
+        snap = self._undo_stack.pop()
+        card = snap["card"]
+        if snap["record"] is None:
+            self.stats.pop(card.id, None)
+        else:
+            self.stats[card.id] = snap["record"]
+        if self.daily is not None and snap["daily"] is not None:
+            self.daily.clear()
+            self.daily.update(snap["daily"])
+        self.index = snap["index"]
+        self.reviewed = snap["reviewed"]
+        self.correct = snap["correct"]
+        self.streak = snap["streak"]
+        self.best_streak = snap["best_streak"]
+        self.grade_counts = snap["grade_counts"]
+        if self.graded:
+            self.graded.pop()
+        self.revealed = True
+        self.last_typed_correct = None
+        if self.on_grade is not None:
+            record = self.stats.get(card.id, {})
+            self.on_grade(card, 0, record)  # persist the restore
+        return card
+
     def summary(self) -> dict:
         elapsed = max(0.0, self._clock() - self._started)
         minutes, seconds = divmod(int(elapsed), 60)
@@ -471,6 +599,8 @@ class SessionController:
             "elapsed_text": f"{minutes}m {seconds:02d}s",
             "total": self.total,
             "finished": self.finished,
+            "grade_counts": dict(self.grade_counts),
+            "missed_cards": self.missed_cards,
         }
 
 
@@ -483,6 +613,7 @@ class AppState:
         self.issues: list = []
         self.deck_paths: list[Path] = []
         self.stats: dict[str, dict] = {}
+        self.daily: dict[str, dict] = flashdrill.load_daily(self.stats_file)
 
     # -- loading -------------------------------------------------------
     def load_paths(self, paths: Sequence[Path]) -> tuple[int, list[Path]]:
@@ -493,6 +624,7 @@ class AppState:
         self.issues = issues
         self.deck_paths = files
         self.stats = flashdrill.load_stats(self.stats_file, cards)
+        self.daily = flashdrill.load_daily(self.stats_file)
         return len(cards), missing
 
     def load_builtin_examples(self) -> int:
@@ -501,7 +633,7 @@ class AppState:
 
     def save_stats(self) -> None:
         self.stats_file.parent.mkdir(parents=True, exist_ok=True)
-        flashdrill.save_stats(self.stats, self.stats_file)
+        flashdrill.save_stats(self.stats, self.stats_file, daily=self.daily)
 
     # -- queries -------------------------------------------------------
     def all_tags(self) -> dict[str, int]:
@@ -518,6 +650,7 @@ class AppState:
             tags=[tag] if tag else None,
             missed_only=(mode == "missed"),
             due_only=(mode == "due"),
+            favorites_only=(mode == "favorites"),
         )
         if shuffle:
             random.Random(seed).shuffle(selected)
@@ -533,6 +666,7 @@ class AppState:
             reverse=reverse,
             type_mode=type_mode,
             on_grade=lambda *_: self.save_stats(),
+            daily=self.daily,
         )
 
     def statistics(self) -> dict:
@@ -551,7 +685,59 @@ class AppState:
             "wrong": wrong,
             "accuracy": (right / (right + wrong)) if (right + wrong) else 0.0,
             "tags": self.all_tags(),
+            "dashboard": self.dashboard(),
         }
+
+    def dashboard(self) -> dict:
+        return flashdrill.dashboard_stats(self.cards, self.stats, self.daily)
+
+    def search(self, query: str) -> list[Card]:
+        return flashdrill.search_cards(self.cards, query)
+
+    def is_favorite(self, card: Card) -> bool:
+        return flashdrill.is_favorite(self.stats, card)
+
+    def toggle_favorite(self, card: Card) -> bool:
+        state = flashdrill.set_favorite(
+            self.stats, card, not self.is_favorite(card))
+        self.save_stats()
+        return state
+
+    def text_target_deck(self) -> Path:
+        """Deck a new text card is appended to (mirrors photo cards).
+
+        The open deck when writable; otherwise a personal
+        ``decks/my-cards.md`` in the app-data folder.
+        """
+        builtin = {str(p.resolve()) for p in builtin_deck_paths()}
+        for path in self.deck_paths:
+            if str(Path(path).resolve()) not in builtin:
+                return Path(path)
+        return app_data_dir() / "decks" / "my-cards.md"
+
+    def add_text_card(self, question: str, answer: str,
+                      tags: Sequence[str] = ()) -> tuple[Path, Card]:
+        """Append a Q/A card to the target deck, reload, return it."""
+        block = flashdrill.format_text_card(question, answer, list(tags))
+        deck = self.text_target_deck()
+        deck.parent.mkdir(parents=True, exist_ok=True)
+        if deck.exists():
+            current = deck.read_text(encoding="utf-8")
+            separator = "" if current.endswith("\n\n") else \
+                "\n" if current.endswith("\n") else "\n\n"
+            deck.write_text(current + separator + block, encoding="utf-8")
+        else:
+            deck.write_text("# My Cards\n\n" + block, encoding="utf-8")
+        if deck in self.deck_paths:
+            self.load_paths(self.deck_paths)
+        else:
+            self.load_paths([deck])
+        parsed, _issues = flashdrill.parse_text(block, str(deck))
+        by_id = {card.id: card for card in self.cards}
+        card = by_id.get(parsed[0].id) if parsed else None
+        if card is None:  # pragma: no cover - defensive
+            card = self.cards[-1]
+        return deck, card
 
     def check(self) -> list:
         return flashdrill.check_cards(self.cards, self.issues)
@@ -1613,6 +1799,20 @@ ICONS: dict[str, tuple] = {
     "stack_images": (("rect", (7, 7, 13.5, 12.5, 2.5), 0),
                      ("line", ((4.5, 16.5), (4.5, 5.5), (15.5, 5.5)), 1),
                      ("dot", (11, 11, 1.1), 1)),
+    "search": (("oval", (4, 4, 12.5, 12.5), 0),
+               ("line", ((15.8, 15.8), (20.5, 20.5)), 0)),
+    "plus": (("line", ((12, 5), (12, 19)), 0),
+             ("line", ((5, 12), (19, 12)), 0)),
+    "star": (("line", ((12, 3.8), (14.3, 9.1), (20, 9.7),
+                        (15.7, 13.6), (17.1, 19.3), (12, 16.3),
+                        (6.9, 19.3), (8.3, 13.6), (4, 9.7),
+                        (9.7, 9.1), (12, 3.8)), 0),),
+    "star_filled": (("fill", ((12, 3.8), (14.3, 9.1), (20, 9.7),
+                              (15.7, 13.6), (17.1, 19.3), (12, 16.3),
+                              (6.9, 19.3), (8.3, 13.6), (4, 9.7),
+                              (9.7, 9.1)), 0),),
+    "undo": (("arc", (5, 5, 14.5, 14.5, 55, 300), 0),
+             ("line", ((5.2, 4.2), (5, 8.8), (9.4, 7.6)), 0)),
 }
 
 # Which glyph each control wears — one registry, no ad-hoc choices.
@@ -1635,6 +1835,10 @@ CONTROL_ICONS = {
     "question": "question", "answer": "bulb",
     "streak": "flame", "accuracy": "target",
     "progress": "cards", "session_done": "complete",
+    "mode_favorites": "star", "search": "search",
+    "new_card": "plus", "favorite": "star",
+    "favorited": "star_filled", "undo": "undo",
+    "summary_again": "restart", "summary_missed": "missed",
 }
 
 
@@ -2808,6 +3012,9 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self._image_popover = None
         self._tag_popover = None
         self._photo_resize_after = None
+        self._search_dialog = None
+        self._new_card_dialog = None
+        self._summary_open = False
         self._card_photo_width = 0
 
         self._build_ui()
@@ -2850,8 +3057,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             FONT_NUM = choose_font_family(FONT_NUM_STACK, available)
         except Exception:  # pragma: no cover - font listing is best-effort
             pass
-        self.geometry("1040x860")
-        self.minsize(760, 620)
+        self.geometry("1040x920")
+        self.minsize(760, 680)
         self.configure(bg=COLORS["bg"])
         style = ttk.Style(self)
         try:
@@ -2931,6 +3138,14 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             radius=RADIUS["pill"], icon=CONTROL_ICONS["image"])
         self.btn_image.pack(side="left", padx=(0, SPACE["item"]))
         self.btn_photo = self.btn_image  # v2.8 name, kept as alias
+        self.btn_search = AnimatedButton(
+            toolbar, anim, command=self._open_search, height=38,
+            radius=RADIUS["pill"], icon=CONTROL_ICONS["search"])
+        self.btn_search.pack(side="left", padx=(0, SPACE["item"]))
+        self.btn_new_card = AnimatedButton(
+            toolbar, anim, command=self._open_new_card, height=38,
+            radius=RADIUS["pill"], icon=CONTROL_ICONS["new_card"])
+        self.btn_new_card.pack(side="left", padx=(0, SPACE["item"]))
         self.btn_adjust = AnimatedButton(
             toolbar, anim, command=self._toggle_adjust, height=38,
             radius=RADIUS["pill"], icon=CONTROL_ICONS["adjust"])
@@ -2943,9 +3158,26 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
 
         # One quiet summary line: current mode + active options, so the
         # collapsed state still says exactly how the session is set up.
+        summary_row = ttk.Frame(self, padding=(page, 10, page, 0))
+        summary_row.pack(fill="x")
         self.lbl_summary = ttk.Label(
-            self, style="Subtitle.TLabel", font=(FONT_MEDIUM, 11))
-        self.lbl_summary.pack(fill="x", padx=page, pady=(12, 0))
+            summary_row, style="Subtitle.TLabel", font=(FONT_MEDIUM, 11))
+        self.lbl_summary.pack(side="left", pady=(6, 0))
+        self.btn_undo = AnimatedButton(
+            summary_row, anim, command=self._undo_grade, height=32,
+            radius=RADIUS["pill"], icon=CONTROL_ICONS["undo"])
+        self.btn_undo.pack(side="right")
+        self.btn_favorite = AnimatedButton(
+            summary_row, anim, command=self._toggle_favorite, height=32,
+            radius=RADIUS["pill"], icon=CONTROL_ICONS["favorite"])
+        self.btn_favorite.pack(side="right", padx=(0, SPACE["item"]))
+
+        # Dashboard strip: due / total / accuracy / streak + 7-day
+        # bars, one quiet white rounded surface above the card.
+        self.dashboard = tk.Canvas(
+            self, height=100, bg=COLORS["bg"], highlightthickness=0, bd=0)
+        self.dashboard.pack(fill="x", padx=page, pady=(10, 0))
+        self.dashboard.bind("<Configure>", lambda _e: self._draw_dashboard())
 
         # Adjust panel — white, height-morphing, Apple Settings rows.
         # Default collapsed; opening it never moves the buttons below
@@ -2979,8 +3211,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self.badge_mode, self.lbl_mode, _ = row_label(
             mode_row, CONTROL_ICONS["mode_all"], "mode")
         self.seg_mode = SegmentedControl(
-            mode_row, anim, ["", "", ""], selected=0,
-            command=self._on_mode, width=330, bg=white)
+            mode_row, anim, ["", "", "", ""], selected=0,
+            command=self._on_mode, width=392, bg=white)
         self.seg_mode.pack(side="left", padx=(14, 0))
         self.cmb_tag = RoundedDropdown(mode_row, self, bg=white)
         self.cmb_tag.pack(side="right", pady=(0, 0))
@@ -3185,6 +3417,39 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             lambda e: self.lbl_stats.configure(
                 wraplength=max(200, e.width - 48)))
 
+        # Session summary sheet: floats over the card's lower edge
+        # when a round finishes (accuracy, time, grade distribution,
+        # practice-again / missed-only actions).
+        self.summary_panel = RoundedPanel(
+            self.card_outer, radius=RADIUS["sheet"], height=0,
+            bg=COLORS["card"])
+        summary_body = tk.Frame(self.summary_panel.inner,
+                                bg=COLORS["panel"])
+        summary_body.pack(fill="both", expand=True, padx=28, pady=16)
+        self.lbl_summary_title = tk.Label(
+            summary_body, bg=COLORS["panel"], fg=COLORS["fg"])
+        self.lbl_summary_title.pack(anchor="w")
+        self.summary_canvas = tk.Canvas(
+            summary_body, height=118, bg=COLORS["panel"],
+            highlightthickness=0, bd=0)
+        self.summary_canvas.pack(fill="x", pady=(4, 2))
+        self.summary_canvas.bind(
+            "<Configure>", lambda _e: self._draw_summary())
+        summary_actions = tk.Frame(summary_body, bg=COLORS["panel"])
+        summary_actions.pack(fill="x", pady=(6, 4))
+        self.btn_summary_again = AnimatedButton(
+            summary_actions, anim, command=self._summary_again,
+            height=44, bold=True, radius=RADIUS["pill"],
+            fill=COLORS["accent"], fg="#ffffff", bg=COLORS["panel"],
+            icon=CONTROL_ICONS["summary_again"])
+        self.btn_summary_again.pack(side="left", fill="x", expand=True,
+                                    padx=(0, 10))
+        self.btn_summary_missed = AnimatedButton(
+            summary_actions, anim, command=self._summary_missed,
+            height=44, radius=RADIUS["pill"], fill=COLORS["badge"],
+            bg=COLORS["panel"], icon=CONTROL_ICONS["summary_missed"])
+        self.btn_summary_missed.pack(side="left", fill="x", expand=True)
+
         # Safe-area margin only — no bottom button row any more.
         self.bottom = ttk.Frame(self, height=28)
         self.bottom.pack(fill="x")
@@ -3194,6 +3459,11 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self.bind("<space>", self._on_space)
         for key in ("1", "2", "3", "4"):
             self.bind(key, lambda e, g=int(key): self._on_grade_key(e, g))
+        self.bind_all("<Control-z>", lambda e: self._on_undo_key(e))
+        self.bind_all("<Control-Z>", lambda e: self._on_undo_key(e))
+        self.bind("<KeyPress-u>", lambda e: self._on_undo_key(e))
+        self.bind_all("<Control-f>", lambda e: self._on_search_key(e))
+        self.bind_all("<Control-n>", lambda e: self._on_new_card_key(e))
 
     # -- card geometry / transitions ------------------------------------
     def _layout_card(self) -> None:
@@ -3363,6 +3633,17 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self.badge_mode.set_icon(
             CONTROL_ICONS[f"mode_{MODES[self._mode_index]}"])
         self.btn_adjust.configure(text=self._t("adjust"))
+        self.btn_search.configure(text=self._t("search"))
+        self.btn_new_card.configure(text=self._t("new_card"))
+        self.btn_undo.configure(text=self._t("undo"))
+        self.btn_summary_again.configure(text=self._t("summary_again"))
+        self.btn_summary_missed.configure(text=self._t("summary_missed"))
+        title = self._t("summary_title")
+        self.lbl_summary_title.configure(
+            text=letterspace(title),
+            font=(text_font_family(title, FONT_SEMIBOLD, FONT_CJK), 13,
+                  "bold" if contains_cjk(title) else "normal"))
+        self._draw_dashboard()
         # Section labels are tracked micro-labels; switch rows stay in
         # the readable UI voice.  CJK strings route to the CJK family.
         for label, key in ((self.lbl_mode, "mode"),
@@ -3899,6 +4180,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
     # -- session ---------------------------------------------------------
     def _start_session(self, transition: Optional[str] = "slide",
                        direction: int = 1) -> None:
+        self._hide_summary()
         self.session = self.state.start_session(
             mode=self._selected_mode(),
             tag=self._selected_tag(),
@@ -4071,6 +4353,9 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                       direction: int = 1) -> None:
         self._update_progress()
         self._update_buttons()
+        self._draw_dashboard()
+        if self.session is None or not self.session.finished:
+            self._hide_summary()
         if self._stats_open:
             self._fill_stats()
         self._transition_card(transition, self._render_current, direction)
@@ -4125,6 +4410,17 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                        else "disabled")
         for btn in self.grade_buttons:
             btn.configure(state=grade_state)
+        card = session.current if session is not None else None
+        fav = bool(card is not None and self.state.is_favorite(card))
+        self.btn_favorite.configure(
+            state="normal" if card is not None else "disabled",
+            text=self._t("favorited" if fav else "favorite"))
+        self.btn_favorite.set_icon(
+            CONTROL_ICONS["favorited" if fav else "favorite"],
+            pulse=False)
+        self.btn_undo.configure(
+            state="normal" if session is not None and session.can_undo
+            else "disabled")
 
     def _typing(self, event) -> bool:
         return isinstance(event.widget, tk.Entry)
@@ -4156,17 +4452,437 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self.ent_typed.delete(0, "end")
         self._show_current("slide", 1)
         if self.session.finished:
-            summary = self.session.summary()
             delay = 0 if self._reduce_motion else SLIDE_MS + 60
-            self.after(delay, lambda: messagebox.showinfo(
-                self._t("session_done"),
-                self._t("summary",
-                        reviewed=summary["reviewed"],
-                        correct=summary["correct"],
-                        missed=summary["missed"],
-                        accuracy=f"{summary['accuracy']:.0%}",
-                        best=summary["best_streak"],
-                        elapsed=summary["elapsed_text"])))
+            self.after(delay, self._show_summary)
+
+    # -- dashboard / search / new card / favourite / undo / summary --
+    def _draw_dashboard(self) -> None:
+        canvas = getattr(self, "dashboard", None)
+        if canvas is None:
+            return
+        w, h = canvas.winfo_width(), canvas.winfo_height()
+        if w <= 10 or h <= 10:
+            return
+        canvas.delete("all")
+        # White rounded shell + soft shadow, same language as panels.
+        _round_rect(canvas, 2, 6, w - 4, h - 8, RADIUS["panel"],
+                    fill=COLORS["shadow"], outline="")
+        _round_rect(canvas, 1, 1, w - 2, h - 8, RADIUS["panel"],
+                    fill=COLORS["panel"], outline=COLORS["hairline"])
+        data = self.state.dashboard()
+        metrics = [
+            (self._t("dashboard_due"), str(data["due"]), "clock"),
+            (self._t("dashboard_total"), str(data["total"]), "cards"),
+            (self._t("dashboard_accuracy"),
+             f"{data['accuracy']:.0%}", "target"),
+            (self._t("dashboard_streak"),
+             self._t("dashboard_days", days=data["streak_days"]), "flame"),
+        ]
+        chart_w = min(250, max(170, w // 3))
+        metrics_w = w - chart_w - 24
+        cell = metrics_w / len(metrics)
+        for i, (label, value, glyph) in enumerate(metrics):
+            x = 26 + i * cell
+            draw_icon(canvas, glyph, x + 9, 26, 18, COLORS["muted"])
+            canvas.create_text(
+                x + 24, 26, anchor="w", text=value, fill=COLORS["fg"],
+                font=(FONT_DISPLAY, 20))
+            canvas.create_text(
+                x + 2, 52, anchor="w", text=label, fill=COLORS["faint"],
+                font=self._ui_font(label, 10))
+        today_text = self._t("dashboard_today",
+                             count=data["today_reviewed"])
+        canvas.create_text(
+            28, h - 18, anchor="w", text=today_text,
+            fill=COLORS["muted"], font=self._ui_font(today_text, 10))
+        # Last-7-days bars, black for today, mist-grey for the rest.
+        week = data["week"]
+        peak = max([d["reviewed"] for d in week] + [1])
+        chart_x = w - chart_w - 18
+        week_label = self._t("dashboard_week")
+        canvas.create_text(
+            chart_x, 16, anchor="w", text=letterspace(week_label),
+            fill=COLORS["faint"], font=self._ui_font(week_label, 9))
+        bar_area_w = chart_w - 8
+        slot = bar_area_w / 7
+        base_y = h - 26
+        max_bar_h = 38
+        weekday_zh = "一二三四五六日"
+        weekday_en = "MTWTFSS"
+        for i, day in enumerate(week):
+            cx = chart_x + slot * i + slot / 2
+            bar_h = max(3, max_bar_h * day["reviewed"] / peak)
+            colour = COLORS["accent"] if day["is_today"] \
+                else COLORS["track"]
+            if day["reviewed"] and not day["is_today"]:
+                colour = "#9fb3ae"
+            _round_rect(canvas, cx - 8, base_y - bar_h, 16, bar_h, 8,
+                        fill=colour, outline="")
+            if day["reviewed"]:
+                canvas.create_text(
+                    cx, base_y - bar_h - 9, text=str(day["reviewed"]),
+                    fill=COLORS["muted"], font=(FONT_NUM, 9))
+            glyph = (weekday_zh if self.language == "zh"
+                     else weekday_en)[day["weekday"]]
+            canvas.create_text(
+                cx, base_y + 11, text=glyph,
+                fill=COLORS["fg"] if day["is_today"] else COLORS["faint"],
+                font=self._ui_font(glyph, 9))
+
+    def _toggle_favorite(self) -> None:
+        session = self.session
+        card = session.current if session is not None else None
+        if card is None:
+            return
+        self.state.toggle_favorite(card)
+        self._update_buttons()
+        self._draw_dashboard()
+
+    def _undo_grade(self) -> None:
+        if self.session is None or not self.session.can_undo:
+            return
+        self._hide_summary()
+        if self.session.undo() is not None:
+            self.ent_typed.delete(0, "end")
+            self._show_current("slide", -1)
+            self._flash_summary(self._t("undo_done"))
+
+    def _on_undo_key(self, event):
+        focus = self.focus_get()
+        if focus is not None and focus.winfo_class() in (
+                "Entry", "Text", "TEntry"):
+            return None
+        self._undo_grade()
+        return "break"
+
+    def _on_search_key(self, _event):
+        self._open_search()
+        return "break"
+
+    def _on_new_card_key(self, _event):
+        self._open_new_card()
+        return "break"
+
+    def _jump_to_card(self, card) -> None:
+        """Clear filters and land on ``card`` in a fresh session."""
+        self._mode_index = 0
+        self.seg_mode.select(0, animate=False)
+        self.badge_mode.set_icon(CONTROL_ICONS["mode_all"])
+        self.var_shuffle.set(False)
+        self._refresh_tags()
+        self.cmb_tag.current(0)
+        self._refresh_status()
+        self._start_session("slide", 1)
+        if self.session is not None:
+            for index, candidate in enumerate(self.session.cards):
+                if candidate.id == card.id:
+                    self.session.index = index
+                    self.session.revealed = False
+                    break
+            self._show_current("slide", 1)
+        self._refresh_summary()
+
+    def _sheet_dialog(self, title_key: str, geometry: str):
+        window = tk.Toplevel(self)
+        window.title(self._t(title_key))
+        window.configure(bg=COLORS["bg"])
+        window.geometry(geometry)
+        window.transient(self)
+        sheet = RoundedPanel(window, radius=RADIUS["sheet"],
+                             bg=COLORS["bg"], inset=18)
+        sheet.pack(fill="both", expand=True, padx=14, pady=14)
+        body = tk.Frame(sheet.inner, bg=COLORS["panel"])
+        body.pack(fill="both", expand=True, padx=20, pady=14)
+        header = tk.Frame(body, bg=COLORS["panel"])
+        header.pack(fill="x")
+        title = self._t(title_key)
+        tk.Label(header, text=letterspace(title), bg=COLORS["panel"],
+                 fg=COLORS["fg"],
+                 font=(text_font_family(title, FONT_SEMIBOLD, FONT_CJK),
+                       13, "bold" if contains_cjk(title)
+                       else "normal")).pack(side="left", pady=(4, 0))
+        return window, body, header
+
+    def _open_search(self) -> None:
+        if self._search_dialog is not None:
+            self._search_dialog.lift()
+            return
+        window, body, header = self._sheet_dialog("search_title", "640x620")
+        self._search_dialog = window
+        badge = IconBadge(header, self.animator, CONTROL_ICONS["search"],
+                          bg=COLORS["panel"])
+        badge.pack(side="left", padx=(0, 12))
+        entry = RoundedEntry(body, font=(FONT, 14), height=46,
+                             fill=COLORS["card"], bg=COLORS["panel"],
+                             radius=RADIUS["input"] + 4)
+        entry.pack(fill="x", pady=(16, 6))
+        hint = self._t("search_hint")
+        lbl_hint = tk.Label(body, text=hint, bg=COLORS["panel"],
+                            fg=COLORS["faint"],
+                            font=self._ui_font(hint, 11))
+        lbl_hint.pack(anchor="w")
+        results_frame = tk.Frame(body, bg=COLORS["panel"])
+        results_frame.pack(fill="both", expand=True, pady=(10, 0))
+        scrollbar = tk.Scrollbar(results_frame, width=8,
+                                 bg=COLORS["track"],
+                                 troughcolor=COLORS["panel"],
+                                 activebackground=COLORS["faint"],
+                                 highlightthickness=0, bd=0)
+        scrollbar.pack(side="right", fill="y")
+        listbox = tk.Listbox(
+            results_frame, font=(FONT, 13), bg=COLORS["card"],
+            fg=COLORS["fg"], selectbackground=COLORS["accent"],
+            selectforeground="#ffffff", relief="flat", bd=0,
+            highlightthickness=1, highlightbackground=COLORS["hairline"],
+            activestyle="none", yscrollcommand=scrollbar.set)
+        listbox.pack(side="left", fill="both", expand=True)
+        scrollbar.configure(command=listbox.yview)
+        self._search_entry = entry
+        self._search_listbox = listbox
+        self._search_hint_label = lbl_hint
+        self._search_results: list = []
+
+        def refresh(_event=None):
+            query = entry.get().strip()
+            self._search_results = self.state.search(query)
+            listbox.delete(0, "end")
+            for card in self._search_results:
+                question = flashdrill.strip_images(
+                    card.question).replace("\n", " ").strip() or "🖼"
+                answer = flashdrill.strip_images(
+                    card.answer).replace("\n", " ").strip()
+                star = "★ " if self.state.is_favorite(card) else ""
+                tags = " ".join("#" + t for t in card.tags)
+                line = f"{star}{question}  →  {answer}"
+                if tags:
+                    line += f"   {tags}"
+                listbox.insert("end", line[:110])
+            if self._search_results:
+                lbl_hint.configure(
+                    text=self._t("search_count",
+                                 count=len(self._search_results)))
+                listbox.selection_set(0)
+            else:
+                lbl_hint.configure(text=self._t("search_empty"))
+
+        def choose(_event=None):
+            selection = listbox.curselection()
+            if not selection:
+                return
+            card = self._search_results[selection[0]]
+            close()
+            self._jump_to_card(card)
+
+        def close():
+            self._search_dialog = None
+            window.destroy()
+
+        entry.bind("<KeyRelease>", refresh)
+        entry.bind("<Return>", choose)
+        listbox.bind("<Double-Button-1>", choose)
+        listbox.bind("<Return>", choose)
+        window.bind("<Escape>", lambda _e: close())
+        window.protocol("WM_DELETE_WINDOW", close)
+        refresh()
+        entry.focus_set()
+
+    def _open_new_card(self) -> None:
+        if self._new_card_dialog is not None:
+            self._new_card_dialog.lift()
+            return
+        window, body, header = self._sheet_dialog(
+            "new_card_title", "596x560")
+        self._new_card_dialog = window
+        badge = IconBadge(header, self.animator,
+                          CONTROL_ICONS["new_card"], bg=COLORS["panel"])
+        badge.pack(side="left", padx=(0, 12))
+        target = self.state.text_target_deck()
+        target_text = self._t("photo_target", deck=target.name) \
+            .split("，")[0].split(",")[0]
+        tk.Label(body, text=target_text, bg=COLORS["panel"],
+                 fg=COLORS["faint"],
+                 font=self._ui_font(target_text, 11)).pack(
+                     anchor="w", pady=(10, 0))
+        entries = {}
+        for key in ("new_card_question", "new_card_answer", "photo_tags"):
+            label_text = self._t(key)
+            tk.Label(body, text=letterspace(label_text),
+                     bg=COLORS["panel"], fg=COLORS["faint"],
+                     font=(text_font_family(label_text, FONT_SEMIBOLD,
+                                            FONT_CJK),
+                           TYPE_SCALE["label"],
+                           "bold" if contains_cjk(label_text)
+                           else "normal")).pack(anchor="w", pady=(16, 5))
+            entry = RoundedEntry(body, font=(FONT, 14), height=46,
+                                 fill=COLORS["card"], bg=COLORS["panel"],
+                                 radius=RADIUS["input"] + 4)
+            entry.pack(fill="x")
+            entries[key] = entry
+        self._new_card_entries = entries
+        hint = tk.Label(body, text="", bg=COLORS["panel"],
+                        fg=COLORS["red"],
+                        font=self._ui_font(
+                            self._t("new_card_required"), 11))
+        hint.pack(anchor="w", pady=(10, 0))
+        self._new_card_hint = hint
+        actions = tk.Frame(body, bg=COLORS["panel"])
+        actions.pack(fill="x", pady=(14, 0))
+        btn_cancel = AnimatedButton(
+            actions, self.animator, text=self._t("cancel"),
+            command=self._close_new_card, height=48,
+            radius=RADIUS["pill"], fill=COLORS["badge"],
+            bg=COLORS["panel"])
+        btn_cancel.pack(side="left", padx=(0, 10))
+        btn_save = AnimatedButton(
+            actions, self.animator, text=self._t("new_card_save"),
+            command=self._save_new_card, height=48, bold=True,
+            radius=RADIUS["pill"], fill=COLORS["accent"], fg="#ffffff",
+            bg=COLORS["panel"], icon=CONTROL_ICONS["new_card"])
+        btn_save.pack(side="left", fill="x", expand=True)
+        entries["new_card_answer"].bind(
+            "<Return>", lambda _e: self._save_new_card())
+        window.bind("<Escape>", lambda _e: self._close_new_card())
+        window.protocol("WM_DELETE_WINDOW", self._close_new_card)
+        entries["new_card_question"].focus_set()
+        window.grab_set()
+
+    def _close_new_card(self) -> None:
+        if self._new_card_dialog is not None:
+            self._new_card_dialog.destroy()
+            self._new_card_dialog = None
+
+    def _save_new_card(self) -> None:
+        entries = self._new_card_entries
+        question = entries["new_card_question"].get().strip()
+        answer = entries["new_card_answer"].get().strip()
+        if not question or not answer:
+            self._new_card_hint.configure(
+                text=self._t("new_card_required"))
+            entries["new_card_question" if not question
+                    else "new_card_answer"].focus_set()
+            return
+        tags = parse_tag_input(entries["photo_tags"].get())
+        try:
+            deck, card = self.state.add_text_card(question, answer, tags)
+        except (OSError, ValueError) as error:
+            self._new_card_hint.configure(text=str(error))
+            return
+        self._close_new_card()
+        self.settings["recent_decks"] = [
+            str(p) for p in self.state.deck_paths]
+        save_settings(self.settings, self.settings_file)
+        self._jump_to_card(card)
+        self._flash_summary(f"{self._t('new_card_saved')} · {deck.name}")
+
+    # -- session summary sheet -------------------------------------------
+    def _place_summary(self, height: float) -> None:
+        card_w = self.card_outer.winfo_width()
+        card_h = self.card_outer.winfo_height()
+        inset = 18
+        self.summary_panel.place(
+            x=inset, y=max(0.0, card_h - height - inset - 10),
+            width=max(10, card_w - 2 * inset), height=max(0.0, height))
+        self.summary_panel.lift()
+
+    def _show_summary(self) -> None:
+        if self.session is None or not self.session.finished \
+                or self.session.total == 0:
+            return
+        self._summary_open = True
+        summary = self.session.summary()
+        missed = summary["missed_cards"]
+        self.btn_summary_missed.configure(
+            state="normal" if missed else "disabled",
+            text=self._t("summary_missed") if missed
+            else self._t("summary_no_missed"))
+        self._draw_summary()
+        target = 252
+        self._place_summary(0)
+        self.animator.animate(
+            "summary-height", 0.0, float(target), HEIGHT_MS, IOS_EASE,
+            self._place_summary)
+
+    def _hide_summary(self) -> None:
+        if not self._summary_open:
+            return
+        self._summary_open = False
+        current = self.summary_panel.winfo_height()
+        self.animator.animate(
+            "summary-height", float(current), 0.0, HEIGHT_MS, IOS_EASE,
+            self._place_summary,
+            on_done=lambda: self.summary_panel.place_forget())
+
+    def _draw_summary(self) -> None:
+        canvas = getattr(self, "summary_canvas", None)
+        if canvas is None or self.session is None:
+            return
+        w = canvas.winfo_width()
+        if w <= 10:
+            return
+        canvas.delete("all")
+        summary = self.session.summary()
+        metrics = [
+            (self._t("summary_accuracy"),
+             f"{summary['accuracy']:.0%}"),
+            (self._t("summary_reviewed"),
+             f"{summary['correct']}/{summary['reviewed']}"),
+            (self._t("summary_time"), summary["elapsed_text"]),
+        ]
+        cell = min(150, w // 4)
+        for i, (label, value) in enumerate(metrics):
+            x = 4 + i * cell
+            canvas.create_text(
+                x, 26, anchor="w", text=value, fill=COLORS["fg"],
+                font=(FONT_SEMIBOLD, 20) if i == 2
+                else (FONT_DISPLAY, 24))
+            canvas.create_text(x + 2, 52, anchor="w", text=label,
+                               fill=COLORS["faint"],
+                               font=self._ui_font(label, 10))
+        # Grade distribution: four labelled bars.
+        counts = summary["grade_counts"]
+        peak = max(list(counts.values()) + [1])
+        bar_x = 4 + 3 * cell + 16
+        bar_w = max(80, w - bar_x - 44)
+        tints = [COLORS["red"], COLORS["orange"],
+                 COLORS["green"], COLORS["teal"]]
+        keys = ("grade_again", "grade_hard", "grade_good", "grade_easy")
+        for i, grade in enumerate((1, 2, 3, 4)):
+            y = 14 + i * 27
+            label = self._t(keys[i])
+            canvas.create_text(bar_x, y + 7, anchor="w", text=label,
+                               fill=COLORS["muted"],
+                               font=self._ui_font(label, 10))
+            track_x = bar_x + 86
+            track_w = max(30, bar_w - 86)
+            _round_rect(canvas, track_x, y, track_w, 14, 7,
+                        fill=COLORS["track"], outline="")
+            filled = track_w * counts[grade] / peak
+            if filled > 0:
+                _round_rect(canvas, track_x, y, max(14, filled), 14, 7,
+                            fill=tints[i], outline="")
+            canvas.create_text(track_x + track_w + 10, y + 7,
+                               anchor="w", text=str(counts[grade]),
+                               fill=COLORS["fg"], font=(FONT_NUM, 11))
+
+    def _summary_again(self) -> None:
+        self._hide_summary()
+        self._start_session("slide", 1)
+
+    def _summary_missed(self) -> None:
+        if self.session is None:
+            return
+        missed = self.session.missed_cards
+        if not missed:
+            return
+        self._hide_summary()
+        self.session = SessionController(
+            missed, self.state.stats,
+            reverse=bool(self.var_reverse.get()),
+            type_mode=bool(self.var_type.get()),
+            on_grade=lambda *_: self.state.save_stats(),
+            daily=self.state.daily)
+        self.ent_typed.delete(0, "end")
+        self._show_current("slide", 1)
 
     # -- panels / export -------------------------------------------------
     def _fill_stats(self) -> int:
@@ -4177,7 +4893,10 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             f"{self._t('stat_due')}: {stats['due']}    "
             f"{self._t('stat_missed')}: {stats['missed']}",
             f"{self._t('stat_accuracy')}: {stats['accuracy']:.0%} "
-            f"({stats['right']}/{stats['right'] + stats['wrong']})",
+            f"({stats['right']}/{stats['right'] + stats['wrong']})    "
+            f"{self._t('dashboard_streak')}: "
+            f"{stats['dashboard']['streak_days']}    "
+            f"{self._t('favorite')}: {stats['dashboard']['favorites']}",
         ]
         if stats["tags"]:
             lines.append(self._t("stat_tags") + ": " + "   ".join(

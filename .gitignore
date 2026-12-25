@@ -36,3 +36,8 @@ htmlcov/
 # PyInstaller
 *.spec
 *.exe
+
+# Node / Capacitor (mobile APK build)
+node_modules/
+android/
+*.apk
