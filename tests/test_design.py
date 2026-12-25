@@ -126,7 +126,26 @@ class TestGeometryTokens(unittest.TestCase):
         self.assertGreater(app.RADIUS["card"], app.RADIUS["panel"])
         self.assertGreater(app.RADIUS["panel"], app.RADIUS["control"])
         self.assertEqual(
-            app.concentric_radius(app.RADIUS["control"], 3), 11)
+            app.concentric_radius(app.RADIUS["control"], 3), 15)
+
+    def test_apple_round_radii(self):
+        # v2.9.1: edges stepped up across the board — card, panel,
+        # sheet, menu, control and input all clear Apple-round floors.
+        floors = {"card": 34, "panel": 26, "sheet": 28, "menu": 20,
+                  "control": 18, "input": 16}
+        for name, floor in floors.items():
+            self.assertGreaterEqual(app.RADIUS[name], floor, name)
+        self.assertGreater(app.RADIUS["card"], app.RADIUS["sheet"])
+        self.assertGreater(app.RADIUS["sheet"], app.RADIUS["panel"])
+        self.assertGreater(app.RADIUS["menu"], app.RADIUS["control"])
+
+    def test_menu_hover_radius_is_concentric(self):
+        self.assertEqual(app.menu_row_radius(),
+                         app.concentric_radius(app.RADIUS["menu"],
+                                               app.MENU_PAD))
+        self.assertEqual(app.menu_row_radius(), 12)
+        self.assertGreaterEqual(app.MENU_ROW_H, 44)  # touch target
+        self.assertGreaterEqual(app.MENU_PAD, 8)
 
     def test_spacing_breathes(self):
         self.assertGreaterEqual(app.SPACE["page"], 36)

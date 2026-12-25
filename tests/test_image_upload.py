@@ -163,13 +163,15 @@ class TestImageMenuSurface(unittest.TestCase):
     def test_image_icons_registered(self):
         for glyph in ("image", "paste", "stack_images", "camera"):
             self.assertIn(glyph, app.ICONS)
-        self.assertEqual(app.CONTROL_ICONS["image"], "image")
+        self.assertEqual(app.CONTROL_ICONS["image"], "camera")
+        self.assertEqual(app.CONTROL_ICONS["photo_capture"], "camera")
         self.assertEqual(app.CONTROL_ICONS["image_upload_many"],
                          "stack_images")
         self.assertEqual(app.CONTROL_ICONS["image_paste"], "paste")
 
     def test_image_strings_bilingual(self):
-        for key in ("image", "image_upload", "image_upload_many",
+        for key in ("image", "photo_capture", "image_upload",
+                    "image_upload_many",
                     "image_paste", "image_placement",
                     "image_in_question", "image_in_answer",
                     "image_queue", "image_skip", "image_cancel_all",
@@ -177,9 +179,34 @@ class TestImageMenuSurface(unittest.TestCase):
                     "images_saved"):
             self.assertIn(key, app.STRINGS["zh"], key)
             self.assertIn(key, app.STRINGS["en"], key)
-        self.assertEqual(app.STRINGS["zh"]["image"], "圖片")
+        self.assertEqual(app.STRINGS["zh"]["image"], "拍照/圖片")
         self.assertIn("{count}", app.STRINGS["zh"]["images_saved"])
         self.assertIn("{current}", app.STRINGS["en"]["image_queue"])
+
+
+class TestPhotoFirstMenu(unittest.TestCase):
+    """v2.9.1: 拍照上傳 leads the popover; nothing square remains."""
+
+    def test_menu_order_photo_first(self):
+        keys = [key for key, _shortcut in app.IMAGE_MENU_ITEMS]
+        self.assertEqual(keys, ["photo_capture", "image_upload",
+                                "image_upload_many", "image_paste"])
+        self.assertEqual(app.IMAGE_MENU_ITEMS[-1][1], "Ctrl+V")
+
+    def test_photo_capture_bilingual(self):
+        self.assertEqual(app.STRINGS["zh"]["photo_capture"], "拍照上傳")
+        self.assertIn("photo", app.STRINGS["en"]["photo_capture"].lower())
+        self.assertEqual(app.STRINGS["zh"]["image"], "拍照/圖片")
+        self.assertIn("Photo", app.STRINGS["en"]["image"])
+
+    def test_no_native_square_menu_or_combobox(self):
+        import inspect
+        source = inspect.getsource(app)
+        self.assertNotIn("tk.Menu(", source)
+        self.assertNotIn("ttk.Combobox(", source)
+        for cls in ("RoundedPopover", "RoundedDropdown",
+                    "RoundedEntry", "RoundedPanel"):
+            self.assertTrue(hasattr(app, cls), cls)
 
 
 if __name__ == "__main__":
