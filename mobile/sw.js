@@ -1,6 +1,7 @@
-const CACHE = "cardmark-v3.2.0";
+const CACHE = "cardmark-v3.3.0";
 const SHELL = ["./", "index.html", "style.css", "app.js",
-               "manifest.json", "icon-192.png", "icon-512.png"];
+               "manifest.json", "icon-192.png", "icon-512.png",
+               "fonts/jf-openhuninn-2.1.woff2"];
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL))
     .then(() => self.skipWaiting()));

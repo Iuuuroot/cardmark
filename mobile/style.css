@@ -1,3 +1,10 @@
+/* jf open 粉圓 2.1 (justfont, OFL 1.1): rounded Traditional-Chinese
+   face bundled in the APK/PWA so Chinese UI + card text matches the
+   desktop. Full glyph coverage as woff2 (~2.1 MB); system fonts stay
+   as fallback for anything it lacks. Licence: fonts/OFL-openhuninn.txt */
+@font-face{font-family:"jf open huninn";
+  src:url("fonts/jf-openhuninn-2.1.woff2") format("woff2");
+  font-weight:400;font-style:normal;font-display:swap}
 :root{ /* light: pure-white field, whisper-grey surfaces */
   --bg:#ffffff; --panel:#f7f7f8; --card:#f7f7f8; --fg:#111111;
   --muted:#55565a; --faint:#76777c; --hair:#e1e1e4; --track:#e8e8ea;
@@ -15,10 +22,11 @@
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 body{margin:0 auto;max-width:560px;padding:20px 18px calc(24px + env(safe-area-inset-bottom));
   background:var(--bg);color:var(--fg);transition:background .3s,color .3s;
-  font-family:-apple-system,"PingFang TC","Microsoft JhengHei UI","Noto Sans TC",sans-serif}
+  font-family:"jf open huninn",-apple-system,"PingFang TC","Microsoft JhengHei UI","Noto Sans TC",sans-serif}
+button,input,textarea,select{font-family:inherit}
 header{display:flex;justify-content:space-between;align-items:flex-start}
 .kicker{font-size:10px;letter-spacing:.28em;color:var(--faint);font-weight:600}
-h1{margin:2px 0 0;font-family:Georgia,"Playfair Display","Noto Serif TC",serif;
+h1{margin:2px 0 0;font-family:Georgia,"Playfair Display","jf open huninn","Noto Serif TC",serif;
   font-size:30px;letter-spacing:.04em}
 .pill{border:0;border-radius:999px;padding:10px 18px;font-size:14px;font-weight:600;
   cursor:pointer;background:var(--panel);color:var(--fg);display:inline-block;text-align:center}
@@ -53,7 +61,7 @@ main{margin-top:14px}
 #card{background:var(--card);border:1px solid var(--hair);border-radius:34px;min-height:300px;padding:30px 28px;
   box-shadow:0 16px 34px var(--shadow);cursor:pointer;touch-action:pan-y}
 .label{font-size:11px;letter-spacing:.3em;color:var(--faint);font-weight:700}
-.q{margin-top:14px;font-family:Georgia,"Noto Serif TC",serif;font-size:27px;line-height:1.35}
+.q{margin-top:14px;font-family:Georgia,"jf open huninn","Noto Serif TC",serif;font-size:27px;line-height:1.35}
 .tags{margin-top:18px;color:var(--faint);font-size:12px;letter-spacing:.08em}
 .answer-label{margin-top:26px}
 .a{margin-top:10px;font-size:19px;line-height:1.5}
