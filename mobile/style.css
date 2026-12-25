@@ -134,3 +134,47 @@ main{margin-top:14px}
 .sheet-card h2{margin:0;font-size:19px}
 .sheet-card label{color:var(--muted);font-size:13px}
 .backup-text{color:var(--muted);line-height:1.55;margin:0}
+
+/* v3.5 goal + heatmap, browser, markdown */
+.goal-heat{margin-top:12px;background:var(--panel);border:1px solid var(--hair);
+  border-radius:26px;padding:14px 18px;box-shadow:0 10px 24px var(--shadow)}
+.goal-row{display:flex;justify-content:space-between;align-items:center;
+  font-weight:700;font-size:14px}
+.goal-row .pill{padding:7px 14px;font-size:12px}
+.goal-bar{margin-top:10px;height:10px;border-radius:99px;background:var(--track);
+  overflow:hidden}
+#goal-fill{height:100%;width:0;background:var(--accent);border-radius:99px;
+  transition:width .34s}
+#goal-fill.reached{background:var(--green)}
+.heat-label{margin-top:14px;font-size:11px;letter-spacing:.24em;color:var(--faint);
+  font-weight:700}
+.heatmap{margin-top:8px;display:grid;grid-template-rows:repeat(7,13px);
+  grid-auto-flow:column;grid-auto-columns:13px;gap:3px;overflow-x:auto;
+  padding-bottom:2px}
+.heat-cell{width:13px;height:13px;border-radius:4px;background:var(--track)}
+.heat-cell.l1{background:color-mix(in srgb,var(--green) 35%,var(--track))}
+.heat-cell.l2{background:color-mix(in srgb,var(--green) 60%,var(--track))}
+.heat-cell.l3{background:color-mix(in srgb,var(--green) 85%,var(--track))}
+.heat-cell.l4{background:var(--green)}
+.heat-cell.today{outline:2px solid var(--accent);outline-offset:1px}
+.leech{display:inline-block;margin-top:12px;padding:4px 12px;border-radius:999px;
+  background:var(--red);color:#fff;font-size:12px;font-weight:700}
+.q code,.a code,.hint-text code{background:var(--track);padding:1px 6px;
+  border-radius:6px;font-size:.86em}
+.q ul,.a ul{margin:8px 0;padding-left:8px;list-style:none}
+.q a,.a a{color:var(--teal)}
+.q pre,.a pre{background:var(--track);border-radius:16px;padding:14px;
+  overflow-x:auto;font-size:14px}
+#browser-sheet,#goal-sheet{position:fixed;inset:0;background:var(--scrim);
+  display:flex;align-items:flex-end;justify-content:center;z-index:10}
+#browser-sheet[hidden],#goal-sheet[hidden]{display:none}
+.browser-card{max-height:88vh;overflow-y:auto}
+#browser-list{display:flex;flex-direction:column;gap:8px;overflow-y:auto;
+  max-height:42vh}
+.browser-item{display:flex;gap:10px;align-items:flex-start;background:var(--card);
+  border:1px solid var(--hair);border-radius:18px;padding:12px 14px;
+  font-size:14px;line-height:1.45}
+.browser-item input{margin-top:3px;width:18px;height:18px;flex:0 0 auto}
+.browser-sort{display:flex;gap:8px;flex-wrap:wrap}
+.browser-sort .pill{padding:8px 13px;font-size:12px}
+.browser-sort .pill.on{background:var(--accent);color:var(--accent-fg)}

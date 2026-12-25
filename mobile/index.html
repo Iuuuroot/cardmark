@@ -28,12 +28,20 @@
   <div><strong id="m-acc">—</strong><span data-i18n="acc">正確率</span></div>
   <div><strong id="m-streak">0</strong><span data-i18n="streak">連續學習</span></div>
 </section>
+<section class="goal-heat" aria-label="goal and heatmap">
+  <div class="goal-row"><span id="goal-text"></span>
+    <button id="goal-edit" class="pill ghost" data-i18n="dailyGoal">每日目標</button></div>
+  <div class="goal-bar"><div id="goal-fill"></div></div>
+  <div class="heat-label" data-i18n="heatmap">近 12 週</div>
+  <div id="heatmap" class="heatmap" aria-label="heatmap"></div>
+</section>
 
 <nav class="modes">
   <button class="mode on" data-mode="all" data-i18n="all">全部</button>
   <button class="mode" data-mode="due" data-i18n="dueM">到期</button>
   <button class="mode" data-mode="missed" data-i18n="missed">錯題</button>
   <button class="mode" data-mode="favorites" data-i18n="fav">收藏</button>
+  <button class="mode" data-mode="leeches" data-i18n="leeches">困難卡</button>
   <button id="shuffle" class="mode" data-i18n="shuffle">洗牌</button>
   <button id="mc-mode" class="mode" data-i18n="mcMode">選擇題</button>
   <button id="exam-mode" class="mode" data-i18n="examMode">計時考試</button>
@@ -91,6 +99,12 @@
   <input id="camera-file" type="file" accept="image/*" capture="environment" hidden>
   <label class="pill ghost" for="album-file" data-i18n="album">選圖</label>
   <input id="album-file" type="file" accept="image/*" hidden>
+  <button id="browser" class="pill ghost" data-i18n="browser">瀏覽器</button>
+  <button id="edit-card" class="pill ghost" data-i18n="editCard">編輯卡</button>
+  <button id="delete-card" class="pill ghost" data-i18n="deleteCard">刪除卡</button>
+  <label class="pill ghost" for="import-csv-file" data-i18n="importCsv">匯入 CSV</label>
+  <input id="import-csv-file" type="file" accept=".csv,.tsv,.txt,text/csv" hidden>
+  <button id="print-export" class="pill ghost" data-i18n="printExport">列印 HTML</button>
   <button id="add" class="pill black" data-i18n="add">新增卡</button>
 </footer>
 <p id="storage" class="storage"></p>
@@ -100,6 +114,7 @@
     <img id="photo-preview" alt="" hidden>
     <input id="f-q" type="text">
     <input id="f-a" type="text">
+    <input id="f-hint" type="text">
     <input id="f-tags" type="text">
     <div class="sheet-actions">
       <button id="sheet-cancel" class="pill ghost" data-i18n="cancel">取消</button>
@@ -129,6 +144,36 @@
       <button id="backup-overwrite" class="pill ghost"></button>
     </div>
     <button id="backup-cancel" class="pill ghost" data-i18n="cancel">取消</button>
+  </div>
+</div>
+<div id="browser-sheet" hidden>
+  <div class="sheet-card browser-card">
+    <h2 data-i18n="browserTitle">卡片瀏覽器</h2>
+    <input id="browser-search" type="search" autocomplete="off">
+    <div class="browser-sort">
+      <button class="pill ghost" data-sort="due" data-i18n="sortDue">排序：到期</button>
+      <button class="pill ghost" data-sort="accuracy" data-i18n="sortAccuracy">排序：正確率</button>
+      <button class="pill ghost" data-sort="added" data-i18n="sortAdded">排序：新增</button>
+      <button class="pill ghost" data-sort="question" data-i18n="sortQuestion">排序：題目</button>
+    </div>
+    <div id="browser-list"></div>
+    <input id="browser-tag" type="text">
+    <div class="sheet-actions">
+      <button id="browser-fav" class="pill ghost" data-i18n="bulkFavorite">批量收藏</button>
+      <button id="browser-add-tag" class="pill ghost" data-i18n="bulkTag">加標籤</button>
+      <button id="browser-delete" class="pill ghost" data-i18n="bulkDelete">批量刪除</button>
+    </div>
+    <button id="browser-close" class="pill black" data-i18n="cancel">取消</button>
+  </div>
+</div>
+<div id="goal-sheet" hidden>
+  <div class="sheet-card">
+    <h2 data-i18n="dailyGoalTitle">每日目標（張）</h2>
+    <input id="goal-input" type="number" min="1" max="500" value="20">
+    <div class="sheet-actions">
+      <button id="goal-cancel" class="pill ghost" data-i18n="cancel">取消</button>
+      <button id="goal-save" class="pill black" data-i18n="save">儲存</button>
+    </div>
   </div>
 </div>
 <div id="toast"></div>

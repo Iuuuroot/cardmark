@@ -139,6 +139,7 @@ function filterCards(cards, stats, mode) {
       return rec && rec.wrong > 0 && rec.wrong >= (rec.right || 0);
     }
     if (mode === "favorites") return !!(rec && rec.favorite);
+    if (mode === "leeches") return isLeech(rec);
     return true;
   });
 }
@@ -281,11 +282,12 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.4.5",
+    app_version: "3.5.0",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
-                mode: state.mode, shuffle: !!state.shuffle },
+                mode: state.mode, shuffle: !!state.shuffle,
+                daily_goal: cleanDailyGoal(state.dailyGoal) },
     decks: (state.decks || []).map((d) => ({
       name: d.name, favorite: !!d.favorite, cards: d.cards })),
     active_deck: state.activeDeck || 0,
@@ -381,12 +383,300 @@ function deckSummary(deck, stats) {
            favorite: !!(deck && deck.favorite) };
 }
 
+
+/* ---- v3.5.0 pure helpers: leech, heatmap/goal, import, browser,
+   Markdown formatting, printable HTML (mirrors desktop rules) ---- */
+const LEECH_WRONG = 4, LEECH_EASE = 1.6, DEFAULT_DAILY_GOAL = 20;
+function isLeech(rec) {
+  if (!rec) return false;
+  if ((rec.wrong || 0) >= LEECH_WRONG) return true;
+  const reviews = (rec.right || 0) + (rec.wrong || 0);
+  return reviews >= 3 && (rec.ease ?? 2.5) <= LEECH_EASE;
+}
+function cleanDailyGoal(value) {
+  const goal = parseInt(value, 10);
+  return Number.isFinite(goal)
+    ? Math.max(1, Math.min(500, goal)) : DEFAULT_DAILY_GOAL;
+}
+function dailyGoalProgress(daily, goal, today = new Date()) {
+  goal = cleanDailyGoal(goal);
+  const done = ((daily || {})[today.toISOString().slice(0, 10)] || {})
+    .reviewed || 0;
+  return { goal, today: done, remaining: Math.max(0, goal - done),
+           ratio: Math.min(1, done / goal), reached: done >= goal };
+}
+function heatmapData(daily, weeks = 12, today = new Date()) {
+  const out = [], days = Math.max(1, weeks) * 7;
+  for (let offset = days - 1; offset >= 0; offset--) {
+    const day = new Date(today);
+    day.setDate(day.getDate() - offset);
+    const key = day.toISOString().slice(0, 10);
+    const entry = (daily || {})[key] || {};
+    const reviewed = entry.reviewed || 0;
+    out.push({ date: key, reviewed, correct: entry.correct || 0,
+      level: reviewed === 0 ? 0 : reviewed < 5 ? 1 : reviewed < 10 ? 2
+        : reviewed < 20 ? 3 : 4,
+      isToday: offset === 0 });
+  }
+  return out;
+}
+function normalizeQuestion(text) {
+  return normalizeChoice(String(text || "")
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
+    .replace(/\{\{(.+?)\}\}/gs, "$1"));
+}
+function duplicateQuestions(cards) {
+  const groups = new Map();
+  for (const card of cards || []) {
+    const key = normalizeQuestion(card.q);
+    if (!key) continue;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(card);
+  }
+  return [...groups.values()].filter((g) => g.length > 1);
+}
+function cardAccuracy(rec) {
+  if (!rec) return null;
+  const total = (rec.right || 0) + (rec.wrong || 0);
+  return total ? (rec.right || 0) / total : null;
+}
+function sortCards(cards, stats, sort = "added") {
+  const indexed = (cards || []).map((c, i) => [i, c]);
+  if (sort === "question") {
+    indexed.sort((a, b) => normalizeQuestion(a[1].q)
+      .localeCompare(normalizeQuestion(b[1].q)));
+  } else if (sort === "accuracy") {
+    indexed.sort((a, b) => {
+      const aa = cardAccuracy((stats || {})[cardId(a[1])]);
+      const bb = cardAccuracy((stats || {})[cardId(b[1])]);
+      if (aa === null && bb === null) return a[0] - b[0];
+      if (aa === null) return 1;
+      if (bb === null) return -1;
+      return aa - bb || a[0] - b[0];
+    });
+  } else if (sort === "due") {
+    indexed.sort((a, b) => {
+      const da = ((stats || {})[cardId(a[1])] || {}).due || "";
+      const db = ((stats || {})[cardId(b[1])] || {}).due || "";
+      if (!da && !db) return a[0] - b[0];
+      if (!da) return -1;
+      if (!db) return 1;
+      return da.localeCompare(db) || a[0] - b[0];
+    });
+  } else {
+    indexed.sort((a, b) => b[0] - a[0]);  // added: newest first
+  }
+  return indexed.map(([, c]) => c);
+}
+function parseCsvRows(text, delimiter) {
+  const rows = [];
+  let row = [], field = "", quoted = false;
+  const src = String(text || "");
+  for (let i = 0; i < src.length; i++) {
+    const ch = src[i];
+    if (quoted) {
+      if (ch === '"') {
+        if (src[i + 1] === '"') { field += '"'; i++; }
+        else quoted = false;
+      } else field += ch;
+    } else if (ch === '"' && field === "") {
+      quoted = true;
+    } else if (ch === delimiter) {
+      row.push(field); field = "";
+    } else if (ch === "\n" || ch === "\r") {
+      if (ch === "\r" && src[i + 1] === "\n") i++;
+      row.push(field); field = "";
+      rows.push(row); row = [];
+    } else field += ch;
+  }
+  if (field !== "" || row.length) { row.push(field); rows.push(row); }
+  return rows.filter((r) => r.some((c) => c.trim()));
+}
+const IMPORT_HEADERS = { question: "q", front: "q", q: "q", "題目": "q",
+  "問題": "q", answer: "a", back: "a", a: "a", "答案": "a",
+  tags: "tags", tag: "tags", "標籤": "tags", hint: "hint", "提示": "hint" };
+function cleanImportField(text) {
+  return String(text || "")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(?:div|p|li)>/gi, "\n")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"').replace(/&#39;/g, "'")
+    .trim();
+}
+function parseImportText(text, fmt, existing) {
+  let separator = null, columns = null;
+  const body = [];
+  for (const line of String(text || "").replace(/\r\n?/g, "\n").split("\n")) {
+    const stripped = line.trim();
+    if (stripped.startsWith("#")) {
+      const low = stripped.toLowerCase();
+      if (low.startsWith("#separator:")) {
+        separator = { tab: "\t", comma: ",", semicolon: ";", pipe: "|" }
+          [low.split(":")[1].trim()] || separator;
+      } else if (low.startsWith("#columns:")) {
+        columns = stripped.split(":").slice(1).join(":")
+          .split(/[\t,;]/)
+          .map((n) => IMPORT_HEADERS[n.trim().toLowerCase()] || "");
+      }
+      continue;
+    }
+    body.push(line);
+  }
+  fmt = String(fmt || "").toLowerCase().replace(/^\./, "");
+  if (!separator) {
+    if (["tsv", "anki", "txt"].includes(fmt)) separator = "\t";
+    else if (fmt === "csv") separator = ",";
+    else separator = (body.find((l) => l.trim()) || "").includes("\t")
+      ? "\t" : ",";
+  }
+  let rows = parseCsvRows(body.join("\n"), separator);
+  if (rows.length && !columns) {
+    const header = rows[0].map(
+      (c) => IMPORT_HEADERS[c.trim().toLowerCase()] || "");
+    if (header.includes("q") && header.includes("a")) {
+      columns = header; rows = rows.slice(1);
+    }
+  }
+  if (!columns) columns = ["q", "a", "tags", "hint"];
+  const seen = new Set((existing || [])
+    .map((c) => normalizeQuestion(c.q)).filter(Boolean));
+  const cards = [], warnings = [];
+  rows.forEach((row, index) => {
+    const fields = { q: "", a: "", tags: "", hint: "" };
+    row.forEach((cell, i) => {
+      const key = columns[i];
+      if (key in fields && !fields[key]) fields[key] = cell;
+    });
+    let question = cleanImportField(fields.q);
+    const answer = cleanImportField(fields.a);
+    if (!question || !answer) {
+      warnings.push(`row ${index + 1}: skipped (empty ` +
+        (!question ? "question" : "answer") + ")");
+      return;
+    }
+    const inlineTags = [];
+    for (const m of question.matchAll(/(?<!\S)#([A-Za-z0-9][\w\-/]*)/g)) {
+      inlineTags.push(m[1].toLowerCase());
+    }
+    question = question.replace(/(?<!\S)#[A-Za-z0-9][\w\-/]*/g, "")
+      .replace(/[ \t]{2,}/g, " ").trim();
+    const tags = [...new Set([...inlineTags,
+      ...fields.tags.split(/[;,\s]+/)
+        .map((t) => t.replace(/^#/, "").toLowerCase()).filter(Boolean)])]
+      .sort();
+    const key = normalizeQuestion(question);
+    if (key && seen.has(key)) {
+      warnings.push(`row ${index + 1}: duplicate question skipped: ` +
+        question.split("\n")[0].slice(0, 60));
+      return;
+    }
+    if (key) seen.add(key);
+    cards.push({ q: question, a: answer, tags,
+                 hint: cleanImportField(fields.hint) });
+  });
+  return { cards, warnings };
+}
+function escapeHtml(s) {
+  return String(s ?? "").replace(/[&<>"']/g, (c) =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;",
+       "'": "&#39;" }[c]));
+}
+/* Safe Markdown subset -> HTML.  Everything is escaped first;
+   only **bold**, *italic*, `code`, [link](http…), lists and
+   images become markup.  javascript:/data:text hrefs stay text. */
+function markdownToHtml(text) {
+  const lines = String(text || "").split("\n");
+  const out = [];
+  let inFence = false, inList = false;
+  const inline = (raw) => {
+    let html = escapeHtml(raw);
+    const codes = [];
+    html = html.replace(/`([^`]+)`/g, (m, code) => {
+      codes.push(code);
+      return "\u0001" + (codes.length - 1) + "\u0002";
+    });
+    html = html.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (m, alt, src) => {
+      const rawSrc = src.replace(/&amp;/g, "&");
+      if (/^(?:https?:\/\/|data:image\/)/i.test(rawSrc) ||
+          !/^[a-z][a-z0-9+.-]*:/i.test(rawSrc)) {
+        return `<img class="card-img" alt="${alt}" src="${src}">`;
+      }
+      return m;
+    });
+    html = html.replace(/\[([^\]]+)\]\(((?:[^()\s]|\([^)]*\))+)\)/g,
+      (m, label, href) => /^(?:https?:\/\/|mailto:)/i.test(href)
+        ? `<a href="${href}" rel="noopener noreferrer">${label}</a>`
+        : label);
+    html = html.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+               .replace(/__(.+?)__/g, "<strong>$1</strong>")
+               .replace(/\*([^*]+)\*/g, "<em>$1</em>")
+               .replace(/_([^_]+)_/g, "<em>$1</em>");
+    html = html.replace(/\u0001(\d+)\u0002/g,
+      (m, i) => "<code>" + codes[Number(i)] + "</code>");
+    return html;
+  };
+  for (const line of lines) {
+    if (/^(```|~~~)/.test(line.trim())) {
+      if (inList) { out.push("</ul>"); inList = false; }
+      out.push(inFence ? "</code></pre>" : "<pre><code>");
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence) { out.push(escapeHtml(line) + "\n"); continue; }
+    const bullet = line.match(/^\s*[-*+]\s+(.*)$/);
+    const numbered = line.match(/^\s*(\d+)[.)]\s+(.*)$/);
+    if (bullet || numbered) {
+      if (!inList) { out.push("<ul>"); inList = true; }
+      out.push("<li>" + (numbered ? numbered[1] + ". " : "• ") +
+        inline(bullet ? bullet[1] : numbered[2]) + "</li>");
+      continue;
+    }
+    if (inList) { out.push("</ul>"); inList = false; }
+    out.push(inline(line) + "<br>");
+  }
+  if (inList) out.push("</ul>");
+  if (inFence) out.push("</code></pre>");
+  return out.join("").replace(/(<br>)+$/, "");
+}
+function printableHtml(cards, title = "CardMark", lang = "zh") {
+  const rows = (cards || []).map((c, i) =>
+    `<tr><td class="num">${i + 1}</td><td>${markdownToHtml(c.q)}` +
+    (c.hint ? `<div class="hint">💡 ${markdownToHtml(c.hint)}</div>` : "") +
+    `<div class="tags">${escapeHtml((c.tags || [])
+      .map((t) => "#" + t).join(" "))}</div></td>` +
+    `<td>${markdownToHtml(c.a)}</td></tr>`).join("");
+  return `<!DOCTYPE html>\n<html lang="${lang === "zh" ? "zh-Hant" : "en"}">` +
+    `<head><meta charset="utf-8"><title>${escapeHtml(title)} — ` +
+    `CardMark 字卡 / Flashcards</title><style>` +
+    `body{font-family:sans-serif;margin:32px;color:#111}` +
+    `table{border-collapse:collapse;width:100%}` +
+    `th,td{border:1px solid #ddd;padding:10px 12px;vertical-align:top;` +
+    `text-align:left;line-height:1.5}th{background:#f7f7f8}` +
+    `.num{color:#888;width:2.5em;text-align:center}` +
+    `.tags{color:#888;font-size:12px;margin-top:6px}` +
+    `.hint{color:#666;font-size:13px;margin-top:6px}` +
+    `code{background:#f0f0f2;padding:1px 5px;border-radius:5px}` +
+    `img{max-width:100%;max-height:240px;border-radius:12px}` +
+    `@media print{body{margin:12mm}tr{break-inside:avoid}}` +
+    `</style></head><body><h1>CARDMARK · ${escapeHtml(title)}</h1>` +
+    `<p>字卡列印版 / Printable flashcards · ${(cards || []).length} ` +
+    `張 / cards</p><table><thead><tr><th>#</th>` +
+    `<th>題目 / Question</th><th>答案 / Answer</th></tr></thead>` +
+    `<tbody>${rows}</tbody></table></body></html>\n`;
+}
+
+
 if (typeof module !== "undefined" && module.exports) {
   module.exports = { SAMPLE_DECK, parseDeck, cardId, sm2Update, isDue,
                      searchCards, filterCards, formatDeck, streakDays, hintFor,
                      speechText, detectSpeechLanguage, makeMultipleChoice,
                      examReport, makeBackup, parseBackup, mergeBackupData,
-                     deckSummary, classifyCardGesture,
+                     deckSummary, classifyCardGesture, isLeech, cleanDailyGoal,
+                     dailyGoalProgress, heatmapData, normalizeQuestion,
+                     duplicateQuestions, cardAccuracy, sortCards,
+                     parseImportText, escapeHtml, markdownToHtml,
+                     printableHtml,
                      BACKUP_KIND };
 }
 
@@ -424,7 +714,25 @@ if (typeof document !== "undefined") {
       backupChoose: "備份來自 {when}。合併保留較新的進度；覆蓋完全取代目前進度與牌組。",
       backupMerge: "合併還原", backupOverwrite: "覆蓋還原",
       backupDone: "✓ 已還原進度", backupBad: "無法還原：{e}",
-      backupExported: "✓ 備份已匯出" },
+      backupExported: "✓ 備份已匯出",
+      leeches: "困難卡", leechBadge: "⚠ 困難卡",
+      dailyGoal: "每日目標", dailyGoalTitle: "每日目標（張）",
+      goalProgress: "今日目標 {today}/{goal}",
+      goalReached: "🎉 今日目標達成！{today}/{goal}",
+      goalSaved: "✓ 每日目標已設為 {goal} 張", heatmap: "近 12 週",
+      browser: "瀏覽器", browserTitle: "卡片瀏覽器",
+      editCard: "編輯卡", deleteCard: "刪除卡",
+      deleteConfirm: "確定刪除這張卡？此動作無法復原。",
+      deleteManyConfirm: "確定刪除選取的 {n} 張卡？此動作無法復原。",
+      cardSaved: "✓ 卡片已更新", cardDeleted: "✓ 卡片已刪除",
+      cardsDeleted: "✓ 已刪除 {n} 張卡",
+      importCsv: "匯入 CSV", printExport: "列印 HTML",
+      importNone: "沒有可匯入的卡片（重複或空白列已跳過）",
+      sortDue: "排序：到期", sortAccuracy: "排序：正確率",
+      sortAdded: "排序：新增", sortQuestion: "排序：題目",
+      bulkFavorite: "批量收藏", bulkDelete: "批量刪除",
+      bulkTag: "加標籤", bulkTagHint: "標籤（空格分隔）",
+      bulkDone: "✓ 已處理 {n} 張卡", hintPh: "提示 Hint（可留空）" },
     en: { due: "Due today", total: "Total", acc: "Accuracy", streak: "Streak",
       days: "days", all: "All", dueM: "Due", missed: "Missed", fav: "Starred",
       shuffle: "Shuffle", search: "Search question / answer / #tag",
@@ -462,7 +770,27 @@ if (typeof document !== "undefined") {
       backupChoose: "Backup from {when}. Merge keeps newer progress; overwrite replaces progress and decks.",
       backupMerge: "Merge restore", backupOverwrite: "Overwrite restore",
       backupDone: "✓ Progress restored", backupBad: "Could not restore: {e}",
-      backupExported: "✓ Backup exported" },
+      backupExported: "✓ Backup exported",
+      leeches: "Leeches", leechBadge: "⚠ Leech",
+      dailyGoal: "Daily goal", dailyGoalTitle: "Daily goal (cards)",
+      goalProgress: "Today {today}/{goal}",
+      goalReached: "🎉 Daily goal reached! {today}/{goal}",
+      goalSaved: "✓ Daily goal set to {goal} cards",
+      heatmap: "Last 12 weeks",
+      browser: "Browser", browserTitle: "Card browser",
+      editCard: "Edit card", deleteCard: "Delete card",
+      deleteConfirm: "Delete this card? This cannot be undone.",
+      deleteManyConfirm: "Delete the {n} selected cards? " +
+        "This cannot be undone.",
+      cardSaved: "✓ Card updated", cardDeleted: "✓ Card deleted",
+      cardsDeleted: "✓ {n} cards deleted",
+      importCsv: "Import CSV", printExport: "Print HTML",
+      importNone: "No importable cards (duplicates/blanks skipped)",
+      sortDue: "Sort: due", sortAccuracy: "Sort: accuracy",
+      sortAdded: "Sort: newest", sortQuestion: "Sort: question",
+      bulkFavorite: "Star selected", bulkDelete: "Delete selected",
+      bulkTag: "Add tags", bulkTagHint: "Tags (space-separated)",
+      bulkDone: "✓ {n} cards updated", hintPh: "Hint (optional)" },
   };
   const KEY = "cardmark.mobile.v1";
   const LEGACY_KEY = "mdflashdrill.mobile.v1";
@@ -498,6 +826,7 @@ if (typeof document !== "undefined") {
   }
   state.cards = state.decks[state.activeDeck].cards;
   state.stats = state.stats || {};
+  state.dailyGoal = cleanDailyGoal(state.dailyGoal);
   state.daily = state.daily || {};
   function applyTheme() {
     document.documentElement.dataset.theme = state.theme;
@@ -508,6 +837,7 @@ if (typeof document !== "undefined") {
   let queue = [], index = 0, revealed = false, reviewed = 0, correct = 0;
   let hintShown = false;
   let pendingPhoto = null;
+  let editingCard = null;
   // v3.4 practice kinds
   let practiceKind = "normal";  // normal | mc | exam
   let mcCurrent = null, mcAnswered = false, mcFeedback = "";
@@ -539,9 +869,7 @@ if (typeof document !== "undefined") {
       ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   }
   function renderRich(text) {
-    return esc(text).replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g,
-      (m, alt, src) => `<img class="card-img" alt="${alt}" src="${src}">`)
-      .replace(/\n/g, "<br>");
+    return markdownToHtml(text);  // escaped first, safe subset
   }
   function dashboard() {
     const right = state.cards.reduce(
@@ -554,6 +882,22 @@ if (typeof document !== "undefined") {
     $("m-acc").textContent =
       (right + wrong) ? Math.round(100 * right / (right + wrong)) + "%" : "—";
     $("m-streak").textContent = streakDays(state.daily) + " " + t("days");
+    const goal = dailyGoalProgress(state.daily, state.dailyGoal);
+    $("goal-text").textContent = t(
+      goal.reached ? "goalReached" : "goalProgress",
+      { today: goal.today, goal: goal.goal });
+    const fill = $("goal-fill");
+    fill.style.width = Math.round(goal.ratio * 100) + "%";
+    fill.classList.toggle("reached", goal.reached);
+    const heat = $("heatmap");
+    heat.innerHTML = "";
+    for (const day of heatmapData(state.daily, 12)) {
+      const cell = document.createElement("div");
+      cell.className = "heat-cell l" + day.level +
+        (day.isToday ? " today" : "");
+      cell.title = day.date + " · " + day.reviewed;
+      heat.appendChild(cell);
+    }
   }
   function start(jumpTo, keepKind) {
     if (!keepKind) {
@@ -613,9 +957,10 @@ if (typeof document !== "undefined") {
         `<div class="q">${renderRich(card.q)}</div>` +
         (card.tags.length
           ? `<div class="tags">${card.tags.map((x) => "#" + esc(x.toUpperCase())).join("  ")}</div>` : "") +
+        (isLeech(rec) ? `<div><span class="leech">${t("leechBadge")}</span></div>` : "") +
         (hintShown && !revealed
           ? `<div class="label answer-label">${t("hint")}</div>` +
-            `<div class="hint-text">${esc(hintFor(card, state.lang))}</div>` : "") +
+            `<div class="hint-text">${renderRich(hintFor(card, state.lang))}</div>` : "") +
         (revealed
           ? `<div class="label answer-label">${t("answer")}</div>` +
             `<div class="a">${renderRich(card.a)}</div>` : "");
@@ -655,6 +1000,11 @@ if (typeof document !== "undefined") {
     const entry = state.daily[day] || (state.daily[day] = { reviewed: 0, correct: 0 });
     entry.reviewed++; if (g >= 2) entry.correct++;
     reviewed++; if (g >= 2) correct++;
+    const goalNow = dailyGoalProgress(state.daily, state.dailyGoal);
+    if (goalNow.reached && goalNow.today === goalNow.goal) {
+      toast(t("goalReached",
+        { today: goalNow.today, goal: goalNow.goal }));
+    }
     index++; revealed = false; hintShown = false;
     mcCurrent = null; mcAnswered = false;
     if (exam && index >= queue.length) { finishExam(false); return; }
@@ -1043,6 +1393,9 @@ if (typeof document !== "undefined") {
     if (settings.language === "zh" || settings.language === "en") {
       state.lang = settings.language;
     }
+    if (settings.daily_goal != null) {
+      state.dailyGoal = cleanDailyGoal(settings.daily_goal);
+    }
     if (settings.theme === "light" || settings.theme === "night") {
       state.theme = settings.theme;
       applyTheme();
@@ -1089,9 +1442,12 @@ if (typeof document !== "undefined") {
     if (pendingPhoto) $("photo-preview").src = pendingPhoto;
     $("f-q").placeholder = t("qPh");
     $("f-a").placeholder = t("aPh");
+    $("f-hint").placeholder = t("hintPh");
     $("f-tags").placeholder = t("tagsPh");
   }
-  function closeSheet() { $("sheet").hidden = true; pendingPhoto = null; }
+  function closeSheet() {
+    $("sheet").hidden = true; pendingPhoto = null; editingCard = null;
+  }
   $("add").addEventListener("click", () => openSheet(null));
   $("sheet-cancel").addEventListener("click", closeSheet);
   $("sheet-save").addEventListener("click", () => {
@@ -1100,11 +1456,34 @@ if (typeof document !== "undefined") {
     if (!a || (!q && !pendingPhoto)) { toast(t("required")); return; }
     const tags = $("f-tags").value.split(/[,\s]+/)
       .map((x) => x.replace(/^#/, "").toLowerCase()).filter(Boolean);
+    const hint = $("f-hint").value.trim();
+    if (editingCard) {
+      // Photo syntax lives in q/a text and is preserved verbatim;
+      // stats migrate to the edited card's new id.
+      const oldId = cardId(editingCard);
+      editingCard.q = q;
+      editingCard.a = a;
+      editingCard.hint = hint;
+      editingCard.tags = tags;
+      const newId = cardId(editingCard);
+      if (newId !== oldId && state.stats[oldId]) {
+        state.stats[newId] = state.stats[oldId];
+        delete state.stats[oldId];
+      }
+      const card = editingCard;
+      $("f-q").value = $("f-a").value = $("f-hint").value =
+        $("f-tags").value = "";
+      closeSheet();
+      toast(t("cardSaved"));
+      start(card);
+      return;
+    }
     const question = pendingPhoto
       ? `![photo](${pendingPhoto})` + (q ? "\n" + q : "") : q;
-    const card = { q: question, a, tags };
+    const card = { q: question, a, tags, hint };
     state.cards.push(card);
-    $("f-q").value = $("f-a").value = $("f-tags").value = "";
+    $("f-q").value = $("f-a").value = $("f-hint").value =
+      $("f-tags").value = "";
     closeSheet();
     state.mode = "all"; state.shuffle = false;
     toast(t("added"));
@@ -1131,6 +1510,159 @@ if (typeof document !== "undefined") {
   };
   $("camera-file").addEventListener("change", onPhotoFile);
   $("album-file").addEventListener("change", onPhotoFile);
+  // ---- v3.5: edit/delete, browser, import, print, goal ----
+  function openEditSheet(card) {
+    if (!card) return;
+    editingCard = card;
+    pendingPhoto = null;
+    $("sheet").hidden = false;
+    $("photo-preview").hidden = true;
+    $("f-q").value = card.q;
+    $("f-a").value = card.a;
+    $("f-hint").value = card.hint || "";
+    $("f-tags").value = (card.tags || []).join(" ");
+    $("f-q").placeholder = t("qPh");
+    $("f-a").placeholder = t("aPh");
+    $("f-hint").placeholder = t("hintPh");
+    $("f-tags").placeholder = t("tagsPh");
+  }
+  $("edit-card").addEventListener("click", () => openEditSheet(current()));
+  $("delete-card").addEventListener("click", () => {
+    const card = current();
+    if (!card) return;
+    if (!confirm(t("deleteConfirm"))) return;
+    state.cards = state.cards.filter((c) => c !== card);
+    toast(t("cardDeleted"));
+    start();
+  });
+  $("goal-edit").addEventListener("click", () => {
+    $("goal-input").value = state.dailyGoal;
+    $("goal-sheet").hidden = false;
+  });
+  $("goal-cancel").addEventListener("click", () => {
+    $("goal-sheet").hidden = true;
+  });
+  $("goal-save").addEventListener("click", () => {
+    state.dailyGoal = cleanDailyGoal($("goal-input").value);
+    $("goal-sheet").hidden = true;
+    toast(t("goalSaved", { goal: state.dailyGoal }));
+    render();
+  });
+  $("import-csv-file").addEventListener("change", async (e) => {
+    const file = e.target.files[0];
+    e.target.value = "";
+    if (!file) return;
+    const ext = (file.name.split(".").pop() || "").toLowerCase();
+    const { cards, warnings } = parseImportText(
+      await file.text(), ext, state.cards);
+    if (!cards.length) {
+      toast(t("importNone") +
+        (warnings.length ? " " + warnings[0] : ""));
+      return;
+    }
+    const name = file.name.replace(/\.(csv|tsv|txt)$/i, "");
+    state.decks.push({ name, favorite: false, cards });
+    toast(t("imported", { n: cards.length }) +
+      (warnings.length ? ` (${warnings.length} ⚠)` : ""));
+    switchDeck(state.decks.length - 1);
+  });
+  $("print-export").addEventListener("click", () => {
+    const deck = state.decks[state.activeDeck];
+    const blob = new Blob(
+      [printableHtml(state.cards, deck ? deck.name : "CardMark",
+                     state.lang)],
+      { type: "text/html;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "cardmark-print.html";
+    a.click();
+    URL.revokeObjectURL(a.href);
+  });
+  // Card browser: search + sort + multi-select bulk actions.
+  let browserSort = "added", browserCards = [];
+  function renderBrowser() {
+    browserCards = sortCards(
+      searchCards(state.cards, $("browser-search").value),
+      state.stats, browserSort);
+    document.querySelectorAll("[data-sort]").forEach((b) =>
+      b.classList.toggle("on", b.dataset.sort === browserSort));
+    const list = $("browser-list");
+    list.innerHTML = "";
+    for (const card of browserCards) {
+      const rec = state.stats[cardId(card)] || {};
+      const acc = cardAccuracy(rec);
+      const row = document.createElement("label");
+      row.className = "browser-item";
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.dataset.id = cardId(card);
+      const text = document.createElement("span");
+      text.textContent =
+        (rec.favorite ? "★ " : "") + (isLeech(rec) ? "⚠ " : "") +
+        speechText(card.q) + " → " + speechText(card.a) +
+        `  [${rec.due || "new"}${acc !== null
+          ? " · " + Math.round(acc * 100) + "%" : ""}]` +
+        (card.tags.length
+          ? " " + card.tags.map((x) => "#" + x).join(" ") : "");
+      row.appendChild(box);
+      row.appendChild(text);
+      list.appendChild(row);
+    }
+  }
+  function browserSelected() {
+    const ids = new Set([...document.querySelectorAll(
+      "#browser-list input:checked")].map((b) => b.dataset.id));
+    return browserCards.filter((c) => ids.has(cardId(c)));
+  }
+  $("browser").addEventListener("click", () => {
+    $("browser-search").placeholder = t("search");
+    $("browser-tag").placeholder = t("bulkTagHint");
+    $("browser-sheet").hidden = false;
+    renderBrowser();
+  });
+  $("browser-close").addEventListener("click", () => {
+    $("browser-sheet").hidden = true;
+  });
+  $("browser-search").addEventListener("input", renderBrowser);
+  document.querySelectorAll("[data-sort]").forEach((b) =>
+    b.addEventListener("click", () => {
+      browserSort = b.dataset.sort;
+      renderBrowser();
+    }));
+  $("browser-fav").addEventListener("click", () => {
+    const cards = browserSelected();
+    for (const card of cards) {
+      const id = cardId(card);
+      (state.stats[id] || (state.stats[id] = {})).favorite = true;
+    }
+    if (cards.length) toast(t("bulkDone", { n: cards.length }));
+    renderBrowser();
+    dashboard();
+    save();
+  });
+  $("browser-add-tag").addEventListener("click", () => {
+    const cards = browserSelected();
+    const tags = $("browser-tag").value.split(/[,\s]+/)
+      .map((x) => x.replace(/^#/, "").toLowerCase()).filter(Boolean);
+    if (!cards.length || !tags.length) return;
+    for (const card of cards) {
+      card.tags = [...new Set([...(card.tags || []), ...tags])].sort();
+    }
+    $("browser-tag").value = "";
+    toast(t("bulkDone", { n: cards.length }));
+    renderBrowser();
+    save();
+  });
+  $("browser-delete").addEventListener("click", () => {
+    const cards = browserSelected();
+    if (!cards.length) return;
+    if (!confirm(t("deleteManyConfirm", { n: cards.length }))) return;
+    const drop = new Set(cards);
+    state.cards = state.cards.filter((c) => !drop.has(c));
+    toast(t("cardsDeleted", { n: cards.length }));
+    renderBrowser();
+    start();
+  });
   if ("serviceWorker" in navigator &&
       location.protocol.startsWith("http")) {
     navigator.serviceWorker.register("sw.js").catch(() => {});
