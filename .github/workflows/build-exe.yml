@@ -44,7 +44,7 @@ jobs:
             echo "tag=v${version}" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Install PyInstaller and Pillow (photo cards)
+      - name: Install PyInstaller and Pillow (image upload)
         run: python -m pip install --upgrade pyinstaller pillow
 
       - name: Build md-flashdrill.exe
@@ -77,7 +77,8 @@ jobs:
             No Python installation is required.
 
             - Desktop GUI (English / 繁體中文) with SM-2 spaced repetition
-            - Photo cards: upload a phone photo, add an answer, drill it
+            - Image upload: one image, many at once, or paste with Ctrl+V;
+              image in the question or the answer
             - Open Markdown decks or folders, or start with the built-in examples
             - Due / missed review, tag filtering, shuffle, reverse and typed-answer modes
             - Statistics panel, deck checking, CSV / Anki TSV export
