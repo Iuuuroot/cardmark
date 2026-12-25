@@ -2,6 +2,16 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.4.1] - 2026-12-25
+
+### Fixed
+
+- **App icon white frame removed**: the cat-and-cards icon is now
+  full-bleed black to all four corners (no white border under
+  Android adaptive-icon masks), regenerated at higher resolution —
+  2048×2048 master (`assets/icon.png`) with matching exe `.ico`,
+  mobile, adaptive-icon and store icons.
+
 ## [3.4.0] - 2026-12-25
 
 ### Added
