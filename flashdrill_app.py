@@ -807,34 +807,35 @@ class Animator:
 
 
 # ---------------------------------------------------------------------------
-# Tkinter GUI — iOS fluid-interface edition (dark, bilingual)
+# Tkinter GUI — sage-mist light edition (bilingual)
 # ---------------------------------------------------------------------------
 
-# Design tokens — Apple-grade restraint (v2.3.0).
-# 90%+ of the surface is neutral obsidian/graphite; exactly one accent
-# (Apple blue) carries primary actions, progress and switch-on state.
-# Semantic colours survive only as small, desaturated grade dots and
-# typed-answer feedback text — never as large saturated fills.
+# Design tokens — sage-mist light edition (v2.5.0).
+# Reference style: a soft sage-grey-green field, content floating on
+# pure-white large-radius cards, and a palette of white / light grey /
+# grey / black.  Black is the single accent (primary pill, switch-on,
+# progress); semantic colours survive only as small desaturated icons
+# and typed-answer feedback text.
 COLORS = {
-    "void": "#000000",      # deepest layer, behind everything
-    "bg": "#0a0a0e",        # obsidian field
-    "panel": "#141418",     # graphite
-    "card": "#1c1c21",      # frosted-glass card face (layered solid)
-    "badge": "#1e1e24",     # icon-badge micro-container
-    "track": "#26262c",
-    "hairline": "#33333b",  # ~rgba(255,255,255,0.12) over the bg
-    "specular": "#45454f",  # top-edge metal-chamfer highlight
-    "pill": "#f5f5f7",
-    "pill_fg": "#16161a",
-    "fg": "#f5f5f7",
-    "muted": "#a1a1a6",     # Apple secondary label
-    "faint": "#6e6e73",     # Apple tertiary label
-    "accent": "#0a84ff",    # the single accent
-    "green": "#6fa287",     # desaturated semantics (dots/text only)
-    "red": "#c96a64",
-    "orange": "#c99a5b",
-    "teal": "#7d8ca3",
-    "shadow": "#060608",
+    "void": "#b4bfb5",      # deepest sage, behind everything
+    "bg": "#c7d0c8",        # sage mist field
+    "panel": "#ffffff",     # white floating surface
+    "card": "#fafaf8",      # near-white card face
+    "badge": "#eef0ec",     # light grey-green icon-badge container
+    "track": "#e2e7e0",     # light grey segmented / progress track
+    "hairline": "#d3dad1",  # fine divider on white
+    "specular": "#ffffff",  # top-edge highlight
+    "pill": "#ffffff",
+    "pill_fg": "#111111",
+    "fg": "#111111",        # near-black primary label
+    "muted": "#4f574f",     # secondary label (readable on sage+white)
+    "faint": "#6b726b",     # tertiary label
+    "accent": "#111111",    # black is the single accent
+    "green": "#4e7a5f",     # desaturated semantics (icons/text only)
+    "red": "#a85a54",
+    "orange": "#a9824f",
+    "teal": "#5e6e82",
+    "shadow": "#aebbae",    # soft sage shadow under floating cards
 }
 
 # Spacing scale (px): generous, consistent breathing room.
@@ -1313,8 +1314,9 @@ class AnimatedButton(tk.Canvas if tk is not None else object):  # type: ignore[m
             fill = COLORS["panel"] if fill == COLORS["accent"] \
                 else lerp_color(fill, COLORS["bg"], 0.55)
         else:
-            fill = lerp_color(fill, "#ffffff",
-                              0.05 * self._hover + 0.10 * press_glow)
+            target = "#ffffff" if fill == COLORS["accent"] else COLORS["badge"]
+            fill = lerp_color(fill, target,
+                              0.10 * self._hover + 0.16 * press_glow)
         outline = "" if fill == COLORS["accent"] else COLORS["hairline"]
         _round_rect(self, ix, iy, w - 2 * ix, h - 2 * iy,
                     min(self._radius, h / 2) * self._scale,
@@ -1445,7 +1447,7 @@ class SegmentedControl(tk.Canvas if tk is not None else object):  # type: ignore
             self._snap_pill()
         self.delete("all")
         _round_rect(self, 0, 0, w, h, RADIUS["control"],
-                    fill=COLORS["panel"], outline=COLORS["hairline"])
+                    fill=COLORS["track"], outline=COLORS["hairline"])
         pill_x = self._pill_x or 3.0
         pill_w = self._pill_w or 10.0
         # Soft shadow under the pill, then the pill itself.
@@ -1474,7 +1476,7 @@ class SegmentedControl(tk.Canvas if tk is not None else object):  # type: ignore
                           centre - text_w / 2 - 14, h / 2, 18, colour,
                           secondary=lerp_color(
                               colour, COLORS["pill"]
-                              if proximity > 0.5 else COLORS["panel"],
+                              if proximity > 0.5 else COLORS["track"],
                               0.45),
                           scale=0.94 + 0.06 * proximity)
                 text_x = centre + 14
@@ -1487,7 +1489,7 @@ class IOSSwitch(tk.Canvas if tk is not None else object):  # type: ignore[misc]
 
     Press and hold: the thumb elongates toward its travel direction.
     Release: it springs to the other side with a slight overshoot
-    while the track crossfades gray -> green.  Dragging tracks the
+    while the track crossfades light grey -> black.  Dragging tracks the
     pointer and snaps to the nearest side on release.
     """
 
@@ -1614,7 +1616,7 @@ class IOSSwitch(tk.Canvas if tk is not None else object):  # type: ignore[misc]
                              fill=COLORS["muted"], font=(FONT, 11))
         tx = self._track_x()
         ty = (h - self.TRACK_H) / 2.0
-        track = lerp_color("#2c2c31", COLORS["accent"], clamp(self._t))
+        track = lerp_color("#cfd6cc", COLORS["accent"], clamp(self._t))
         _round_rect(self, tx, ty, self.TRACK_W, self.TRACK_H,
                     self.TRACK_H / 2, fill=track, outline="")
         thumb_x, thumb_w = toggle_thumb(
@@ -1627,7 +1629,7 @@ class IOSSwitch(tk.Canvas if tk is not None else object):  # type: ignore[misc]
         ty_thumb = ty + (self.TRACK_H - self.THUMB_D) / 2.0
         self.create_oval(tx + thumb_x, ty_thumb + 1.5,
                          tx + thumb_x + thumb_w, ty_thumb + 1.5 + self.THUMB_D,
-                         fill="#101014", outline="")
+                         fill="#b9c2b9", outline="")
         self.create_oval(tx + thumb_x, ty_thumb,
                          tx + thumb_x + thumb_w, ty_thumb + self.THUMB_D,
                          fill="#ffffff", outline="")
@@ -1754,9 +1756,9 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         style.configure("Muted.TLabel", foreground=COLORS["muted"])
         style.configure("Title.TLabel", foreground=COLORS["fg"],
                         font=(FONT, 27, "bold"))
-        style.configure("Subtitle.TLabel", foreground=COLORS["faint"],
+        style.configure("Subtitle.TLabel", foreground=COLORS["muted"],
                         font=(FONT, 12))
-        style.configure("Num.TLabel", foreground=COLORS["faint"],
+        style.configure("Num.TLabel", foreground=COLORS["muted"],
                         font=(FONT_NUM, 11))
         style.configure("TCombobox", fieldbackground=COLORS["panel"],
                         background=COLORS["panel"], foreground=COLORS["fg"],
@@ -1767,7 +1769,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         style.map("TCombobox",
                   fieldbackground=[("readonly", COLORS["panel"])],
                   foreground=[("readonly", COLORS["fg"])],
-                  selectbackground=[("readonly", COLORS["panel"])],
+                  selectbackground=[("readonly", COLORS["track"])],
                   selectforeground=[("readonly", COLORS["fg"])])
 
         anim = self.animator
@@ -1789,6 +1791,21 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self.badge_language = IconBadge(
             header, anim, CONTROL_ICONS["language"])
         self.badge_language.pack(side="right", padx=(0, 12), pady=(8, 0))
+        # Quiet arch + sparkle motif echoing the reference artwork:
+        # one thin arch outline and a single four-point star, drawn in
+        # the same monochrome line language as the icon system.
+        deco = tk.Canvas(header, width=44, height=56, bg=COLORS["bg"],
+                         highlightthickness=0, bd=0)
+        deco.pack(side="right", padx=(0, 18))
+        deco.create_arc(10, 8, 38, 36, start=0, extent=180,
+                        style="arc", outline=COLORS["muted"], width=1.5)
+        deco.create_line(10, 22, 10, 50, fill=COLORS["muted"], width=1.5)
+        deco.create_line(38, 22, 38, 50, fill=COLORS["muted"], width=1.5)
+        deco.create_line(10, 50, 38, 50, fill=COLORS["muted"], width=1.5)
+        for x1, y1, x2, y2 in ((24, 24, 24, 36), (18, 30, 30, 30),
+                               (20, 26, 28, 34), (28, 26, 20, 34)):
+            deco.create_line(x1, y1, x2, y2, fill=COLORS["fg"], width=1.5,
+                             capstyle="round")
 
         # Deck actions: a quiet text-weight toolbar.
         toolbar = ttk.Frame(self, padding=(page, 22, page, 0))
@@ -1850,7 +1867,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                        self.sw_reduce):
             switch.pack(side="left", padx=(0, 26))
 
-        # Card — the single focal point, floating on the obsidian field.
+        # Card — the single focal point, floating on the sage field.
         self.card_outer = tk.Frame(self, bg=COLORS["bg"])
         self.card_outer.pack(fill="both", expand=True, padx=page,
                              pady=(26, 18))
@@ -1911,13 +1928,13 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             radius=RADIUS["pill"], icon=CONTROL_ICONS["check_answer"])
         self.btn_check_typed.pack(side="left", padx=(12, 0))
 
-        # Reveal + grades: one accent action, neutral grade glass. ------
+        # Reveal + grades: one black pill action, white grade cards. ----
         actions = ttk.Frame(self, padding=(page, 0, page, 0))
         actions.pack(fill="x")
         self.btn_reveal = AnimatedButton(
             actions, anim, command=self._reveal, fill=COLORS["accent"],
             fg="#ffffff", height=52, font_size=13, bold=True,
-            radius=RADIUS["control"] + 2, icon=CONTROL_ICONS["reveal"],
+            radius=RADIUS["pill"], icon=CONTROL_ICONS["reveal"],
             icon_size=20)
         self.btn_reveal.pack(fill="x", pady=(0, 12))
         grade_row = ttk.Frame(actions)
@@ -1940,7 +1957,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                      padx=(0, 12) if grade < 4 else 0)
             self.grade_buttons.append(btn)
 
-        # Progress: a hairline of accent, tabular numbers. --------------
+        # Progress: a hairline of black, tabular numbers. ---------------
         progress = ttk.Frame(self, padding=(page, 20, page, 0))
         progress.pack(fill="x")
         self.bar = AnimatedProgress(progress, anim)
@@ -2016,8 +2033,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         canvas = self.card_bg
         canvas.delete("all")
         # Extremely diffuse shadow: several large, near-bg layers.
-        for offset, shade in ((16, "#0a0a0e"), (11, "#09090d"),
-                              (7, "#08080b")):
+        for offset, shade in ((16, "#b7c1b7"), (11, "#aebbae"),
+                              (7, "#a6b3a6")):
             _round_rect(canvas, x + 1, y + offset, card_w - 2,
                         h - offset - 4, RADIUS["card"], fill=shade,
                         outline="")

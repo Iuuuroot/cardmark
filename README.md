@@ -48,7 +48,7 @@ CSV/Anki export are all built in.
 | 📊 Statistics | `--stats` reports reviewed / due / mastered / accuracy / tags |
 | 📤 Export | CSV, or Anki-importable TSV (`--export csv\|anki`) |
 | 🎨 Terminal polish | Progress bar, colors (`NO_COLOR` honored), streaks, session summary |
-| 🖥️ Desktop GUI | Apple-restrained dark tkinter app: obsidian surfaces, one accent, iOS fluid motion, EN/繁中 UI |
+| 🖥️ Desktop GUI | Sage-mist light tkinter app: white floating cards, black pill actions, SF Symbols-grade icons, iOS fluid motion, EN/繁中 UI |
 | 🪟 Windows EXE | Single-file `md-flashdrill.exe`, examples embedded, no Python needed |
 | 🪶 Zero dependencies | Python 3.9+ standard library only |
 
@@ -96,10 +96,13 @@ dependencies) shares the exact same core logic as the CLI:
   and CSV / Anki TSV export goes through save dialogs.
 - **Bilingual UI**: switch between English and 繁體中文 (Traditional
   Chinese by default); the choice is remembered.
-- **Restrained design**: obsidian/graphite surfaces, generous
-  whitespace, concentric corner radii and exactly one accent colour
-  (Apple blue); semantic colours survive only as small desaturated
-  grade glyphs. Less, but more expensive.
+- **Sage-mist light design**: a soft sage-grey-green field
+  (`#C7D0C8`) with content floating on pure-white, large-radius
+  cards; the palette is white / light grey / grey / black, and
+  black is the single accent — the primary action is a black pill
+  with white text. Generous whitespace, concentric corner radii,
+  a quiet arch-and-sparkle motif, and semantic colours only as
+  small desaturated grade glyphs.
 - **SF Symbols-grade icons**: 30 vector glyphs on one 24x24 grid,
   single stroke weight, round terminals, two tonal layers, no emoji.
   Icon-first controls with short labels, Apple-Settings icon badges
@@ -328,7 +331,7 @@ Distributed under the [MIT License](LICENSE).
 | 📊 統計報告 | `--stats` 顯示已複習／到期／已精通／正確率／標籤 |
 | 📤 匯出 | CSV，或可匯入 Anki 的 TSV（`--export csv\|anki`） |
 | 🎨 終端體驗 | 進度條、顏色（支援 `NO_COLOR`）、連勝、session 總結 |
-| 🖥️ 桌面 GUI | Apple 克制風深色 tkinter 應用：曜石黑表面、單一點綴色、iOS 流體動效、中英雙語介面 |
+| 🖥️ 桌面 GUI | 鼠尾草淺色 tkinter 應用：白卡浮層、黑膠囊主按鈕、SF Symbols 級圖示、iOS 流體動效、中英雙語介面 |
 | 🪟 Windows EXE | 單檔 `md-flashdrill.exe`，內建範例牌組，不需安裝 Python |
 | 🪶 零依賴 | 只用 Python 3.9+ 標準函式庫 |
 
@@ -370,9 +373,10 @@ GUI（`flashdrill_app.py`，標準函式庫 tkinter，零依賴）與 CLI 共用
 - **面板**：統計（總卡數／已複習／到期／錯題／生涯正確率／標籤）以
   內嵌面板展開、牌組檢查問題清單、CSV／Anki TSV 匯出存檔對話框。
 - **雙語介面**：English／繁體中文切換（預設繁體中文），選擇會被記住。
-- **克制設計**：曜石黑／石墨灰表面、極致留白、同心圓角，全畫面只保留
-  一個點綴色（Apple 藍）；語意色只剩低飽和的評分圖示與回饋文字。
-  少即是多，克制到極致反而昂貴。
+- **鼠尾草淺色設計**：柔和鼠尾草灰綠底（`#C7D0C8`），內容浮在純白大圓角
+  卡片上；色盤只有白／淺灰／灰／黑，黑色是唯一點綴色，主行動是黑膠囊
+  白字按鈕。極致留白、同心圓角、克制的拱形與星芒裝飾，語意色只剩
+  低飽和的評分圖示與回饋文字。
 - **SF Symbols 級圖示系統**：30 個向量圖示共用 24x24 設計網格、統一
   線寬與圓角端點、單色雙層次，嚴禁彩色 emoji。圖示先行、文字精簡：
   工具列與底部動作圖示＋短標籤、開關列 Apple 設定頁式圖示徽章、卡片
@@ -529,7 +533,7 @@ md-flashdrill/
 │   ├── test_flashdrill.py
 │   ├── test_flashdrill_app.py  # GUI controller／路徑邏輯（headless）
 │   ├── test_animation.py       # 流體動效引擎（headless）
-│   ├── test_design.py          # 設計 token／克制契約（headless）
+│   ├── test_design.py          # 設計 token／淺色契約（headless）
 │   └── test_icons.py           # SF Symbols 級圖示系統（headless）
 ├── pyproject.toml       # 打包 metadata（pip install .）
 ├── CHANGELOG.md

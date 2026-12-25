@@ -2,6 +2,37 @@
 
 All notable changes to md-flashdrill are documented here.
 
+## [2.5.0] - 2026-12-25
+
+### Changed
+
+- **Sage-mist light redesign** of the desktop GUI, following the
+  reference artwork: soft sage-grey-green field (`#C7D0C8`), content
+  floating on pure-white large-radius cards with soft sage shadows,
+  and a white / light-grey / grey / black palette. Black replaces
+  Apple blue as the single accent — the primary action is a black
+  pill with white text, switches turn black when on, and progress
+  is a fine black line. Segmented controls sit on a light-grey
+  track with a white gliding pill; grade buttons are white cards
+  with desaturated semantic glyphs.
+- **Motif and material details**: a quiet arch outline with a
+  four-point sparkle in the header echoes the reference; hairline
+  dividers, concentric corner radii, generous whitespace, tabular
+  numbers and the 30-glyph SF Symbols-grade icon system (now dark
+  line work in light-grey icon badges) are preserved. Statistics
+  sheet, typed-answer entry, tag combobox, dropdown and scrollbars
+  are fully light — no dark components remain.
+- Design-token tests rewritten for the light contract
+  (`tests/test_design.py`): sage field, white cards, black accent,
+  neutral surfaces, desaturated semantics and WCAG-style contrast
+  ratios for text on white and on sage.
+
+### Compatibility
+
+- CLI, core logic and the version-2 stats format are unchanged;
+  `flashdrill.py` only carries the new version number. All v2.4.0
+  icons and v2.2.0 fluid motion are preserved.
+
 ## [2.4.0] - 2026-12-25
 
 ### Added
