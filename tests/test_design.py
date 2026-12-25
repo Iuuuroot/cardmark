@@ -1,9 +1,10 @@
-"""Headless tests for the v2.3.0 Apple-restraint design tokens.
+"""Headless tests for the v2.5.0 sage-mist light design tokens.
 
-The design contract: surfaces are neutral obsidian/graphite, exactly
-one saturated accent exists, semantic colours are desaturated and
-small, corner radii stay concentric, and the font stack prefers the
-system sans.  These tests keep future edits honest.
+The design contract (from the reference artwork): a soft sage field,
+content floating on white cards, a white / light-grey / grey / black
+palette with black as the single accent, desaturated semantics,
+concentric corner radii, readable contrast, and a system-sans font
+stack.  These tests keep future edits honest.
 """
 
 import colorsys
@@ -13,8 +14,6 @@ import flashdrill_app as app
 
 
 def saturation(hex_color: str) -> float:
-    """HSV saturation; near-black neutrals read high, so surfaces are
-    judged by absolute chroma instead (see ``chroma``)."""
     r, g, b = (c / 255.0 for c in app.parse_color(hex_color))
     return colorsys.rgb_to_hsv(r, g, b)[1]
 
@@ -25,21 +24,50 @@ def chroma(hex_color: str) -> float:
     return (max(channels) - min(channels)) / 255.0
 
 
+def luminance(hex_color: str) -> float:
+    def linear(channel: int) -> float:
+        value = channel / 255.0
+        return (value / 12.92 if value <= 0.03928
+                else ((value + 0.055) / 1.055) ** 2.4)
+
+    r, g, b = app.parse_color(hex_color)
+    return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
+
+
+def contrast(first: str, second: str) -> float:
+    light, dark = sorted((luminance(first), luminance(second)),
+                         reverse=True)
+    return (light + 0.05) / (dark + 0.05)
+
+
 class TestPaletteRestraint(unittest.TestCase):
-    SURFACES = ("bg", "panel", "card", "track", "hairline", "pill",
-                "pill_fg", "fg", "muted", "faint", "shadow")
+    SURFACES = ("panel", "card", "badge", "track", "hairline", "pill",
+                "pill_fg", "fg", "muted", "faint")
     SEMANTICS = ("green", "red", "orange", "teal")
+
+    def test_sage_field_and_white_cards(self):
+        bg = app.COLORS["bg"]
+        self.assertEqual(bg, "#c7d0c8")
+        self.assertGreater(luminance(bg), 0.45)
+        self.assertLess(saturation(bg), 0.20)
+        r, g, b = app.parse_color(bg)
+        self.assertGreater(g, r)
+        self.assertGreaterEqual(g, b)
+        for name in ("panel", "card", "pill"):
+            self.assertGreater(luminance(app.COLORS[name]), 0.85, name)
+            self.assertGreater(luminance(app.COLORS[name]),
+                               luminance(bg), name)
 
     def test_surfaces_are_neutral(self):
         for name in self.SURFACES:
-            self.assertLess(chroma(app.COLORS[name]), 0.05,
+            self.assertLess(chroma(app.COLORS[name]), 0.06,
                             f"{name} should stay neutral")
 
-    def test_exactly_one_saturated_accent(self):
+    def test_black_is_the_single_accent(self):
+        self.assertEqual(app.COLORS["accent"], "#111111")
         saturated = [name for name, value in app.COLORS.items()
                      if saturation(value) > 0.55]
-        self.assertEqual(saturated, ["accent"])
-        self.assertEqual(app.COLORS["accent"], "#0a84ff")
+        self.assertEqual(saturated, [])
 
     def test_semantics_are_desaturated(self):
         for name in self.SEMANTICS:
@@ -47,19 +75,31 @@ class TestPaletteRestraint(unittest.TestCase):
             self.assertLess(sat, 0.55, f"{name} too saturated")
             self.assertGreater(sat, 0.10, f"{name} lost its meaning")
 
-    def test_obsidian_to_graphite_ladder(self):
-        def lum(name):
-            r, g, b = app.parse_color(app.COLORS[name])
-            return 0.2126 * r + 0.7152 * g + 0.0722 * b
+    def test_light_ladder_and_text_hierarchy(self):
+        self.assertLess(luminance(app.COLORS["bg"]),
+                        luminance(app.COLORS["track"]))
+        self.assertLess(luminance(app.COLORS["track"]),
+                        luminance(app.COLORS["badge"]))
+        self.assertLess(luminance(app.COLORS["badge"]),
+                        luminance(app.COLORS["card"]))
+        self.assertLess(luminance(app.COLORS["fg"]),
+                        luminance(app.COLORS["muted"]))
+        self.assertLess(luminance(app.COLORS["muted"]),
+                        luminance(app.COLORS["faint"]))
 
-        self.assertLess(lum("bg"), lum("panel"))
-        self.assertLess(lum("panel"), lum("card"))
-        self.assertLess(lum("card"), lum("track"))
-        self.assertLess(lum("track"), lum("hairline"))
-        # Text hierarchy: fg > muted > faint, all readable on bg.
-        self.assertGreater(lum("fg"), lum("muted"))
-        self.assertGreater(lum("muted"), lum("faint"))
-        self.assertGreater(lum("faint"), lum("bg"))
+    def test_contrast_is_readable(self):
+        self.assertGreaterEqual(
+            contrast(app.COLORS["fg"], app.COLORS["card"]), 12.0)
+        self.assertGreaterEqual(
+            contrast(app.COLORS["muted"], app.COLORS["card"]), 4.5)
+        self.assertGreaterEqual(
+            contrast(app.COLORS["fg"], app.COLORS["bg"]), 7.0)
+        self.assertGreaterEqual(
+            contrast(app.COLORS["muted"], app.COLORS["bg"]), 4.0)
+        self.assertGreaterEqual(
+            contrast("#ffffff", app.COLORS["accent"]), 12.0)
+        self.assertGreaterEqual(
+            contrast(app.COLORS["pill_fg"], app.COLORS["pill"]), 12.0)
 
 
 class TestGeometryTokens(unittest.TestCase):
@@ -71,7 +111,6 @@ class TestGeometryTokens(unittest.TestCase):
     def test_radius_ladder(self):
         self.assertGreater(app.RADIUS["card"], app.RADIUS["panel"])
         self.assertGreater(app.RADIUS["panel"], app.RADIUS["control"])
-        # Segmented pill stays concentric with its track (3px pad).
         self.assertEqual(
             app.concentric_radius(app.RADIUS["control"], 3), 11)
 
