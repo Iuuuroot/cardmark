@@ -145,6 +145,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "shuffle": "洗牌",
         "reverse": "反向",
         "type_answer": "打字作答",
+        "reduce_motion": "減少動態",
         "start": "開始／重新開始",
         "reveal": "顯示答案（空白鍵）",
         "grade_again": "1 再來一次",
@@ -199,6 +200,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "shuffle": "Shuffle",
         "reverse": "Reverse",
         "type_answer": "Type answer",
+        "reduce_motion": "Reduce motion",
         "start": "Start / Restart",
         "reveal": "Show answer (Space)",
         "grade_again": "1 Again",
@@ -470,21 +472,781 @@ class AppState:
 
 
 # ---------------------------------------------------------------------------
-# Tkinter GUI (dark theme, bilingual)
+# Fluid motion engine (pure logic — headless-testable, no Tk dependencies)
+#
+# The GUI mirrors Apple's fluid-interface language: interruptible,
+# spring-driven motion that always continues from the *current* value
+# and velocity, never from a queued start point.  Everything in this
+# section is plain math so it can be unit-tested without a display.
+# ---------------------------------------------------------------------------
+
+import math
+
+# Motion tokens (milliseconds) — tuned to the iOS spec.
+SEGMENT_MS = 320          # segmented-control pill travel
+SWITCH_MS = 280           # UISwitch thumb travel
+PRESS_IN_MS = 80          # button press-down shrink
+PRESS_OUT_MS = 220        # button release rebound
+FLIP_HALF_MS = 190        # one half of the card flip
+SLIDE_MS = 320            # directional content slide / fade
+HEIGHT_MS = 320           # panel height morph
+PROGRESS_MS = 340         # progress-bar glide
+NUMBER_MS = 300           # streak / accuracy number transition
+FRAME_MS = 8              # ~120 Hz animation tick
+
+
+def clamp(value: float, low: float = 0.0, high: float = 1.0) -> float:
+    return low if value < low else high if value > high else value
+
+
+def lerp(start: float, end: float, t: float) -> float:
+    return start + (end - start) * t
+
+
+def cubic_bezier(x1: float, y1: float, x2: float, y2: float):
+    """Return a CSS-style cubic-bezier easing function f(t) -> progress.
+
+    Solves the parametric curve for x with Newton iterations plus a
+    bisection fallback, exactly like a browser compositor would.
+    """
+    def curve(a1: float, a2: float, t: float) -> float:
+        u = 1.0 - t
+        return 3.0 * u * u * t * a1 + 3.0 * u * t * t * a2 + t * t * t
+
+    def slope(a1: float, a2: float, t: float) -> float:
+        u = 1.0 - t
+        return (3.0 * u * u * a1 + 6.0 * u * t * (a2 - a1)
+                + 3.0 * t * t * (1.0 - a2))
+
+    def easing(t: float) -> float:
+        t = clamp(t)
+        if t in (0.0, 1.0):
+            return t
+        guess = t
+        for _ in range(8):  # Newton–Raphson
+            err = curve(x1, x2, guess) - t
+            if abs(err) < 1e-6:
+                break
+            deriv = slope(x1, x2, guess)
+            if abs(deriv) < 1e-6:
+                break
+            guess -= err / deriv
+        else:  # pragma: no cover - bisection fallback
+            lo, hi = 0.0, 1.0
+            guess = t
+            for _ in range(32):
+                if curve(x1, x2, guess) < t:
+                    lo = guess
+                else:
+                    hi = guess
+                guess = (lo + hi) / 2.0
+        return curve(y1, y2, clamp(guess))
+
+    return easing
+
+
+# iOS damping curves from the design spec.
+IOS_EASE = cubic_bezier(0.22, 1.0, 0.36, 1.0)       # decisive, soft landing
+SPRING_EASE = cubic_bezier(0.34, 1.32, 0.42, 1.0)   # slight overshoot
+EASE_OUT = cubic_bezier(0.0, 0.0, 0.58, 1.0)
+EASE_IN = cubic_bezier(0.42, 0.0, 1.0, 1.0)
+
+
+class Spring:
+    """Damped harmonic oscillator integrated with semi-implicit Euler.
+
+    ``stiffness``/``damping`` follow the SwiftUI spring model: the
+    damping ratio zeta = damping / (2*sqrt(stiffness*mass)); zeta < 1
+    overshoots, zeta ~= 1 settles without oscillation.  Retargeting
+    keeps the current value *and* velocity, which is what makes rapid
+    re-taps redirect smoothly instead of restarting.
+    """
+
+    def __init__(self, value: float = 0.0, target: Optional[float] = None,
+                 stiffness: float = 260.0, damping: float = 30.0,
+                 mass: float = 1.0, velocity: float = 0.0) -> None:
+        self.value = float(value)
+        self.target = float(value if target is None else target)
+        self.velocity = float(velocity)
+        self.stiffness = float(stiffness)
+        self.damping = float(damping)
+        self.mass = float(mass)
+
+    @property
+    def damping_ratio(self) -> float:
+        return self.damping / (2.0 * math.sqrt(self.stiffness * self.mass))
+
+    def retarget(self, target: float) -> None:
+        """Aim at a new target, preserving value and velocity."""
+        self.target = float(target)
+
+    def step(self, dt: float) -> float:
+        """Advance by ``dt`` seconds (sub-stepped for stability)."""
+        if dt <= 0:
+            return self.value
+        steps = max(1, int(dt / 0.004) + 1)
+        h = dt / steps
+        for _ in range(steps):
+            force = (-self.stiffness * (self.value - self.target)
+                     - self.damping * self.velocity)
+            self.velocity += (force / self.mass) * h
+            self.value += self.velocity * h
+        return self.value
+
+    def settled(self, epsilon: float = 0.001,
+                velocity_epsilon: float = 0.01) -> bool:
+        return (abs(self.value - self.target) <= epsilon
+                and abs(self.velocity) <= velocity_epsilon)
+
+    def snap(self) -> float:
+        self.value = self.target
+        self.velocity = 0.0
+        return self.value
+
+
+class Animation:
+    """One timed tween; retargeting continues from the live value."""
+
+    def __init__(self, start: float, target: float, duration_ms: float,
+                 easing, start_time: float) -> None:
+        self.start = float(start)
+        self.target = float(target)
+        self.duration = max(0.0, float(duration_ms)) / 1000.0
+        self.easing = easing
+        self.start_time = float(start_time)
+
+    def value_at(self, now: float) -> float:
+        if self.duration <= 0:
+            return self.target
+        t = clamp((now - self.start_time) / self.duration)
+        return lerp(self.start, self.target, self.easing(t))
+
+    def done_at(self, now: float) -> bool:
+        return self.duration <= 0 or now - self.start_time >= self.duration
+
+    def retarget(self, target: float, now: float,
+                 duration_ms: Optional[float] = None,
+                 easing=None) -> "Animation":
+        return Animation(
+            self.value_at(now), target,
+            self.duration * 1000.0 if duration_ms is None else duration_ms,
+            easing or self.easing, now)
+
+
+def motion_duration(base_ms: float, reduce_motion: bool) -> float:
+    """Reduced motion collapses every travel to an instant cut/fade."""
+    return 0.0 if reduce_motion else float(base_ms)
+
+
+def parse_color(color: str) -> tuple[int, int, int]:
+    text = color.lstrip("#")
+    return (int(text[0:2], 16), int(text[2:4], 16), int(text[4:6], 16))
+
+
+def lerp_color(start: str, end: str, t: float) -> str:
+    """Crossfade two ``#rrggbb`` colors (t may overshoot; it clamps)."""
+    t = clamp(t)
+    a, b = parse_color(start), parse_color(end)
+    channels = [round(lerp(a[i], b[i], t)) for i in range(3)]
+    return "#{:02x}{:02x}{:02x}".format(*channels)
+
+
+def segment_rects(width: float, count: int, pad: float = 3.0):
+    """Equal-width option rects (x, w) inside a segmented track."""
+    if count <= 0:
+        return []
+    inner = max(0.0, width - 2 * pad)
+    slot = inner / count
+    return [(pad + i * slot, slot) for i in range(count)]
+
+
+def toggle_thumb(t: float, track_w: float = 52.0, thumb_d: float = 28.0,
+                 pad: float = 2.0, stretch: float = 0.0):
+    """UISwitch thumb geometry: (x, width) for travel ``t`` in [0, 1].
+
+    ``stretch`` (0..1) is the press-and-hold elongation: the thumb
+    grows up to 6 px toward its direction of travel, iOS-style.
+    """
+    travel = track_w - thumb_d - 2 * pad
+    grow = 6.0 * clamp(stretch)
+    if t < 0.5:  # anchored left, grows rightward
+        return pad + travel * t, thumb_d + grow
+    return pad + travel * t - grow, thumb_d + grow
+
+
+def press_inset(scale: float, width: float, height: float):
+    """Pixel insets that simulate scaling a rect about its centre."""
+    return (width * (1.0 - scale) / 2.0, height * (1.0 - scale) / 2.0)
+
+
+class Animator:
+    """Drives tweens and springs from one ~120 Hz ``after`` loop.
+
+    Animations are keyed; starting a new one under an existing key
+    *interrupts* it — tweens continue from the current value, springs
+    keep their velocity — so frantic clicking redirects motion instead
+    of queueing it.  Only the affected widget redraws each frame.
+    """
+
+    def __init__(self, root, clock: Callable[[], float] = time.monotonic,
+                 reduce_motion: Callable[[], bool] = lambda: False) -> None:
+        self._root = root
+        self._clock = clock
+        self._reduce_motion = reduce_motion
+        self._entries: dict = {}
+        self._after_id = None
+        self._last_tick: Optional[float] = None
+
+    # -- public API ----------------------------------------------------
+    def animate(self, key, start: float, target: float, duration_ms: float,
+                easing, on_update, on_done=None) -> None:
+        now = self._clock()
+        existing = self._entries.get(key)
+        if existing is not None and existing["kind"] == "tween" \
+                and not self._reduce_motion():
+            # Interrupt: hand the live value *and velocity* to a spring
+            # aimed at the new target, so motion redirects with its
+            # momentum intact instead of restarting a tween.
+            old = existing["anim"]
+            current = old.value_at(now)
+            velocity = (current - old.value_at(now - 0.016)) / 0.016
+            spring = Spring(current, target, stiffness=300.0,
+                            damping=31.0, velocity=velocity)
+            self._entries[key] = {
+                "kind": "spring", "spring": spring,
+                "epsilon": max(0.001, abs(target - current) * 0.001),
+                "on_update": on_update, "on_done": on_done}
+            self._schedule()
+            return
+        anim = Animation(start, target, duration_ms, easing, now)
+        duration = motion_duration(duration_ms, self._reduce_motion())
+        if duration <= 0:
+            self._entries.pop(key, None)
+            on_update(float(target))
+            if on_done is not None:
+                on_done()
+            return
+        anim.duration = duration / 1000.0
+        self._entries[key] = {"kind": "tween", "anim": anim,
+                              "on_update": on_update, "on_done": on_done}
+        self._schedule()
+
+    def spring_to(self, key, start: float, target: float, on_update,
+                  stiffness: float = 260.0, damping: float = 30.0,
+                  epsilon: float = 0.001, on_done=None) -> None:
+        existing = self._entries.get(key)
+        if existing is not None and existing["kind"] == "spring":
+            spring = existing["spring"]
+            spring.stiffness, spring.damping = stiffness, damping
+            spring.retarget(target)  # velocity preserved: true redirect
+        else:
+            spring = Spring(start, target, stiffness, damping)
+        if self._reduce_motion():
+            self._entries.pop(key, None)
+            on_update(float(target))
+            if on_done is not None:
+                on_done()
+            return
+        self._entries[key] = {"kind": "spring", "spring": spring,
+                              "epsilon": epsilon,
+                              "on_update": on_update, "on_done": on_done}
+        self._schedule()
+
+    def cancel(self, key) -> None:
+        self._entries.pop(key, None)
+
+    def finish_all(self) -> None:
+        """Snap every running animation to its target (reduced motion)."""
+        entries, self._entries = self._entries, {}
+        for entry in entries.values():
+            target = (entry["anim"].target if entry["kind"] == "tween"
+                      else entry["spring"].target)
+            entry["on_update"](float(target))
+            if entry["on_done"] is not None:
+                entry["on_done"]()
+
+    def is_running(self, key) -> bool:
+        return key in self._entries
+
+    # -- frame loop ------------------------------------------------------
+    def _schedule(self) -> None:
+        if self._after_id is None and self._entries:
+            self._last_tick = self._clock()
+            self._after_id = self._root.after(FRAME_MS, self._tick)
+
+    def _tick(self) -> None:
+        self._after_id = None
+        now = self._clock()
+        dt = 0.016 if self._last_tick is None else min(
+            0.05, max(0.0, now - self._last_tick))
+        self._last_tick = now
+        finished = []
+        for key, entry in list(self._entries.items()):
+            if entry["kind"] == "tween":
+                anim = entry["anim"]
+                entry["on_update"](anim.value_at(now))
+                if anim.done_at(now):
+                    finished.append((key, entry))
+            else:
+                spring = entry["spring"]
+                spring.step(dt)
+                if spring.settled(entry["epsilon"],
+                                  entry["epsilon"] * 20.0):
+                    spring.snap()
+                    entry["on_update"](spring.value)
+                    finished.append((key, entry))
+                else:
+                    entry["on_update"](spring.value)
+        for key, entry in finished:
+            if self._entries.get(key) is entry:
+                del self._entries[key]
+                if entry["on_done"] is not None:
+                    entry["on_done"]()
+        if self._entries:
+            self._after_id = self._root.after(FRAME_MS, self._tick)
+
+
+# ---------------------------------------------------------------------------
+# Tkinter GUI — iOS fluid-interface edition (dark, bilingual)
 # ---------------------------------------------------------------------------
 
 COLORS = {
-    "bg": "#16161e",
-    "panel": "#1f2335",
-    "card": "#24283b",
-    "fg": "#c0caf5",
-    "muted": "#7f849c",
-    "accent": "#7aa2f7",
-    "green": "#9ece6a",
-    "red": "#f7768e",
-    "orange": "#e0af68",
-    "teal": "#73daca",
+    "bg": "#101014",
+    "panel": "#1c1c22",
+    "card": "#24242e",
+    "track": "#2c2c34",
+    "pill": "#f2f2f7",
+    "pill_fg": "#141419",
+    "fg": "#f2f2f7",
+    "muted": "#a1a1aa",
+    "faint": "#63636b",
+    "accent": "#0a84ff",
+    "green": "#30d158",
+    "red": "#ff453a",
+    "orange": "#ff9f0a",
+    "teal": "#64d2ff",
+    "shadow": "#0a0a0d",
 }
+
+FONT = "Segoe UI"
+
+
+def _round_rect(canvas, x, y, w, h, r, **kwargs):
+    """Draw a rounded rectangle as a smoothed polygon."""
+    r = max(0.0, min(r, w / 2.0, h / 2.0))
+    points = [
+        x + r, y, x + w - r, y, x + w, y, x + w, y + r,
+        x + w, y + h - r, x + w, y + h, x + w - r, y + h,
+        x + r, y + h, x, y + h, x, y + h - r,
+        x, y + r, x, y,
+    ]
+    return canvas.create_polygon(points, smooth=True, **kwargs)
+
+
+def _text_width(widget, text: str, font) -> int:
+    import tkinter.font as tkfont
+    return tkfont.Font(widget, font=font).measure(text)
+
+
+class AnimatedButton(tk.Canvas if tk is not None else object):  # type: ignore[misc]
+    """Canvas button with iOS tactile press feedback.
+
+    Press: shrink to scale 0.965 + brighten in 80 ms.  Release:
+    rebound to 1.0 on the iOS damping curve over 220 ms.  Tk has no
+    transforms, so the rect/text are redrawn inset about the centre —
+    visually identical, zero layout thrash (the widget box never moves).
+    """
+
+    def __init__(self, master, animator: Animator, text: str = "",
+                 command=None, fill: Optional[str] = None,
+                 fg: Optional[str] = None, height: int = 38,
+                 font_size: int = 11, bold: bool = False,
+                 radius: float = 12.0, min_width: int = 0) -> None:
+        self.animator = animator
+        self.command = command
+        self.fill = fill or COLORS["panel"]
+        self.fg = fg or COLORS["fg"]
+        self._text = text
+        self._state = "normal"
+        self._scale = 1.0
+        self._hover = 0.0
+        self._pressed = False
+        self._height = height
+        self._font = (FONT, font_size, "bold" if bold else "normal")
+        self._radius = radius
+        self._min_width = min_width
+        self._key = f"btn-{id(self)}"
+        super().__init__(master, height=height, bg=COLORS["bg"],
+                         highlightthickness=0, bd=0, cursor="hand2")
+        self._fit_width()
+        self.bind("<Configure>", lambda _e: self._draw())
+        self.bind("<Enter>", self._on_enter)
+        self.bind("<Leave>", self._on_leave)
+        self.bind("<ButtonPress-1>", self._on_press)
+        self.bind("<ButtonRelease-1>", self._on_release)
+
+    # -- ttk-like compatibility -----------------------------------------
+    def configure(self, **kwargs):  # type: ignore[override]
+        if "text" in kwargs:
+            self._text = kwargs.pop("text")
+            self._fit_width()
+        if "state" in kwargs:
+            self._state = kwargs.pop("state")
+            super().configure(
+                cursor="hand2" if self._state == "normal" else "arrow")
+        if kwargs:
+            super().configure(**kwargs)
+        self._draw()
+
+    config = configure
+
+    def _fit_width(self) -> None:
+        width = max(self._min_width,
+                    _text_width(self, self._text, self._font) + 30)
+        super().configure(width=width)
+
+    # -- interaction ------------------------------------------------------
+    def _on_enter(self, _event) -> None:
+        if self._state != "normal":
+            return
+        self.animator.animate(f"{self._key}-hover", self._hover, 1.0,
+                              140, EASE_OUT, self._set_hover)
+
+    def _on_leave(self, _event) -> None:
+        self._pressed = False
+        self.animator.animate(f"{self._key}-hover", self._hover, 0.0,
+                              180, EASE_OUT, self._set_hover)
+        if self._scale != 1.0:
+            self.animator.animate(self._key, self._scale, 1.0,
+                                  PRESS_OUT_MS, IOS_EASE, self._set_scale)
+
+    def _on_press(self, _event) -> None:
+        if self._state != "normal":
+            return
+        self._pressed = True
+        self.animator.animate(self._key, self._scale, 0.965,
+                              PRESS_IN_MS, EASE_OUT, self._set_scale)
+
+    def _on_release(self, event) -> None:
+        was_pressed, self._pressed = self._pressed, False
+        self.animator.animate(self._key, self._scale, 1.0,
+                              PRESS_OUT_MS, IOS_EASE, self._set_scale)
+        inside = (0 <= event.x <= self.winfo_width()
+                  and 0 <= event.y <= self.winfo_height())
+        if was_pressed and inside and self._state == "normal" \
+                and self.command is not None:
+            self.command()
+
+    def _set_scale(self, value: float) -> None:
+        self._scale = value
+        self._draw()
+
+    def _set_hover(self, value: float) -> None:
+        self._hover = value
+        self._draw()
+
+    def _draw(self) -> None:
+        w, h = self.winfo_width(), self.winfo_height()
+        if w <= 1 or h <= 1:
+            return
+        self.delete("all")
+        ix, iy = press_inset(self._scale, w, h)
+        disabled = self._state != "normal"
+        press_glow = clamp((1.0 - self._scale) / 0.035)
+        fill = self.fill
+        if disabled:
+            fill = lerp_color(fill, COLORS["bg"], 0.55)
+        else:
+            fill = lerp_color(fill, "#ffffff",
+                              0.05 * self._hover + 0.10 * press_glow)
+        _round_rect(self, ix, iy, w - 2 * ix, h - 2 * iy,
+                    self._radius * self._scale, fill=fill, outline="")
+        fg = COLORS["faint"] if disabled else self.fg
+        self.create_text(w / 2, h / 2, text=self._text, fill=fg,
+                         font=self._font)
+
+
+class SegmentedControl(tk.Canvas if tk is not None else object):  # type: ignore[misc]
+    """iOS segmented control: one white pill glides on a spring.
+
+    The pill is an independent shape whose x/width are spring-driven;
+    labels crossfade between muted and dark as the pill passes under
+    them.  Re-tapping mid-flight retargets the spring with its velocity
+    intact — no queueing, no hard cuts.
+    """
+
+    HEIGHT = 36
+
+    def __init__(self, master, animator: Animator, options,
+                 selected: int = 0, command=None, width: int = 260) -> None:
+        self.animator = animator
+        self.options = list(options)
+        self.selected = selected
+        self.command = command
+        self._pill_x: Optional[float] = None
+        self._pill_w: Optional[float] = None
+        self._key = f"seg-{id(self)}"
+        super().__init__(master, width=width, height=self.HEIGHT,
+                         bg=COLORS["bg"], highlightthickness=0, bd=0,
+                         cursor="hand2")
+        self.bind("<Configure>", self._on_resize)
+        self.bind("<ButtonPress-1>", self._on_press)
+
+    def set_options(self, options, selected: Optional[int] = None) -> None:
+        self.options = list(options)
+        if selected is not None:
+            self.selected = selected
+        self.selected = clamp(self.selected, 0, max(0, len(options) - 1))  # type: ignore[assignment]
+        self.selected = int(self.selected)
+        self._snap_pill()
+        self._draw()
+
+    def select(self, index: int, animate: bool = True,
+               notify: bool = True) -> None:
+        index = int(clamp(index, 0, max(0, len(self.options) - 1)))
+        changed = index != self.selected
+        self.selected = index
+        rects = segment_rects(self.winfo_width(), len(self.options))
+        if rects:
+            target_x, target_w = rects[index]
+            if animate and self._pill_x is not None:
+                # Spring stiffness/damping land in ~320 ms with the
+                # faintest overshoot — the iOS segmented feel.
+                self.animator.spring_to(
+                    f"{self._key}-x", self._pill_x, target_x,
+                    self._set_pill_x, stiffness=300.0, damping=31.0,
+                    epsilon=0.05)
+                self.animator.spring_to(
+                    f"{self._key}-w", self._pill_w or target_w, target_w,
+                    self._set_pill_w, stiffness=300.0, damping=31.0,
+                    epsilon=0.05)
+            else:
+                self._pill_x, self._pill_w = target_x, target_w
+                self._draw()
+        if changed and notify and self.command is not None:
+            self.command(index)
+
+    def _snap_pill(self) -> None:
+        rects = segment_rects(self.winfo_width(), len(self.options))
+        if rects and 0 <= self.selected < len(rects):
+            self._pill_x, self._pill_w = rects[self.selected]
+
+    def _on_resize(self, _event) -> None:
+        if self.animator.is_running(f"{self._key}-x"):
+            self.select(self.selected, animate=True, notify=False)
+        else:
+            self._snap_pill()
+            self._draw()
+
+    def _on_press(self, event) -> None:
+        rects = segment_rects(self.winfo_width(), len(self.options))
+        for index, (x, w) in enumerate(rects):
+            if x <= event.x <= x + w:
+                self.select(index)
+                return
+
+    def _set_pill_x(self, value: float) -> None:
+        self._pill_x = value
+        self._draw()
+
+    def _set_pill_w(self, value: float) -> None:
+        self._pill_w = value
+        self._draw()
+
+    def _draw(self) -> None:
+        w, h = self.winfo_width(), self.winfo_height()
+        if w <= 1 or not self.options:
+            return
+        if self._pill_x is None:
+            self._snap_pill()
+        self.delete("all")
+        _round_rect(self, 0, 0, w, h, 11, fill=COLORS["track"], outline="")
+        pill_x = self._pill_x or 3.0
+        pill_w = self._pill_w or 10.0
+        # Soft shadow under the pill, then the pill itself.
+        _round_rect(self, pill_x, 4.5, pill_w, h - 6, 9,
+                    fill=COLORS["shadow"], outline="")
+        _round_rect(self, pill_x, 3, pill_w, h - 6, 9,
+                    fill=COLORS["pill"], outline="")
+        rects = segment_rects(w, len(self.options))
+        pill_centre = pill_x + pill_w / 2.0
+        for (x, slot), label in zip(rects, self.options):
+            centre = x + slot / 2.0
+            proximity = clamp(1.0 - abs(centre - pill_centre)
+                              / max(1.0, slot))
+            colour = lerp_color(COLORS["muted"], COLORS["pill_fg"],
+                                proximity)
+            self.create_text(centre, h / 2, text=label, fill=colour,
+                             font=(FONT, 11, "bold" if proximity > 0.6
+                                   else "normal"))
+
+
+class IOSSwitch(tk.Canvas if tk is not None else object):  # type: ignore[misc]
+    """Native-feel UISwitch: spring thumb, press-stretch, color crossfade.
+
+    Press and hold: the thumb elongates toward its travel direction.
+    Release: it springs to the other side with a slight overshoot
+    while the track crossfades gray -> green.  Dragging tracks the
+    pointer and snaps to the nearest side on release.
+    """
+
+    TRACK_W, TRACK_H, THUMB_D = 52.0, 32.0, 28.0
+    HEIGHT = 36
+
+    def __init__(self, master, animator: Animator, text: str = "",
+                 variable=None, command=None) -> None:
+        self.animator = animator
+        self._text = text
+        self.variable = variable
+        self.command = command
+        self._t = 1.0 if (variable is not None and variable.get()) else 0.0
+        self._stretch = 0.0
+        self._press_x: Optional[float] = None
+        self._dragged = False
+        self._key = f"sw-{id(self)}"
+        super().__init__(master, height=self.HEIGHT, bg=COLORS["bg"],
+                         highlightthickness=0, bd=0, cursor="hand2")
+        self._fit_width()
+        self.bind("<Configure>", lambda _e: self._draw())
+        self.bind("<ButtonPress-1>", self._on_press)
+        self.bind("<B1-Motion>", self._on_drag)
+        self.bind("<ButtonRelease-1>", self._on_release)
+
+    def configure(self, **kwargs):  # type: ignore[override]
+        if "text" in kwargs:
+            self._text = kwargs.pop("text")
+            self._fit_width()
+        if kwargs:
+            super().configure(**kwargs)
+        self._draw()
+
+    config = configure
+
+    def _fit_width(self) -> None:
+        label_w = _text_width(self, self._text, (FONT, 11)) if self._text else 0
+        self._label_w = label_w
+        super().configure(width=int(label_w + 10 + self.TRACK_W))
+
+    def get(self) -> bool:
+        return bool(self.variable.get()) if self.variable is not None \
+            else self._t > 0.5
+
+    def set(self, value: bool, animate: bool = True) -> None:
+        if self.variable is not None:
+            self.variable.set(bool(value))
+        target = 1.0 if value else 0.0
+        if animate:
+            self.animator.spring_to(
+                self._key, self._t, target, self._set_t,
+                stiffness=340.0, damping=23.0, epsilon=0.001)
+        else:
+            self.animator.cancel(self._key)
+            self._set_t(target)
+
+    # -- interaction ------------------------------------------------------
+    def _track_x(self) -> float:
+        return self.winfo_width() - self.TRACK_W
+
+    def _on_press(self, event) -> None:
+        self._press_x = event.x
+        self._dragged = False
+        self.animator.cancel(self._key)
+        self.animator.animate(f"{self._key}-stretch", self._stretch, 1.0,
+                              160, EASE_OUT, self._set_stretch)
+
+    def _on_drag(self, event) -> None:
+        if self._press_x is None or abs(event.x - self._press_x) < 4:
+            return
+        self._dragged = True
+        travel = self.TRACK_W - self.THUMB_D - 4
+        local = event.x - self._track_x() - self.THUMB_D / 2.0
+        self._set_t(clamp(local / travel))
+
+    def _on_release(self, _event) -> None:
+        self._press_x = None
+        self.animator.animate(f"{self._key}-stretch", self._stretch, 0.0,
+                              PRESS_OUT_MS, IOS_EASE, self._set_stretch)
+        new_value = (self._t > 0.5) if self._dragged else not self.get()
+        self.set(new_value)
+        if self.command is not None:
+            self.command()
+
+    def _set_t(self, value: float) -> None:
+        self._t = value
+        self._draw()
+
+    def _set_stretch(self, value: float) -> None:
+        self._stretch = value
+        self._draw()
+
+    def _draw(self) -> None:
+        w, h = self.winfo_width(), self.winfo_height()
+        if w <= 1:
+            return
+        self.delete("all")
+        if self._text:
+            self.create_text(0, h / 2, text=self._text, anchor="w",
+                             fill=COLORS["fg"], font=(FONT, 11))
+        tx = self._track_x()
+        ty = (h - self.TRACK_H) / 2.0
+        track = lerp_color("#3a3a42", COLORS["green"], clamp(self._t))
+        _round_rect(self, tx, ty, self.TRACK_W, self.TRACK_H,
+                    self.TRACK_H / 2, fill=track, outline="")
+        thumb_x, thumb_w = toggle_thumb(
+            clamp(self._t), self.TRACK_W, self.THUMB_D, 2.0, self._stretch)
+        # Overshoot lets the thumb kiss past the end stop, then settle.
+        if self._t > 1.0:
+            thumb_x += (self._t - 1.0) * 8.0
+        elif self._t < 0.0:
+            thumb_x += self._t * 8.0
+        ty_thumb = ty + (self.TRACK_H - self.THUMB_D) / 2.0
+        self.create_oval(tx + thumb_x, ty_thumb + 1.5,
+                         tx + thumb_x + thumb_w, ty_thumb + 1.5 + self.THUMB_D,
+                         fill="#1a1a1e", outline="")
+        self.create_oval(tx + thumb_x, ty_thumb,
+                         tx + thumb_x + thumb_w, ty_thumb + self.THUMB_D,
+                         fill="#ffffff", outline="")
+
+
+class AnimatedProgress(tk.Canvas if tk is not None else object):  # type: ignore[misc]
+    """Rounded progress bar that glides to its new value (340 ms)."""
+
+    def __init__(self, master, animator: Animator, height: int = 8) -> None:
+        self.animator = animator
+        self._value = 0.0
+        self._key = f"bar-{id(self)}"
+        super().__init__(master, height=height, bg=COLORS["bg"],
+                         highlightthickness=0, bd=0)
+        self.bind("<Configure>", lambda _e: self._draw())
+
+    def set_value(self, value: float, animate: bool = True) -> None:
+        value = clamp(value)
+        if animate:
+            self.animator.animate(self._key, self._value, value,
+                                  PROGRESS_MS, IOS_EASE, self._set)
+        else:
+            self.animator.cancel(self._key)
+            self._set(value)
+
+    def _set(self, value: float) -> None:
+        self._value = value
+        self._draw()
+
+    def _draw(self) -> None:
+        w, h = self.winfo_width(), self.winfo_height()
+        if w <= 1:
+            return
+        self.delete("all")
+        _round_rect(self, 0, 0, w, h, h / 2, fill=COLORS["track"],
+                    outline="")
+        fill_w = w * clamp(self._value)
+        if fill_w > h:
+            _round_rect(self, 0, 0, fill_w, h, h / 2,
+                        fill=COLORS["accent"], outline="")
+            # Gloss highlight along the top edge.
+            _round_rect(self, 2, 1, max(0.0, fill_w - 4), h / 2.6, h / 4,
+                        fill=lerp_color(COLORS["accent"], "#ffffff", 0.35),
+                        outline="")
 
 
 class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
@@ -502,8 +1264,20 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self.language = self.settings.get("language", language)
         if self.language not in STRINGS:
             self.language = "zh"
+        self._reduce_motion = bool(self.settings.get("reduce_motion", False))
+        self.animator = Animator(
+            self, reduce_motion=lambda: self._reduce_motion)
         self.session: Optional[SessionController] = None
         self._tag_values: list[Optional[str]] = [None]
+        self._mode_index = 0
+        self._card_dx = 0.0
+        self._card_fade = 1.0
+        self._card_scale = 1.0
+        self._card_token = 0
+        self._disp_streak = 0.0
+        self._disp_accuracy = 0.0
+        self._stats_open = False
+        self._typed_open = False
 
         self._build_ui()
         self._apply_language()
@@ -512,182 +1286,328 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
 
     # -- construction --------------------------------------------------
     def _build_ui(self) -> None:
-        self.geometry("920x700")
-        self.minsize(640, 520)
+        self.geometry("960x740")
+        self.minsize(700, 560)
         self.configure(bg=COLORS["bg"])
+        self.option_add("*TCombobox*Listbox.background", COLORS["panel"])
+        self.option_add("*TCombobox*Listbox.foreground", COLORS["fg"])
+        self.option_add("*TCombobox*Listbox.selectBackground",
+                        COLORS["accent"])
 
         style = ttk.Style(self)
         try:
             style.theme_use("clam")
         except tk.TclError:  # pragma: no cover
             pass
-        style.configure(".", background=COLORS["bg"], foreground=COLORS["fg"],
-                        font=("Segoe UI", 11))
+        style.configure(".", background=COLORS["bg"],
+                        foreground=COLORS["fg"], font=(FONT, 11))
         style.configure("TFrame", background=COLORS["bg"])
-        style.configure("Panel.TFrame", background=COLORS["panel"])
         style.configure("TLabel", background=COLORS["bg"],
                         foreground=COLORS["fg"])
         style.configure("Muted.TLabel", foreground=COLORS["muted"])
-        style.configure("TButton", background=COLORS["panel"],
-                        foreground=COLORS["fg"], padding=(10, 6),
-                        borderwidth=0)
-        style.map("TButton",
-                  background=[("active", COLORS["card"]),
-                              ("disabled", COLORS["bg"])],
-                  foreground=[("disabled", COLORS["muted"])])
-        style.configure("Accent.TButton", background=COLORS["accent"],
-                        foreground="#16161e", font=("Segoe UI", 11, "bold"))
-        style.configure("TCheckbutton", background=COLORS["bg"],
-                        foreground=COLORS["fg"])
-        style.map("TCheckbutton", background=[("active", COLORS["bg"])])
         style.configure("TCombobox", fieldbackground=COLORS["panel"],
-                        background=COLORS["panel"], foreground=COLORS["fg"])
-        style.configure("Horizontal.TProgressbar", background=COLORS["accent"],
-                        troughcolor=COLORS["panel"], borderwidth=0)
+                        background=COLORS["panel"], foreground=COLORS["fg"],
+                        arrowcolor=COLORS["muted"], borderwidth=0,
+                        padding=(8, 5))
+        style.map("TCombobox",
+                  fieldbackground=[("readonly", COLORS["panel"])],
+                  foreground=[("readonly", COLORS["fg"])],
+                  selectbackground=[("readonly", COLORS["panel"])],
+                  selectforeground=[("readonly", COLORS["fg"])])
 
+        anim = self.animator
         # Toolbar -------------------------------------------------------
-        toolbar = ttk.Frame(self, padding=(12, 10, 12, 4))
+        toolbar = ttk.Frame(self, padding=(16, 14, 16, 4))
         toolbar.pack(fill="x")
-        self.btn_open = ttk.Button(toolbar, command=self._open_files)
-        self.btn_folder = ttk.Button(toolbar, command=self._open_folder)
-        self.btn_examples = ttk.Button(toolbar, command=self._load_examples)
+        self.btn_open = AnimatedButton(toolbar, anim, command=self._open_files)
+        self.btn_folder = AnimatedButton(
+            toolbar, anim, command=self._open_folder)
+        self.btn_examples = AnimatedButton(
+            toolbar, anim, command=self._load_examples)
         for btn in (self.btn_open, self.btn_folder, self.btn_examples):
             btn.pack(side="left", padx=(0, 8))
-        self.lbl_language = ttk.Label(toolbar)
-        self.lbl_language.pack(side="right", padx=(12, 6))
-        self.cmb_language = ttk.Combobox(
-            toolbar, state="readonly", width=12,
-            values=["繁體中文", "English"])
-        self.cmb_language.current(0 if self.language == "zh" else 1)
-        self.cmb_language.pack(side="right")
-        self.cmb_language.bind("<<ComboboxSelected>>", self._on_language)
+        self.seg_language = SegmentedControl(
+            toolbar, anim, ["繁體中文", "English"],
+            selected=0 if self.language == "zh" else 1,
+            command=self._on_language, width=216)
+        self.seg_language.pack(side="right")
 
         self.lbl_status = ttk.Label(self, style="Muted.TLabel",
-                                    padding=(12, 0, 12, 4))
+                                    padding=(16, 2, 16, 6))
         self.lbl_status.pack(fill="x")
 
-        # Options -------------------------------------------------------
-        options = ttk.Frame(self, padding=(12, 2, 12, 6))
+        # Options row 1: mode segmented control + tag + start ----------
+        options = ttk.Frame(self, padding=(16, 2, 16, 4))
         options.pack(fill="x")
         self.lbl_mode = ttk.Label(options)
-        self.lbl_mode.pack(side="left", padx=(0, 6))
-        self.cmb_mode = ttk.Combobox(options, state="readonly", width=14)
-        self.cmb_mode.pack(side="left", padx=(0, 14))
+        self.lbl_mode.pack(side="left", padx=(0, 8))
+        self.seg_mode = SegmentedControl(
+            options, anim, ["", "", ""], selected=0,
+            command=self._on_mode, width=300)
+        self.seg_mode.pack(side="left", padx=(0, 16))
         self.lbl_tag = ttk.Label(options)
-        self.lbl_tag.pack(side="left", padx=(0, 6))
-        self.cmb_tag = ttk.Combobox(options, state="readonly", width=16)
-        self.cmb_tag.pack(side="left", padx=(0, 14))
+        self.lbl_tag.pack(side="left", padx=(0, 8))
+        self.cmb_tag = ttk.Combobox(options, state="readonly", width=15)
+        self.cmb_tag.pack(side="left")
+        self.cmb_tag.bind("<<ComboboxSelected>>",
+                          lambda _e: self._start_session("fade"))
+        self.btn_start = AnimatedButton(
+            options, anim, command=lambda: self._start_session("slide", 1),
+            fill=COLORS["accent"], fg="#ffffff", bold=True)
+        self.btn_start.pack(side="right")
 
+        # Options row 2: iOS switches -----------------------------------
+        switches = ttk.Frame(self, padding=(16, 4, 16, 8))
+        switches.pack(fill="x")
         self.var_shuffle = tk.BooleanVar(value=False)
         self.var_reverse = tk.BooleanVar(value=False)
         self.var_type = tk.BooleanVar(value=False)
-        self.chk_shuffle = ttk.Checkbutton(options, variable=self.var_shuffle)
-        self.chk_reverse = ttk.Checkbutton(options, variable=self.var_reverse)
-        self.chk_type = ttk.Checkbutton(options, variable=self.var_type,
-                                        command=self._toggle_typed)
-        for chk in (self.chk_shuffle, self.chk_reverse, self.chk_type):
-            chk.pack(side="left", padx=(0, 10))
-        self.btn_start = ttk.Button(options, style="Accent.TButton",
-                                    command=self._start_session)
-        self.btn_start.pack(side="right")
+        self.var_reduce = tk.BooleanVar(value=self._reduce_motion)
+        self.sw_shuffle = IOSSwitch(
+            switches, anim, variable=self.var_shuffle,
+            command=lambda: self._start_session("fade"))
+        self.sw_reverse = IOSSwitch(
+            switches, anim, variable=self.var_reverse,
+            command=self._on_reverse)
+        self.sw_type = IOSSwitch(
+            switches, anim, variable=self.var_type,
+            command=self._toggle_typed)
+        self.sw_reduce = IOSSwitch(
+            switches, anim, variable=self.var_reduce,
+            command=self._on_reduce_motion)
+        for switch in (self.sw_shuffle, self.sw_reverse, self.sw_type,
+                       self.sw_reduce):
+            switch.pack(side="left", padx=(0, 22))
 
-        # Card ----------------------------------------------------------
-        card_frame = ttk.Frame(self, style="Panel.TFrame", padding=6)
-        card_frame.pack(fill="both", expand=True, padx=12, pady=6)
+        # Card (rounded, soft shadow, flip/slide animated) --------------
+        self.card_outer = tk.Frame(self, bg=COLORS["bg"])
+        self.card_outer.pack(fill="both", expand=True, padx=16, pady=6)
+        self.card_bg = tk.Canvas(self.card_outer, bg=COLORS["bg"],
+                                 highlightthickness=0, bd=0)
+        self.card_bg.place(x=0, y=0, relwidth=1, relheight=1)
         self.txt_card = scrolledtext.ScrolledText(
-            card_frame, wrap="word", font=("Segoe UI", 18),
-            bg=COLORS["card"], fg=COLORS["fg"], insertbackground=COLORS["fg"],
-            relief="flat", padx=18, pady=16, state="disabled")
-        self.txt_card.pack(fill="both", expand=True)
+            self.card_outer, wrap="word", font=(FONT, 18),
+            bg=COLORS["card"], fg=COLORS["fg"],
+            insertbackground=COLORS["fg"], relief="flat",
+            padx=20, pady=18, state="disabled",
+            highlightthickness=0, bd=0)
+        self.txt_card.vbar.configure(
+            bg=COLORS["track"], troughcolor=COLORS["card"],
+            activebackground=COLORS["faint"], highlightthickness=0, bd=0)
+        self._tag_colours = {
+            "label": COLORS["accent"], "answer": COLORS["teal"],
+            "muted": COLORS["muted"], "good": COLORS["green"],
+            "bad": COLORS["red"],
+        }
         self.txt_card.tag_configure(
-            "label", font=("Segoe UI", 11, "bold"), foreground=COLORS["accent"])
+            "label", font=(FONT, 11, "bold"),
+            foreground=self._tag_colours["label"])
         self.txt_card.tag_configure(
-            "answer", font=("Segoe UI", 17), foreground=COLORS["teal"])
+            "answer", font=(FONT, 17),
+            foreground=self._tag_colours["answer"])
         self.txt_card.tag_configure(
-            "muted", font=("Segoe UI", 11), foreground=COLORS["muted"])
+            "muted", font=(FONT, 11), foreground=self._tag_colours["muted"])
         self.txt_card.tag_configure(
-            "good", font=("Segoe UI", 13, "bold"), foreground=COLORS["green"])
+            "good", font=(FONT, 13, "bold"),
+            foreground=self._tag_colours["good"])
         self.txt_card.tag_configure(
-            "bad", font=("Segoe UI", 13, "bold"), foreground=COLORS["red"])
+            "bad", font=(FONT, 13, "bold"),
+            foreground=self._tag_colours["bad"])
+        self.card_outer.bind("<Configure>", lambda _e: self._layout_card())
+        self._layout_card()
 
-        # Typed answer --------------------------------------------------
-        self.typed_frame = ttk.Frame(self, padding=(12, 2))
+        # Typed answer (height-morphing row) -----------------------------
+        self.typed_frame = ttk.Frame(self, padding=(16, 4, 16, 4), height=0)
+        self.typed_frame.pack_propagate(False)
         self.lbl_typed = ttk.Label(self.typed_frame)
         self.lbl_typed.pack(side="left", padx=(0, 8))
         self.ent_typed = tk.Entry(
-            self.typed_frame, font=("Segoe UI", 13), bg=COLORS["panel"],
-            fg=COLORS["fg"], insertbackground=COLORS["fg"], relief="flat")
-        self.ent_typed.pack(side="left", fill="x", expand=True, ipady=6)
+            self.typed_frame, font=(FONT, 13), bg=COLORS["panel"],
+            fg=COLORS["fg"], insertbackground=COLORS["fg"], relief="flat",
+            highlightthickness=1, highlightbackground=COLORS["track"],
+            highlightcolor=COLORS["accent"])
+        self.ent_typed.pack(side="left", fill="x", expand=True, ipady=7)
         self.ent_typed.bind("<Return>", lambda _e: self._check_typed())
-        self.btn_check_typed = ttk.Button(self.typed_frame,
-                                          command=self._check_typed)
+        self.btn_check_typed = AnimatedButton(
+            self.typed_frame, anim, command=self._check_typed)
         self.btn_check_typed.pack(side="left", padx=(8, 0))
 
         # Reveal + grades ----------------------------------------------
-        actions = ttk.Frame(self, padding=(12, 6, 12, 2))
+        actions = ttk.Frame(self, padding=(16, 8, 16, 2))
         actions.pack(fill="x")
-        self.btn_reveal = ttk.Button(actions, style="Accent.TButton",
-                                     command=self._reveal)
-        self.btn_reveal.pack(fill="x", pady=(0, 8))
+        self.btn_reveal = AnimatedButton(
+            actions, anim, command=self._reveal, fill=COLORS["accent"],
+            fg="#ffffff", height=46, font_size=12, bold=True, radius=14)
+        self.btn_reveal.pack(fill="x", pady=(0, 10))
         grade_row = ttk.Frame(actions)
         grade_row.pack(fill="x")
-        self.grade_buttons: list[ttk.Button] = []
-        for grade in (1, 2, 3, 4):
-            btn = ttk.Button(grade_row,
-                             command=lambda g=grade: self._grade(g))
+        self.grade_buttons: list[AnimatedButton] = []
+        grade_colours = [COLORS["red"], COLORS["orange"],
+                         COLORS["green"], COLORS["teal"]]
+        for grade, colour in zip((1, 2, 3, 4), grade_colours):
+            btn = AnimatedButton(
+                grade_row, anim,
+                command=lambda g=grade: self._grade(g),
+                fill=lerp_color(COLORS["panel"], colour, 0.22),
+                fg=colour, height=46, font_size=12, bold=True, radius=14)
             btn.pack(side="left", fill="x", expand=True,
-                     padx=(0, 8) if grade < 4 else 0)
+                     padx=(0, 10) if grade < 4 else 0)
             self.grade_buttons.append(btn)
 
         # Progress ------------------------------------------------------
-        progress = ttk.Frame(self, padding=(12, 6, 12, 2))
+        progress = ttk.Frame(self, padding=(16, 10, 16, 2))
         progress.pack(fill="x")
-        self.bar = ttk.Progressbar(progress, style="Horizontal.TProgressbar",
-                                   maximum=1.0)
+        self.bar = AnimatedProgress(progress, anim)
         self.bar.pack(fill="x")
         labels = ttk.Frame(progress)
-        labels.pack(fill="x", pady=(4, 0))
+        labels.pack(fill="x", pady=(6, 0))
         self.lbl_progress = ttk.Label(labels)
         self.lbl_progress.pack(side="left")
         self.lbl_streak = ttk.Label(labels, style="Muted.TLabel")
         self.lbl_streak.pack(side="right")
 
-        # Bottom actions ------------------------------------------------
-        bottom = ttk.Frame(self, padding=(12, 4, 12, 12))
-        bottom.pack(fill="x")
-        self.btn_stats = ttk.Button(bottom, command=self._show_stats)
-        self.btn_export_csv = ttk.Button(
-            bottom, command=lambda: self._export("csv"))
-        self.btn_export_anki = ttk.Button(
-            bottom, command=lambda: self._export("anki"))
-        self.btn_check = ttk.Button(bottom, command=self._show_check)
+        # Statistics panel (height-morphing, directional slide) ----------
+        self.stats_panel = tk.Frame(self, bg=COLORS["panel"], height=0)
+        self.stats_panel.pack_propagate(False)
+        self.lbl_stats = tk.Label(
+            self.stats_panel, bg=COLORS["panel"], fg=COLORS["fg"],
+            font=(FONT, 12), justify="left", anchor="nw")
+        self.lbl_stats.pack(fill="both", expand=True, padx=18, pady=12)
+
+        # Bottom actions (safe-area margin: never clipped) ---------------
+        self.bottom = ttk.Frame(self, padding=(16, 8, 16, 16))
+        self.bottom.pack(fill="x")
+        self.btn_stats = AnimatedButton(
+            self.bottom, anim, command=self._toggle_stats)
+        self.btn_export_csv = AnimatedButton(
+            self.bottom, anim, command=lambda: self._export("csv"))
+        self.btn_export_anki = AnimatedButton(
+            self.bottom, anim, command=lambda: self._export("anki"))
+        self.btn_check = AnimatedButton(
+            self.bottom, anim, command=self._show_check)
         for btn in (self.btn_stats, self.btn_export_csv,
                     self.btn_export_anki, self.btn_check):
             btn.pack(side="left", padx=(0, 8))
 
-        # Keyboard shortcuts (ignored while typing in the entry) -------
+        # Keyboard shortcuts (ignored while typing) ----------------------
         self.bind("<space>", self._on_space)
         for key in ("1", "2", "3", "4"):
-            self.bind(key, lambda _e, g=int(key): self._grade(g))
+            self.bind(key, lambda e, g=int(key): self._on_grade_key(e, g))
 
-    # -- language --------------------------------------------------------
+    # -- card geometry / transitions ------------------------------------
+    def _layout_card(self) -> None:
+        w = self.card_outer.winfo_width()
+        h = self.card_outer.winfo_height()
+        if w <= 1 or h <= 1:
+            return
+        scale = max(0.02, self._card_scale)
+        card_w = w * scale
+        x = (w - card_w) / 2.0 + self._card_dx
+        canvas = self.card_bg
+        canvas.delete("all")
+        # Layered soft shadow, then the rounded card face.
+        for offset, shade in ((7, "#0c0c10"), (4, "#0e0e13")):
+            _round_rect(canvas, x + 1, offset, card_w - 2, h - offset - 2,
+                        18, fill=shade, outline="")
+        face = lerp_color(COLORS["bg"], COLORS["card"],
+                          0.35 + 0.65 * self._card_fade)
+        _round_rect(canvas, x, 0, card_w, h - 6, 18, fill=face, outline="")
+        inset = 12
+        text_w = max(10.0, card_w - 2 * inset)
+        self.txt_card.place(x=x + inset, y=inset, width=text_w,
+                            height=max(10, h - 6 - 2 * inset))
+        self.txt_card.configure(bg=face)
+
+    def _set_card_dx(self, value: float) -> None:
+        self._card_dx = value
+        self._layout_card()
+
+    def _set_card_fade(self, value: float) -> None:
+        self._card_fade = clamp(value)
+        for tag, colour in self._tag_colours.items():
+            self.txt_card.tag_configure(
+                tag, foreground=lerp_color(COLORS["card"], colour,
+                                           self._card_fade))
+        self.txt_card.configure(
+            fg=lerp_color(COLORS["card"], COLORS["fg"], self._card_fade))
+        self._layout_card()
+
+    def _set_card_scale(self, value: float) -> None:
+        self._card_scale = value
+        self._layout_card()
+
+    def _transition_card(self, kind: Optional[str], render,
+                         direction: int = 1) -> None:
+        """Flip / directional slide / fade the card around a re-render."""
+        self._card_token += 1
+        token = self._card_token
+        if kind is None or self._reduce_motion:
+            self.animator.cancel("card-dx")
+            self.animator.cancel("card-fade")
+            self.animator.cancel("card-scale")
+            self._card_dx, self._card_scale = 0.0, 1.0
+            render()
+            self._set_card_fade(1.0)
+            return
+        if kind == "flip":
+            def midpoint():
+                if token != self._card_token:
+                    return
+                render()
+                self.animator.animate(
+                    "card-scale", self._card_scale, 1.0, FLIP_HALF_MS + 30,
+                    IOS_EASE, self._set_card_scale)
+            self.animator.animate(
+                "card-scale", self._card_scale, 0.04, FLIP_HALF_MS,
+                EASE_IN, self._set_card_scale, on_done=midpoint)
+            return
+        # Directional slide: old content drifts out, new slides in from
+        # the side the user is travelling toward, fading throughout.
+        slide = 30.0 if kind == "slide" else 10.0
+
+        def swap():
+            if token != self._card_token:
+                return
+            render()
+            self._card_dx = direction * slide
+            self._set_card_fade(0.0)
+            self.animator.animate("card-dx", self._card_dx, 0.0, SLIDE_MS,
+                                  IOS_EASE, self._set_card_dx)
+            self.animator.animate("card-fade", 0.0, 1.0, SLIDE_MS,
+                                  IOS_EASE, self._set_card_fade)
+
+        self.animator.animate("card-dx", self._card_dx, -direction * 16.0,
+                              120, EASE_IN, self._set_card_dx)
+        self.animator.animate("card-fade", self._card_fade, 0.0, 120,
+                              EASE_IN, self._set_card_fade, on_done=swap)
+
+    def _morph_height(self, frame, target: int, on_done=None) -> None:
+        """Smoothly grow/collapse a packed panel instead of snapping."""
+        current = frame.winfo_height() if frame.winfo_ismapped() else 0
+        self.animator.animate(
+            f"height-{id(frame)}", float(current), float(target),
+            HEIGHT_MS, IOS_EASE,
+            lambda v: frame.configure(height=max(0, int(v))),
+            on_done=on_done)
+
+    # -- language / mode -------------------------------------------------
     def _t(self, key: str, **kwargs) -> str:
         return translate(self.language, key, **kwargs)
 
-    def _apply_language(self) -> None:
+    def _apply_language(self, transition: Optional[str] = None,
+                        direction: int = 1) -> None:
         self.title(self._t("title"))
         self.btn_open.configure(text=self._t("open_files"))
         self.btn_folder.configure(text=self._t("open_folder"))
         self.btn_examples.configure(text=self._t("load_examples"))
-        self.lbl_language.configure(text=self._t("language"))
         self.lbl_mode.configure(text=self._t("mode"))
         self.lbl_tag.configure(text=self._t("tag"))
-        mode_index = self.cmb_mode.current()
-        self.cmb_mode.configure(values=[self._t(f"mode_{m}") for m in MODES])
-        self.cmb_mode.current(mode_index if mode_index >= 0 else 0)
-        self.chk_shuffle.configure(text=self._t("shuffle"))
-        self.chk_reverse.configure(text=self._t("reverse"))
-        self.chk_type.configure(text=self._t("type_answer"))
+        self.seg_mode.set_options(
+            [self._t(f"mode_{m}") for m in MODES], selected=self._mode_index)
+        self.sw_shuffle.configure(text=self._t("shuffle"))
+        self.sw_reverse.configure(text=self._t("reverse"))
+        self.sw_type.configure(text=self._t("type_answer"))
+        self.sw_reduce.configure(text=self._t("reduce_motion"))
         self.btn_start.configure(text=self._t("start"))
         self.btn_reveal.configure(text=self._t("reveal"))
         for btn, key in zip(self.grade_buttons,
@@ -702,13 +1622,36 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self.btn_check_typed.configure(text=self._t("check_answer"))
         self._refresh_tags()
         self._refresh_status()
-        self._show_current()
+        if self._stats_open:
+            self._fill_stats()
+        self._show_current(transition, direction)
 
-    def _on_language(self, _event=None) -> None:
-        self.language = "zh" if self.cmb_language.current() == 0 else "en"
+    def _on_language(self, index: int) -> None:
+        direction = 1 if index == 1 else -1
+        self.language = "zh" if index == 0 else "en"
         self.settings["language"] = self.language
         save_settings(self.settings, self.settings_file)
-        self._apply_language()
+        self._apply_language("slide", direction)
+
+    def _on_mode(self, index: int) -> None:
+        direction = 1 if index > self._mode_index else -1
+        self._mode_index = index
+        self._start_session("slide", direction)
+
+    def _on_reverse(self) -> None:
+        if self.session is not None:
+            self.session.reverse = bool(self.var_reverse.get())
+            self.session.revealed = False
+            self._show_current("flip")
+
+    def _on_reduce_motion(self) -> None:
+        self._reduce_motion = bool(self.var_reduce.get())
+        self.settings["reduce_motion"] = self._reduce_motion
+        save_settings(self.settings, self.settings_file)
+        if self._reduce_motion:
+            self.animator.finish_all()
+            self._card_dx, self._card_scale = 0.0, 1.0
+            self._set_card_fade(1.0)
 
     # -- deck loading ----------------------------------------------------
     def _restore_recent_or_examples(self) -> None:
@@ -723,15 +1666,14 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         count, missing = self.state.load_paths(list(paths))
         if missing:
             messagebox.showwarning(
-                self._t("title"),
-                "\n".join(str(p) for p in missing))
+                self._t("title"), "\n".join(str(p) for p in missing))
         if self.state.deck_paths:
             self.settings["recent_decks"] = [
                 str(p) for p in self.state.deck_paths]
             save_settings(self.settings, self.settings_file)
         self._refresh_tags()
         self._refresh_status()
-        self._start_session()
+        self._start_session("slide", 1)
 
     def _open_files(self) -> None:
         chosen = filedialog.askopenfilenames(
@@ -757,7 +1699,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self.cmb_tag.configure(
             values=[self._t("all_tags")] + [f"#{t}" for t in tags])
         self.cmb_tag.current(
-            self._tag_values.index(current) if current in self._tag_values else 0)
+            self._tag_values.index(current)
+            if current in self._tag_values else 0)
 
     def _refresh_status(self) -> None:
         if self.state.cards:
@@ -768,8 +1711,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             self.lbl_status.configure(text=self._t("no_deck"))
 
     def _selected_mode(self) -> str:
-        index = self.cmb_mode.current()
-        return MODES[index] if 0 <= index < len(MODES) else "all"
+        return MODES[self._mode_index] \
+            if 0 <= self._mode_index < len(MODES) else "all"
 
     def _selected_tag(self) -> Optional[str]:
         index = self.cmb_tag.current()
@@ -778,7 +1721,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         return None
 
     # -- session ---------------------------------------------------------
-    def _start_session(self) -> None:
+    def _start_session(self, transition: Optional[str] = "slide",
+                       direction: int = 1) -> None:
         self.session = self.state.start_session(
             mode=self._selected_mode(),
             tag=self._selected_tag(),
@@ -786,15 +1730,25 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             reverse=bool(self.var_reverse.get()),
             type_mode=bool(self.var_type.get()),
         )
-        self._toggle_typed()
-        self._show_current()
+        self.ent_typed.delete(0, "end")
+        self._show_current(transition, direction)
 
     def _toggle_typed(self) -> None:
-        if self.var_type.get():
-            self.typed_frame.pack(fill="x", after=self.txt_card.master)
+        want_open = bool(self.var_type.get())
+        if self.session is not None:
+            self.session.type_mode = want_open
+        if want_open == self._typed_open:
+            return
+        self._typed_open = want_open
+        if want_open:
+            self.typed_frame.configure(height=0)
+            self.typed_frame.pack(fill="x", after=self.card_outer)
+            self._morph_height(self.typed_frame, 50)
             self.ent_typed.focus_set()
         else:
-            self.typed_frame.pack_forget()
+            self._morph_height(
+                self.typed_frame, 0,
+                on_done=lambda: self.typed_frame.pack_forget())
 
     def _set_card_text(self, chunks: list[tuple[str, Optional[str]]]) -> None:
         self.txt_card.configure(state="normal")
@@ -804,14 +1758,12 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self.txt_card.configure(state="disabled")
         self.txt_card.see("1.0")
 
-    def _show_current(self) -> None:
+    def _render_current(self) -> None:
         session = self.session
         if session is None or not self.state.cards:
             self._set_card_text([(self._t("no_deck"), "muted")])
-            self._update_progress()
-            self._update_buttons()
             return
-        if session.finished:
+        if session.finished and session.total > 0:
             summary = session.summary()
             self._set_card_text([
                 (self._t("session_done") + "\n\n", "label"),
@@ -842,53 +1794,89 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                     "label"))
                 chunks.append((session.expected + "\n", "answer"))
                 if session.last_typed_correct is not None:
-                    key = "correct" if session.last_typed_correct else "not_quite"
+                    key = "correct" if session.last_typed_correct \
+                        else "not_quite"
                     chunks.append(("\n" + self._t(key) + "\n",
-                                   "good" if session.last_typed_correct else "bad"))
+                                   "good" if session.last_typed_correct
+                                   else "bad"))
             self._set_card_text(chunks)
             if session.revealed:
                 self.txt_card.see("end")
+
+    def _show_current(self, transition: Optional[str] = None,
+                      direction: int = 1) -> None:
         self._update_progress()
         self._update_buttons()
+        if self._stats_open:
+            self._fill_stats()
+        self._transition_card(transition, self._render_current, direction)
 
     def _update_progress(self) -> None:
         session = self.session
         if session is None or session.total == 0:
-            self.bar.configure(value=0)
+            self.bar.set_value(0.0)
             self.lbl_progress.configure(text="")
             self.lbl_streak.configure(text="")
+            self._disp_streak = self._disp_accuracy = 0.0
             return
-        self.bar.configure(value=session.progress)
+        self.bar.set_value(session.progress)
         current = min(session.index + 1, session.total)
         self.lbl_progress.configure(text=self._t(
             "progress", current=current, total=session.total))
+        # Streak / accuracy numbers count smoothly to their new values.
+        self.animator.animate(
+            "num-streak", self._disp_streak, float(session.streak),
+            NUMBER_MS, IOS_EASE, self._set_disp_streak)
+        self.animator.animate(
+            "num-accuracy", self._disp_accuracy, session.accuracy,
+            NUMBER_MS, IOS_EASE, self._set_disp_accuracy)
+        self._refresh_streak_label()
+
+    def _set_disp_streak(self, value: float) -> None:
+        self._disp_streak = value
+        self._refresh_streak_label()
+
+    def _set_disp_accuracy(self, value: float) -> None:
+        self._disp_accuracy = value
+        self._refresh_streak_label()
+
+    def _refresh_streak_label(self) -> None:
+        if self.session is None or self.session.total == 0:
+            return
         self.lbl_streak.configure(text=self._t(
-            "streak", streak=session.streak,
-            accuracy=f"{session.accuracy:.0%}"))
+            "streak", streak=round(self._disp_streak),
+            accuracy=f"{self._disp_accuracy:.0%}"))
 
     def _update_buttons(self) -> None:
         session = self.session
         active = session is not None and not session.finished
         self.btn_reveal.configure(
             state="normal" if active and not session.revealed else "disabled")
-        grade_state = ("normal" if active and session.revealed else "disabled")
+        grade_state = ("normal" if active and session.revealed
+                       else "disabled")
         for btn in self.grade_buttons:
             btn.configure(state=grade_state)
 
+    def _typing(self, event) -> bool:
+        return isinstance(event.widget, (tk.Entry, ttk.Combobox))
+
     def _on_space(self, event) -> None:
-        if isinstance(event.widget, tk.Entry):
-            return
-        self._reveal()
+        if not self._typing(event):
+            self._reveal()
+
+    def _on_grade_key(self, event, grade: int) -> None:
+        if not self._typing(event):
+            self._grade(grade)
 
     def _reveal(self) -> None:
         if self.session is not None and self.session.reveal():
-            self._show_current()
+            self._show_current("flip")
 
     def _check_typed(self) -> None:
-        if self.session is None:
+        if self.session is None or self.session.finished:
             return
         self.session.check_typed(self.ent_typed.get())
-        self._show_current()
+        self._show_current("flip")
 
     def _grade(self, grade: int) -> None:
         if self.session is None:
@@ -897,10 +1885,11 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         if record is None:
             return
         self.ent_typed.delete(0, "end")
-        self._show_current()
+        self._show_current("slide", 1)
         if self.session.finished:
             summary = self.session.summary()
-            messagebox.showinfo(
+            delay = 0 if self._reduce_motion else SLIDE_MS + 60
+            self.after(delay, lambda: messagebox.showinfo(
                 self._t("session_done"),
                 self._t("summary",
                         reviewed=summary["reviewed"],
@@ -908,38 +1897,56 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                         missed=summary["missed"],
                         accuracy=f"{summary['accuracy']:.0%}",
                         best=summary["best_streak"],
-                        elapsed=summary["elapsed_text"]))
+                        elapsed=summary["elapsed_text"])))
 
     # -- panels / export -------------------------------------------------
+    def _fill_stats(self) -> int:
+        stats = self.state.statistics()
+        lines = [
+            f"{self._t('stat_total')}: {stats['total']}    "
+            f"{self._t('stat_reviewed')}: {stats['reviewed']}    "
+            f"{self._t('stat_due')}: {stats['due']}    "
+            f"{self._t('stat_missed')}: {stats['missed']}",
+            f"{self._t('stat_accuracy')}: {stats['accuracy']:.0%} "
+            f"({stats['right']}/{stats['right'] + stats['wrong']})",
+        ]
+        if stats["tags"]:
+            lines.append(self._t("stat_tags") + ": " + "   ".join(
+                f"#{tag} {count}" for tag, count in stats["tags"].items()))
+        self.lbl_stats.configure(text="\n".join(lines))
+        return min(180, 24 + 24 * len(lines))
+
+    def _toggle_stats(self) -> None:
+        if self._stats_open:
+            self._stats_open = False
+            self._morph_height(
+                self.stats_panel, 0,
+                on_done=lambda: self.stats_panel.pack_forget())
+            return
+        self._stats_open = True
+        target = self._fill_stats()
+        self.stats_panel.configure(height=0)
+        self.stats_panel.pack(fill="x", padx=16, pady=(6, 2),
+                              before=self.bottom)
+        # Content slides in from the right as the panel grows.
+        self.lbl_stats.pack_configure(padx=(46, 18))
+        self.animator.animate(
+            "stats-slide", 46.0, 18.0, SLIDE_MS, IOS_EASE,
+            lambda v: self.lbl_stats.pack_configure(padx=(int(v), 18)))
+        self._morph_height(self.stats_panel, target)
+
     def _show_text_dialog(self, title: str, body: str) -> None:
         window = tk.Toplevel(self)
         window.title(title)
         window.geometry("560x480")
         window.configure(bg=COLORS["bg"])
         text = scrolledtext.ScrolledText(
-            window, wrap="word", font=("Segoe UI", 12),
+            window, wrap="word", font=(FONT, 12),
             bg=COLORS["card"], fg=COLORS["fg"], relief="flat",
-            padx=14, pady=12)
-        text.pack(fill="both", expand=True, padx=10, pady=10)
+            padx=14, pady=12, highlightthickness=0, bd=0)
+        text.pack(fill="both", expand=True, padx=12, pady=12)
         text.insert("1.0", body)
         text.configure(state="disabled")
-
-    def _show_stats(self) -> None:
-        stats = self.state.statistics()
-        lines = [
-            f"{self._t('stat_total')}: {stats['total']}",
-            f"{self._t('stat_reviewed')}: {stats['reviewed']}",
-            f"{self._t('stat_due')}: {stats['due']}",
-            f"{self._t('stat_missed')}: {stats['missed']}",
-            f"{self._t('stat_accuracy')}: {stats['accuracy']:.0%} "
-            f"({stats['right']}/{stats['right'] + stats['wrong']})",
-        ]
-        if stats["tags"]:
-            lines.append("")
-            lines.append(self._t("stat_tags") + ":")
-            lines.extend(f"  #{tag}: {count}"
-                         for tag, count in stats["tags"].items())
-        self._show_text_dialog(self._t("stats_title"), "\n".join(lines))
 
     def _show_check(self) -> None:
         problems = self.state.check()
@@ -969,6 +1976,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
 
     def _on_close(self) -> None:
         try:
+            self.animator.finish_all()
             self.state.save_stats()
             save_settings(self.settings, self.settings_file)
         finally:

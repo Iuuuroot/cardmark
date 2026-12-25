@@ -48,7 +48,7 @@ CSV/Anki export are all built in.
 | 📊 Statistics | `--stats` reports reviewed / due / mastered / accuracy / tags |
 | 📤 Export | CSV, or Anki-importable TSV (`--export csv\|anki`) |
 | 🎨 Terminal polish | Progress bar, colors (`NO_COLOR` honored), streaks, session summary |
-| 🖥️ Desktop GUI | Dark-theme tkinter app: big cards, grading buttons, stats panel, EN/繁中 UI |
+| 🖥️ Desktop GUI | Dark-theme tkinter app with iOS fluid motion: spring segmented controls & switches, card flips, EN/繁中 UI |
 | 🪟 Windows EXE | Single-file `md-flashdrill.exe`, examples embedded, no Python needed |
 | 🪶 Zero dependencies | Python 3.9+ standard library only |
 
@@ -92,10 +92,18 @@ dependencies) shares the exact same core logic as the CLI:
   Again / Hard / Good / Easy, a progress bar, streaks, and a session
   summary dialog.
 - **Panels**: statistics (total / reviewed / due / missed / lifetime
-  accuracy / tags), deck checking with an issue list, and CSV / Anki
-  TSV export through save dialogs.
+  accuracy / tags) expand inline, deck checking shows an issue list,
+  and CSV / Anki TSV export goes through save dialogs.
 - **Bilingual UI**: switch between English and 繁體中文 (Traditional
   Chinese by default); the choice is remembered.
+- **Fluid motion**: the interface moves like a native iOS app —
+  segmented controls with a spring-gliding pill, `UISwitch`-style
+  toggles with press-stretch thumbs, tactile button press/rebound,
+  card flips, directional slide-and-fade transitions, smooth panel
+  height morphing and animated progress/numbers. Every animation is
+  interruptible (re-tap mid-flight and motion redirects with its
+  momentum), and a **Reduce motion** toggle collapses travel to
+  instant cuts.
 
 Run it from source with `python3 flashdrill_app.py`, or build the
 executable yourself on Windows by double-clicking
@@ -247,7 +255,8 @@ md-flashdrill/
 │   └── git-essentials.md
 ├── tests/               # unittest suite
 │   ├── test_flashdrill.py
-│   └── test_flashdrill_app.py  # GUI controller / path logic (headless)
+│   ├── test_flashdrill_app.py  # GUI controller / path logic (headless)
+│   └── test_animation.py       # Fluid-motion engine (headless)
 ├── pyproject.toml       # Packaging metadata (pip install .)
 ├── CHANGELOG.md
 ├── CONTRIBUTING.md
@@ -308,7 +317,7 @@ Distributed under the [MIT License](LICENSE).
 | 📊 統計報告 | `--stats` 顯示已複習／到期／已精通／正確率／標籤 |
 | 📤 匯出 | CSV，或可匯入 Anki 的 TSV（`--export csv\|anki`） |
 | 🎨 終端體驗 | 進度條、顏色（支援 `NO_COLOR`）、連勝、session 總結 |
-| 🖥️ 桌面 GUI | 深色主題 tkinter 應用：大字卡片、評分按鈕、統計面板、中英雙語介面 |
+| 🖥️ 桌面 GUI | 深色主題 tkinter 應用，iOS 流體動效：彈簧滑動分段控制與開關、翻卡動畫、中英雙語介面 |
 | 🪟 Windows EXE | 單檔 `md-flashdrill.exe`，內建範例牌組，不需安裝 Python |
 | 🪶 零依賴 | 只用 Python 3.9+ 標準函式庫 |
 
@@ -347,9 +356,14 @@ GUI（`flashdrill_app.py`，標準函式庫 tkinter，零依賴）與 CLI 共用
 - **練習**：大字卡片可捲動（多行與 code block 答案完整顯示），空白鍵
   翻卡，鍵盤 `1`–`4` 或按鈕評分 Again / Hard / Good / Easy，含進度條、
   連勝與 session 總結。
-- **面板**：統計（總卡數／已複習／到期／錯題／生涯正確率／標籤）、
-  牌組檢查問題清單、CSV／Anki TSV 匯出存檔對話框。
+- **面板**：統計（總卡數／已複習／到期／錯題／生涯正確率／標籤）以
+  內嵌面板展開、牌組檢查問題清單、CSV／Anki TSV 匯出存檔對話框。
 - **雙語介面**：English／繁體中文切換（預設繁體中文），選擇會被記住。
+- **流體動效**：介面像原生 iOS App 一樣滑順 — 分段控制的白色膠囊以
+  阻尼彈簧滑動、開關是 `UISwitch` 級彈性滑塊（含按壓微拉長）、按鈕
+  按壓微縮回彈、翻卡、方向性滑動淡入淡出、面板高度平滑長高收合、
+  進度條與數字過渡。所有動畫都可中斷重導向（連點也不卡），另有
+  **減少動態**開關可把位移縮減為即時切換。
 
 從原始碼執行：`python3 flashdrill_app.py`；在 Windows 上想自己打包，
 雙擊 `BUILD_WINDOWS_EXE.bat` 即可（PyInstaller `--onefile --windowed`，
@@ -495,7 +509,8 @@ md-flashdrill/
 │   └── git-essentials.md
 ├── tests/               # unittest 測試
 │   ├── test_flashdrill.py
-│   └── test_flashdrill_app.py  # GUI controller／路徑邏輯（headless）
+│   ├── test_flashdrill_app.py  # GUI controller／路徑邏輯（headless）
+│   └── test_animation.py       # 流體動效引擎（headless）
 ├── pyproject.toml       # 打包 metadata（pip install .）
 ├── CHANGELOG.md
 ├── CONTRIBUTING.md

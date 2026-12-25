@@ -2,6 +2,48 @@
 
 All notable changes to md-flashdrill are documented here.
 
+## [2.2.0] - 2026-12-25
+
+### Added
+
+- **iOS fluid-interface motion** for the desktop GUI — the whole
+  interface now moves like a native SwiftUI app instead of snapping:
+  - Segmented controls (language 繁體中文/English, mode
+    all/due/missed) with a white pill that glides on a damped spring
+    (~320 ms), label colours crossfading as it passes.
+  - Native `UISwitch`-style toggles (shuffle / reverse / typed answer
+    / reduce motion): spring thumb with slight overshoot, press-and-
+    hold thumb stretch, drag-to-toggle, track colour crossfade.
+  - Tactile button feedback everywhere: press shrinks to scale 0.965
+    with a brightness lift (80 ms), release rebounds on the iOS
+    damping curve (220 ms).
+  - Card flip on reveal, directional slide + fade between cards,
+    modes and languages, smooth height morphing for the typed-answer
+    row and the statistics panel (the bottom bar never jumps or
+    clips), an animated progress bar, and streak/accuracy numbers
+    that count to their new values.
+  - Every animation is interruptible: re-tapping mid-flight redirects
+    motion from its current value and velocity instead of queueing.
+- **Reduce motion** toggle (remembered in settings) collapses all
+  travel to instant cuts/fades.
+- Headless unit tests for the motion engine (`tests/test_animation.py`):
+  easing curves, spring convergence/overshoot, interrupt retargeting,
+  colour/geometry helpers and reduced-motion behaviour.
+
+### Changed
+
+- GUI visual refresh: deeper iOS-style dark theme, rounded shadowed
+  card, colour-coded grade buttons, refined spacing and type scale.
+- Mode/language/tag changes now restart the session immediately with
+  a directional transition (no separate Start press needed, though
+  the Start button remains).
+- Statistics open as an inline expanding panel instead of a dialog.
+
+### Compatibility
+
+- CLI, core logic and the version-2 stats format are unchanged;
+  `flashdrill.py` only carries the new version number.
+
 ## [2.1.0] - 2026-12-25
 
 ### Added

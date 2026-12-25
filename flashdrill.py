@@ -29,7 +29,7 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from pathlib import Path
 
-__version__ = "2.1.0"
+__version__ = "2.2.0"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 
