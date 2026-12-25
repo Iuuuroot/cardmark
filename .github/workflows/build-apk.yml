@@ -106,7 +106,7 @@ jobs:
             your browser/files app when prompted. This is a debug-signed
             build, so Android may warn about an unknown developer — that
             is expected for a sideloaded open-source build.
-            v3.4.0 adds text-to-speech, multiple-choice mode, timed exams, a multi-deck library and progress backup/restore that interchanges with desktop. v3.3.0 bundles the rounded jf open 粉圓 Chinese font.
+            v3.4.1 fixes the app icon (full-bleed black, no white frame, higher resolution). v3.4.0 adds text-to-speech, multiple-choice mode, timed exams, a multi-deck library and progress backup/restore that interchanges with desktop. v3.3.0 bundles the rounded jf open 粉圓 Chinese font.
             Note: v3.2.0 renamed the app to **CardMark** with a new
             package id (`com.iuuuroot.cardmark`), so Android treats it
             as a new app — install fresh; old MD-FLASHDRILL data does
