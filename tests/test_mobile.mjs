@@ -86,7 +86,7 @@ const state = { cards: pool, stats: {}, daily: {}, lang: "zh",
 state.stats[m.cardId(pool[0])] = { right: 3, wrong: 1, favorite: true };
 const backup = m.makeBackup(state, "2026-12-25T00:00:00Z");
 assert.equal(backup.kind, "cardmark-backup");
-assert.equal(backup.app_version, "3.4.4");
+assert.equal(backup.app_version, "3.4.5");
 assert.equal(Object.values(backup.stats)[0].question, pool[0].q);
 // Desktop-shaped backup (foreign key + q/a) re-keys to mobile id.
 const desktopBackup = { kind: "cardmark-backup", backup_version: 1,
