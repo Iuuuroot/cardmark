@@ -1,10 +1,10 @@
 @echo off
 setlocal
-title Build md-flashdrill.exe
+title Build cardmark.exe
 cd /d "%~dp0"
 
 echo ============================================
-echo  Building md-flashdrill.exe (Windows)
+echo  Building cardmark.exe (Windows)
 echo ============================================
 echo.
 
@@ -27,7 +27,8 @@ if errorlevel 1 (
 
 echo [2/3] Building one-file windowed executable...
 python -m PyInstaller --noconfirm --clean --onefile --windowed ^
-  --name md-flashdrill ^
+  --name cardmark ^
+  --icon assets\icon.ico ^
   --add-data "sample_deck.md;." ^
   --add-data "examples;examples" ^
   --add-data "fonts;fonts" ^
@@ -39,13 +40,13 @@ if errorlevel 1 (
 )
 
 echo [3/3] Verifying output...
-if exist "dist\md-flashdrill.exe" (
+if exist "dist\cardmark.exe" (
   echo.
-  echo [DONE] Ready at: dist\md-flashdrill.exe
+  echo [DONE] Ready at: dist\cardmark.exe
   echo        Double-click it to start - no Python needed on the target PC.
-  echo        Progress is stored in %%APPDATA%%\md-flashdrill\stats.json
+  echo        Progress is stored in %%APPDATA%%\cardmark\stats.json
 ) else (
-  echo [ERROR] dist\md-flashdrill.exe was not created.
+  echo [ERROR] dist\cardmark.exe was not created.
   pause
   exit /b 1
 )

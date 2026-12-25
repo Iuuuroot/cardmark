@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for your interest in md-flashdrill!
+Thanks for your interest in CardMark!
 
 ## Ground rules
 
@@ -14,8 +14,8 @@ Thanks for your interest in md-flashdrill!
 ## Development
 
 ```bash
-git clone https://github.com/Iuuuroot/md-flashdrill.git
-cd md-flashdrill
+git clone https://github.com/Iuuuroot/cardmark.git
+cd cardmark
 
 # Run the test suite
 python3 -m unittest discover -s tests -v

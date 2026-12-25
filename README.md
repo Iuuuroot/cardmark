@@ -1,8 +1,8 @@
 <div align="center">
 
-# 🃏 MD-FLASHDRILL
+# 🃏 CardMark
 
-### Your Markdown notes are already flashcards. Drill them.
+### Your Markdown notes are already flashcards.
 
 A zero-dependency Python flashcard tool — CLI **and** desktop GUI — that
 turns plain Markdown `Q:`/`A:` notes into interactive drills with SM-2
@@ -22,7 +22,7 @@ spaced repetition. On Windows it ships as a single double-click `.exe`.
 ## Overview
 
 Most flashcard apps require heavy desktop clients, accounts, or proprietary
-formats. **md-flashdrill** works directly on the Markdown files you already
+formats. **CardMark** works directly on the Markdown files you already
 keep under version control — using only the Python standard library.
 
 Write questions and answers in plain Markdown, then drill them in your
@@ -49,40 +49,40 @@ CSV/Anki export are all built in.
 | 📤 Export | CSV, or Anki-importable TSV (`--export csv\|anki`) |
 | 🎨 Terminal polish | Progress bar, colors (`NO_COLOR` honored), streaks, session summary |
 | 🖥️ Desktop GUI | Pure-white light + night themes, tkinter app: clean one-focus layout, whisper-grey floating cards, black/white pill actions, SF Symbols-grade icons, iOS fluid motion, fashion editorial typography (bundled Playfair Display + Inter), EN/繁中 UI |
-| 🪟 Windows EXE | Single-file `md-flashdrill.exe`, examples embedded, no Python needed |
+| 🪟 Windows EXE | Single-file `cardmark.exe`, examples embedded, no Python needed |
 | 📊 Dashboard (v3) | Due today, total cards, accuracy, study streak and a last-7-days chart on the home screen |
 | 🔎 Search & ⭐ favourites | Search question / answer / `#tag`, tap a result to drill it; star cards and drill starred-only |
 | 💡 Hint & ⏭️ Next | **Hint** button under Show answer (deck `Hint:` line, or auto first-letter/length/tags — never the full answer); **Next** skips a card without grading |
 | ↩️ Undo & summary | Undo the last grade (Ctrl+Z / U); end-of-round sheet with accuracy, time and grade distribution |
 | 🌙 Light / night themes | Pure-white light background or deep-black night theme (☀/☾ header toggle, remembered) on desktop and mobile |
-| 📱 Mobile PWA + Android APK | `mobile/` installs to the home screen (offline); every release also carries a sideloadable `md-flashdrill-v<version>.apk` |
+| 📱 Mobile PWA + Android APK | `mobile/` installs to the home screen (offline); every release also carries a sideloadable `cardmark-v<version>.apk` |
 | 📸 Photo / image upload | **Take / upload photo** first, then upload one image, many at once, or paste from the clipboard (Ctrl+V) — each becomes a card, image in the question or the answer, copied to `assets/` beside the deck |
 | 🪶 Zero dependencies | CLI is Python 3.9+ standard library only; the GUI optionally uses Pillow for image decoding and clipboard paste (bundled in the exe) |
 
 ## Installation
 
 ```bash
-git clone https://github.com/Iuuuroot/md-flashdrill.git
-cd md-flashdrill
+git clone https://github.com/Iuuuroot/cardmark.git
+cd cardmark
 
 # Option A: run it directly — no installation needed
 python3 flashdrill.py sample_deck.md
 
-# Option B: install the `flashdrill` command
+# Option B: install the `cardmark` command (legacy `flashdrill` also works)
 pip install .
-flashdrill sample_deck.md
+cardmark sample_deck.md
 ```
 
 
 ## Download Windows EXE
 
-Every [GitHub Release](https://github.com/Iuuuroot/md-flashdrill/releases)
-includes **`md-flashdrill.exe`** — download it and double-click to start.
+Every [GitHub Release](https://github.com/Iuuuroot/cardmark/releases)
+includes **`cardmark.exe`** — download it and double-click to start.
 No Python installation is required, and the sample deck plus the
 `examples/` decks are embedded, so you can drill immediately.
 
 Progress and settings are stored per user in
-`%APPDATA%\md-flashdrill\` (`stats.json`, `settings.json`), and your most
+`%APPDATA%\cardmark\` (`stats.json`, `settings.json`), and your most
 recently opened decks reopen automatically at startup.
 
 ### Desktop GUI
@@ -167,7 +167,7 @@ images still render and other formats show a placeholder) shares the exact same 
 - **Fashion editorial typography**: two bundled OFL families carry
   the interface on every machine — **Playfair Display SemiBold**, a
   high-contrast display serif, for the all-caps magazine-masthead
-  wordmark **MD-FLASHDRILL** (tracked `FLASHCARDS · SM-2` folio
+  wordmark **CARDMARK** (tracked `FLASHCARDS · SM-2` folio
   line above) and the card question; **Inter** Regular / Medium /
   SemiBold for buttons, labels, answers and numbers. Section
   labels are letterspaced micro-labels, tags are uppercase folio
@@ -194,7 +194,7 @@ images still render and other formats show a placeholder) shares the exact same 
 Run it from source with `python3 flashdrill_app.py`, or build the
 executable yourself on Windows by double-clicking
 `BUILD_WINDOWS_EXE.bat` (PyInstaller `--onefile --windowed`, output in
-`dist\md-flashdrill.exe`).
+`dist\cardmark.exe`).
 
 ## Mobile (PWA) & Android APK
 
@@ -215,14 +215,22 @@ works offline once installed.
 with any static host) and open the URL in the phone browser, then
 **Add to Home Screen**. Locally: `python3 -m http.server -d mobile`.
 
-**Android APK**: every [GitHub Release](https://github.com/Iuuuroot/md-flashdrill/releases)
-also carries **`md-flashdrill-v<version>.apk`** (Capacitor wrapping
+**Android APK**: every [GitHub Release](https://github.com/Iuuuroot/cardmark/releases)
+also carries **`cardmark-v<version>.apk`** (Capacitor wrapping
 the same `mobile/` app, built by `.github/workflows/build-apk.yml`).
 Download it on the phone, open it, and allow installs from your
 browser/files app when prompted. It is a debug-signed sideload
 build, so Android may warn about an unknown developer — expected
 for an open-source build without a Play Store signing key.
 Progress lives in the app's `localStorage` on the phone.
+
+> **Renamed in v3.2.0:** MD-FLASHDRILL is now **CardMark**. The
+> Android package id changed to `com.iuuuroot.cardmark`, so the
+> phone treats it as a brand-new app: install it fresh and note
+> that old MD-FLASHDRILL mobile data does not migrate
+> automatically. On desktop, progress migrates automatically
+> from `%APPDATA%\md-flashdrill\` to `%APPDATA%\cardmark\`
+> (the old folder is kept).
 
 ## Quick Start
 
@@ -370,14 +378,17 @@ too, so `--tag python --export anki` exports only Python cards.
 ## Project Structure
 
 ```text
-md-flashdrill/
+cardmark/
 ├── flashdrill.py        # Core + CLI: parser, SM-2, export, terminal drill
 ├── flashdrill_app.py    # Desktop GUI (tkinter) — the .exe entry point
 ├── mobile/              # Mobile PWA (HTML/CSS/JS + manifest + service worker)
+├── assets/              # App icon (icon.png / icon.ico)
+├── resources/           # Android adaptive-icon sources
+├── store/               # Google Play listing kit (copy, privacy, AAB guide)
 ├── capacitor.config.json # Capacitor config (Android APK wraps mobile/)
 ├── package.json         # Capacitor dependencies + scripts
 ├── BUILD_WINDOWS_EXE.bat # One-click Windows packaging (PyInstaller)
-├── .github/workflows/   # CI: build + publish md-flashdrill.exe releases
+├── .github/workflows/   # CI: build + publish cardmark.exe releases
 ├── fonts/               # Bundled OFL fonts (Playfair Display + Inter) + licences
 ├── sample_deck.md       # Starter deck demonstrating every format feature
 ├── examples/            # Ready-to-drill example decks
@@ -430,15 +441,15 @@ both via the official Google Fonts repository. See
 
 ## 繁體中文版
 
-### MD-FLASHDRILL — 你的 Markdown 筆記本來就是字卡，直接拿來練。
+### CardMark — 你的 Markdown 筆記就是字卡。
 
-**md-flashdrill** 是一個零依賴的 Python CLI 工具，把純 Markdown 的
+**CardMark** 是一個零依賴的 Python CLI 工具，把純 Markdown 的
 `Q:`/`A:` 筆記變成終端機互動字卡練習，並以 SM-2 演算法安排複習間隔。
 
 ### 專案簡介
 
 大多數字卡 App 需要笨重的桌面程式、帳號或專有格式。
-**md-flashdrill** 直接使用你已經用版本控制管理的 Markdown 檔案，
+**CardMark** 直接使用你已經用版本控制管理的 Markdown 檔案，
 而且只用 Python 標準函式庫。
 
 用純 Markdown 寫下問題與答案，就能在終端機裡練習。每次複習都會評分，
@@ -464,38 +475,38 @@ both via the official Google Fonts repository. See
 | 📤 匯出 | CSV，或可匯入 Anki 的 TSV（`--export csv\|anki`） |
 | 🎨 終端體驗 | 進度條、顏色（支援 `NO_COLOR`）、連勝、session 總結 |
 | 🖥️ 桌面 GUI | 純白淺色 + 夜晚主題 tkinter 應用：簡潔單焦點版面、淺灰卡浮層、黑白膠囊主按鈕、SF Symbols 級圖示、iOS 流體動效、時尚編輯排版（內嵌 Playfair Display + Inter）、中英雙語介面 |
-| 🪟 Windows EXE | 單檔 `md-flashdrill.exe`，內建範例牌組，不需安裝 Python |
+| 🪟 Windows EXE | 單檔 `cardmark.exe`，內建範例牌組，不需安裝 Python |
 | 📊 學習儀表板（v3） | 首頁一眼看今日到期、總卡數、正確率、連續學習天數與最近 7 天複習量 |
 | 🔎 搜尋與 ⭐ 收藏 | 搜尋題目／答案／`#標籤` 點結果直接練；星號收藏、只練收藏卡 |
 | 💡 提示與 ⏭️ 下一題 | 顯示答案下有**提示**鈕（牌組 `Hint:` 行，或自動開頭字／字數／標籤，絕不洩漏完整答案）；**下一題**不評分直接跳過 |
 | ↩️ 復原與總結 | 評錯可復原（Ctrl+Z / U）；一輪結束有正確率／用時／評分分布總結與再練一次／只練錯題 |
 | 🌙 淺色／夜晚主題 | 純白背景或深黑夜晚主題（頂部 ☀/☾ 切換、會記住），桌面與手機版都有 |
-| 📱 手機版 PWA + Android APK | `mobile/` 可加到主畫面離線使用；每個 release 附可直接安裝的 `md-flashdrill-v<version>.apk` |
+| 📱 手機版 PWA + Android APK | `mobile/` 可加到主畫面離線使用；每個 release 附可直接安裝的 `cardmark-v<version>.apk` |
 | 📸 拍照／圖片上傳 | **拍照上傳**領軍，再來上傳單張、多張批次，或 Ctrl+V 貼上剪貼簿圖片 — 每張變一張卡，圖片可放題目或答案，複製到牌組旁的 `assets/` |
 | 🪶 零依賴 | CLI 只用 Python 3.9+ 標準函式庫；GUI 可選 Pillow 解碼圖片與剪貼簿貼上（exe 已內建） |
 
 ### 安裝
 
 ```bash
-git clone https://github.com/Iuuuroot/md-flashdrill.git
-cd md-flashdrill
+git clone https://github.com/Iuuuroot/cardmark.git
+cd cardmark
 
 # 方式 A：直接執行，不需安裝
 python3 flashdrill.py sample_deck.md
 
-# 方式 B：安裝 flashdrill 指令
+# 方式 B：安裝 cardmark 指令（舊指令 flashdrill 仍可使用）
 pip install .
-flashdrill sample_deck.md
+cardmark sample_deck.md
 ```
 
 
 ### 下載 Windows EXE
 
-每個 [GitHub Release](https://github.com/Iuuuroot/md-flashdrill/releases)
-都附有 **`md-flashdrill.exe`** — 下載後雙擊即可開始，不需安裝 Python，
+每個 [GitHub Release](https://github.com/Iuuuroot/cardmark/releases)
+都附有 **`cardmark.exe`** — 下載後雙擊即可開始，不需安裝 Python，
 而且範例牌組與 `examples/` 已內建，打開就能直接練習。
 
-進度與設定會依使用者存放在 `%APPDATA%\md-flashdrill\`
+進度與設定會依使用者存放在 `%APPDATA%\cardmark\`
 （`stats.json`、`settings.json`），最近開啟的牌組會在啟動時自動重新載入。
 
 #### 桌面 GUI
@@ -555,7 +566,7 @@ GUI（`flashdrill_app.py`，標準函式庫 tkinter；唯一可選依賴是解�
   canvas 自繪的 squircle 連續圓角曲面（柔和陰影），沒有方形原生元件。
 - **時尚編輯排版**：內嵌兩套 OFL 開源字體，任何機器打開都是同一張臉 —
   **Playfair Display SemiBold** 高對比展示襯線負責全大寫雜誌刊頭
-  wordmark **MD-FLASHDRILL**（上方字距拉開的 `FLASHCARDS · SM-2`
+  wordmark **CARDMARK**（上方字距拉開的 `FLASHCARDS · SM-2`
   微標籤）與卡片題目；**Inter** Regular／Medium／SemiBold 負責
   按鈕、標籤、答案與數字。區塊標籤是字距拉開的微標籤、標籤是
   全大寫刊頭式記號，字級階梯（刊頭 35／題目 27／答案 20／內文
@@ -574,7 +585,7 @@ GUI（`flashdrill_app.py`，標準函式庫 tkinter；唯一可選依賴是解�
 
 從原始碼執行：`python3 flashdrill_app.py`；在 Windows 上想自己打包，
 雙擊 `BUILD_WINDOWS_EXE.bat` 即可（PyInstaller `--onefile --windowed`，
-輸出在 `dist\md-flashdrill.exe`）。
+輸出在 `dist\cardmark.exe`）。
 
 ### 手機版（PWA）與 Android APK
 
@@ -590,13 +601,19 @@ SM-2 排程存 `localStorage`、到期／全部／錯題／收藏模式、洗牌
 `mobile/`），用手機瀏覽器開啟網址後選「**加入主畫面**」即可。
 本機測試：`python3 -m http.server -d mobile`。
 
-**Android APK**：每個 [GitHub Release](https://github.com/Iuuuroot/md-flashdrill/releases)
-也附 **`md-flashdrill-v<version>.apk`**（Capacitor 包裝同一個
+**Android APK**：每個 [GitHub Release](https://github.com/Iuuuroot/cardmark/releases)
+也附 **`cardmark-v<version>.apk`**（Capacitor 包裝同一個
 `mobile/`，由 `.github/workflows/build-apk.yml` 建置）。在手機下載
 後開啟安裝，系統提示允許「安裝未知應用程式」時同意即可。這是
 debug 簽章的側載版本，Android 可能警告未知開發者 — 沒有 Play
 商店簽章金鑰的開源建置屬正常現象。進度存在手機 App 的
 `localStorage`。
+
+> **v3.2.0 改名：** MD-FLASHDRILL 改名為 **CardMark**。Android
+> package id 改為 `com.iuuuroot.cardmark`，手機會視為全新 App，
+> 需重新安裝，舊版手機資料不會自動移轉。桌面版進度會自動從
+> `%APPDATA%\md-flashdrill\` 遷移到 `%APPDATA%\cardmark\`
+> （舊資料夾保留不刪）。
 
 ### 快速開始
 
@@ -737,14 +754,17 @@ Front、Back 與 Tags。標籤等過濾條件同樣適用於匯出，例如
 ### 專案結構
 
 ```text
-md-flashdrill/
+cardmark/
 ├── flashdrill.py        # 核心 + CLI：parser、SM-2、匯出、終端練習
 ├── flashdrill_app.py    # 桌面 GUI（tkinter）— .exe 入口
 ├── mobile/              # 手機版 PWA（HTML/CSS/JS + manifest + service worker）
+├── assets/              # App 圖示（icon.png / icon.ico）
+├── resources/           # Android adaptive icon 來源圖
+├── store/               # Google Play 上架素材（文案、隱私政策、AAB 說明）
 ├── capacitor.config.json # Capacitor 設定（Android APK 包裝 mobile/）
 ├── package.json         # Capacitor 依賴與 scripts
 ├── BUILD_WINDOWS_EXE.bat # Windows 一鍵打包（PyInstaller）
-├── .github/workflows/   # CI：build 並發佈 md-flashdrill.exe release
+├── .github/workflows/   # CI：build 並發佈 cardmark.exe release
 ├── fonts/               # 內嵌 OFL 字體（Playfair Display + Inter）與授權檔
 ├── sample_deck.md       # 展示所有格式功能的入門牌組
 ├── examples/            # 可直接練習的範例牌組

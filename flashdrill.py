@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""md-flashdrill — turn Markdown Q:/A: notes into terminal flashcard drills.
+"""CardMark (formerly md-flashdrill) — turn Markdown Q:/A: notes into terminal flashcard drills.
 
 Zero dependencies: Python 3.9+ standard library only.
 
@@ -34,7 +34,7 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from pathlib import Path
 
-__version__ = "3.1.0"
+__version__ = "3.2.0"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 
@@ -889,7 +889,7 @@ def run_drill(cards: list[Card], stats: dict[str, dict], *,
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="flashdrill",
+        prog="cardmark",
         description="Turn Markdown Q:/A: notes into terminal flashcard "
                     "drills with SM-2 spaced repetition.")
     parser.add_argument("decks", nargs="*", type=Path,

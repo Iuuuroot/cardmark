@@ -3,9 +3,9 @@ requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "md-flashdrill"
-version = "3.1.0"
-description = "Turn Markdown Q:/A: notes into flashcard drills with SM-2 spaced repetition (CLI + desktop GUI)"
+name = "cardmark"
+version = "3.2.0"
+description = "CardMark: turn Markdown Q:/A: notes into flashcard drills with SM-2 spaced repetition (CLI + desktop GUI)"
 readme = "README.md"
 requires-python = ">=3.9"
 license = { text = "MIT" }
@@ -32,12 +32,14 @@ dependencies = []
 gui = ["Pillow>=10"]
 
 [project.scripts]
+cardmark = "flashdrill:main"
+cardmark-gui = "flashdrill_app:main"
 flashdrill = "flashdrill:main"
 md-flashdrill = "flashdrill_app:main"
 
 [project.urls]
-Homepage = "https://github.com/Iuuuroot/md-flashdrill"
-Repository = "https://github.com/Iuuuroot/md-flashdrill"
+Homepage = "https://github.com/Iuuuroot/cardmark"
+Repository = "https://github.com/Iuuuroot/cardmark"
 
 [tool.setuptools]
 py-modules = ["flashdrill", "flashdrill_app"]

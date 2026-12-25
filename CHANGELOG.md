@@ -1,6 +1,34 @@
 # Changelog
 
-All notable changes to md-flashdrill are documented here.
+All notable changes to CardMark (formerly md-flashdrill) are documented here.
+
+## [3.2.0] - 2026-12-25
+
+### Changed
+
+- **Renamed to CardMark** (formerly MD-FLASHDRILL): display name
+  CardMark / masthead CARDMARK, technical name `cardmark`, repo
+  `Iuuuroot/cardmark`, downloads `cardmark.exe` /
+  `cardmark-v<version>.apk`. Tagline: *Your Markdown notes are
+  already flashcards.* / 你的 Markdown 筆記就是字卡。
+- **New cat app icon** (professional black-and-white card + cat):
+  Android adaptive icon, Windows exe icon, PWA icons and the Play
+  store icon all use it.
+- **Android package id** is now `com.iuuuroot.cardmark`, so phones
+  treat CardMark as a new app: reinstall required and old mobile
+  data does not migrate automatically. Desktop progress migrates
+  automatically from `%APPDATA%\md-flashdrill\` to
+  `%APPDATA%\cardmark\` (old folder kept); the mobile PWA copies
+  its legacy `localStorage` key to the new one.
+- CLI: new `cardmark` command; legacy `flashdrill` still works.
+
+### Added
+
+- **Google Play listing kit** (`store/`): bilingual store copy,
+  privacy policy page, content-rating answers, closed-testing
+  (12 testers × 14 days) steps, screenshot specs, and signing
+  setup. New manual `build-aab.yml` workflow builds a signed
+  Play Store AAB from GitHub Secrets (fails loudly without them).
 
 ## [3.1.0] - 2026-12-25
 

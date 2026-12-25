@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""md-flashdrill desktop GUI — the Windows ``.exe`` entry point.
+"""CardMark desktop GUI — the Windows ``.exe`` entry point.
 
 The interface is built with the standard-library ``tkinter`` toolkit
 and every piece of flashcard logic (parsing, SM-2 scheduling,
@@ -63,8 +63,10 @@ PILLOW_AVAILABLE = Image is not None
 
 __version__ = flashdrill.__version__
 
-APP_NAME = "md-flashdrill"  # technical name: paths, repo, commands
-WORDMARK = "MD-FLASHDRILL"  # display name: masthead + window title
+APP_NAME = "cardmark"  # technical name: paths, repo, commands
+DISPLAY_NAME = "CardMark"
+WORDMARK = "CARDMARK"  # display name: masthead + window title
+LEGACY_APP_NAME = "md-flashdrill"  # pre-v3.2 data folder, migrated on startup
 
 # ---------------------------------------------------------------------------
 # Paths: bundled resources, per-user data, settings
@@ -90,36 +92,71 @@ def builtin_deck_paths() -> list[Path]:
 
 
 def app_data_dir(env: Optional[dict] = None, platform: Optional[str] = None,
-                 home: Optional[Path] = None) -> Path:
+                 home: Optional[Path] = None,
+                 name: str = APP_NAME) -> Path:
     """Per-user data directory for stats and settings.
 
-    Windows: ``%APPDATA%/md-flashdrill``; macOS:
-    ``~/Library/Application Support/md-flashdrill``; Linux:
-    ``$XDG_DATA_HOME/md-flashdrill`` or ``~/.local/share/md-flashdrill``.
-    ``FLASHDRILL_HOME`` overrides everything (used by tests and dev runs).
+    Windows: ``%APPDATA%/cardmark``; macOS:
+    ``~/Library/Application Support/cardmark``; Linux:
+    ``$XDG_DATA_HOME/cardmark`` or ``~/.local/share/cardmark``.
+    ``CARDMARK_HOME`` (legacy ``FLASHDRILL_HOME``) overrides everything
+    (used by tests and dev runs).  ``name`` selects the folder, used
+    to locate the pre-v3.2 ``md-flashdrill`` folder for migration.
     """
     env = os.environ if env is None else env
     platform = sys.platform if platform is None else platform
     home = Path.home() if home is None else home
 
-    override = env.get("FLASHDRILL_HOME")
+    override = env.get("CARDMARK_HOME") or env.get("FLASHDRILL_HOME")
     if override:
         return Path(override)
     if platform.startswith("win"):
         appdata = env.get("APPDATA")
         base = Path(appdata) if appdata else home / "AppData" / "Roaming"
-        return base / APP_NAME
+        return base / name
     if platform == "darwin":
-        return home / "Library" / "Application Support" / APP_NAME
+        return home / "Library" / "Application Support" / name
     xdg = env.get("XDG_DATA_HOME")
     base = Path(xdg) if xdg else home / ".local" / "share"
-    return base / APP_NAME
+    return base / name
+
+
+def migrate_legacy_data(env: Optional[dict] = None, **kwargs) -> list[str]:
+    """Copy pre-v3.2 ``md-flashdrill`` data into the CardMark folder.
+
+    Only files that do not exist yet in the new folder are copied
+    (stats, settings, user decks); the legacy folder is never
+    deleted or modified.  Returns the names copied.  No-op when an
+    explicit home override is set or there is nothing to migrate.
+    """
+    env = os.environ if env is None else env
+    if env.get("CARDMARK_HOME") or env.get("FLASHDRILL_HOME"):
+        return []
+    new_dir = app_data_dir(env=env, **kwargs)
+    legacy_dir = app_data_dir(env=env, name=LEGACY_APP_NAME, **kwargs)
+    if legacy_dir == new_dir or not legacy_dir.is_dir():
+        return []
+    copied: list[str] = []
+    for item in sorted(legacy_dir.rglob("*")):
+        if not item.is_file():
+            continue
+        rel = item.relative_to(legacy_dir)
+        dest = new_dir / rel
+        if dest.exists():
+            continue
+        try:
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(item, dest)
+            copied.append(str(rel))
+        except OSError:
+            continue
+    return copied
 
 
 def default_stats_path(env: Optional[dict] = None, **kwargs) -> Path:
     """Stats file location; ``FLASHDRILL_STATS_FILE`` wins when set."""
     env = os.environ if env is None else env
-    override = env.get("FLASHDRILL_STATS_FILE")
+    override = env.get("CARDMARK_STATS_FILE") or env.get("FLASHDRILL_STATS_FILE")
     if override:
         return Path(override)
     return app_data_dir(env=env, **kwargs) / "stats.json"
@@ -151,7 +188,7 @@ def save_settings(settings: dict, path: Optional[Path] = None) -> None:
 
 STRINGS: dict[str, dict[str, str]] = {
     "zh": {
-        "title": "MD-FLASHDRILL — Markdown 字卡練習",
+        "title": "CARDMARK — Markdown 字卡練習",
         "open_files": "開啟",
         "photo": "拍照/圖片",
         "image": "拍照/圖片",
@@ -276,7 +313,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "next_card": "下一題",
     },
     "en": {
-        "title": "MD-FLASHDRILL — Markdown Flashcard Drills",
+        "title": "CARDMARK — Markdown Flashcard Drills",
         "open_files": "Open",
         "photo": "Photo / Image",
         "image": "Photo / Image",
@@ -642,6 +679,8 @@ class AppState:
     """Loaded decks + persistent stats, independent of the GUI toolkit."""
 
     def __init__(self, stats_file: Optional[Path] = None) -> None:
+        if stats_file is None:
+            migrate_legacy_data()
         self.stats_file = Path(stats_file) if stats_file else default_stats_path()
         self.cards: list[Card] = []
         self.issues: list = []
@@ -5192,7 +5231,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         chosen = filedialog.asksaveasfilename(
             title=self._t("save_export_title"),
             defaultextension=extension,
-            initialfile=f"flashdrill-export{extension}",
+            initialfile=f"cardmark-export{extension}",
             filetypes=[("CSV", "*.csv"), ("TSV", "*.tsv"),
                        ("All files", "*.*")])
         if not chosen:
@@ -5216,8 +5255,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(
-        prog="md-flashdrill",
-        description="md-flashdrill desktop GUI (Markdown flashcards, SM-2).")
+        prog="cardmark",
+        description="CardMark desktop GUI (Markdown flashcards, SM-2).")
     parser.add_argument("decks", nargs="*", type=Path,
                         help="Deck file(s)/folder(s) to open at startup")
     parser.add_argument("--stats-file", type=Path, default=None,
