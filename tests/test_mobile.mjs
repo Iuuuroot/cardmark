@@ -86,7 +86,7 @@ const state = { cards: pool, stats: {}, daily: {}, lang: "zh",
 state.stats[m.cardId(pool[0])] = { right: 3, wrong: 1, favorite: true };
 const backup = m.makeBackup(state, "2026-12-25T00:00:00Z");
 assert.equal(backup.kind, "cardmark-backup");
-assert.equal(backup.app_version, "3.4.5");
+assert.equal(backup.app_version, "3.5.0");
 assert.equal(Object.values(backup.stats)[0].question, pool[0].q);
 // Desktop-shaped backup (foreign key + q/a) re-keys to mobile id.
 const desktopBackup = { kind: "cardmark-backup", backup_version: 1,
@@ -115,3 +115,52 @@ assert.equal(m.classifyCardGesture(90, 200, 200), null);  // scroll
 assert.equal(m.classifyCardGesture(30, 5, 200), null);    // drag
 assert.equal(m.classifyCardGesture(2, 2, 900), null);     // long press
 console.log("mobile no-tap-flip tests OK");
+
+// v3.5.0: leech, goal/heatmap, import, browser sort, markdown, print.
+assert.equal(m.isLeech({ wrong: 4 }), true);
+assert.equal(m.isLeech({ wrong: 2, right: 1, ease: 1.5 }), true);
+assert.equal(m.isLeech({ wrong: 1, right: 5 }), false);
+assert.equal(m.filterCards(pool, { [m.cardId(pool[0])]: { wrong: 9 } },
+  "leeches").length, 1);
+assert.equal(m.cleanDailyGoal("junk"), 20);
+const goal = m.dailyGoalProgress(
+  { "2026-12-25": { reviewed: 20, correct: 18 } }, 20,
+  new Date("2026-12-25T12:00:00Z"));
+assert.equal(goal.reached, true);
+const heat = m.heatmapData(
+  { "2026-12-25": { reviewed: 20, correct: 18 } }, 12,
+  new Date("2026-12-25T12:00:00Z"));
+assert.equal(heat.length, 84);
+assert.equal(heat[83].level, 4);
+const imported = m.parseImportText(
+  '#separator:tab\nFront\tBack\tTags\n"Q,1"\t<b>A</b>\tx y\nQ,1\tdupe\n',
+  "txt", []);
+assert.equal(imported.cards.length, 1);
+assert.equal(imported.cards[0].a, "A");
+assert.ok(imported.warnings.some((w) => w.includes("duplicate")));
+const csvImp = m.parseImportText(
+  'question,answer,tags,hint\n"Hi, there",Hello,"a;b",hint1\n', "csv");
+assert.equal(csvImp.cards[0].q, "Hi, there");
+assert.deepEqual(csvImp.cards[0].tags, ["a", "b"]);
+assert.equal(m.duplicateQuestions(
+  [{ q: "**Hello**?", a: "1" }, { q: "hello", a: "2" }]).length, 1);
+const sortedAcc = m.sortCards(pool, {
+  [m.cardId(pool[0])]: { right: 1, wrong: 3 },
+  [m.cardId(pool[1])]: { right: 4, wrong: 0 } }, "accuracy");
+assert.equal(sortedAcc[0].q, pool[0].q);
+const mdHtml = m.markdownToHtml(
+  "**b** *i* `c` [ok](https://example.com) " +
+  "[bad](javascript:alert(1)) <script>x</script>\n- one\n- two");
+assert.ok(mdHtml.includes("<strong>b</strong>"));
+assert.ok(mdHtml.includes("<em>i</em>"));
+assert.ok(mdHtml.includes("<code>c</code>"));
+assert.ok(!mdHtml.includes("javascript:"));
+assert.ok(!mdHtml.includes("<script>"));
+assert.ok(mdHtml.includes("&lt;script&gt;"));
+assert.ok(mdHtml.includes("<li>• one</li>"));
+const printHtml = m.printableHtml(
+  [{ q: "<b>Q</b>", a: "**A**", tags: ["x"], hint: "h" }], "Mine");
+assert.ok(printHtml.includes("Printable flashcards"));
+assert.ok(printHtml.includes("&lt;b&gt;Q&lt;/b&gt;"));
+assert.ok(printHtml.includes("<strong>A</strong>"));
+console.log("mobile v3.5 tests OK");

@@ -104,9 +104,13 @@ class DuplicateCheckTests(unittest.TestCase):
         self.assertIn("duplicate card", problems[0].message)
         self.assertEqual(problems[0].line, 4)
 
-    def test_same_question_different_answer_not_duplicate(self):
+    def test_same_question_different_answer_is_duplicate_question(self):
+        # v3.5: duplicate detection is by normalized question, so the
+        # same question with a different answer is flagged too.
         cards, issues = parse_text("Q: Same?\nA: 1\n\nQ: Same?\nA: 2\n")
-        self.assertEqual(check_cards(cards, issues), [])
+        problems = check_cards(cards, issues)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("duplicate question", problems[0].message)
 
 
 class SM2Tests(unittest.TestCase):
