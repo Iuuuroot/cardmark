@@ -152,8 +152,9 @@ STRINGS: dict[str, dict[str, str]] = {
     "zh": {
         "title": "MD-FLASHDRILL — Markdown 字卡練習",
         "open_files": "開啟",
-        "photo": "圖片",
-        "image": "圖片",
+        "photo": "拍照/圖片",
+        "image": "拍照/圖片",
+        "photo_capture": "拍照上傳",
         "image_upload": "上傳圖片",
         "image_upload_many": "多張上傳",
         "image_paste": "貼上圖片",
@@ -240,8 +241,9 @@ STRINGS: dict[str, dict[str, str]] = {
     "en": {
         "title": "MD-FLASHDRILL — Markdown Flashcard Drills",
         "open_files": "Open",
-        "photo": "Image",
-        "image": "Image",
+        "photo": "Photo / Image",
+        "image": "Photo / Image",
+        "photo_capture": "Take / upload photo",
         "image_upload": "Upload image",
         "image_upload_many": "Upload multiple",
         "image_paste": "Paste image",
@@ -830,7 +832,7 @@ def _rounded_photo(image, radius: int, background: str):
 
 
 def load_tk_photo(path: Path, max_width: int, max_height: int,
-                  background: str = "#fbfcfb", radius: int = 18):
+                  background: str = "#fbfcfb", radius: int = 24):
     """Decode ``path`` to a Tk image fitted in the box, or ``None``.
 
     Phone photos get EXIF orientation applied and rounded corners;
@@ -1236,12 +1238,23 @@ COLORS = {
 # Spacing scale (px): generous, consistent breathing room.
 SPACE = {"page": 40, "section": 24, "group": 16, "item": 10, "tight": 6}
 # Concentric corner radii: inner = outer - padding.
-RADIUS = {"card": 28.0, "panel": 20.0, "control": 14.0, "pill": 999.0}
+RADIUS = {"card": 34.0, "panel": 26.0, "sheet": 28.0, "menu": 20.0,
+          "control": 18.0, "input": 16.0, "pill": 999.0}
+# Apple popover geometry: generous padding, tall touch rows, and a
+# hover highlight whose radius is concentric with the menu shell.
+MENU_PAD = 8.0
+MENU_ROW_H = 48.0
+MENU_SHADOW = 18.0  # transparent margin the soft shadow lives in
 
 
 def concentric_radius(outer: float, padding: float) -> float:
     """Inner corner radius that stays concentric with its container."""
     return max(0.0, outer - padding)
+
+
+def menu_row_radius() -> float:
+    """Hover-row radius, concentric inside the popover shell."""
+    return concentric_radius(RADIUS["menu"], MENU_PAD)
 
 
 # ---------------------------------------------------------------------------
@@ -1420,15 +1433,33 @@ def register_bundled_fonts(platform: Optional[str] = None,
 
 
 def _round_rect(canvas, x, y, w, h, r, **kwargs):
-    """Draw a rounded rectangle as a smoothed polygon."""
+    """Draw a continuous-curvature (squircle) rounded rectangle.
+
+    Corners are sampled as superellipse arcs (exponent ~0.55) rather
+    than circular arcs, so curvature eases in and out of the straight
+    edges the way Apple's continuous corners do — no visible seam
+    where the corner meets the side, at any radius.
+    """
     r = max(0.0, min(r, w / 2.0, h / 2.0))
-    points = [
-        x + r, y, x + w - r, y, x + w, y, x + w, y + r,
-        x + w, y + h - r, x + w, y + h, x + w - r, y + h,
-        x + r, y + h, x, y + h, x, y + h - r,
-        x, y + r, x, y,
-    ]
-    return canvas.create_polygon(points, smooth=True, **kwargs)
+    if r <= 0.5:
+        return canvas.create_rectangle(x, y, x + w, y + h, **kwargs)
+    exponent = 0.55
+    steps = 12
+    corners = (
+        (x + w - r, y + r, -90.0),        # top-right
+        (x + w - r, y + h - r, 0.0),      # bottom-right
+        (x + r, y + h - r, 90.0),         # bottom-left
+        (x + r, y + r, 180.0),            # top-left
+    )
+    points = []
+    for cx, cy, start in corners:
+        for i in range(steps + 1):
+            angle = math.radians(start + 90.0 * i / steps)
+            cos, sin = math.cos(angle), math.sin(angle)
+            points.append(cx + r * math.copysign(abs(cos) ** exponent, cos))
+            points.append(cy + r * math.copysign(abs(sin) ** exponent, sin))
+    return canvas.create_polygon(points, smooth=False,
+                                 joinstyle="round", **kwargs)
 
 
 def _text_width(widget, text: str, font) -> int:
@@ -1460,8 +1491,8 @@ ICON_STROKE = 1.875          # design-grid stroke (SF 1.75-2 range)
 ICON_CAP = "round"
 ICON_JOIN = "round"
 ICON_SIZES = (16, 18, 20)    # the only rendered sizes
-ICON_BADGE_SIZE = 30.0       # micro-container for setting-row icons
-ICON_BADGE_PAD = 6.0
+ICON_BADGE_SIZE = 32.0       # micro-container for setting-row icons
+ICON_BADGE_PAD = 5.0
 
 ICONS: dict[str, tuple] = {
     "doc": (("rect", (6, 3, 12, 18, 2.5), 0),
@@ -1587,7 +1618,8 @@ ICONS: dict[str, tuple] = {
 # Which glyph each control wears — one registry, no ad-hoc choices.
 CONTROL_ICONS = {
     "open_files": "doc", "open_folder": "folder", "photo": "camera",
-    "image": "image", "image_upload": "image",
+    "image": "camera", "photo_capture": "camera",
+    "image_upload": "image",
     "image_upload_many": "stack_images", "image_paste": "paste",
     "load_examples": "book", "start": "restart",
     "mode_all": "stack", "mode_due": "clock", "mode_missed": "missed",
@@ -1604,6 +1636,17 @@ CONTROL_ICONS = {
     "streak": "flame", "accuracy": "target",
     "progress": "cards", "session_done": "complete",
 }
+
+
+# The image popover, in order: taking/uploading a phone photo leads
+# (it is the headline action), then generic image upload, batch
+# upload, and clipboard paste.  (string key, shortcut hint)
+IMAGE_MENU_ITEMS = (
+    ("photo_capture", ""),
+    ("image_upload", ""),
+    ("image_upload_many", ""),
+    ("image_paste", "Ctrl+V"),
+)
 
 
 def icon_badge_radius() -> float:
@@ -2262,6 +2305,466 @@ class AnimatedProgress(tk.Canvas if tk is not None else object):  # type: ignore
                         fill=COLORS["accent"], outline="")
 
 
+
+class RoundedPanel(tk.Frame if tk is not None else object):  # type: ignore[misc]
+    """White surface with real continuous corners and a soft shadow.
+
+    A canvas behind the content paints the squircle shell; the inner
+    frame is inset far enough that its square corners never poke past
+    the curve.  Children pack into ``.inner``.  This replaces bare
+    square ``tk.Frame`` panels (adjust / stats / sheets) everywhere.
+    """
+
+    def __init__(self, master, radius: float = 26.0,
+                 fill: Optional[str] = None,
+                 bg: Optional[str] = None, height: int = 0,
+                 inset: int = 16) -> None:
+        self._radius = radius
+        self._fill = fill or COLORS["panel"]
+        self._inset = inset
+        super().__init__(master, bg=bg or COLORS["bg"], height=height,
+                         highlightthickness=0, bd=0)
+        self.pack_propagate(False)
+        self._canvas = tk.Canvas(self, bg=bg or COLORS["bg"],
+                                 highlightthickness=0, bd=0)
+        self._canvas.place(x=0, y=0, relwidth=1, relheight=1)
+        self.inner = tk.Frame(self, bg=self._fill,
+                              highlightthickness=0, bd=0)
+        self.bind("<Configure>", self._layout)
+
+    def _layout(self, _event=None) -> None:
+        w, h = self.winfo_width(), self.winfo_height()
+        if w <= 4 or h <= 4:
+            return
+        canvas = self._canvas
+        canvas.delete("all")
+        # Diffuse shadow: stacked, near-background squircle layers.
+        for offset, shade in ((10, "#b9c5c2"), (6, "#aebbb8"),
+                              (3, "#a4b3b0")):
+            _round_rect(canvas, 2, offset, w - 4, h - offset - 2,
+                        self._radius, fill=shade, outline="")
+        _round_rect(canvas, 1, 1, w - 2, h - 8, self._radius,
+                    fill=self._fill, outline=COLORS["hairline"])
+        canvas.create_line(self._radius * 0.8, 2,
+                           w - self._radius * 0.8, 2,
+                           fill=COLORS["specular"], width=1)
+        inset = self._inset
+        self.inner.place(x=inset, y=max(6, inset - 6),
+                         width=max(10, w - 2 * inset),
+                         height=max(10, h - 8 - 2 * max(6, inset - 6)))
+
+
+class RoundedEntry(tk.Canvas if tk is not None else object):  # type: ignore[misc]
+    """Text field in a squircle container — no square Entry border.
+
+    The real ``tk.Entry`` lives borderless inside a canvas shell that
+    paints the rounded fill + hairline, thickening to the accent on
+    focus the way iOS fields ring.  Delegates the small API the app
+    uses (get/delete/insert/focus/bind) to the inner entry.
+    """
+
+    def __init__(self, master, font=None, height: int = 44,
+                 fill: Optional[str] = None,
+                 bg: Optional[str] = None,
+                 radius: float = 16.0) -> None:
+        self._fill = fill or COLORS["card"]
+        self._radius = radius
+        self._focused = False
+        super().__init__(master, height=height, bg=bg or COLORS["panel"],
+                         highlightthickness=0, bd=0)
+        self.entry = tk.Entry(
+            self, font=font or (FONT, 14), bg=self._fill,
+            fg=COLORS["fg"], insertbackground=COLORS["fg"],
+            relief="flat", highlightthickness=0, bd=0)
+        self.entry.bind("<FocusIn>", self._on_focus)
+        self.entry.bind("<FocusOut>", self._on_blur)
+        self.bind("<Configure>", self._layout)
+        self.bind("<ButtonPress-1>", lambda _e: self.entry.focus_set())
+
+    def _layout(self, _event=None) -> None:
+        w, h = self.winfo_width(), self.winfo_height()
+        if w <= 4 or h <= 4:
+            return
+        tk.Canvas.delete(self, "all")  # .delete is the entry API below
+        _round_rect(self, 1, 1, w - 2, h - 2, self._radius,
+                    fill=self._fill,
+                    outline=COLORS["accent"] if self._focused
+                    else COLORS["hairline"],
+                    width=1.6 if self._focused else 1.0)
+        self.entry.place(x=16, y=4, width=max(10, w - 32),
+                         height=max(10, h - 8))
+
+    def _on_focus(self, _event) -> None:
+        self._focused = True
+        self._layout()
+
+    def _on_blur(self, _event) -> None:
+        self._focused = False
+        self._layout()
+
+    # -- delegated entry API -------------------------------------------
+    def get(self) -> str:
+        return self.entry.get()
+
+    def delete(self, first, last=None) -> None:
+        self.entry.delete(first, last)
+
+    def insert(self, index, text) -> None:
+        self.entry.insert(index, text)
+
+    def focus_set(self) -> None:  # type: ignore[override]
+        self.entry.focus_set()
+
+    def bind(self, sequence=None, func=None, add=None):  # type: ignore[override]
+        if sequence and sequence.startswith(("<Key", "<Return",
+                                             "<Escape", "<Focus")):
+            return self.entry.bind(sequence, func, add)
+        return super().bind(sequence, func, add)
+
+
+class RoundedPopover(tk.Canvas if tk is not None else object):  # type: ignore[misc]
+    """Apple-style floating menu, fully canvas-drawn (no native Menu).
+
+    Squircle shell (radius 20) on a soft stacked shadow, hairline
+    edge, icon-badge rows with right-aligned shortcut hints, a
+    concentric rounded hover highlight, hairline group separators,
+    spring scale entrance anchored at the invoking button,
+    outside-click / Esc dismissal, and Up/Down + Enter selection.
+
+    It lives as an overlay canvas inside the main window, painting
+    over a captured snapshot of whatever is beneath it — so the
+    corners outside the squircle show the real card/mist behind,
+    never a square window edge, on every platform.
+    """
+
+    def __init__(self, app, anchor, items, on_close=None,
+                 separator_after: Sequence[int] = (),
+                 selected: int = -1) -> None:
+        """``items``: (label, icon, shortcut, command) tuples."""
+        self.app = app
+        self.animator = app.animator
+        self.items = list(items)
+        self.on_close = on_close
+        self.separator_after = set(separator_after)
+        self.selected = selected
+        self.hover = selected if selected >= 0 else 0
+        self._progress = 0.0
+        self._closed = False
+        self._opened_at = time.monotonic()
+        self._key = f"popover-{id(self)}"
+        self._backdrop = None
+        # Measure: badge + label + shortcut + breathing room.
+        width = 252
+        for label, _icon, shortcut, _cmd in self.items:
+            font = app._ui_font(label, 12)
+            need = 76 + _text_width(app, label, font)
+            if shortcut:
+                need += 22 + _text_width(
+                    app, shortcut, (FONT_MEDIUM, 11))
+            width = max(width, int(need) + 24)
+        self._content_w = width
+        self._content_h = int(2 * MENU_PAD + len(self.items) * MENU_ROW_H
+                              + 9 * len(self.separator_after))
+        margin = int(MENU_SHADOW)
+        self._margin = margin
+        total_w = width + 2 * margin
+        total_h = self._content_h + 2 * margin
+        # Position inside the main window, under the anchor button.
+        app.update_idletasks()
+        x = anchor.winfo_rootx() - app.winfo_rootx() - margin
+        y = (anchor.winfo_rooty() - app.winfo_rooty()
+             + anchor.winfo_height() + 8 - margin)
+        x = max(4, min(x, app.winfo_width() - total_w - 4))
+        y = max(4, min(y, app.winfo_height() - total_h - 4))
+        # Snapshot what is beneath, before we cover it.
+        self._backdrop = self._capture(app, x, y, total_w, total_h)
+        super().__init__(app, width=total_w, height=total_h,
+                         bg=COLORS["bg"], highlightthickness=0, bd=0,
+                         cursor="hand2", takefocus=1)
+        self.canvas = self  # alias: drawing code reads naturally
+        self.place(x=x, y=y, width=total_w, height=total_h)
+        tk.Misc.lift(self)  # Canvas.lift is tag_raise
+        self.bind("<Motion>", self._on_motion)
+        self.bind("<ButtonPress-1>", self._on_press)
+        self.bind("<Escape>", lambda _e: self.close())
+        self.bind("<Up>", lambda _e: self._move(-1))
+        self.bind("<Down>", lambda _e: self._move(1))
+        self.bind("<Return>", lambda _e: self._choose(self.hover))
+        self.bind("<FocusOut>", self._on_focus_out)
+        app.bind_all("<ButtonPress-1>", self._on_outside, add="+")
+        app.bind("<Configure>", self._on_app_resize, add="+")
+        self.focus_set()
+        self._draw()
+        # Spring entrance: scale from the anchor corner.
+        self.animator.animate(self._key, 0.0, 1.0, 240, SPRING_EASE,
+                              self._set_progress)
+
+    @staticmethod
+    def _capture(app, x, y, w, h):
+        """Backdrop snapshot under the popover, or ``None``."""
+        if not PILLOW_AVAILABLE:
+            return None
+        try:
+            from PIL import ImageGrab
+            app.update_idletasks()
+            root_x, root_y = app.winfo_rootx(), app.winfo_rooty()
+            image = ImageGrab.grab(
+                bbox=(root_x + x, root_y + y,
+                      root_x + x + w, root_y + y + h))
+            return ImageTk.PhotoImage(image)
+        except Exception:  # backdrop is cosmetic; never crash a menu
+            return None
+
+    def _on_app_resize(self, event) -> None:
+        if event.widget is self.app and not self._closed:
+            self.close()
+
+    # -- geometry --------------------------------------------------------
+    def _row_rects(self, scale: float):
+        """(index, x, y, w, h) per row at the given entrance scale."""
+        margin = self._margin
+        # Anchor the scale at the shell's top-left (near the button).
+        ox, oy = margin, margin
+        rects = []
+        y = MENU_PAD
+        for index in range(len(self.items)):
+            rects.append((index,
+                          ox + MENU_PAD * scale,
+                          oy + y * scale,
+                          (self._content_w - 2 * MENU_PAD) * scale,
+                          MENU_ROW_H * scale))
+            y += MENU_ROW_H
+            if index in self.separator_after:
+                y += 9
+        return rects
+
+    def _set_progress(self, value: float) -> None:
+        self._progress = clamp(value, 0.0, 1.08)
+        if not self._closed:
+            self._draw()
+
+    def _draw(self) -> None:
+        if self._closed:
+            return
+        canvas = self.canvas
+        canvas.delete("all")
+        if self._backdrop is not None:
+            canvas.create_image(0, 0, anchor="nw",
+                                image=self._backdrop)
+        scale = 0.92 + 0.08 * clamp(self._progress)
+        margin = self._margin
+        x, y = margin, margin
+        w = self._content_w * scale
+        h = self._content_h * scale
+        radius = RADIUS["menu"] * scale
+        # Soft shadow layers inside the transparent margin.
+        for offset, shade in ((12, "#b4c0bd"), (8, "#a9b7b4"),
+                              (4, "#9fb0ac")):
+            _round_rect(canvas, x + 1, y + offset * scale, w - 2,
+                        h - 2, radius, fill=shade, outline="")
+        # Frosted white shell + hairline + specular top edge.
+        _round_rect(canvas, x, y, w, h, radius,
+                    fill=COLORS["panel"], outline=COLORS["hairline"])
+        canvas.create_line(x + radius * 0.8, y + 1.5,
+                           x + w - radius * 0.8, y + 1.5,
+                           fill=COLORS["specular"], width=1)
+        for index, rx, ry, rw, rh in self._row_rects(scale):
+            label, icon, shortcut, _cmd = self.items[index]
+            cy = ry + rh / 2.0
+            if index == self.hover:
+                _round_rect(canvas, rx, ry + 2 * scale, rw,
+                            rh - 4 * scale, menu_row_radius() * scale,
+                            fill=COLORS["track"], outline="")
+            # Icon badge, concentric micro-container.
+            badge = ICON_BADGE_SIZE * scale
+            bx = rx + 10 * scale
+            by = cy - badge / 2.0
+            _round_rect(canvas, bx, by, badge, badge,
+                        icon_badge_radius() * scale,
+                        fill=COLORS["panel"] if index == self.hover
+                        else COLORS["badge"],
+                        outline=COLORS["hairline"])
+            draw_icon(canvas, icon, bx + badge / 2.0, cy,
+                      18 * scale, COLORS["fg"],
+                      secondary=lerp_color(COLORS["fg"],
+                                           COLORS["panel"], 0.45))
+            font = self.app._ui_font(label, max(9, round(12 * scale)),
+                                     semibold=index == 0)
+            canvas.create_text(bx + badge + 12 * scale, cy,
+                               text=label, anchor="w",
+                               fill=COLORS["fg"], font=font)
+            if index == self.selected:
+                draw_icon(canvas, "checkmark", rx + rw - 20 * scale, cy,
+                          16 * scale, COLORS["fg"])
+            elif shortcut:
+                canvas.create_text(rx + rw - 14 * scale, cy,
+                                   text=shortcut, anchor="e",
+                                   fill=COLORS["faint"],
+                                   font=(FONT_MEDIUM,
+                                         max(9, round(11 * scale))))
+            if index in self.separator_after:
+                sy = ry + rh + 4.5 * scale
+                canvas.create_line(rx + 12 * scale, sy,
+                                   rx + rw - 12 * scale, sy,
+                                   fill=COLORS["hairline"], width=1)
+
+    # -- interaction -----------------------------------------------------
+    def _index_at(self, event) -> int:
+        scale = 0.92 + 0.08 * clamp(self._progress)
+        for index, rx, ry, rw, rh in self._row_rects(scale):
+            if rx <= event.x <= rx + rw and ry <= event.y <= ry + rh:
+                return index
+        return -1
+
+    def set_hover(self, index: int) -> None:
+        """Move the highlight (mouse, keyboard, and smoke tests)."""
+        if 0 <= index < len(self.items) and index != self.hover:
+            self.hover = index
+            self._draw()
+
+    def _move(self, delta: int) -> None:
+        self.set_hover((self.hover + delta) % len(self.items))
+
+    def _on_motion(self, event) -> None:
+        index = self._index_at(event)
+        if index >= 0:
+            self.set_hover(index)
+
+    def _on_press(self, event) -> None:
+        index = self._index_at(event)
+        if index >= 0:
+            self._choose(index)
+
+    def _on_outside(self, event) -> None:
+        if self._closed or time.monotonic() - self._opened_at < 0.25:
+            return  # the very click that opened us must not close us
+        widget = event.widget
+        if widget is self:
+            return
+        # Clicks anywhere else in the app dismiss, Apple-style.
+        self.close()
+
+    def _on_focus_out(self, _event) -> None:
+        # Defer: choosing an item also moves focus; _choose wins.
+        self.after(60, lambda: None if self._closed else self.close())
+
+    def _choose(self, index: int) -> None:
+        if not (0 <= index < len(self.items)):
+            return
+        command = self.items[index][3]
+        self.close()
+        if command is not None:
+            self.app.after(10, command)
+
+    def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        self.animator.cancel(self._key)
+        # Global handlers check _closed and go quiet; removing them
+        # would clobber the app's own bindings, so they stay inert.
+        self.place_forget()
+        self.destroy()
+        if self.on_close is not None:
+            self.on_close()
+
+
+class RoundedDropdown(tk.Canvas if tk is not None else object):  # type: ignore[misc]
+    """Tag picker: pill field + the same rounded popover (no Combobox).
+
+    Keeps the tiny slice of the ttk.Combobox API the app used —
+    ``configure(values=...)``, ``current([index])``, ``get()`` and
+    ``<<ComboboxSelected>>`` binding — so call sites stay identical
+    while the square native listbox disappears for good.
+    """
+
+    def __init__(self, master, app, width: int = 196,
+                 height: int = 40, bg: Optional[str] = None) -> None:
+        self.app = app
+        self._values: list[str] = []
+        self._current = 0
+        self._callback = None
+        self._popover = None
+        self._hover = 0.0
+        self._key = f"dropdown-{id(self)}"
+        super().__init__(master, width=width, height=height,
+                         bg=bg or COLORS["panel"],
+                         highlightthickness=0, bd=0, cursor="hand2")
+        self.bind("<Configure>", lambda _e: self._draw())
+        self.bind("<Enter>", lambda _e: self._set_hover(1.0))
+        self.bind("<Leave>", lambda _e: self._set_hover(0.0))
+        self.bind("<ButtonPress-1>", lambda _e: self._open())
+
+    def configure(self, **kwargs):  # type: ignore[override]
+        if "values" in kwargs:
+            self._values = list(kwargs.pop("values"))
+            self._current = int(clamp(self._current, 0,
+                                      max(0, len(self._values) - 1)))
+            self._draw()
+        if kwargs:
+            super().configure(**kwargs)
+
+    config = configure
+
+    def current(self, index: Optional[int] = None) -> int:
+        if index is not None:
+            self._current = int(clamp(index, 0,
+                                      max(0, len(self._values) - 1)))
+            self._draw()
+        return self._current
+
+    def get(self) -> str:
+        return self._values[self._current] if self._values else ""
+
+    def bind(self, sequence=None, func=None, add=None):  # type: ignore[override]
+        if sequence == "<<ComboboxSelected>>":
+            self._callback = func
+            return None
+        return super().bind(sequence, func, add)
+
+    def _set_hover(self, value: float) -> None:
+        self._hover = value
+        self._draw()
+
+    def _open(self) -> None:
+        if self._popover is not None or not self._values:
+            return
+        items = []
+        for index, value in enumerate(self._values):
+            items.append((value, CONTROL_ICONS["tag"], "",
+                          lambda i=index: self._pick(i)))
+        self._popover = RoundedPopover(
+            self.app, self, items,
+            on_close=lambda: setattr(self, "_popover", None),
+            selected=self._current)
+        self.app._tag_popover = self._popover
+
+    def _pick(self, index: int) -> None:
+        self.current(index)
+        if self._callback is not None:
+            self._callback(None)
+
+    def _draw(self) -> None:
+        w, h = self.winfo_width(), self.winfo_height()
+        if w <= 4 or h <= 4:
+            return
+        self.delete("all")
+        fill = lerp_color(COLORS["card"], COLORS["badge"],
+                          0.6 * self._hover)
+        _round_rect(self, 1, 1, w - 2, h - 2, h / 2.0 - 1,
+                    fill=fill, outline=COLORS["hairline"])
+        text = self.get()
+        self.create_text(18, h / 2, text=text, anchor="w",
+                         fill=COLORS["fg"],
+                         font=self.app._ui_font(text, 11))
+        # Chevron, round caps, quiet grey.
+        cx, cy = w - 22, h / 2
+        self.create_line(cx - 5, cy - 2.5, cx, cy + 3, cx + 5, cy - 2.5,
+                         fill=COLORS["faint"], width=1.75,
+                         capstyle="round", joinstyle="round")
+
+
+
 class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
     """Main window. All logic delegates to AppState/SessionController."""
 
@@ -2301,7 +2804,9 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self._photo_dialog = None
         self._image_queue: Optional[ImageUploadQueue] = None
         self._image_placement = 0  # 0 = question, 1 = answer
-        self._image_menu = None
+        self._image_menu = None  # legacy name; the popover lives below
+        self._image_popover = None
+        self._tag_popover = None
         self._photo_resize_after = None
         self._card_photo_width = 0
 
@@ -2348,13 +2853,6 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self.geometry("1040x860")
         self.minsize(760, 620)
         self.configure(bg=COLORS["bg"])
-        self.option_add("*TCombobox*Listbox.background", COLORS["panel"])
-        self.option_add("*TCombobox*Listbox.foreground", COLORS["fg"])
-        self.option_add("*TCombobox*Listbox.selectBackground",
-                        COLORS["track"])
-        self.option_add("*TCombobox*Listbox.selectForeground",
-                        COLORS["fg"])
-
         style = ttk.Style(self)
         try:
             style.theme_use("clam")
@@ -2362,7 +2860,6 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             pass
         style.configure(".", background=COLORS["bg"],
                         foreground=COLORS["fg"], font=(FONT, 11))
-        style.configure("TCombobox", font=(FONT_MEDIUM, 11))
         style.configure("TFrame", background=COLORS["bg"])
         style.configure("TLabel", background=COLORS["bg"],
                         foreground=COLORS["muted"])
@@ -2375,17 +2872,6 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                         font=(FONT, TYPE_SCALE["micro"]))
         style.configure("Num.TLabel", foreground=COLORS["muted"],
                         font=(FONT_NUM, 11))
-        style.configure("TCombobox", fieldbackground=COLORS["panel"],
-                        background=COLORS["panel"], foreground=COLORS["fg"],
-                        arrowcolor=COLORS["faint"], borderwidth=1,
-                        bordercolor=COLORS["hairline"],
-                        lightcolor=COLORS["panel"],
-                        darkcolor=COLORS["panel"], padding=(10, 7))
-        style.map("TCombobox",
-                  fieldbackground=[("readonly", COLORS["panel"])],
-                  foreground=[("readonly", COLORS["fg"])],
-                  selectbackground=[("readonly", COLORS["track"])],
-                  selectforeground=[("readonly", COLORS["fg"])])
 
         anim = self.animator
         page = SPACE["page"]
@@ -2430,7 +2916,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             deco.create_line(x1, y1, x2, y2, fill=COLORS["muted"], width=1.25,
                              capstyle="round")
 
-        # One slim toolbar: open / image / adjust / start.  Else
+        # One slim toolbar: open / photo-image / adjust / start.  Else
         # lives in the collapsible adjust panel below, so the main
         # screen is header, card, answer, grades, progress — nothing
         # competing with the card.
@@ -2464,13 +2950,11 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         # Adjust panel — white, height-morphing, Apple Settings rows.
         # Default collapsed; opening it never moves the buttons below
         # the card, it only borrows card height.
-        self.adjust_panel = tk.Frame(
-            self, bg=COLORS["panel"], height=0,
-            highlightthickness=0, highlightbackground=COLORS["hairline"])
+        self.adjust_panel = RoundedPanel(
+            self, radius=RADIUS["panel"], height=0)
         # Not packed at all while collapsed — zero pixels, no seam.
-        self.adjust_panel.pack_propagate(False)
-        panel = tk.Frame(self.adjust_panel, bg=COLORS["panel"])
-        panel.pack(fill="both", expand=True, padx=24, pady=14)
+        panel = tk.Frame(self.adjust_panel.inner, bg=COLORS["panel"])
+        panel.pack(fill="both", expand=True, padx=8, pady=4)
         white = COLORS["panel"]
 
         def row(parent):
@@ -2498,8 +2982,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             mode_row, anim, ["", "", ""], selected=0,
             command=self._on_mode, width=330, bg=white)
         self.seg_mode.pack(side="left", padx=(14, 0))
-        self.cmb_tag = ttk.Combobox(mode_row, state="readonly", width=15)
-        self.cmb_tag.pack(side="right", pady=(3, 0))
+        self.cmb_tag = RoundedDropdown(mode_row, self, bg=white)
+        self.cmb_tag.pack(side="right", pady=(0, 0))
         self.cmb_tag.bind("<<ComboboxSelected>>",
                           lambda _e: self._on_tag())
         self.badge_tag = IconBadge(mode_row, anim, CONTROL_ICONS["tag"],
@@ -2633,12 +3117,11 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self.typed_frame.pack_propagate(False)
         self.lbl_typed = ttk.Label(self.typed_frame)
         self.lbl_typed.pack(side="left", padx=(0, 12))
-        self.ent_typed = tk.Entry(
-            self.typed_frame, font=(FONT, 14), bg=COLORS["panel"],
-            fg=COLORS["fg"], insertbackground=COLORS["fg"], relief="flat",
-            highlightthickness=1, highlightbackground=COLORS["hairline"],
-            highlightcolor=COLORS["accent"])
-        self.ent_typed.pack(side="left", fill="x", expand=True, ipady=9)
+        self.ent_typed = RoundedEntry(
+            self.typed_frame, font=(FONT, 14), height=44,
+            fill=COLORS["panel"], bg=COLORS["bg"],
+            radius=RADIUS["input"] + 6)
+        self.ent_typed.pack(side="left", fill="x", expand=True)
         self.ent_typed.bind("<Return>", lambda _e: self._check_typed())
         self.btn_check_typed = AnimatedButton(
             self.typed_frame, anim, command=self._check_typed, height=40,
@@ -2669,7 +3152,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 command=lambda g=grade: self._grade(g),
                 fill=COLORS["panel"], fg=COLORS["fg"], icon=glyph,
                 icon_color=tint, height=50, font_size=12, bold=True,
-                radius=RADIUS["control"] + 2)
+                radius=RADIUS["pill"])
             btn.pack(side="left", fill="x", expand=True,
                      padx=(0, 12) if grade < 4 else 0)
             self.grade_buttons.append(btn)
@@ -2689,14 +3172,14 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self.lbl_streak.pack(side="right", padx=(0, 20))
 
         # Statistics panel (height-morphing, directional slide) ----------
-        self.stats_panel = tk.Frame(
-            self.card_outer, bg=COLORS["panel"], height=0,
-            highlightthickness=1, highlightbackground=COLORS["hairline"])
-        self.stats_panel.pack_propagate(False)
+        self.stats_panel = RoundedPanel(
+            self.card_outer, radius=RADIUS["sheet"], height=0,
+            bg=COLORS["card"])
         self.lbl_stats = tk.Label(
-            self.stats_panel, bg=COLORS["panel"], fg=COLORS["muted"],
+            self.stats_panel.inner, bg=COLORS["panel"],
+            fg=COLORS["muted"],
             font=(FONT, TYPE_SCALE["body"]), justify="left", anchor="nw")
-        self.lbl_stats.pack(fill="both", expand=True, padx=24, pady=16)
+        self.lbl_stats.pack(fill="both", expand=True, padx=10, pady=8)
         self.stats_panel.bind(
             "<Configure>",
             lambda e: self.lbl_stats.configure(
@@ -2919,21 +3402,19 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self._show_current(transition, direction)
 
     # -- adjust panel / summary -------------------------------------------
-    ADJUST_HEIGHT = 240
+    ADJUST_HEIGHT = 262
 
     def _toggle_adjust(self) -> None:
         self._adjust_open = not self._adjust_open
         if self._adjust_open:
-            self.adjust_panel.configure(highlightthickness=1, height=0)
+            self.adjust_panel.configure(height=0)
             self.adjust_panel.pack(fill="x", padx=SPACE["page"],
                                    pady=(12, 4), before=self.card_outer)
             self._morph_height(self.adjust_panel, self.ADJUST_HEIGHT)
         else:
             self._morph_height(
                 self.adjust_panel, 0,
-                on_done=lambda: (
-                    self.adjust_panel.configure(highlightthickness=0),
-                    self.adjust_panel.pack_forget()))
+                on_done=lambda: self.adjust_panel.pack_forget())
 
     def _on_option(self, action) -> None:
         action()
@@ -3031,22 +3512,29 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
 
     # -- image upload --------------------------------------------------
     def _show_image_menu(self) -> None:
-        """Small menu under the Image button: upload / many / paste."""
-        menu = tk.Menu(
-            self, tearoff=0, bg=COLORS["panel"], fg=COLORS["fg"],
-            activebackground=COLORS["track"],
-            activeforeground=COLORS["fg"], bd=0, relief="flat",
-            font=self._ui_font(self._t("image_upload"), 12))
-        menu.add_command(label=self._t("image_upload"),
-                         command=self._add_photo)
-        menu.add_command(label=self._t("image_upload_many"),
-                         command=self._add_photos)
-        menu.add_command(label=f"{self._t('image_paste')}  Ctrl+V",
-                         command=self._paste_image)
-        self._image_menu = menu
-        x = self.btn_image.winfo_rootx()
-        y = self.btn_image.winfo_rooty() + self.btn_image.winfo_height() + 6
-        menu.tk_popup(x, y)
+        """Apple popover under 拍照/圖片: photo first, then image.
+
+        拍照上傳 (phone photo -> card, the v2.8.0 flow) leads, then
+        上傳圖片 / 多張上傳 / 貼上圖片.  Canvas-drawn squircle shell —
+        the square native menu is gone for good.
+        """
+        if self._image_popover is not None:
+            self._image_popover.close()
+            return
+        commands = {
+            "photo_capture": self._add_photo,
+            "image_upload": self._add_photo,
+            "image_upload_many": self._add_photos,
+            "image_paste": self._paste_image,
+        }
+        items = [(self._t(key), CONTROL_ICONS[key], shortcut,
+                  commands[key])
+                 for key, shortcut in IMAGE_MENU_ITEMS]
+        self._image_popover = RoundedPopover(
+            self, self.btn_image, items,
+            on_close=lambda: setattr(self, "_image_popover", None),
+            separator_after=(0,))
+        self._image_menu = self._image_popover
 
     def _image_filetypes(self):
         patterns = " ".join(f"*{ext}" for ext in PHOTO_EXTENSIONS)
@@ -3071,7 +3559,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         """Ctrl+V: paste an image, unless typing in a text field."""
         focus = self.focus_get()
         if focus is not None and focus.winfo_class() in (
-                "Entry", "Text", "TEntry", "TCombobox"):
+                "Entry", "Text", "TEntry"):
             return None  # ordinary text paste wins inside fields
         if self._photo_dialog is not None:
             return None
@@ -3113,13 +3601,16 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         window = tk.Toplevel(self)
         self._photo_dialog = window
         window.title(self._t("photo_title"))
-        window.configure(bg=COLORS["panel"])
-        window.geometry("560x880" if batch else "560x840")
+        window.configure(bg=COLORS["bg"])
+        window.geometry("596x916" if batch else "596x876")
         window.minsize(480, 700)
         window.transient(self)
         page = 32
-        body = tk.Frame(window, bg=COLORS["panel"])
-        body.pack(fill="both", expand=True, padx=page, pady=22)
+        sheet = RoundedPanel(window, radius=RADIUS["sheet"],
+                             bg=COLORS["bg"], inset=18)
+        sheet.pack(fill="both", expand=True, padx=14, pady=14)
+        body = tk.Frame(sheet.inner, bg=COLORS["panel"])
+        body.pack(fill="both", expand=True, padx=page - 18, pady=12)
 
         header = tk.Frame(body, bg=COLORS["panel"])
         header.pack(fill="x")
@@ -3146,7 +3637,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                            highlightthickness=0)
         preview.pack(fill="x", pady=(16, 8))
         image = load_tk_photo(image_path, 496, 210,
-                              background=COLORS["panel"], radius=16)
+                              background=COLORS["panel"], radius=22)
         if image is not None:
             preview.configure(image=image)
             preview.image = image  # keep the reference alive
@@ -3185,13 +3676,11 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                              fg=COLORS["faint"])
             label.pack(anchor="w", pady=(13, 5))
             self._photo_labels[key] = label
-            entry = tk.Entry(
-                body, font=(FONT, 14), bg=COLORS["card"],
-                fg=COLORS["fg"], insertbackground=COLORS["fg"],
-                relief="flat", highlightthickness=1,
-                highlightbackground=COLORS["hairline"],
-                highlightcolor=COLORS["accent"])
-            entry.pack(fill="x", ipady=9)
+            entry = RoundedEntry(
+                body, font=(FONT, 14), height=46,
+                fill=COLORS["card"], bg=COLORS["panel"],
+                radius=RADIUS["input"] + 4)
+            entry.pack(fill="x")
             entries[key] = entry
         self._photo_entries = entries
         self._photo_image_path = Path(image_path)
@@ -3638,7 +4127,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             btn.configure(state=grade_state)
 
     def _typing(self, event) -> bool:
-        return isinstance(event.widget, (tk.Entry, ttk.Combobox))
+        return isinstance(event.widget, tk.Entry)
 
     def _on_space(self, event) -> None:
         if not self._typing(event):
@@ -3739,11 +4228,14 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         window.title(title)
         window.geometry("560x480")
         window.configure(bg=COLORS["bg"])
+        sheet = RoundedPanel(window, radius=RADIUS["sheet"],
+                             bg=COLORS["bg"], inset=18)
+        sheet.pack(fill="both", expand=True, padx=14, pady=14)
         text = scrolledtext.ScrolledText(
-            window, wrap="word", font=(FONT, TYPE_SCALE["body"]),
-            bg=COLORS["card"], fg=COLORS["fg"], relief="flat",
-            padx=22, pady=20, highlightthickness=0, bd=0)
-        text.pack(fill="both", expand=True, padx=24, pady=24)
+            sheet.inner, wrap="word", font=(FONT, TYPE_SCALE["body"]),
+            bg=COLORS["panel"], fg=COLORS["fg"], relief="flat",
+            padx=14, pady=12, highlightthickness=0, bd=0)
+        text.pack(fill="both", expand=True, padx=6, pady=6)
         text.insert("1.0", body)
         text.configure(state="disabled")
 

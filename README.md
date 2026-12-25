@@ -50,7 +50,7 @@ CSV/Anki export are all built in.
 | 🎨 Terminal polish | Progress bar, colors (`NO_COLOR` honored), streaks, session summary |
 | 🖥️ Desktop GUI | Cool-mist light tkinter app: clean one-focus layout, white floating cards, black pill actions, SF Symbols-grade icons, iOS fluid motion, fashion editorial typography (bundled Playfair Display + Inter), EN/繁中 UI |
 | 🪟 Windows EXE | Single-file `md-flashdrill.exe`, examples embedded, no Python needed |
-| 🖼️ Image upload | Upload one image, many at once, or paste from the clipboard (Ctrl+V) — each becomes a card, image in the question or the answer, copied to `assets/` beside the deck |
+| 📸 Photo / image upload | **Take / upload photo** first, then upload one image, many at once, or paste from the clipboard (Ctrl+V) — each becomes a card, image in the question or the answer, copied to `assets/` beside the deck |
 | 🪶 Zero dependencies | CLI is Python 3.9+ standard library only; the GUI optionally uses Pillow for image decoding and clipboard paste (bundled in the exe) |
 
 ## Installation
@@ -89,8 +89,10 @@ images still render and other formats show a placeholder) shares the exact same 
 
 - **Open** deck files (multi-select) or a whole folder, or load the
   built-in examples.
-- **Image upload**: tap **Image** for a small menu — **Upload
-  image**, **Upload multiple**, or **Paste image** (or press
+- **Photo / image upload**: tap **Photo / Image** for an
+  Apple-style rounded popover — **Take / upload photo** first
+  (phone photo → card), then **Upload image**, **Upload multiple**,
+  or **Paste image** (or press
   **Ctrl+V** anywhere outside a text field to paste a copied
   picture). Each image (JPG/PNG/WebP/GIF/BMP) opens a preview sheet:
   choose whether the image sits in the **question** or the
@@ -118,7 +120,7 @@ images still render and other formats show a placeholder) shares the exact same 
 - **Bilingual UI**: switch between English and 繁體中文 (Traditional
   Chinese by default); the choice is remembered.
 - **Clean one-focus layout**: the main screen is just the header,
-  a slim Open / Image / Adjust / Start toolbar, one summary line
+  a slim Open / Photo-Image / Adjust / Start toolbar, one summary line
   (mode · tag · active options), the card, the black Show-answer
   pill, grades and progress. Mode, tag, shuffle / reverse / typed /
   reduce-motion switches and the folder / examples / statistics /
@@ -130,7 +132,9 @@ images still render and other formats show a placeholder) shares the exact same 
   black is the single accent — the primary action is a black pill
   with white text. Generous whitespace, concentric corner radii,
   a quiet arch-and-sparkle motif, and semantic colours only as
-  small desaturated grade glyphs.
+  small desaturated grade glyphs. Menus, the tag picker, fields
+  and sheets are canvas-drawn squircle surfaces (continuous
+  curvature, soft shadows) — no square native widgets anywhere.
 - **Fashion editorial typography**: two bundled OFL families carry
   the interface on every machine — **Playfair Display SemiBold**, a
   high-contrast display serif, for the all-caps magazine-masthead
@@ -391,7 +395,7 @@ both via the official Google Fonts repository. See
 | 🎨 終端體驗 | 進度條、顏色（支援 `NO_COLOR`）、連勝、session 總結 |
 | 🖥️ 桌面 GUI | 冷霧淺色 tkinter 應用：簡潔單焦點版面、白卡浮層、黑膠囊主按鈕、SF Symbols 級圖示、iOS 流體動效、時尚編輯排版（內嵌 Playfair Display + Inter）、中英雙語介面 |
 | 🪟 Windows EXE | 單檔 `md-flashdrill.exe`，內建範例牌組，不需安裝 Python |
-| 🖼️ 圖片上傳 | 上傳單張、多張批次，或 Ctrl+V 貼上剪貼簿圖片 — 每張變一張卡，圖片可放題目或答案，複製到牌組旁的 `assets/` |
+| 📸 拍照／圖片上傳 | **拍照上傳**領軍，再來上傳單張、多張批次，或 Ctrl+V 貼上剪貼簿圖片 — 每張變一張卡，圖片可放題目或答案，複製到牌組旁的 `assets/` |
 | 🪶 零依賴 | CLI 只用 Python 3.9+ 標準函式庫；GUI 可選 Pillow 解碼圖片與剪貼簿貼上（exe 已內建） |
 
 ### 安裝
@@ -426,7 +430,8 @@ GUI（`flashdrill_app.py`，標準函式庫 tkinter；唯一可選依賴是解�
 共用完全相同的核心邏輯：
 
 - **開啟**牌組檔案（可多選）或整個資料夾，或載入內建範例。
-- **圖片上傳**：點**圖片**開啟小選單 — **上傳圖片**、**多張上傳**、
+- **拍照／圖片上傳**：點**拍照/圖片**開啟蘋果式圓角浮動選單 —
+  首項**拍照上傳**（手機照片直接做卡），再來**上傳圖片**、**多張上傳**、
   **貼上圖片**（或在非輸入欄處按 **Ctrl+V** 直接貼上複製好的圖片）。
   每張圖片（JPG/PNG/WebP/GIF/BMP）都會開預覽 sheet：選擇圖片放在
   **題目**或**答案**，填另一邊的文字與標籤後儲存。多張批次會逐張
@@ -445,7 +450,7 @@ GUI（`flashdrill_app.py`，標準函式庫 tkinter；唯一可選依賴是解�
 - **面板**：統計（總卡數／已複習／到期／錯題／生涯正確率／標籤）以
   內嵌面板展開、牌組檢查問題清單、CSV／Anki TSV 匯出存檔對話框。
 - **雙語介面**：English／繁體中文切換（預設繁體中文），選擇會被記住。
-- **簡潔單焦點版面**：主畫面只有標題、一排「開啟／圖片／調整／開始」工具列、
+- **簡潔單焦點版面**：主畫面只有標題、一排「開啟／拍照-圖片／調整／開始」工具列、
   一行狀態摘要（模式 · 標籤 · 啟用選項）、卡片、黑膠囊顯示答案、評分
   與進度。模式、標籤、洗牌／反向／打字／減少動態開關，以及資料夾／
   範例／統計／匯出／檢查，都收進可收合的**調整面板** — 白色 Apple
@@ -453,7 +458,8 @@ GUI（`flashdrill_app.py`，標準函式庫 tkinter；唯一可選依賴是解�
 - **冷霧淺色設計**：去黃的藍灰霧面底（`#C9D2D0`），內容浮在純白大圓角
   卡片上；色盤只有白／淺灰／灰／黑，黑色是唯一點綴色，主行動是黑膠囊
   白字按鈕。極致留白、同心圓角、克制的拱形與星芒裝飾，語意色只剩
-  低飽和的評分圖示與回饋文字。
+  低飽和的評分圖示與回饋文字。選單、標籤下拉、輸入框與 sheet 全是
+  canvas 自繪的 squircle 連續圓角曲面（柔和陰影），沒有方形原生元件。
 - **時尚編輯排版**：內嵌兩套 OFL 開源字體，任何機器打開都是同一張臉 —
   **Playfair Display SemiBold** 高對比展示襯線負責全大寫雜誌刊頭
   wordmark **MD-FLASHDRILL**（上方字距拉開的 `FLASHCARDS · SM-2`

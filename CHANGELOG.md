@@ -2,6 +2,29 @@
 
 All notable changes to md-flashdrill are documented here.
 
+## [2.9.1] - 2026-12-25
+
+### Fixed
+
+- **拍照上傳 is back, first in the menu**: the toolbar button reads
+  **拍照/圖片 (Photo / Image)** with the camera glyph, and its menu
+  leads with **拍照上傳 (Take / upload photo)** — the v2.8.0 phone-photo
+  flow — followed by 上傳圖片 / 多張上傳 / 貼上圖片 (Ctrl+V). All four
+  actions, both languages, one tap away.
+- **Apple-round everywhere**: the square native Tk menu is replaced by
+  a canvas-drawn squircle popover (continuous-curvature radius 20,
+  frosted white shell, soft stacked shadow, hairline edge, icon-badge
+  rows, concentric rounded hover highlight, spring scale/fade
+  entrance, outside-click/Esc dismissal, Up/Down + Enter). The tag
+  picker drops the square native combobox listbox for the same
+  rounded popover, text fields sit in squircle containers with a
+  focus ring, and the adjust panel, statistics sheet and preview
+  sheet are rounded panels with soft shadows. Corner radii step up
+  across the board (card 28 → 34, panel 20 → 26, control 14 → 18,
+  grade buttons fully capsule) and every rounded rect is now drawn
+  as a superellipse arc, so curvature eases into the straight edges
+  the way Apple's continuous corners do.
+
 ## [2.9.0] - 2026-12-25
 
 ### Added
