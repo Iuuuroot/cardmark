@@ -86,7 +86,7 @@ const state = { cards: pool, stats: {}, daily: {}, lang: "zh",
 state.stats[m.cardId(pool[0])] = { right: 3, wrong: 1, favorite: true };
 const backup = m.makeBackup(state, "2026-12-25T00:00:00Z");
 assert.equal(backup.kind, "cardmark-backup");
-assert.equal(backup.app_version, "3.6.0");
+assert.equal(backup.app_version, "3.7.1");
 assert.equal(Object.values(backup.stats)[0].question, pool[0].q);
 // Desktop-shaped backup (foreign key + q/a) re-keys to mobile id.
 const desktopBackup = { kind: "cardmark-backup", backup_version: 1,
@@ -611,7 +611,7 @@ console.log("mobile v3.5.7 test/blocks tests OK");
     theme: "light", mode: "all", shuffle: false, dailyGoal: 20,
     folders: [{ id: "folder-1", name: "英文", decks: ["deck-1"] }],
   });
-  assert.equal(backup.app_version, "3.6.0");
+  assert.equal(backup.app_version, "3.7.1");
   assert.equal(backup.settings.folders[0].name, "英文");
   assert.equal(backup.decks[0].id, "deck-1");
   const old = m.parseBackup(JSON.stringify({
@@ -706,7 +706,7 @@ console.log("mobile v3.5.8 folders/mastery/quizlet tests OK");
   }
   const sw = fs.readFileSync(
     path.join(mobileDir, "sw.js"), "utf8");
-  assert.ok(sw.includes('const CACHE = "cardmark-v3.6.0"'));
+  assert.ok(sw.includes('const CACHE = "cardmark-v3.7.1"'));
   for (const entry of m.OFFLINE_SHELL) {
     assert.ok(sw.includes(`"${entry}"`),
               `sw.js SHELL missing ${entry}`);
@@ -779,10 +779,369 @@ console.log("mobile v3.5.9 starred/offline/mode-sheet tests OK");
   assert.ok(appJs.includes("lastSavedJson"));
   assert.ok(!/(^|[^A-Za-z])confirm\(/.test(appJs));
   assert.ok(appJs.includes("askConfirm"));
-  assert.ok(appJs.includes('app_version: "3.6.0"'));
+  assert.ok(appJs.includes('app_version: "3.7.1"'));
   const sw = fs.readFileSync(path.join(
     path.dirname(new URL(import.meta.url).pathname), "..",
     "mobile", "sw.js"), "utf8");
-  assert.ok(sw.includes('const CACHE = "cardmark-v3.6.0"'));
+  assert.ok(sw.includes('const CACHE = "cardmark-v3.7.1"'));
 }
 console.log("mobile v3.6.0 heal/perf/confirm-sheet tests OK");
+
+// v3.6.1: mistake book, achievement badges, boundary fixes.
+{
+  const cards = [0, 1, 2, 3].map((i) => ({
+    q: "題目" + i, a: "answer" + i, tags: [], hint: "" }));
+  const stats = {};
+  const grade = (card, ...grades) => {
+    const rec = stats[m.cardId(card)] || (stats[m.cardId(card)] = {});
+    for (const g of grades) m.sm2Update(rec, g);
+    return rec;
+  };
+  grade(cards[0], 1);
+  grade(cards[1], 1, 1);
+  grade(cards[2], 3);
+  assert.deepEqual(m.mistakeCards(cards, stats).map((c) => c.q),
+                   ["題目1", "題目0"]);  // weakest first
+  assert.equal(m.mistakeSummary(cards, stats).mistakes, 2);
+  assert.deepEqual(
+    m.practiceScopeCards(cards, stats, "mistakes").map((c) => c.q),
+    ["題目1", "題目0"]);
+  assert.ok(m.PRACTICE_SCOPES.includes("mistakes"));
+  assert.equal(m.cleanScope("mistakes"), "mistakes");
+  // One correct demotes, two graduate.
+  grade(cards[0], 3);
+  assert.deepEqual(m.mistakeCards(cards, stats).map((c) => c.q),
+                   ["題目1", "題目0"]);
+  grade(cards[0], 3);
+  assert.deepEqual(m.mistakeCards(cards, stats).map((c) => c.q),
+                   ["題目1"]);
+  // recent_results recorded + capped, last_wrong set.
+  const rec = grade(cards[3], 1, 3, 1, 3, 1, 3, 1, 3, 1, 3, 1, 3);
+  assert.equal(rec.recent_results.length, m.RECENT_RESULTS_MAX);
+  assert.ok(rec.last_wrong);
+  // Legacy records (no recent_results) still collect.
+  const legacy = {};
+  legacy[m.cardId(cards[0])] = { right: 1, wrong: 3, reps: 0 };
+  legacy[m.cardId(cards[1])] = { right: 9, wrong: 1, reps: 4 };
+  legacy[m.cardId(cards[2])] = { right: 5, wrong: 2, reps: 0 };
+  assert.deepEqual(
+    m.mistakeCards(cards, legacy).map((c) => c.q).sort(),
+    ["題目0", "題目2"]);
+  assert.deepEqual(m.mistakeCards([], {}), []);
+  assert.equal(m.mistakeSummary([], {}).mistakes, 0);
+  // cleanRecord heals recent_results junk.
+  const healed = m.cleanStats({
+    x: { right: 1, recent_results: [1, 0, "x", null, true] },
+    y: { right: 1, recent_results: "junk" } });
+  assert.deepEqual(healed.x.recent_results, [1, 0, 1]);
+  assert.ok(!("recent_results" in healed.y));
+
+  // Badges: 12, answers/streak/mastered/match, never re-lock.
+  const daily = {};
+  for (let d = 18; d <= 24; d++) {
+    daily[`2026-12-${d}`] = { reviewed: 20, correct: 15 };
+  }
+  assert.equal(m.longestStreakDays(daily), 7);
+  assert.equal(m.longestStreakDays({ bad: { reviewed: 9 } }), 0);
+  const badges = m.achievementBadges(cards, {}, daily, 42.5);
+  assert.equal(badges.length, 12);
+  const byId = Object.fromEntries(badges.map((b) => [b.id, b]));
+  assert.ok(byId.first_steps.unlocked);
+  assert.ok(byId.answers_100.unlocked);       // 140 daily answers
+  assert.ok(!byId.answers_500.unlocked);
+  assert.ok(byId.streak_7.unlocked);          // longest, not current
+  assert.ok(byId.match_60.unlocked);
+  assert.ok(!byId.match_30.unlocked);
+  assert.equal(m.achievementSummary(badges).total, 12);
+  const none = m.achievementBadges([], {}, {}, "junk");
+  assert.ok(none.every((b) => !b.unlocked && b.progress === 0));
+
+  // Boundary fixes: bounded edit distance, junk backup/daily,
+  // duplicate totals, heatmap cap, junk missed counters.
+  assert.equal(m.editDistance("kitten", "sitting"), 3);
+  assert.equal(m.editDistance("kitten", "sitting", 2), 3);
+  assert.equal(m.editDistance("appel", "apple", 1), 1);
+  const t0 = Date.now();
+  assert.equal(m.checkTypedAnswer(
+    "x".repeat(100000), "y".repeat(100)).result, "wrong");
+  assert.ok(Date.now() - t0 < 1000);
+  assert.equal(m.checkTypedAnswer("appel", "apple").result, "near");
+  assert.throws(() => m.parseBackup(
+    { kind: m.BACKUP_KIND, backup_version: [1], stats: {} }),
+    /damaged/);
+  assert.throws(() => m.parseBackup(
+    { kind: m.BACKUP_KIND, backup_version: 99, stats: {} }),
+    /newer/);
+  const cleaned = m.cleanDaily({
+    bad: { reviewed: 9 }, "2026-12-27": { reviewed: 2, correct: 1 } });
+  assert.deepEqual(Object.keys(cleaned), ["2026-12-27"]);
+  const dupStats = {};
+  dupStats[m.cardId(cards[0])] = { right: 3, wrong: 1 };
+  const summary = m.statsSummary(
+    [cards[0], cards[0], cards[0]], dupStats, {}, 20);
+  assert.equal(summary.right, 3);
+  assert.equal(summary.wrong, 1);
+  assert.equal(m.heatmapData({}, 100000).length, 53 * 7);
+  const junkMissed = {};
+  junkMissed[m.cardId(cards[0])] = { wrong: "3", right: "10" };
+  assert.equal(m.filterCards(cards, junkMissed, "missed").length, 0);
+}
+console.log("mobile v3.6.1 mistake-book/badges tests OK");
+
+// v3.6.2: Dictation, keyboard shortcuts, regression fixes.
+{
+  const plan = m.dictationPlan(
+    { q: "首都？", a: "The capital is Paris.", tags: [] });
+  assert.equal(plan.kind, "answer");
+  assert.equal(plan.expected, "The capital is Paris.");
+  const cloze = m.dictationPlan(
+    { q: "The capital is [...].", a: "Paris", tags: [] });
+  assert.equal(cloze.kind, "cloze");
+  assert.ok(cloze.speakText.includes("Paris"));
+  assert.equal(cloze.expected, "Paris");
+  assert.equal(m.dictationPlan(
+    { q: "![photo](x.png)", a: "Paris", tags: [] }), null);
+  assert.equal(m.dictationHint("Paris").first, "P");
+  assert.equal(m.cleanSpeechRate(0.65), 0.65);
+  assert.equal(m.cleanSpeechRate("fast"), 1);
+  const cards2 = [{ q: "首都？", a: "Paris", tags: [] }];
+  const s = m.createTypedSession(cards2, "dictation");
+  assert.equal(s.speakText, "Paris");
+  assert.equal(s.requestHint().first, "P");
+  const ev = s.answer("Paris");
+  assert.equal(ev.grade, 2);  // hint used -> Hard
+  assert.equal(s.report().firstTryCorrect, 0);
+  const s2 = m.createTypedSession(cards2, "dictation");
+  assert.equal(s2.answer("London").replay, true);
+  assert.equal(s2.answer("Paris").grade, 2);
+  const s3 = m.createTypedSession(cards2, "dictation");
+  s3.answer("London"); s3.answer("Berlin");
+  assert.equal(s3.phase, "copying");
+  assert.equal(s3.answer("Paris").grade, 1);
+  // shortcuts
+  assert.equal(m.shortcutAction("?"), "shortcuts");
+  assert.equal(m.shortcutAction("R", { shift: true }),
+               "read_slow");
+  assert.equal(m.shortcutAction("d", { typing: true }), null);
+  assert.equal(m.shortcutAction("b",
+               { optionsVisible: true }), "option_1");
+  assert.equal(m.shortcutAction("2"), "grade_2");
+  assert.ok(m.KEYBOARD_SHORTCUTS.length >= 25);
+  // legacy mistake demotes before graduating
+  const rec = { right: 1, wrong: 3, reps: 0 };
+  assert.ok(m.mistakeScore(rec) > 0);
+  m.sm2Update(rec, 3);
+  assert.deepEqual(rec.recent_results, [0, 1]);
+  assert.ok(m.mistakeScore(rec) > 0);
+  m.sm2Update(rec, 3);
+  assert.equal(m.mistakeScore(rec), 0);
+  // junk data cannot unlock badges / sort first
+  const badges = m.achievementBadges(
+    [], {}, { bad: { reviewed: 9999 },
+              "2026-02-30": { reviewed: 9999 } }, true);
+  assert.ok(badges.every((b) => !b.unlocked));
+  const junkRec = { right: 0, wrong: 2,
+                    recent_results: [NaN, Infinity, true] };
+  m.sm2Update(junkRec, 3);
+  assert.ok(junkRec.recent_results.every(Number.isFinite));
+}
+console.log("mobile v3.6.2 dictation/shortcuts tests OK");
+
+// v3.7.0: study plan, share packs, typing sprint, regression.
+{
+  // Local day keys: 00:30 local is that local day, never UTC's.
+  assert.equal(m.localDayKey(new Date(2026, 11, 27, 0, 30)),
+               "2026-12-27");
+  assert.equal(m.isIsoDay("2026-02-30"), false);
+  assert.equal(m.isIsoDay("2026-12-27"), true);
+  // Junk dates / string counts cannot inflate statistics.
+  const summary = m.statsSummary([], {}, {
+    "2026-13-99": { reviewed: 500 },
+    "2026-12-27": { reviewed: "3" } }, 20,
+    new Date(2026, 11, 27));
+  assert.equal(summary.totalReviewed, 3);
+  // Multi-blank cloze needs every part.
+  assert.notEqual(m.checkTypedForCard(
+    "France", "France; Germany", true).result, "correct");
+  assert.equal(m.checkTypedForCard(
+    "France, Germany", "France; Germany", true).result,
+    "correct");
+  assert.equal(m.shortcutAction("v"), "sprint");
+  assert.equal(m.shortcutAction("Spacebar"), "reveal");
+  assert.equal(m.shortcutAction("v", { typing: true }), null);
+
+  // Study plan forecast mirrors desktop numbers.
+  const deck = Array.from({ length: 30 }, (_, i) =>
+    ({ q: "q" + i, a: "a" + i, tags: [] }));
+  const stats = {};
+  stats[m.cardId(deck[0])] = { right: 2, wrong: 0, reps: 2,
+    due: "2026-12-27", last: "2026-12-26" };
+  const info = m.studyPlanForecast(deck, stats,
+    { "2026-12-26": { reviewed: 10 } },
+    { target_date: "2027-01-06", daily_new: 5,
+      daily_review: 20 }, new Date(2026, 11, 27, 1, 47));
+  assert.equal(info.status, "ahead");
+  assert.equal(info.daysLeft, 10);
+  assert.equal(info.unseen, 29);
+  assert.equal(info.dueToday, 1);
+  assert.equal(info.newQuota, 5);
+  assert.equal(info.reviewQuota, 1);
+  assert.equal(info.todayTarget, 6);
+  assert.equal(info.projectedFinish, "2027-01-01");
+  assert.equal(info.reminder.code, "streak_risk");
+  assert.equal(info.forecast[1].reviewLoad, 5);
+  const behind = m.studyPlanForecast(deck, {}, {},
+    { target_date: "2026-12-30", daily_new: 1,
+      daily_review: 1 }, new Date(2026, 11, 27));
+  assert.equal(behind.status, "behind");
+  assert.equal(m.cleanStudyPlan(null), null);
+  assert.equal(m.cleanStudyPlan({}), null);
+  assert.equal(m.studyPlanForecast([], {}, {}, null).status,
+               "none");
+
+  // Share pack + code round-trip (desktop-compatible format).
+  const pack = m.makeSharePack([
+    { q: "![cat](assets/cat.jpg) 這是什麼？", a: "貓",
+      tags: ["Animal"], hint: "寵物" },
+    { q: "首都 [...] 與 [...]", a: "法國; 德國" },
+  ], "測試牌組");
+  assert.equal(pack.kind, "cardmark-share");
+  assert.equal(pack.card_count, 2);
+  assert.equal(pack.images.length, 1);
+  assert.equal(pack.images[0].reference, "assets/cat.jpg");
+  const parsed = m.parseSharePack(JSON.stringify(pack));
+  assert.equal(parsed.name, "測試牌組");
+  assert.equal(parsed.cards[0].tags[0], "animal");
+  const code = m.encodeShareCode(pack);
+  assert.ok(code.startsWith("CM1."));
+  assert.equal(m.decodeShareCode("朋友傳的 " + code).cardCount, 2);
+  const text = m.shareText(pack, "zh");
+  assert.ok(text.includes("匯入方式") && text.includes(code));
+  assert.ok(m.shareText(pack, "en").includes("Import:"));
+  assert.equal(m.sharePackPreview(pack).imageCount, 1);
+  assert.throws(() => m.parseSharePack("{}"), /share pack/);
+  assert.throws(() => m.decodeShareCode("nothing"), /share code/);
+
+  // Typing sprint scoring / time-up / empty pool.
+  let now = 1000;
+  const game = m.createSprintGame(deck, 60, () => 0.5,
+                                  () => now);
+  const ev = game.submit(game.current.a);
+  assert.equal(ev.result, "correct");
+  assert.ok(ev.points >= 100);
+  assert.equal(game.combo, 1);
+  assert.equal(game.skip().result, "skipped");
+  assert.equal(game.combo, 0);
+  now += 61;
+  assert.equal(game.done, true);
+  assert.equal(game.submit("a0").result, "done");
+  assert.equal(m.createSprintGame([], 60).done, true);
+  assert.equal(m.cleanSprintSeconds("junk"), 60);
+  // Backup carries the plan + sprint best (additive).
+  const backup = m.makeBackup({ decks: [], cards: [],
+    stats: {}, daily: {}, lang: "zh", theme: "light",
+    mode: "all", dailyGoal: 20, folders: [],
+    studyPlan: { target_date: "2027-01-15", daily_new: 5,
+                 daily_review: 20 },
+    sprintBest: 1234 });
+  assert.equal(backup.app_version, "3.7.1");
+  assert.equal(backup.settings.study_plan.daily_new, 5);
+  assert.equal(backup.settings.sprint_best, 1234);
+}
+console.log("mobile v3.7.0 plan/share/sprint tests OK");
+
+// v3.7.1: deck covers, today's picks, perf caches, regression.
+{
+  const deck = Array.from({ length: 30 }, (_, i) =>
+    ({ q: "q" + i, a: "a" + i, tags: [] }));
+  const stats = {};
+  stats[m.cardId(deck[0])] = { right: 0, wrong: 2, reps: 0,
+    due: "2026-12-20", recent_results: [0, 0] };
+  for (let i = 1; i < 11; i++) {
+    stats[m.cardId(deck[i])] = { right: 2, wrong: 0, reps: 2,
+      due: "2026-12-20" };
+  }
+  const rec = m.todayRecommendation(deck, stats, {},
+    { daily_new: 5, daily_review: 10 }, new Date(2026, 11, 27));
+  assert.equal(rec.total, 15);
+  assert.equal(rec.mistakes, 1);
+  assert.equal(rec.due, 9);
+  assert.equal(rec.new, 5);
+  assert.equal(rec.cards[0].q, "q0");
+  assert.equal(new Set(rec.cards.map((c) => m.cardId(c))).size, 15);
+  // Stable per-day smart shuffle; new-card quota is a hard cap.
+  const rec2 = m.todayRecommendation(deck, stats, {},
+    { daily_new: 5, daily_review: 10 }, new Date(2026, 11, 27));
+  assert.deepEqual(rec.cards.map((c) => c.q),
+                   rec2.cards.map((c) => c.q));
+  const fresh = m.todayRecommendation(deck, {}, {}, null,
+                                      new Date(2026, 11, 27));
+  assert.equal(fresh.new, m.TODAY_DEFAULT_NEW);
+  assert.equal(fresh.total, m.TODAY_DEFAULT_NEW);
+  assert.equal(m.todayRecommendation([], {}, {}, null).status,
+               "empty");
+  // Covers: derived default stable, set/clear, junk heals.
+  const cover = m.deckCoverFor({}, "deck-1");
+  assert.equal(cover.custom, false);
+  assert.deepEqual(m.deckCoverFor(null, "deck-1"), cover);
+  const covers = m.setDeckCover({}, "deck-1", "sky", "star");
+  assert.equal(m.deckCoverFor(covers, "deck-1").colorHex,
+               "#3B82F6");
+  assert.equal(m.deckCoverFor(covers, "deck-1").custom, true);
+  assert.deepEqual(m.setDeckCover(covers, "deck-1", null, null),
+                   {});
+  assert.deepEqual(m.cleanDeckCovers("junk"), {});
+  assert.deepEqual(m.cleanDeckCovers({
+    ok: { color: "mint", icon: "book" },
+    bad: { color: "junk", icon: "book" } }),
+    { ok: { color: "mint", icon: "book" } });
+  // Backup carries covers (additive); junk settings heal.
+  const backup = m.makeBackup({ decks: [], cards: [], stats: {},
+    daily: {}, lang: "zh", theme: "light", mode: "all",
+    dailyGoal: 20, folders: [], studyPlan: null, sprintBest: 0,
+    deckCovers: covers });
+  assert.deepEqual(backup.settings.deck_covers, covers);
+  const parsed = m.parseBackup({ kind: "cardmark-backup",
+    backup_version: 1, stats: {}, daily: "junk",
+    settings: "junk" });
+  assert.deepEqual(parsed.settings, {});
+  assert.deepEqual(parsed.daily, {});
+  // Regression heals: folder string decks, junk due, shortcut Y.
+  assert.deepEqual(
+    m.cleanFolders([{ name: "x", decks: "abc" }])[0].decks, []);
+  assert.equal(m.isDue({ due: "junk" }), true);
+  assert.equal(m.isDue({ due: "2026-13-99" }), true);
+  assert.equal(m.shortcutAction("y"), "today");
+  assert.equal(m.shortcutAction("y", { typing: true }), null);
+  // Perf caches never serve stale values after edits.
+  const card = { q: "before", a: "a", tags: [] };
+  const idBefore = m.cardId(card);
+  card.q = "after";
+  assert.notEqual(m.cardId(card), idBefore);
+  assert.equal(m.searchCards([card], "before").length, 0);
+  assert.equal(m.searchCards([card], "after").length, 1);
+  // UI wiring tokens.
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+  const mobileDir = path.join(
+    path.dirname(new URL(import.meta.url).pathname), "..",
+    "mobile");
+  const html = fs.readFileSync(
+    path.join(mobileDir, "index.html"), "utf8");
+  const css = fs.readFileSync(
+    path.join(mobileDir, "style.css"), "utf8");
+  const appJs = fs.readFileSync(
+    path.join(mobileDir, "app.js"), "utf8");
+  for (const token of ['class="today-card"', 'id="today-start"',
+                       'id="today-cover"', 'id="cover-sheet"',
+                       'id="deck-cover"']) {
+    assert.ok(html.includes(token), token);
+  }
+  for (const token of [".today-card", ".deck-item-cover",
+                       "#cover-sheet", ".cover-swatch"]) {
+    assert.ok(css.includes(token), token);
+  }
+  assert.ok(appJs.includes("renderTodayCard"));
+  assert.ok(appJs.includes("openCoverSheet"));
+}
+console.log("mobile v3.7.1 cover/today/perf tests OK");

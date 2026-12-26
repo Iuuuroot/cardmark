@@ -290,25 +290,25 @@ class MobilePolishTests(unittest.TestCase):
 
 class VersionTests(unittest.TestCase):
     def test_version_everywhere(self):
-        self.assertEqual(flashdrill.__version__, "3.6.0")
-        self.assertEqual(app.__version__, "3.6.0")
-        self.assertIn('version = "3.6.0"', read("pyproject.toml"))
+        self.assertEqual(flashdrill.__version__, "3.7.1")
+        self.assertEqual(app.__version__, "3.7.1")
+        self.assertIn('version = "3.7.1"', read("pyproject.toml"))
         package = json.loads(read("package.json"))
-        self.assertEqual(package["version"], "3.6.0")
-        self.assertIn('const CACHE = "cardmark-v3.6.0"',
+        self.assertEqual(package["version"], "3.7.1")
+        self.assertIn('const CACHE = "cardmark-v3.7.1"',
                       read("mobile", "sw.js"))
-        self.assertIn('app_version: "3.6.0"',
+        self.assertIn('app_version: "3.7.1"',
                       read("mobile", "app.js"))
         changelog = read("CHANGELOG.md")
-        self.assertIn("## [3.6.0]", changelog)
+        self.assertIn("## [3.6.1]", changelog)
         self.assertIn("大更新", changelog)
         self.assertIn("模式總覽", changelog)
         # History is preserved below the new entry.
-        self.assertLess(changelog.index("## [3.6.0]"),
+        self.assertLess(changelog.index("## [3.6.1]"),
                         changelog.index("## [3.5.9]"))
         for workflow in ("build-apk.yml", "build-exe.yml"):
             text = read(".github", "workflows", workflow)
-            self.assertIn("v3.6.0", text, workflow)
+            self.assertIn("v3.7.1", text, workflow)
             self.assertIn("major update", text, workflow)
             self.assertIn("大更新", text, workflow)
             self.assertIn("星號專練", text, workflow)

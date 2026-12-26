@@ -75,7 +75,7 @@ class BomTests(unittest.TestCase):
             self.assertEqual(len(cards), 1)
         backup = flashdrill.make_backup({}, {})
         parsed = flashdrill.parse_backup(BOM + json.dumps(backup))
-        self.assertEqual(parsed["app_version"], "3.6.0")
+        self.assertEqual(parsed["app_version"], "3.7.1")
 
     def test_strip_bom_only_at_start(self):
         self.assertEqual(flashdrill.strip_bom(BOM + BOM + "x"), "x")
@@ -330,7 +330,7 @@ class UiContractTests(unittest.TestCase):
         self.assertIn("ONLY this button reveals", self.js)
         # Typed modes block the reveal/grade bypass on both UIs.
         self.assertIn('practiceKind === "write"', self.js)
-        self.assertIn('self.practice_kind in ("write", "spell", "test")',
+        self.assertIn('self.practice_kind in ("write", "spell", "dictation", "test")',
                       self.app)
 
     def test_regression_guards(self):
@@ -338,7 +338,7 @@ class UiContractTests(unittest.TestCase):
         # the typed row; feedback timers ignore mode switches.
         reveal = self.app.split("def _reveal", 1)[1] \
             .split("def _show_hint", 1)[0]
-        self.assertIn('self.practice_kind in ("write", "spell", "test")',
+        self.assertIn('self.practice_kind in ("write", "spell", "dictation", "test")',
                       reveal)
         rebuild = self.app.split("def _rebuild_ui", 1)[1] \
             .split("def _on_language", 1)[0]
@@ -352,10 +352,10 @@ class UiContractTests(unittest.TestCase):
         self.assertIn('"practice": "練習"', self.app)
 
     def test_version(self):
-        self.assertEqual(flashdrill.__version__, "3.6.0")
+        self.assertEqual(flashdrill.__version__, "3.7.1")
         sw = (ROOT / "mobile" / "sw.js").read_text(encoding="utf-8")
-        self.assertIn("cardmark-v3.6.0", sw)
-        self.assertIn('app_version: "3.6.0"', self.js)
+        self.assertIn("cardmark-v3.7.1", sw)
+        self.assertIn('app_version: "3.7.1"', self.js)
         changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
         self.assertIn("## [3.5.6]", changelog)
         for workflow in ("build-apk.yml", "build-exe.yml"):

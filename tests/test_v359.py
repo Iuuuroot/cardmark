@@ -155,7 +155,7 @@ class BugSweepTests(unittest.TestCase):
     def test_mobile_stale_again_handler_reset(self):
         js = read("mobile", "app.js")
         self.assertIn("function resetAgain()", js)
-        start = js.split("function start(jumpTo, keepKind) {", 1)[1]
+        start = js.split("function start(jumpTo, keepKind, cardsOverride) {", 1)[1]
         self.assertIn("resetAgain();", start.split("}", 1)[0] +
                       start[:200])
 
@@ -242,7 +242,7 @@ class OfflinePwaTests(unittest.TestCase):
 
     def test_service_worker_hardening(self):
         sw = read("mobile", "sw.js")
-        self.assertIn('const CACHE = "cardmark-v3.6.0"', sw)
+        self.assertIn('const CACHE = "cardmark-v3.7.1"', sw)
         self.assertNotIn(".addAll(", sw)  # per-asset precache
         self.assertIn("cache.add(url)", sw)
         self.assertIn("url.origin !== self.location.origin", sw)
@@ -277,11 +277,13 @@ class ModeSheetUiTests(unittest.TestCase):
         self.assertIn('id="mode-sheet"', html)
         self.assertIn('id="starred-practice"', html)
         self.assertIn('id="starred-count"', html)
-        self.assertEqual(html.count('class="mode scope'), 5)
-        self.assertEqual(html.count('class="mode-tile"'), 8)
+        # 6 scope chips since v3.6.1 added the mistake book.
+        self.assertEqual(html.count('class="mode scope'), 6)
+        # 10 tiles since v3.7.0 added the typing sprint.
+        self.assertEqual(html.count('class="mode-tile"'), 10)
         for mode_id in ("learn-mode", "mc-mode", "write-mode",
-                        "spell-mode", "test-mode", "exam-mode",
-                        "match-mode", "blocks-mode"):
+                        "spell-mode", "dictation-mode", "test-mode", "exam-mode",
+                        "match-mode", "blocks-mode", "sprint-mode"):
             self.assertIn(f'id="{mode_id}"', html)
         # Tiles live in the sheet, not the home nav.
         nav = html.split('<nav class="modes"', 1)[1] \
@@ -325,20 +327,20 @@ class ModeSheetUiTests(unittest.TestCase):
 
 class VersionTests(unittest.TestCase):
     def test_version_everywhere(self):
-        self.assertEqual(flashdrill.__version__, "3.6.0")
-        self.assertIn('version = "3.6.0"',
+        self.assertEqual(flashdrill.__version__, "3.7.1")
+        self.assertIn('version = "3.7.1"',
                       read("pyproject.toml"))
-        self.assertIn('"version": "3.6.0"', read("package.json"))
-        self.assertIn("cardmark-v3.6.0", read("mobile", "sw.js"))
-        self.assertIn('app_version: "3.6.0"',
+        self.assertIn('"version": "3.7.1"', read("package.json"))
+        self.assertIn("cardmark-v3.7.1", read("mobile", "sw.js"))
+        self.assertIn('app_version: "3.7.1"',
                       read("mobile", "app.js"))
         changelog = read("CHANGELOG.md")
-        self.assertIn("## [3.6.0]", changelog)
+        self.assertIn("## [3.6.1]", changelog)
         self.assertIn("星號專練", changelog)
         self.assertIn("離線", changelog)
         for workflow in ("build-apk.yml", "build-exe.yml"):
             text = read(".github", "workflows", workflow)
-            self.assertIn("v3.6.0", text, workflow)
+            self.assertIn("v3.7.1", text, workflow)
             self.assertIn("星號專練", text, workflow)
             self.assertIn("Starred", text, workflow)
 

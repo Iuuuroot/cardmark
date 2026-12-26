@@ -436,7 +436,7 @@ class UiContractTests(unittest.TestCase):
         reveal = self.app.split("def _reveal", 1)[1] \
             .split("def _show_hint", 1)[0]
         self.assertIn(
-            'self.practice_kind in ("write", "spell", "test")',
+            'self.practice_kind in ("write", "spell", "dictation", "test")',
             reveal)
         self.assertIn('practiceKind === "test"', self.js)
         # Rapid taps / mode switches during feedback are ignored.
@@ -462,10 +462,10 @@ class UiContractTests(unittest.TestCase):
         self.assertNotIn("<select", self.html)
 
     def test_version(self):
-        self.assertEqual(flashdrill.__version__, "3.6.0")
+        self.assertEqual(flashdrill.__version__, "3.7.1")
         sw = (ROOT / "mobile" / "sw.js").read_text(encoding="utf-8")
-        self.assertIn("cardmark-v3.6.0", sw)
-        self.assertIn('app_version: "3.6.0"', self.js)
+        self.assertIn("cardmark-v3.7.1", sw)
+        self.assertIn('app_version: "3.7.1"', self.js)
         changelog = (ROOT / "CHANGELOG.md").read_text(
             encoding="utf-8")
         self.assertIn("## [3.5.7]", changelog)
