@@ -89,7 +89,7 @@ jobs:
             No Python installation is required.
 
             - Desktop GUI (English / 繁體中文) with SM-2 spaced repetition
-            - **v3.5.2**: mobile responsive layout fix (two-row header, equal EN/ZH buttons, no sideways shift).
+            - **v3.5.3**: mobile responsive layout fix (two-row header, equal EN/ZH buttons, no sideways shift).
             - **v3.5.1**: dedicated Statistics page (today's date, daily-goal % ring, streak, totals, accuracy, due, 12-week heatmap with legend, 7-day bars); home dashboard keeps concise numbers only.
             - **v3.5.0**: complete card library — edit/delete cards, CSV/TSV/Anki import, 12-week study heatmap + daily goal, leech (hard-card) mode, card browser with bulk actions, Markdown formatting, duplicate detection, printable HTML export.
             - **v3.4.5**: app icon white edge line removed (cropped outline ring, pure-black border).
