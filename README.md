@@ -26,10 +26,16 @@ formats. **CardMark** works directly on the Markdown files you already
 keep under version control — using only the Python standard library.
 
 Write questions and answers in plain Markdown, then drill them in your
-terminal. Every review is graded and scheduled with the SM-2 algorithm, so
-cards come back right before you would forget them. Tags, cloze deletions,
+terminal, the desktop GUI, or the mobile app (PWA + Android APK). Every
+review is graded and scheduled with the SM-2 algorithm, so cards come
+back right before you would forget them. A full study suite sits on top
+of the same decks — adaptive Learn, Match, Write, Spell, a mixed Test
+generator, the Blocks falling-word game, multiple choice and a timed
+exam — plus folders, a mastery overview, starred-only practice,
+Quizlet-format import and full offline support. Tags, cloze deletions,
 code-block answers, typed answers, deck validation, statistics, and
-CSV/Anki export are all built in.
+CSV/Anki export are all built in. Everything runs locally: no account,
+no cloud, your decks stay plain files you own.
 
 ## Features
 
@@ -72,6 +78,49 @@ CSV/Anki export are all built in.
 | **B** Markdown formatting (v3.5) | `**bold**`, `*italic*`, `` `code` ``, links, bullet/numbered lists and fenced code render on the card (desktop + mobile); raw HTML is escaped, `javascript:` links stay plain text |
 | 🔁 Duplicate detection (v3.5) | `--check` and import flag duplicate questions after normalization (case/punctuation/emphasis-insensitive) |
 | 🖨️ Printable HTML (v3.5) | Export a standalone printable HTML Q/A table (bilingual headings, `@media print`) — open in a browser and print / save as PDF. CLI: `--export print` |
+| 🧭 Adaptive Learn (v3.5.5) | Weakest cards first; a correct answer levels the card up to a reversed question (answer → question), a wrong one restarts it and brings it back soon. SM-2 is recorded once, when the card is mastered |
+| 🧩 Match game (v3.5.5) | Pair 6 question tiles with their answer tiles against the clock; best time kept locally. Pure game — never touches SM-2 |
+| ✍️ Write mode (v3.5.6) | See the question, type the answer. Tolerant checking (case / punctuation / spacing normalized), near-miss spelling is flagged, and a wrong answer must be retyped correctly once |
+| 🔤 Spell mode (v3.5.6) | Text-to-speech reads the answer aloud; type its spelling. A miss replays the audio and reveals one more letter |
+| 📝 Test generator (v3.5.7) | Pick the question count and any mix of multiple choice / true-false / matching / written; one mixed paper, a report card with score, per-kind breakdown and per-question review, plus one-tap review of just the missed cards |
+| 🧱 Blocks game (v3.5.7) | A question block falls toward the ground — type its answer to clear it before it lands. Speed rises with level, 3 lives, best score kept locally. Pure game — never touches SM-2 |
+| ⭐ Starred-only practice (v3.5.9) | One scope selector （全部 / 到期 / 錯題 / ★收藏 / 困難卡 — all / due / missed / starred / leeches) drives *every* mode, with a one-tap starred entry showing the starred count. An empty scope is explained, never silently replaced by the whole deck; distractor pools still use the whole deck, so even one starred card can start Learn / MC / Test |
+| 📁 Folders (v3.5.8) | Group decks into a folder, see its overview (decks / cards / due / mastery bar), and practise the whole folder in one merged session — progress writes back to each deck. Membership lives in local settings only; deck files are untouched |
+| 🌱 Mastery overview (v3.5.8) | Every deck and folder shows unseen / learning / mastered counts with a segmented progress bar; the card browser filters by mastery bucket |
+| 📥 Quizlet-format import (v3.5.8) | Paste or pick a Quizlet export, choose the term/definition separator (tab, comma, or custom) and card separator (newline or custom), preview the first cards, then import as a new deck — with feedback either way |
+| 📴 Offline / PWA (v3.5.9) | The mobile app precaches its complete shell (HTML/CSS/JS, icons, rounded font), works fully offline once installed, and shows an offline banner plus back-online / offline-ready / update toasts |
+
+## Study Modes
+
+One deck, many ways to practise it. On desktop the modes live in the
+practice row; on mobile the scope chips stay on the home screen and one
+**Practice modes** button opens a frosted-glass sheet of equal mode
+tiles, with the starred-only entry on top. Every mode draws from the
+current scope — all cards, due, missed, ★ starred, or leeches — so
+"starred-only Learn" or "missed-only Test" is one tap, and an empty
+scope says so instead of quietly using the whole deck.
+
+| Mode | How it works | Records SM-2? |
+| --- | --- | --- |
+| 🃏 Flashcards | Read the question, tap **Show answer** (the only way to reveal — tapping the card itself does nothing), grade Again / Hard / Good / Easy | Yes, per grade |
+| 🧭 Learn | Weakest-first adaptive round (20 cards): correct answers level a card up to a reversed question, wrong answers restart it; mastered after 2 correct | Once, when mastered |
+| 🧩 Match | 6 question/answer tile pairs against the clock, best time kept | No — pure game |
+| ✍️ Write | Type the answer; tolerant checking, near-miss spelling hint, wrong answers retyped once | Once per finished card |
+| 🔤 Spell | Hear the answer read aloud (TTS), type its spelling; misses replay audio and reveal a letter | Once per finished card |
+| 📝 Test | Mixed paper you configure: multiple choice / true-false / matching / written, report card + missed-card review | Once per answered item |
+| 🧱 Blocks | Type the falling block's answer before it lands; rising speed, lives, score, best score kept | No — pure game |
+| 🎯 Multiple choice | Options auto-built from other cards' answers (same-tag, similar-length first) | Yes — Good / Again |
+| ⏱️ Timed exam | Question count + minutes, live countdown, auto hand-in, report card, retry-missed | Yes, per answer |
+
+Around the modes: **folders** merge several decks into one practice
+session with progress written back to each deck; the **mastery
+overview** shows unseen / learning / mastered for every deck and
+folder; **Quizlet-format import** brings in exported term/definition
+lists with your choice of separators and a preview; and the mobile
+app is **fully offline** once installed (complete precached shell,
+offline banner, update toast). Photo and very long cards sit out the
+modes they don't fit (typing, tiles, falling blocks) and stay in
+normal flashcard practice.
 
 ## Installation
 
@@ -145,9 +194,12 @@ images still render and other formats show a placeholder) shares the exact same 
 - **Session summary**: finishing a round shows accuracy, time,
   reviewed count and the Again/Hard/Good/Easy distribution, with
   **Practice again** and **Missed only** actions.
-- **Modes**: all cards, due review, missed cards, or starred cards,
-  plus a tag dropdown filter, shuffle, reverse, and typed-answer
-  checking.
+- **Scopes + study modes**: the scope selector (all / due / missed /
+  ★ starred / leeches, plus a tag filter) drives every practice mode —
+  Flashcards, adaptive **Learn**, **Match**, **Write**, **Spell**,
+  the **Test** generator, **Blocks**, multiple choice and the timed
+  exam — with a one-tap **Starred-only** entry. Shuffle, reverse and
+  typed-answer checking included. See [Study Modes](#study-modes).
 - **Drill** with big, scrollable cards (multi-line and code-block
   answers included), Space to reveal, keys `1`–`4` or buttons to grade
   Again / Hard / Good / Easy, a progress bar, streaks, and a session
@@ -196,7 +248,7 @@ images still render and other formats show a placeholder) shares the exact same 
   Traditional-Chinese font (Microsoft JhengHei UI / PingFang TC /
   Noto Sans CJK TC). The mobile app bundles huninn as woff2 via
   `@font-face`.
-- **SF Symbols-grade icons**: 40 vector glyphs on one 24x24 grid,
+- **SF Symbols-grade icons**: 44 vector glyphs on one 24x24 grid,
   single stroke weight, round terminals, two tonal layers, no emoji.
   Icon-first controls with short labels, Apple-Settings icon badges
   in the Adjust panel, glyph-led card labels; glyphs brighten and
@@ -223,13 +275,21 @@ rounded cards, black pill actions, ☾/☀ night-theme toggle in the
 header, remembered in `localStorage`): built-in sample deck, import `.md`
 decks from the phone file picker, Q/A parsing with tags, cloze and
 Markdown images, Show-answer button to reveal (tapping the card
-does nothing), swipe to grade 1–4 once revealed, SM-2 scheduling
-in `localStorage`, due / all / missed / starred modes, shuffle,
-progress and accuracy, search, star favourites, add text cards,
+does nothing, no wobble), swipe to grade once revealed, SM-2
+scheduling in `localStorage`, and the full study suite — scope chips
+(all / due / missed / ★ starred / leeches) on the home screen, one
+**Practice modes** frosted sheet with Learn / Match / Write / Spell /
+Test / Blocks / multiple-choice / timed-exam tiles and the
+starred-only entry, folders with merged practice, mastery overview,
+Quizlet-format and CSV/TSV/Anki import, statistics page with heatmap
+and daily goal, search, star favourites, add/edit/delete cards
+(delete asks in an in-app sheet, never a native dialog),
 take/upload a photo card (downscaled before storing, with a
-storage-usage hint), export the deck back to `.md`, and
-繁體中文/English UI. A service worker caches the shell, so it
-works offline once installed.
+storage-usage hint), progress backup/restore, printable HTML export,
+export the deck back to `.md`, and 繁體中文/English UI. The service
+worker precaches the complete shell (including the rounded font and
+icons), so it works fully offline once installed, with an offline
+banner and update toasts.
 
 **Open it**: deploy the repo with GitHub Pages (or serve `mobile/`
 with any static host) and open the URL in the phone browser, then
@@ -433,16 +493,13 @@ cardmark/
 ├── examples/            # Ready-to-drill example decks
 │   ├── python-basics.md
 │   └── git-essentials.md
-├── tests/               # unittest suite
-│   ├── test_flashdrill.py
-│   ├── test_flashdrill_app.py  # GUI controller / path logic (headless)
-│   ├── test_animation.py       # Fluid-motion engine (headless)
-│   ├── test_design.py          # Design tokens / restraint (headless)
-│   ├── test_icons.py           # SF Symbols-grade icon system (headless)
-│   ├── test_typography.py      # Bundled fonts / type scale (headless)
-│   ├── test_photo.py           # Photo cards / assets / fallback (headless)
-│   ├── test_image_upload.py    # Batch queue / paste / placement (headless)
-│   ├── test_v3.py              # Dashboard / search / favourites / undo (headless)
+├── tests/               # unittest suite (headless) + mobile node tests
+│   ├── test_flashdrill.py / test_flashdrill_app.py  # core + GUI controller
+│   ├── test_animation.py / test_design.py / test_theme.py
+│   ├── test_icons.py / test_typography.py / test_rounded_font.py
+│   ├── test_photo.py / test_image_upload.py / test_hint.py
+│   ├── test_tap_flip.py        # only Show-answer reveals; card tap inert
+│   ├── test_v3.py … test_v360.py  # per-release feature + regression guards
 │   └── test_mobile.mjs         # Mobile JS logic (node tests/test_mobile.mjs)
 ├── pyproject.toml       # Packaging metadata (pip install .)
 ├── CHANGELOG.md
@@ -493,10 +550,15 @@ both via the official Google Fonts repository, plus **jf open
 **CardMark** 直接使用你已經用版本控制管理的 Markdown 檔案，
 而且只用 Python 標準函式庫。
 
-用純 Markdown 寫下問題與答案，就能在終端機裡練習。每次複習都會評分，
-並由 SM-2 演算法排程，讓字卡在你快要忘記之前剛好回來。標籤、填空題、
-程式碼區塊答案、打字作答、牌組檢查、統計報告，以及 CSV/Anki 匯出，
-全部內建。
+用純 Markdown 寫下問題與答案，就能在終端機、桌面 GUI 或手機版
+（PWA + Android APK）裡練習。每次複習都會評分，並由 SM-2 演算法
+排程，讓字卡在你快要忘記之前剛好回來。同一套牌組之上有一整套
+學習模式 — 適應性學習 Learn、配對 Match、書寫 Write、拼字 Spell、
+多題型測驗產生器 Test、掉落方塊 Blocks、選擇題與計時考試 — 還有
+資料夾、掌握度總覽、星號專練、匯入 Quizlet 格式與完整離線支援。
+標籤、填空題、程式碼區塊答案、打字作答、牌組檢查、統計報告，
+以及 CSV/Anki 匯出，全部內建。全部在本機運作：不用帳號、不用
+雲端，牌組永遠是你自己的純文字檔。
 
 ### 功能特色
 
@@ -539,6 +601,44 @@ both via the official Google Fonts repository, plus **jf open
 | **B** Markdown 格式（v3.5） | `**粗體**`、`*斜體*`、`` `code` ``、連結、清單與 code block 直接在卡面渲染（桌面＋手機）；原始 HTML 會跳脫，`javascript:` 連結只顯示文字 |
 | 🔁 重複卡偵測（v3.5） | `--check` 與匯入都會偵測正規化後相同的題目（忽略大小寫／標點／強調符號） |
 | 🖨️ 列印 HTML（v3.5） | 匯出可列印的獨立 HTML 題目／答案表格（雙語標題、`@media print`），瀏覽器開啟即可列印／存 PDF。CLI：`--export print` |
+| 🧭 適應性學習 Learn（v3.5.5） | 弱卡優先；答對升級成反向出題（看答案想題目），答錯重來並很快再出現。掌握時才記一次 SM-2 |
+| 🧩 配對遊戲 Match（v3.5.5） | 6 對題目／答案磚計時配對，最佳成績本地保存。純遊戲，不影響 SM-2 |
+| ✍️ 書寫模式 Write（v3.5.6） | 看題目打字作答。容錯比對（大小寫／標點／空白正規化）、拼字差一點會提示、答錯須打對一次 |
+| 🔤 拼字模式 Spell（v3.5.6） | 語音朗讀答案，聽音拼寫；答錯重播語音並多揭示一個字母 |
+| 📝 測驗產生器 Test（v3.5.7） | 自訂題數與題型組合（選擇／是非／配對／書寫）混合出卷，成績單含分數、題型分項、每題回顧，錯題一鍵複習 |
+| 🧱 方塊遊戲 Blocks（v3.5.7） | 題目方塊往下掉，落地前打出答案消除。速度隨等級上升、3 條生命、最佳成績本地保存。純遊戲，不影響 SM-2 |
+| ⭐ 星號專練（v3.5.9） | 一個範圍選擇（全部／到期／錯題／★收藏／困難卡）驅動*所有*模式，一鍵星號入口附星號張數。空範圍會明確提示，絕不偷偷改用全牌組；干擾選項仍用全牌組，一張星號卡也能開始 Learn／選擇題／測驗 |
+| 📁 資料夾（v3.5.8） | 把多個牌組歸入資料夾，看總覽（牌組／卡片／到期／掌握度進度條），一鍵合併整個資料夾練習，進度回寫各牌組。歸屬只存本地設定，不動牌組檔案 |
+| 🌱 掌握度總覽（v3.5.8） | 每個牌組與資料夾顯示未學／學習中／已掌握張數與分段進度條；卡片瀏覽器可依掌握度篩選 |
+| 📥 匯入 Quizlet 格式（v3.5.8） | 貼上或選檔匯入 Quizlet 匯出內容，自選詞彙／定義分隔（Tab、逗號、自訂）與卡片分隔（換行、自訂），預覽前幾張再確認匯入，成功失敗都有回饋 |
+| 📴 離線／PWA（v3.5.9） | 手機版完整快取外殼（HTML/CSS/JS、圖示、圓潤字體），安裝後完全離線可用，附離線提示與回線上／可離線／更新 toast |
+
+### 學習模式總覽
+
+同一套牌組，多種練法。桌面版模式在練習列；手機版範圍 chips 留在
+首頁，按一顆**練習模式**鈕開啟毛玻璃 sheet，裡面是等寬的模式磚，
+最上方是星號專練入口。每個模式都只出目前範圍（全部／到期／錯題／
+★收藏／困難卡）的卡 — 「只練星號卡的 Learn」「只練錯題的測驗」
+都是一鍵，空範圍會明確提示，不會偷偷改用全牌組。
+
+| 模式 | 玩法 | 記錄 SM-2？ |
+| --- | --- | --- |
+| 🃏 字卡練習 | 看題目，按**顯示答案**（唯一顯示方式 — 點卡片本體完全沒反應），評分再來一次／困難／良好／簡單 | 是，每次評分 |
+| 🧭 學習 Learn | 弱卡優先的適應性回合（20 張）：答對升級反向出題，答錯重來；答對 2 次掌握 | 掌握時記一次 |
+| 🧩 配對 Match | 6 對題目／答案磚計時配對，保留最佳成績 | 否，純遊戲 |
+| ✍️ 書寫 Write | 打字作答；容錯比對、拼字差一點提示、答錯須打對一次 | 每卡完成記一次 |
+| 🔤 拼字 Spell | 語音朗讀答案，聽音拼寫；答錯重播並逐字提示 | 每卡完成記一次 |
+| 📝 測驗 Test | 自訂混合卷：選擇／是非／配對／書寫，成績單＋錯題複習 | 每題記一次 |
+| 🧱 方塊 Blocks | 方塊落地前打出答案消除；速度漸增、生命值、計分、最佳成績 | 否，純遊戲 |
+| 🎯 選擇題 | 干擾選項自動取自其他卡答案（同標籤、長度相近優先） | 是，良好／再來一次 |
+| ⏱️ 計時考試 | 自訂題數與分鐘、倒數、時間到自動交卷、成績單、重練錯題 | 是，每題 |
+
+模式之外：**資料夾**把多個牌組合併成一場練習、進度回寫各牌組；
+**掌握度總覽**顯示每牌組／資料夾的未學／學習中／已掌握；
+**匯入 Quizlet 格式**以自選分隔方式匯入詞彙表並先預覽；手機版
+安裝後**完全離線**（完整快取外殼、離線提示、更新 toast）。
+照片卡與超長卡會自動退出不適合的模式（打字、配對磚、掉落方塊），
+留在一般字卡練習。
 
 ### 安裝
 
@@ -598,8 +698,11 @@ GUI（`flashdrill_app.py`，標準函式庫 tkinter；唯一可選依賴是解�
   記錄與每日統計一起還原。
 - **一輪總結**：練完顯示答對率、用時、複習張數與
   再來一次／困難／良好／簡單評分分布，可**再練一次**或**只練錯題**。
-- **模式**：全部／到期複習／錯題複習／收藏，加上標籤下拉過濾、洗牌、
-  反向、打字作答核對。
+- **範圍＋學習模式**：範圍選擇（全部／到期／錯題／★收藏／困難卡，
+  加標籤過濾）驅動所有練習模式 — 字卡、適應性**學習**、**配對**、
+  **書寫**、**拼字**、**測驗**產生器、**方塊**、選擇題與計時考試，
+  附一鍵**星號專練**入口；含洗牌、反向、打字作答核對。
+  詳見[學習模式總覽](#學習模式總覽)。
 - **練習**：大字卡片可捲動（多行與 code block 答案完整顯示），空白鍵
   翻卡，鍵盤 `1`–`4` 或按鈕評分 Again / Hard / Good / Easy，含進度條、
   連勝與 session 總結。
@@ -631,7 +734,7 @@ GUI（`flashdrill_app.py`，標準函式庫 tkinter；唯一可選依賴是解�
   字體啟動時私下註冊（不裝進系統），失敗自動 fallback 系統字；中文
   先走粉圓，缺字再 fallback 平台繁中字（微軟正黑體／蘋方／
   Noto Sans CJK TC）。手機版以 woff2 + `@font-face` 內嵌粉圓。
-- **SF Symbols 級圖示系統**：42 個向量圖示共用 24x24 設計網格、統一
+- **SF Symbols 級圖示系統**：44 個向量圖示共用 24x24 設計網格、統一
   線寬與圓角端點、單色雙層次，嚴禁彩色 emoji。圖示先行、文字精簡：
   調整面板內 Apple 設定頁式圖示徽章、卡片標籤由圖示領軍，狀態切換時
   圖示同步提亮呼吸。
@@ -648,12 +751,20 @@ GUI（`flashdrill_app.py`，標準函式庫 tkinter；唯一可選依賴是解�
 ### 手機版（PWA）與 Android APK
 
 `mobile/` 是獨立的 PWA，設計延續桌面版（純白背景、淺灰大圓角卡、
-黑 pill 按鈕，頂部 ☾/☀ 可切夜晚主題並記住選擇）：內建範例 deck、從手機檔案選擇匯入 `.md`、Q/A 解析
-（含標籤、cloze、Markdown 圖片顯示）、點按／滑動翻卡與 1–4 評分、
-SM-2 排程存 `localStorage`、到期／全部／錯題／收藏模式、洗牌、
-進度與正確率、搜尋、星號收藏、新增文字卡、拍照／選圖新增卡片
-（自動縮圖後儲存，並顯示儲存空間用量提示）、匯出 deck `.md`、
-繁中／英文切換。Service worker 會快取外殼，安裝後離線可用。
+黑 pill 按鈕，頂部 ☾/☀ 可切夜晚主題並記住選擇）：內建範例 deck、
+從手機檔案選擇匯入 `.md`、Q/A 解析（含標籤、cloze、Markdown
+圖片顯示）、只有按**顯示答案**才顯示答案（點卡片本體沒反應、
+不晃動）、答案顯示後左右滑評分、SM-2 排程存 `localStorage`，
+以及完整學習套件 — 首頁範圍 chips（全部／到期／錯題／★收藏／
+困難卡）、一顆**練習模式**鈕開啟毛玻璃 sheet（學習／配對／書寫／
+拼字／測驗／方塊／選擇題／計時考試模式磚＋星號專練入口）、
+資料夾合併練習、掌握度總覽、匯入 Quizlet 格式與 CSV/TSV/Anki、
+統計頁（熱力圖＋每日目標）、搜尋、星號收藏、新增／編輯／刪除
+卡片（刪除確認用 App 內 sheet，不用原生對話框）、拍照／選圖
+新增卡片（自動縮圖後儲存，並顯示儲存空間用量提示）、進度
+備份／還原、列印 HTML 匯出、匯出 deck `.md`、繁中／英文切換。
+Service worker 完整快取外殼（含圓潤字體與圖示），安裝後完全
+離線可用，附離線提示與更新 toast。
 
 **開啟方式**：把 repo 部署到 GitHub Pages（或任何靜態主機 serve
 `mobile/`），用手機瀏覽器開啟網址後選「**加入主畫面**」即可。
@@ -840,16 +951,13 @@ cardmark/
 ├── examples/            # 可直接練習的範例牌組
 │   ├── python-basics.md
 │   └── git-essentials.md
-├── tests/               # unittest 測試
-│   ├── test_flashdrill.py
-│   ├── test_flashdrill_app.py  # GUI controller／路徑邏輯（headless）
-│   ├── test_animation.py       # 流體動效引擎（headless）
-│   ├── test_design.py          # 設計 token／淺色契約（headless）
-│   ├── test_icons.py           # SF Symbols 級圖示系統（headless）
-│   ├── test_typography.py      # 內嵌字體／字級階梯（headless）
-│   ├── test_photo.py           # 照片卡／assets／降級（headless）
-│   ├── test_image_upload.py    # 批次佇列／貼上／圖片位置（headless）
-│   ├── test_v3.py              # 儀表板／搜尋／收藏／復原（headless）
+├── tests/               # unittest 測試（headless）+ 手機 node 測試
+│   ├── test_flashdrill.py / test_flashdrill_app.py  # 核心 + GUI controller
+│   ├── test_animation.py / test_design.py / test_theme.py
+│   ├── test_icons.py / test_typography.py / test_rounded_font.py
+│   ├── test_photo.py / test_image_upload.py / test_hint.py
+│   ├── test_tap_flip.py        # 只有顯示答案鈕顯示答案、點卡不反應
+│   ├── test_v3.py … test_v360.py  # 各版功能與回歸守護
 │   └── test_mobile.mjs         # 手機版 JS 邏輯（node tests/test_mobile.mjs）
 ├── pyproject.toml       # 打包 metadata（pip install .）
 ├── CHANGELOG.md
@@ -865,6 +973,7 @@ controller 不依賴任何 tk 物件，不開視窗也能完整單元測試。
 
 ```bash
 python3 -m unittest discover -s tests -v
+node tests/test_mobile.mjs   # 手機版 PWA 邏輯
 ```
 
 ### 授權條款

@@ -2,6 +2,295 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.6.0] - 2026-12-27
+
+Major update / 大更新： the complete study suite gathered into one
+release, with a final regression sweep, performance work and a
+fully rewritten bilingual README. 完整學習套件收官版：最終全面
+回歸、效能優化、中英雙版 README 全面更新。Deck, stats and
+backup formats are unchanged and backward compatible. 牌組、
+進度與備份格式不變、向後相容。
+
+### Added
+
+- **Mode overview in the README** (English + 繁體中文， kept in
+  sync): adaptive Learn, Match, Write, Spell, Test generator,
+  Blocks, multiple choice, timed exam, starred-only practice,
+  folders, mastery overview, Quizlet-format import and offline
+  PWA — what each mode does, whether it records SM-2, and how the
+  scope selector （全部 / 到期 / 錯題 / ★收藏 / 困難卡） drives them
+  all. Feature tables cover every mode without broken rows.
+  README 新增模式總覽（中英對等）：學習/配對/書寫/拼字/測驗/
+  方塊/選擇題/計時考試/星號專練/資料夾/掌握度/匯入 Quizlet
+  格式/離線，含各模式是否記錄 SM-2 與範圍選擇的關係。
+- **In-app delete-confirm sheet** (mobile): deleting a card (or a
+  bulk selection in the card browser) now asks in a frosted-glass
+  bottom sheet with a danger pill — the last native `confirm()`
+  dialog is gone, so every popup matches the app UI. 手機刪除
+  確認改自製毛玻璃 sheet，不再用原生對話框。
+
+### Fixed
+
+- **Corrupt stats/daily data heals instead of crashing**
+  (desktop core + mobile): non-object records, string/NaN/inf
+  numbers and junk daily entries in stats files, backups or
+  localStorage no longer crash the dashboard, mastery, Learn /
+  Write / Spell queues, statistics page, streak or backup merge,
+  and no longer poison totals with NaN or string concatenation.
+  Records are healed at load/restore boundaries; unknown extra
+  fields are preserved. 損壞的 stats/每日紀錄（非物件紀錄、
+  字串/NaN/Inf 數字）自動修復，不再讓儀表板/掌握度/各模式/
+  統計頁/備份合併 crash 或出現 NaN。
+- **SM-2 values clamped**: ease is kept finite within
+  [1.3, 10], counters never go negative, intervals cap at
+  36500 days so a corrupt huge interval cannot overflow the due
+  date, and unknown grades heal to Good (desktop + mobile).
+- Progress bar can no longer overflow its width when done >
+  total or totals are junk; `load_daily` / v1 stats migration
+  tolerate non-numeric counts.
+
+### Performance
+
+- Mobile: `save()` serializes state once (was twice) and skips
+  the localStorage write when nothing changed — render() saves on
+  every interaction, so photo decks no longer re-write megabytes
+  per tap. Dashboard is a single pass (card id hashed once per
+  card, was three), and static `[data-i18n]` / scope-chip / grade
+  node lists are cached instead of re-queried per render.
+  手機效能：存檔只序列化一次、無變更不寫 localStorage、
+  儀表板單趟計算、靜態節點清單快取。行為不變。
+
+### Notes
+
+- Same rules as always: only the Show-answer button reveals
+  (tapping the card does nothing, no wobble), no native menus,
+  pure-white + night themes, rounded Chinese font, icons
+  unchanged, original wording throughout. 只有顯示答案按鈕
+  顯示答案、點卡不反應不晃動；不用原生選單；純白＋夜晚；
+  圓潤字體；圖示不動。
+
+## [3.5.9] - 2026-12-27
+
+### Added
+
+- **Starred-only practice everywhere** (desktop + mobile): the
+  scope selector （全部 / 到期 / 錯題 / ★收藏 / 困難卡） now drives
+  *every* practice mode — Learn, Match, Write, Spell, Test,
+  Blocks, multiple choice and the timed exam all draw from the
+  current scope (distractor pools still use the whole deck, so
+  even one starred card can start Learn/MC/Test). A one-tap
+  星號專練 / Starred-only quick entry (mobile mode sheet banner
+  with the starred count, desktop practice row) jumps straight
+  into starred cards; with no starred cards it explains how to
+  star some instead of opening an empty session. 星號專練：
+  範圍選擇套用到所有模式（學習/配對/書寫/拼字/測驗/方塊/
+  選擇題/計時考試都只出範圍內的卡，干擾選項仍用全牌組），
+  一鍵入口附星號張數，沒有星號卡時給提示不開空場。
+- **Mobile mode sheet**: the 14-pill scrolling mode bar is now
+  scope chips + one 練習模式 button opening a frosted-glass
+  bottom sheet (grabber, starred banner, 2-column equal mode
+  tiles, spring press rebound). 手機模式入口整理成毛玻璃
+  sheet，範圍 chips 留在首頁，按鈕尺寸/間距一致。
+- **Offline / PWA hardening** (mobile): the service worker
+  precaches the complete shell (HTML/CSS/JS, manifest, both
+  icons + icon.svg, the rounded font and its licence), one
+  missing asset no longer sinks the whole precache, only
+  same-origin OK responses are cached, and the offline
+  fallback serves index.html for navigations only. The app
+  shows an offline banner, a back-online toast, an
+  offline-ready toast on first install, and an update toast
+  when a new version takes over. 離線/PWA 強化：完整快取
+  清單（字體/圖示/全部靜態資源）、離線提示、更新提示 toast。
+
+### Fixed
+
+- Mobile: practice-mode buttons shared the scope chips' class,
+  so tapping Learn/Match/… reset the scope to an invalid value
+  and lit up every action button at once. Scope is now healed
+  on load and only scope chips change it.
+- Empty scopes no longer fall back to the whole deck in the
+  timed exam / test generator (desktop + mobile): picking
+  ★收藏 with no starred cards used to silently examine
+  everything. Modes now say the scope is empty.
+- Mobile: finishing Learn/Write/Spell/exam left a stale
+  "again" handler that could hijack the next normal session
+  after switching modes mid-flow; every session start resets it.
+- Corrupt/junk stats values (strings, nulls) no longer crash
+  the dashboard, statistics report, leech/accuracy checks or
+  scope filtering (desktop core + AppState).
+- Same Apple language throughout (spring easing, press
+  rebound, continuous large radii, frosted-glass sheets,
+  pure-white/night, rounded Chinese font, reduced-motion
+  respected). The flashcard still never reacts to taps; only
+  the Show-answer button reveals. Deck/backup formats are
+  unchanged and backward compatible.
+
+## [3.5.8] - 2026-12-27
+
+### Added
+
+- **Folders (local, desktop + mobile)**: group several decks
+  into a folder, see the folder overview (deck count, card
+  count, due, mastery progress bar), and practise the whole
+  folder in one tap — cards from every deck merge into one
+  session (duplicates practised once) and SM-2 progress writes
+  back to each deck through the shared stats. Membership lives
+  only in local settings/state; deck files and the deck format
+  are untouched, and old backups without folders restore as
+  before. 資料夾：把多個牌組歸入資料夾、總覽牌組/卡片/到期/
+  掌握度、一鍵合併整個資料夾練習，進度回寫各牌組；資料只存
+  本地設定，不動牌組檔案格式，舊備份可正常還原。
+- **Mastery overview** (desktop + mobile): every deck (and
+  folder) shows 未學 / 學習中 / 已掌握 (unseen / learning /
+  mastered) counts with a segmented progress bar, and the card
+  browser can filter by mastery bucket. 掌握度總覽：每牌組
+  顯示未學/學習中/已掌握分級統計與進度條，卡片瀏覽器可依
+  掌握度篩選。
+- **Quizlet-format import** (desktop + mobile): paste or pick a
+  Quizlet export, choose the term/definition separator (tab —
+  the default export — comma, or custom) and the card separator
+  (newline or custom), preview the first cards, then import as
+  a new deck. Success and failure both give feedback (toast /
+  summary line), duplicates and blanks are skipped with
+  warnings. 匯入 Quizlet 格式：貼上或選檔、自製 sheet 選
+  分隔方式（Tab/逗號/自訂、換行/自訂）、預覽前幾張再確認
+  匯入，成功失敗都有回饋。
+- Same Apple language throughout (spring easing, press rebound,
+  continuous large radii, frosted-glass sheets on mobile,
+  pure-white/night, rounded Chinese font, reduced-motion
+  respected). The flashcard still never reacts to taps; only
+  the Show-answer button reveals.
+
+## [3.5.7] - 2026-12-27
+
+### Added
+
+- **Test generator** (desktop + mobile): pick the question count
+  and any mix of multiple choice / true-false / matching /
+  written, and CardMark builds one mixed paper (kinds cycled
+  evenly, each card falling back to a kind it can serve — photo
+  or very long cards sit out). It reuses the existing
+  multiple-choice and tolerant typed-answer checking, and is the
+  untimed sibling of the timed exam: SM-2 + the daily count are
+  recorded exactly once per answered item (Good/Again). The
+  report card shows the score, a per-kind breakdown, every
+  question with your answer and the correct answer, and one-tap
+  review of just the missed cards. 測驗產生器：自訂題數與題型
+  組合（選擇/是非/配對/書寫混合出卷），成績單含分數、題型
+  分項、每題回顧，錯題一鍵複習。
+- **Blocks falling-word game** (desktop + mobile): a question
+  block falls toward the ground — type its answer (tolerant
+  checking; a near-miss spelling keeps your streak) to clear it
+  before it lands. Clearing higher and on a streak pays more,
+  every 5 clears raise the level and the fall speed, landing
+  costs one of 3 lives, and the best score is kept locally.
+  Pure game like Match: it never touches SM-2 stats or daily
+  counts. 方塊遊戲：方塊落地前打出答案消除，速度漸增、生命值
+  與計分、最佳成績本地保存，不影響複習進度。
+- Both follow the same Apple language (spring easing with a
+  gentle overshoot, press scale with rebound, continuous large
+  radii, frosted-glass sheets on mobile, pure-white/night,
+  `prefers-reduced-motion` respected on mobile). The flashcard
+  itself still never reacts to taps; only the Show-answer
+  button reveals, and reveal/grade/hint/skip stay disabled
+  while a test item is being answered.
+
+## [3.5.6] - 2026-12-27
+
+### Added
+
+- **Write mode** (desktop + mobile): see the question, type the
+  answer. Checking is tolerant — case, punctuation, whitespace and
+  full/half width are normalized, parenthetical notes and `/`
+  alternatives are accepted, and a near-miss spelling says
+  "almost, try again" without showing the answer. A plain wrong
+  answer is shown and must be typed correctly once before the
+  card counts as done. 書寫模式：看題目打字作答，容錯比對
+  （大小寫/標點/空白/全半形正規化），拼字差一點會提示再試，
+  答錯顯示正確答案並要求打對一次。
+- **Spell mode** (desktop + mobile): TTS reads the answer aloud
+  (question shown as the meaning clue), you type its spelling.
+  A miss replays the audio and reveals one more letter of the
+  masked answer; only when every letter is showing does it turn
+  into the copy step. 拼字模式：語音朗讀答案、聽音拼寫，
+  答錯重播並逐字提示。
+- Both rounds take the 20 weakest typeable cards (long or
+  photo-only answers sit out) and record SM-2 + the daily count
+  exactly once per finished card — clean first try is Good,
+  near-miss only is Hard, needing the copy step is Again — so
+  retries never inflate intervals. The typed panel follows the
+  same Apple language (spring press rebound, continuous large
+  radii, frosted glass on mobile, pure-white/night); the
+  flashcard itself still never reacts to taps, and reveal/grade/
+  hint/skip are disabled while typing is the answer path.
+  兩種模式都取最弱的 20 張可打字卡，SM-2 只在完成時記一次。
+
+### Fixed
+
+- **UTF-8 BOM no longer breaks the first card**: a BOM at the
+  start of a deck (`\ufeffQ:` / `\ufeff## heading`, which used
+  to parse as zero cards) or a CSV/TSV/Anki import (header row,
+  first row, `#separator:` line, quoted first field) is stripped
+  on desktop and mobile; BOM backups restore too.
+  修 BOM bug：BOM 開頭的牌組/CSV 第一張卡不再解析壞掉，
+  桌面與手機匯入都修。
+
+## [3.5.5] - 2026-12-27
+
+### Added
+
+- **Adaptive Learn mode** (desktop + mobile): a round of the 20
+  weakest cards (unseen/learning first, then due, then lowest
+  accuracy). Each card needs two correct answers to be mastered —
+  the second is asked reversed (answer → pick the question); a
+  wrong answer drops the card back to level 0 and re-queues it
+  soon, a correct-but-unmastered card returns later. SM-2 and the
+  daily count are recorded exactly once per card, when it is
+  mastered (Good if never missed this round, Hard otherwise), so
+  rounds never inflate intervals. Mastery pips + a mastered/total
+  progress bar track the round; the report lists anything still
+  learning. 適應性學習模式：弱卡優先、答對升級反向出題、答錯
+  重來，掌握時才記一次 SM-2。
+- **Timed Match game** (desktop + mobile): pair 6 question tiles
+  with their answer tiles against the clock (long/duplicate text
+  sits out so every tile has exactly one partner). Mistakes are
+  counted, the best time per board size is kept locally, and the
+  game never touches SM-2 stats or daily counts. 計時配對遊戲：
+  題目與答案配對、失誤計數、最佳成績紀錄，不影響複習進度。
+- **Apple-style motion for the new modes**: spring easing with a
+  gentle overshoot, press scale with rebound, staggered tile
+  entrance, matched-tile pop, wrong-tile shake, and frosted-glass
+  sheets (`backdrop-filter`) over continuous large radii — in
+  both pure-white and night themes, with `prefers-reduced-motion`
+  respected on mobile. The flashcard itself still never reacts
+  to taps; only the Show-answer button reveals.
+
+### Fixed
+
+- **Desktop options panel no longer squeezes the card away**:
+  in multiple-choice / exam / Learn the disabled Show-answer and
+  grade rows hide while options are shown, so the question card
+  keeps a readable height at the default window size (it had
+  collapsed to ~11 px). 桌面選擇題/考試/學習模式時隱藏停用的
+  顯示答案與評分列，題目卡不再被擠扁。
+
+## [3.5.4] - 2026-12-26
+
+### Changed
+
+- **Mobile typography & spacing**: the question serif is slightly
+  smaller with taller line-height, UI text drops the fake-bold
+  (Huninn has one weight, so 600/700 rendered thick and cramped)
+  in favour of 400/500, card padding and button-row gaps grow,
+  and the reveal pill's letter-spacing tightens. Light/night and
+  EN/ZH share the same sizes.
+- **Multiple-choice options stack full-width** (mobile + desktop):
+  long answers no longer squeeze into a 2x2 pill grid — each option
+  is a full-width rounded card, left-aligned at 15px/1.6 with a
+  circular A/B/C/D badge; short options stack too for consistency,
+  and right/wrong colours are unchanged. Desktop options wrap
+  instead of truncating.
+
 ## [3.5.3] - 2026-12-26
 
 ### Fixed
