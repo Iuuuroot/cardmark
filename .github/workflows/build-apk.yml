@@ -27,6 +27,11 @@ on:
       - main
     tags:
       - "v*"
+    paths-ignore:
+      - "**.md"
+      - "tests/**"
+      - "store/**"
+      - "examples/**"
 
 permissions:
   contents: write
