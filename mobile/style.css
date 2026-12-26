@@ -99,8 +99,8 @@ main{margin-top:14px}
 .sheet-actions{display:flex;gap:10px}
 .sheet-actions .pill{flex:1;padding:14px}
 #toast{position:fixed;left:50%;bottom:28px;transform:translate(-50%,16px);
-  background:var(--accent);color:var(--accent-fg);border-radius:999px;padding:11px 20px;font-size:14px;
-  opacity:0;pointer-events:none;transition:.3s;z-index:20;max-width:90vw;text-align:center}
+  background:var(--accent);color:var(--accent-fg);border-radius:18px;padding:11px 20px;font-size:14px;line-height:1.45;
+  opacity:0;pointer-events:none;transition:.3s;z-index:20;max-width:min(92vw,560px);text-align:center}
 #toast.show{opacity:1;transform:translate(-50%,0)}
 
 .header-actions{display:flex;gap:8px}

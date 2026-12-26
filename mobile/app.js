@@ -27,8 +27,40 @@ Tags: science
 `;
 
 function parseDeck(text) {
+  /* Deck formats (mirrored by flashdrill.parse_text on desktop):
+     Q:/A:, Question:/Answer:, 題目：/答案：, bold Q / bold A,
+     ## heading question + content answer, front --- back blocks,
+     and bullet lists (- question / indented - answer, or
+     "- front: back" pairs).  Cloze {{...}}, Hint:/提示： and
+     Tags:/標籤： work with every format. */
   const cards = [];
-  let q = null, a = null, hint = null, tags = [], inFence = false, last = null;
+  let q = null, a = null, hint = null, tags = [], inFence = false;
+  let last = null, kind = null, pending = [], sawBlank = false;
+  const Q_MARKER = new RegExp(
+    "^(?:(?:\\*\\*|__)\\s*(?:q|question|front|題目|問題|正面)" +
+    "\\s*[:：]?\\s*(?:\\*\\*|__)\\s*[:：]?\\s*|" +
+    "(?:q|question|front|題目|問題|正面)\\s*[:：]\\s*)(.*)$", "i");
+  const A_MARKER = new RegExp(
+    "^(?:(?:\\*\\*|__)\\s*(?:a|answer|back|答案|背面)" +
+    "\\s*[:：]?\\s*(?:\\*\\*|__)\\s*[:：]?\\s*|" +
+    "(?:a|answer|back|答案|背面)\\s*[:：]\\s*)(.*)$", "i");
+  const HINT_MARKER = new RegExp(
+    "^(?:(?:\\*\\*|__)\\s*(?:hint|提示)\\s*[:：]?\\s*(?:\\*\\*|__)" +
+    "\\s*[:：]?\\s*|(?:hint|提示)\\s*[:：]\\s*)(.*)$", "i");
+  const TAGS_MARKER = new RegExp(
+    "^(?:(?:\\*\\*|__)\\s*(?:tags?|標籤)\\s*[:：]?\\s*(?:\\*\\*|__)" +
+    "\\s*[:：]?\\s*|(?:tags?|標籤)\\s*[:：]\\s*)(.*)$", "i");
+  const extractTags = (first) => {
+    for (const m of first.matchAll(/(?<!\S)#([A-Za-z0-9][\w\-/]*)/g)) {
+      tags.push(m[1].toLowerCase());
+    }
+    return first.replace(/(?<!\S)#[A-Za-z0-9][\w\-/]*/g, "")
+      .replace(/[ \t]{2,}/g, " ").trim();
+  };
+  const reset = () => {
+    q = null; a = null; hint = null; tags = []; last = null; kind = null;
+    sawBlank = false;
+  };
   const flush = () => {
     if (q === null) return;
     let question = q.join("\n").trim();
@@ -42,47 +74,223 @@ function parseDeck(text) {
       cards.push({ q: question, a: answer, tags: [...new Set(tags)].sort(),
                    hint: (hint || []).join("\n").trim() });
     }
-    q = null; a = null; hint = null; tags = []; last = null;
+    reset();
   };
-  for (const raw of String(text || "").replace(/\r\n?/g, "\n").split("\n")) {
+  const discardable = () => q !== null && !(a || []).join("\n").trim() &&
+    !/\{\{.+?\}\}/s.test(q.join("\n")) &&
+    ["heading", "separator", "list"].includes(kind);
+  const startQuestion = (first, cardKind) => {
+    if (discardable()) reset(); else flush();
+    pending = [];
+    q = []; a = null; hint = null; tags = []; kind = cardKind; last = "q";
+    const cleaned = extractTags(String(first || "").trim());
+    if (cleaned) q.push(cleaned);
+  };
+  const startAnswer = (first) => {
+    a = [];
+    const cleaned = String(first || "").trim();
+    if (cleaned) a.push(cleaned);
+    last = "a";
+  };
+  const splitPair = (content) => {
+    for (const sep of [/\s*::\s*/, /\s+[—–]\s+/, /\s+=\s+/,
+                       /\s*[:：]\s*/, /\s+-\s+/]) {
+      const m = content.match(sep);
+      if (!m || m.index === undefined) continue;
+      const left = content.slice(0, m.index).trim();
+      const right = content.slice(m.index + m[0].length).trim();
+      if (left && right && left.length <= 100 &&
+          !/^https?$/i.test(left)) return { q: left, a: right };
+    }
+    return null;
+  };
+  const startListItem = (content) => {
+    const pair = splitPair(content);
+    if (pair) {
+      startQuestion(pair.q, "list");
+      startAnswer(pair.a);
+    } else {
+      startQuestion(content, "list");
+    }
+  };
+
+  const lines = String(text || "").replace(/\r\n?/g, "\n").split("\n");
+  for (let li = 0; li < lines.length; li++) {
+    const raw = lines[li];
     const line = raw.trim();
-    if (/^(```|~~~)/.test(line)) inFence = !inFence;
-    if (!inFence && line.startsWith("Q:")) {
-      flush();
-      q = [];
-      let first = line.slice(2).trim();
-      for (const m of first.matchAll(/(?<!\S)#([A-Za-z0-9][\w\-/]*)/g)) {
-        tags.push(m[1].toLowerCase());
+    const fence = /^(```|~~~)/.test(line);
+    if (inFence) {
+      if (q !== null) {
+        const target = last === "hint" ? hint : (a !== null ? a : q);
+        if (target) target.push(raw.replace(/\s+$/, ""));
       }
-      first = first.replace(/(?<!\S)#[A-Za-z0-9][\w\-/]*/g, "").trim();
-      if (first) q.push(first);
-      a = null; hint = null; last = "q";
-    } else if (!inFence && line.startsWith("A:") && q !== null) {
-      a = [];
-      const first = line.slice(2).trim();
-      if (first) a.push(first);
-      last = "a";
-    } else if (!inFence && /^hint:/i.test(line) && q !== null) {
+      if (fence) inFence = false;
+      continue;
+    }
+    if (fence) {
+      inFence = true;
+      if (q !== null) {
+        const target = last === "hint" ? hint : (a !== null ? a : q);
+        if (target) target.push(raw.replace(/\s+$/, ""));
+      } else {
+        pending = [];
+      }
+      continue;
+    }
+    // Front --- back separator (also a card separator after an answer).
+    if (/^(-{3,}|\*{3,}|_{3,})$/.test(line)) {
+      if (q !== null) {
+        if (last === "a" || last === "hint") {
+          flush();
+        } else if (q.join("\n").trim() &&
+                   !/\{\{.+?\}\}/s.test(q.join("\n"))) {
+          kind = "separator";
+          startAnswer("");
+        } else if (/\{\{.+?\}\}/s.test(q.join("\n"))) {
+          flush();
+        } else {
+          kind = "separator";  // empty front: keep collecting
+        }
+      } else if (pending.join("\n").trim()) {
+        const front = pending.filter((l, i) =>
+          l.trim() || (i > 0 && i < pending.length - 1));
+        pending = [];
+        q = []; a = null; hint = null; tags = [];
+        kind = "separator"; last = "q";
+        front.forEach((l, i) => {
+          q.push(i === 0 || !q.length ? extractTags(l.trim()) : l);
+        });
+        q = q.filter((l, i) => l.trim() || i < q.length - 1);
+        startAnswer("");
+      } else {
+        pending = [];
+        q = []; a = null; hint = null; tags = [];
+        kind = "separator"; last = "q";
+      }
+      continue;
+    }
+    // Headings: ## question, following content is the answer.
+    const heading = line.match(/^(#{2,6})\s+(.+?)\s*#*\s*$/);
+    if (heading) {
+      const title = heading[2].trim();
+      if (/^(?:a|answer|back|答案|背面)$/i.test(title) && q !== null) {
+        startAnswer("");
+      } else if (/^(?:q|question|front|題目|問題|正面)$/i.test(title)) {
+        startQuestion("", "heading");
+      } else {
+        startQuestion(title, "heading");
+      }
+      continue;
+    }
+    if (/^#\s+/.test(line)) {  // deck/section title
+      if (discardable()) reset(); else flush();
+      pending = [];
+      continue;
+    }
+    const listItem = raw.match(/^(\s*)(?:[-*+]|\d+[.)])\s+(\S.*?)\s*$/);
+    const markerText = listItem ? listItem[2] : line;
+    let m;
+    if ((m = markerText.match(Q_MARKER))) {
+      startQuestion(m[1], "explicit");
+      continue;
+    }
+    if ((m = markerText.match(A_MARKER)) &&
+        (q !== null ? (a === null || !(a || []).join("\n").trim())
+                    : pending.join("\n").trim())) {
+      if (q === null) {  // prose front, then 答案：/Answer:
+        const front = pending.filter((l) => l.trim());
+        pending = [];
+        q = []; a = null; hint = null; tags = [];
+        kind = "explicit"; last = "q";
+        front.forEach((l, i) =>
+          q.push(i === 0 ? extractTags(l.trim()) : l));
+      }
+      startAnswer(m[1]);
+      continue;
+    }
+    if ((m = markerText.match(HINT_MARKER)) && q !== null) {
       hint = hint || [];
-      const first = line.slice(5).trim();
-      if (first) hint.push(first);
+      if (m[1].trim()) hint.push(m[1].trim());
       last = "hint";
-    } else if (!inFence && /^tags:/i.test(line) && q !== null) {
-      tags.push(...line.slice(5).split(/[,\s]+/)
+      continue;
+    }
+    if ((m = markerText.match(TAGS_MARKER)) && q !== null) {
+      tags.push(...m[1].split(/[,\s]+/)
         .map((t) => t.replace(/^#/, "").toLowerCase()).filter(Boolean));
-    } else if (!line && (a !== null || hint !== null) && !inFence) {
-      flush();
+      if (last === "q") last = "tags";
+      continue;
+    }
+    if (!line) {
+      if (q !== null) sawBlank = true;
+      if (last === "a" || last === "hint") {
+        if (kind === "heading" || kind === "separator") {
+          (last === "hint" ? hint : a).push("");
+        } else {
+          flush();
+        }
+      } else if (q === null && pending.length) {
+        pending.push("");
+      }
+      continue;
+    }
+    if (listItem) {
+      const indent = listItem[1].replace(/\t/g, "  ").length;
+      const content = listItem[2];
+      // A bullet list after a blank line under a heading/separator
+      // card starts list cards (the heading was a section label, or
+      // the previous card is done) when it looks like Q&A: a pair,
+      // or a question followed by an indented answer.
+      const nextLine = lines.slice(li + 1).find((l) => l.trim()) || "";
+      const listQa = indent < 2 && sawBlank &&
+        (splitPair(content) || /^\s{2,}\S/.test(nextLine));
+      if (listQa && kind === "heading" && last === "q") {
+        reset(); startListItem(content); continue;
+      }
+      if (listQa && (kind === "heading" || kind === "separator") &&
+          last === "a") {
+        flush(); startListItem(content); continue;
+      }
+      sawBlank = false;
+      if (q === null) {
+        startListItem(content);
+      } else if (kind === "list" && last === "q") {
+        if (indent >= 2) startAnswer(content);
+        else startListItem(content);  // previous item had no answer
+      } else if (kind === "list" && last === "a") {
+        if (indent >= 2) a.push("- " + content);
+        else { flush(); startListItem(content); }
+      } else if (kind === "heading" && last === "q" &&
+                 q.join("\n").trim()) {
+        startAnswer(line);  // first content under ## is the answer
+      } else if (last === "hint" && hint !== null) {
+        hint.push(raw.replace(/\s+$/, ""));
+      } else if (a !== null) {
+        a.push(raw.replace(/\s+$/, ""));
+      } else if (last !== "tags") {
+        q.push(raw.replace(/\s+$/, ""));
+      }
+      continue;
+    }
+    sawBlank = false;
+    if (kind === "list" && last === "q" && /^\s{2,}\S/.test(raw)) {
+      startAnswer(line);  // indented plain answer under a bullet
     } else if (last === "hint" && hint !== null) {
       hint.push(raw.replace(/\s+$/, ""));
     } else if (a !== null) {
       a.push(raw.replace(/\s+$/, ""));
-    } else if (q !== null && line) {
-      q.push(raw.replace(/\s+$/, ""));
+    } else if (kind === "heading" && last === "q" &&
+               q.join("\n").trim()) {
+      startAnswer(line);  // first content under ## is the answer
+    } else if (q !== null) {
+      if (last !== "tags") q.push(raw.replace(/\s+$/, ""));
+    } else {
+      pending.push(raw.replace(/\s+$/, ""));
     }
   }
   flush();
   return cards;
 }
+
 
 function cardId(card) {
   let h1 = 0x811c9dc5, h2 = 0x01000193;
@@ -282,7 +490,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.5.2",
+    app_version: "3.5.3",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -729,7 +937,11 @@ if (typeof document !== "undefined") {
       import: "匯入 .md", export: "匯出 .md", add: "新增卡", photo: "拍照",
       save: "儲存", cancel: "取消", qPh: "題目（必填）", aPh: "答案（必填）",
       tagsPh: "標籤（空格分隔）", added: "✓ 已加入卡片",
-      imported: "✓ 已匯入 {n} 張卡", empty: "沒有符合條件的卡片，換個模式試試。",
+      imported: "✓ 已匯入 {n} 張卡",
+      importedDeck: "✓ 已匯入 {n} 張卡到「{name}」",
+      importNoCards: "⚠ 「{name}」沒有解析到卡片。支援格式：Q:/A:、題目：/答案：、## 題目＋內容、--- 分隔正反面、- 條列問答",
+      importFailed: "⚠ 「{name}」匯入失敗：{e}",
+      photoBad: "⚠ 圖片讀取失敗，請換一張試試", empty: "沒有符合條件的卡片，換個模式試試。",
       done: "練習完成！", again: "再練一次", revealHint: "按「顯示答案」看答案 · 顯示後左右滑評分",
       required: "題目和答案都要填", storage: "儲存空間約 {mb} MB（照片多時請留意）",
       sample: "範例", themeLight: "☀ 淺色", themeNight: "☾ 夜晚",
@@ -773,7 +985,7 @@ if (typeof document !== "undefined") {
       cardSaved: "✓ 卡片已更新", cardDeleted: "✓ 卡片已刪除",
       cardsDeleted: "✓ 已刪除 {n} 張卡",
       importCsv: "匯入 CSV", printExport: "列印 HTML",
-      importNone: "沒有可匯入的卡片（重複或空白列已跳過）",
+      importNone: "⚠ 沒有可匯入的卡片：請確認 CSV/TSV 有題目與答案兩欄（重複或空白列已跳過）",
       sortDue: "排序：到期", sortAccuracy: "排序：正確率",
       sortAdded: "排序：新增", sortQuestion: "排序：題目",
       bulkFavorite: "批量收藏", bulkDelete: "批量刪除",
@@ -790,6 +1002,10 @@ if (typeof document !== "undefined") {
       qPh: "Question (required)", aPh: "Answer (required)",
       tagsPh: "Tags (space-separated)", added: "✓ Card added",
       imported: "✓ Imported {n} cards",
+      importedDeck: "✓ Imported {n} cards into \u201c{name}\u201d",
+      importNoCards: "⚠ No cards parsed from \u201c{name}\u201d. Supported: Q:/A:, Question:/Answer:, ## heading + content, --- front/back, - bullet Q&A",
+      importFailed: "⚠ Import failed for \u201c{name}\u201d: {e}",
+      photoBad: "⚠ Could not read that image — try another one",
       empty: "No cards match — try another mode.",
       done: "Session complete!", again: "Practice again",
       revealHint: "Tap Show answer to reveal · swipe to grade once shown",
@@ -840,7 +1056,7 @@ if (typeof document !== "undefined") {
       cardSaved: "✓ Card updated", cardDeleted: "✓ Card deleted",
       cardsDeleted: "✓ {n} cards deleted",
       importCsv: "Import CSV", printExport: "Print HTML",
-      importNone: "No importable cards (duplicates/blanks skipped)",
+      importNone: "⚠ No importable cards: check the CSV/TSV has question and answer columns (duplicates/blanks skipped)",
       sortDue: "Sort: due", sortAccuracy: "Sort: accuracy",
       sortAdded: "Sort: newest", sortQuestion: "Sort: question",
       bulkFavorite: "Star selected", bulkDelete: "Delete selected",
@@ -914,10 +1130,13 @@ if (typeof document !== "undefined") {
     const mb = (JSON.stringify(state).length / 1048576).toFixed(2);
     $("storage").textContent = t("storage", { mb });
   }
+  let toastTimer = null;
   function toast(msg) {
     $("toast").textContent = msg;
     $("toast").classList.add("show");
-    setTimeout(() => $("toast").classList.remove("show"), 2600);
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => $("toast").classList.remove("show"),
+      Math.min(8000, 2600 + String(msg).length * 70));
   }
   function esc(s) {
     return s.replace(/[&<>"']/g, (c) =>
@@ -1459,26 +1678,41 @@ if (typeof document !== "undefined") {
   // import / export
   $("import-file").addEventListener("change", async (e) => {
     const files = [...e.target.files];
-    if (!files.length) return;
-    let firstNew = -1, total = 0;
-    for (const file of files) {
-      const cards = parseDeck(await file.text());
-      if (!cards.length) continue;
-      const name = file.name.replace(/\.(md|markdown|txt)$/i, "");
-      const existing = state.decks.findIndex((d) => d.name === name);
-      if (existing >= 0) {
-        state.decks[existing].cards = cards;
-        if (firstNew < 0) firstNew = existing;
-      } else {
-        state.decks.push({ name, favorite: false, cards });
-        if (firstNew < 0) firstNew = state.decks.length - 1;
-      }
-      total += cards.length;
-    }
     e.target.value = "";
+    if (!files.length) return;
+    let firstNew = -1, total = 0, firstName = "";
+    const failures = [];
+    for (const file of files) {
+      try {
+        const cards = parseDeck(await file.text());
+        if (!cards.length) {
+          failures.push(t("importNoCards", { name: file.name }));
+          continue;
+        }
+        const name = file.name.replace(/\.(md|markdown|txt)$/i, "");
+        const existing = state.decks.findIndex((d) => d.name === name);
+        if (existing >= 0) {
+          state.decks[existing].cards = cards;
+          if (firstNew < 0) { firstNew = existing; firstName = name; }
+        } else {
+          state.decks.push({ name, favorite: false, cards });
+          if (firstNew < 0) {
+            firstNew = state.decks.length - 1; firstName = name;
+          }
+        }
+        total += cards.length;
+      } catch (err) {
+        failures.push(t("importFailed",
+          { name: file.name, e: err.message || String(err) }));
+      }
+    }
     if (firstNew >= 0) {
-      toast(t("imported", { n: total }));
       switchDeck(firstNew);
+      toast(t("importedDeck", { n: total, name: firstName }) +
+        (failures.length ? "；" + failures.join("；") : ""));
+    } else {
+      toast(failures.join("；") ||
+        t("importNoCards", { name: files[0].name }));
     }
   });
   $("backup-export").addEventListener("click", () => {
@@ -1513,7 +1747,13 @@ if (typeof document !== "undefined") {
   });
   function applyPendingBackup(mode) {
     if (!pendingBackup) return;
-    const merged = mergeBackupData(state, pendingBackup, mode);
+    let merged;
+    try {
+      merged = mergeBackupData(state, pendingBackup, mode);
+    } catch (err) {
+      toast(t("backupBad", { e: err.message || String(err) }));
+      return;
+    }
     state.stats = merged.stats;
     state.daily = merged.daily;
     if (merged.decks && merged.decks.length) {
@@ -1640,6 +1880,10 @@ if (typeof document !== "undefined") {
     const file = e.target.files[0];
     if (!file) return;
     const img = new Image();
+    img.onerror = () => {
+      URL.revokeObjectURL(img.src);
+      toast(t("photoBad"));
+    };
     img.onload = () => {
       const scale = Math.min(1, 1024 / Math.max(img.width, img.height));
       const canvas = document.createElement("canvas");
@@ -1696,19 +1940,24 @@ if (typeof document !== "undefined") {
     const file = e.target.files[0];
     e.target.value = "";
     if (!file) return;
-    const ext = (file.name.split(".").pop() || "").toLowerCase();
-    const { cards, warnings } = parseImportText(
-      await file.text(), ext, state.cards);
-    if (!cards.length) {
-      toast(t("importNone") +
-        (warnings.length ? " " + warnings[0] : ""));
-      return;
+    try {
+      const ext = (file.name.split(".").pop() || "").toLowerCase();
+      const { cards, warnings } = parseImportText(
+        await file.text(), ext, state.cards);
+      if (!cards.length) {
+        toast(t("importNone") +
+          (warnings.length ? " " + warnings[0] : ""));
+        return;
+      }
+      const name = file.name.replace(/\.(csv|tsv|txt)$/i, "");
+      state.decks.push({ name, favorite: false, cards });
+      switchDeck(state.decks.length - 1);
+      toast(t("importedDeck", { n: cards.length, name }) +
+        (warnings.length ? ` (${warnings.length} ⚠)` : ""));
+    } catch (err) {
+      toast(t("importFailed",
+        { name: file.name, e: err.message || String(err) }));
     }
-    const name = file.name.replace(/\.(csv|tsv|txt)$/i, "");
-    state.decks.push({ name, favorite: false, cards });
-    toast(t("imported", { n: cards.length }) +
-      (warnings.length ? ` (${warnings.length} ⚠)` : ""));
-    switchDeck(state.decks.length - 1);
   });
   $("print-export").addEventListener("click", () => {
     const deck = state.decks[state.activeDeck];
