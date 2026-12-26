@@ -226,7 +226,7 @@ class OfflinePwaTests(unittest.TestCase):
         self.assertEqual(shell, offline)
         mobile = ROOT / "mobile"
         on_disk = {
-            str(p.relative_to(mobile))
+            p.relative_to(mobile).as_posix()
             for p in mobile.rglob("*") if p.is_file()}
         # Everything except the worker itself must be precached.
         self.assertEqual(set(shell) - {"./"},
