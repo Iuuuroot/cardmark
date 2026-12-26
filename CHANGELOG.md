@@ -2,6 +2,30 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.5.3] - 2026-12-26
+
+### Fixed
+
+- **Mobile import never fails silently**: importing a `.md` file
+  that parses to zero cards (or fails to read) now shows a toast
+  naming the file and listing the supported formats, instead of
+  doing nothing. CSV/TSV import read/parse errors, backup restore
+  errors and unreadable photos likewise always toast; a successful
+  import switches to the new deck and toasts how many cards landed
+  in it. Long toasts stay up longer and wrap readably.
+
+### Added
+
+- **More deck formats** (desktop + mobile parsers in lockstep):
+  `Question:`/`Answer:`, `題目：`/`答案：` (plus `Front:`/`Back:`,
+  `正面：`/`背面：`), bold `**Q**`/`**A**` markers, `## Heading`
+  question cards with the following content as the answer,
+  front/back blocks separated by a `---` rule, and bullet-list
+  Q&A (`- question` with indented `- answer` or plain answer, and
+  `- front: back` pairs). `Hint:`/`提示：`, `Tags:`/`標籤：`,
+  inline `#tags`, cloze and fenced code keep working in every
+  format; the classic `Q:`/`A:` format is unchanged.
+
 ## [3.5.2] - 2026-12-26
 
 ### Fixed

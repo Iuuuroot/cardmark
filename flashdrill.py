@@ -21,6 +21,9 @@ Features
 * v3.5: card edit/delete in deck text, CSV/TSV/Anki import, study
   heatmap + daily goal, leech cards, card browser sorting/bulk ops,
   Markdown formatting, duplicate-question detection, printable HTML
+* v3.5.3: import never fails silently on mobile; the parser also
+  accepts Question:/Answer:, 題目：/答案：, bold Q/A markers,
+  ## heading cards, --- front/back blocks and bullet-list Q&A
 * v3.5.1: dedicated statistics page data (today's date, daily-goal
   percent, streak, totals, accuracy, due, 12-week heatmap, 7-day
   bars) — the home dashboard keeps only concise numbers
@@ -43,7 +46,7 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from pathlib import Path
 
-__version__ = "3.5.2"
+__version__ = "3.5.3"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 
@@ -116,14 +119,24 @@ def _parse_tags_line(text: str) -> list[str]:
 def parse_text(text: str, source: str = "<text>") -> tuple[list[Card], list[Issue]]:
     """Parse Markdown deck text into cards plus diagnostics.
 
-    * ``Q:`` starts a card; following lines continue the question.
-    * ``A:`` starts the answer; following lines continue the answer.
-    * A blank line ends the answer (but never inside a fenced code block).
-    * ``Tags:`` adds tags; inline ``#tag`` in the question also works.
-    * ``Hint:`` adds an optional hint (multi-line until a blank line,
-      ``A:`` or ``Tags:``); shown on demand, never required.
-    * ``{{cloze}}`` in the question becomes the answer when no ``A:`` given.
-    * Headings and prose outside cards are ignored.
+    Supported card formats (mirrored by mobile ``parseDeck``):
+
+    * ``Q:`` / ``A:``, ``Question:`` / ``Answer:`` and
+      ``題目：`` / ``答案：`` marker pairs (also ``Front:`` /
+      ``Back:`` and ``正面：`` / ``背面：``)
+    * Bold markers: ``**Q**`` / ``**A**`` (colon optional)
+    * ``## Heading question`` with the following content as answer
+    * Front / back blocks separated by a ``---`` rule
+    * Bullet lists: ``- question`` with an indented ``- answer``
+      (or indented plain answer), and ``- front: back`` pairs
+
+    ``Hint:`` / ``提示：`` and ``Tags:`` / ``標籤：`` lines, inline
+    ``#tags``, ``{{cloze}}`` deletions, multi-line questions and
+    answers and fenced code blocks work with every format.  A blank
+    line ends an explicit/list answer; heading and ``---`` answers
+    run until the next heading, rule or card marker.  Deck titles
+    (``# ...``) and prose outside cards are ignored unless a
+    ``---`` rule turns the prose into a card front.
     """
     text = text.replace("\r\n", "\n").replace("\r", "\n")
     cards: list[Card] = []
@@ -133,13 +146,40 @@ def parse_text(text: str, source: str = "<text>") -> tuple[list[Card], list[Issu
     a_lines: list[str] = []
     hint_lines: list[str] = []
     tags: list[str] = []
-    state: str | None = None
+    state: str | None = None      # q / a / hint / tags
+    kind: str | None = None       # explicit / heading / separator / list
     card_line = 0
     in_fence = False
     fence_line = 0
+    pending: list[tuple[int, str]] = []  # prose that may become a front
+    saw_blank = False  # blank line inside the current card
+
+    q_marker = re.compile(
+        r"^(?:(?:\*\*|__)\s*(?:q|question|front|題目|問題|正面)"
+        r"\s*[:：]?\s*(?:\*\*|__)\s*[:：]?\s*|"
+        r"(?:q|question|front|題目|問題|正面)\s*[:：]\s*)(.*)$",
+        re.IGNORECASE)
+    a_marker = re.compile(
+        r"^(?:(?:\*\*|__)\s*(?:a|answer|back|答案|背面)"
+        r"\s*[:：]?\s*(?:\*\*|__)\s*[:：]?\s*|"
+        r"(?:a|answer|back|答案|背面)\s*[:：]\s*)(.*)$",
+        re.IGNORECASE)
+    hint_marker = re.compile(
+        r"^(?:(?:\*\*|__)\s*(?:hint|提示)\s*[:：]?\s*(?:\*\*|__)"
+        r"\s*[:：]?\s*|(?:hint|提示)\s*[:：]\s*)(.*)$", re.IGNORECASE)
+    tags_marker = re.compile(
+        r"^(?:(?:\*\*|__)\s*(?:tags?|標籤)\s*[:：]?\s*(?:\*\*|__)"
+        r"\s*[:：]?\s*|(?:tags?|標籤)\s*[:：]\s*)(.*)$", re.IGNORECASE)
+    heading_re = re.compile(r"^#{2,6}\s+(.+?)\s*#*\s*$")
+    list_re = re.compile(r"^(\s*)(?:[-*+]|\d+[.)])\s+(\S.*?)\s*$")
+
+    def reset() -> None:
+        nonlocal q_lines, a_lines, hint_lines, tags, state, kind, saw_blank
+        q_lines, a_lines, hint_lines, tags = [], [], [], []
+        state, kind = None, None
+        saw_blank = False
 
     def finalize() -> None:
-        nonlocal q_lines, a_lines, hint_lines, tags, state
         if state is None:
             return
         question = "\n".join(q_lines).strip()
@@ -151,7 +191,8 @@ def parse_text(text: str, source: str = "<text>") -> tuple[list[Card], list[Issu
             if not answer:
                 answer = "; ".join(a.strip() for a in cloze_answers)
         if not question:
-            issues.append(Issue(source, card_line, "card with an empty question"))
+            issues.append(Issue(source, card_line,
+                                "card with an empty question"))
         elif not answer:
             issues.append(Issue(
                 source, card_line,
@@ -162,57 +203,240 @@ def parse_text(text: str, source: str = "<text>") -> tuple[list[Card], list[Issu
                               hint="\n".join(hint_lines).strip(),
                               source=source,
                               line=card_line, cloze=is_cloze))
-        q_lines, a_lines, hint_lines, tags, state = [], [], [], [], None
+        reset()
 
-    for lineno, raw in enumerate(text.split("\n"), start=1):
+    def discardable() -> bool:
+        # A heading / separator front / list item with no answer yet
+        # is a section label, not a broken card, when a real card
+        # marker follows it.
+        return (state is not None
+                and not "\n".join(a_lines).strip()
+                and not _CLOZE_RE.search("\n".join(q_lines))
+                and kind in ("heading", "separator", "list"))
+
+    def start_question(first: str, card_kind: str, lineno: int) -> None:
+        nonlocal q_lines, a_lines, hint_lines, tags, state, kind
+        nonlocal card_line, pending
+        if discardable():
+            reset()
+        else:
+            finalize()
+        pending = []
+        state, kind, card_line = "q", card_kind, lineno
+        cleaned, found = _extract_tags(first.strip())
+        q_lines = [cleaned] if cleaned else []
+        a_lines, hint_lines, tags = [], [], list(found)
+
+    def start_answer(first: str) -> None:
+        nonlocal a_lines, state
+        state = "a"
+        a_lines = [first.strip()] if first.strip() else []
+
+    def split_pair(content: str) -> tuple[str, str] | None:
+        for sep in (r"\s*::\s*", r"\s+[—–]\s+", r"\s+=\s+",
+                    r"\s*[:：]\s*", r"\s+-\s+"):
+            match = re.search(sep, content)
+            if not match:
+                continue
+            left = content[:match.start()].strip()
+            right = content[match.end():].strip()
+            if left and right and len(left) <= 100 \
+                    and left.lower() not in ("http", "https"):
+                return left, right
+        return None
+
+    def start_list_item(content: str, lineno: int) -> None:
+        pair = split_pair(content)
+        if pair:
+            start_question(pair[0], "list", lineno)
+            start_answer(pair[1])
+        else:
+            start_question(content, "list", lineno)
+
+    def adopt_pending_front(card_kind: str) -> None:
+        """Turn buffered prose into the current card's question."""
+        nonlocal q_lines, a_lines, hint_lines, tags, state, kind
+        nonlocal card_line, pending
+        front = [(n, l) for n, l in pending if l.strip()]
+        pending = []
+        state, kind = "q", card_kind
+        card_line = front[0][0] if front else card_line
+        q_lines, a_lines, hint_lines, tags = [], [], [], []
+        for i, (_n, line_text) in enumerate(front):
+            if i == 0:
+                cleaned, found = _extract_tags(line_text.strip())
+                tags = list(found)
+                if cleaned:
+                    q_lines.append(cleaned)
+            else:
+                q_lines.append(line_text)
+
+    all_lines = text.split("\n")
+    for lineno, raw in enumerate(all_lines, start=1):
         stripped = raw.strip()
         is_fence = bool(_FENCE_RE.match(raw))
 
         if in_fence:
-            target = {"q": q_lines, "hint": hint_lines}.get(state, a_lines)
-            target.append(raw.rstrip())
+            if state is not None:
+                target = {"q": q_lines, "hint": hint_lines}.get(
+                    state, a_lines)
+                target.append(raw.rstrip())
             if is_fence:
                 in_fence = False
             continue
-
-        if is_fence and state in ("q", "a", "hint"):
+        if is_fence:
             in_fence = True
             fence_line = lineno
-            target = {"q": q_lines, "hint": hint_lines}.get(state, a_lines)
-            target.append(raw.rstrip())
+            if state is not None:
+                target = {"q": q_lines, "hint": hint_lines}.get(
+                    state, a_lines)
+                target.append(raw.rstrip())
+            else:
+                pending = []
             continue
 
-        if stripped.startswith("Q:"):
-            finalize()
-            state = "q"
-            card_line = lineno
-            first, found = _extract_tags(stripped[2:].strip())
-            q_lines = [first] if first else []
-            tags = list(found)
-        elif stripped.startswith("A:") and state in ("q", "tags", "hint"):
-            state = "a"
-            first = stripped[2:].strip()
-            a_lines = [first] if first else []
-        elif stripped.lower().startswith("hint:") and state in ("q", "a", "tags", "hint"):
+        # Front --- back separator (also a card separator after an
+        # answer, and YAML front matter is skipped naturally).
+        if re.fullmatch(r"-{3,}|\*{3,}|_{3,}", stripped):
+            if state is not None:
+                if state in ("a", "hint"):
+                    finalize()
+                elif "\n".join(q_lines).strip() \
+                        and not _CLOZE_RE.search("\n".join(q_lines)):
+                    kind = "separator"
+                    start_answer("")
+                elif _CLOZE_RE.search("\n".join(q_lines)):
+                    finalize()
+                else:
+                    kind = "separator"  # empty front: keep collecting
+            elif "\n".join(l for _n, l in pending).strip():
+                adopt_pending_front("separator")
+                start_answer("")
+            else:
+                pending = []
+                state, kind, card_line = "q", "separator", lineno
+                q_lines, a_lines, hint_lines, tags = [], [], [], []
+            continue
+
+        heading = heading_re.match(stripped)
+        if heading:
+            title = heading.group(1).strip()
+            if re.fullmatch(r"a|answer|back|答案|背面", title,
+                            re.IGNORECASE) and state is not None:
+                start_answer("")
+            elif re.fullmatch(r"q|question|front|題目|問題|正面", title,
+                              re.IGNORECASE):
+                start_question("", "heading", lineno)
+            else:
+                start_question(title, "heading", lineno)
+            continue
+        if re.match(r"#\s+", stripped):  # deck / section title
+            if discardable():
+                reset()
+            else:
+                finalize()
+            pending = []
+            continue
+
+        list_item = list_re.match(raw)
+        marker_text = list_item.group(2) if list_item else stripped
+
+        match = q_marker.match(marker_text)
+        if match:
+            start_question(match.group(1), "explicit", lineno)
+            continue
+        match = a_marker.match(marker_text)
+        if match and (state is not None
+                      and not "\n".join(a_lines).strip()
+                      or state is None
+                      and "\n".join(l for _n, l in pending).strip()):
+            if state is None:  # prose front, then 答案：/Answer:
+                adopt_pending_front("explicit")
+            start_answer(match.group(1))
+            continue
+        match = hint_marker.match(marker_text)
+        if match and state is not None:
             state = "hint"
-            first = stripped[5:].strip()
-            if first:
-                hint_lines.append(first)
-        elif stripped.lower().startswith("tags:") and state in ("q", "a", "tags", "hint"):
-            tags.extend(_parse_tags_line(stripped[5:]))
+            if match.group(1).strip():
+                hint_lines.append(match.group(1).strip())
+            continue
+        match = tags_marker.match(marker_text)
+        if match and state is not None:
+            tags.extend(_parse_tags_line(match.group(1)))
             if state == "q":
                 state = "tags"
-        elif not stripped:
-            if state in ("a", "hint"):
-                finalize()
-        elif stripped.startswith("#") and state is None:
             continue
-        elif state == "q":
-            q_lines.append(raw.rstrip())
-        elif state == "a":
-            a_lines.append(raw.rstrip())
+
+        if not stripped:
+            if state is not None:
+                saw_blank = True
+            if state in ("a", "hint"):
+                if kind in ("heading", "separator"):
+                    (hint_lines if state == "hint" else a_lines).append("")
+                else:
+                    finalize()
+            elif state is None and pending:
+                pending.append((lineno, ""))
+            continue
+
+        if list_item:
+            indent = len(list_item.group(1).replace("\t", "  "))
+            content = list_item.group(2)
+            # Bullet Q&A after a blank line under a heading/separator
+            # card starts list cards (see mobile parseDeck).
+            next_line = next((l for l in all_lines[lineno:]
+                              if l.strip()), "")
+            list_qa = indent < 2 and saw_blank and (
+                split_pair(content) or re.match(r"\s{2,}\S", next_line))
+            if list_qa and kind == "heading" and state == "q":
+                reset()
+                start_list_item(content, lineno)
+                continue
+            if list_qa and kind in ("heading", "separator") \
+                    and state == "a":
+                finalize()
+                start_list_item(content, lineno)
+                continue
+            saw_blank = False
+            if state is None:
+                start_list_item(content, lineno)
+            elif kind == "list" and state == "q":
+                if indent >= 2:
+                    start_answer(content)
+                else:
+                    start_list_item(content, lineno)
+            elif kind == "list" and state == "a":
+                if indent >= 2:
+                    a_lines.append("- " + content)
+                else:
+                    finalize()
+                    start_list_item(content, lineno)
+            elif kind == "heading" and state == "q" \
+                    and "\n".join(q_lines).strip():
+                start_answer(stripped)
+            elif state == "hint":
+                hint_lines.append(raw.rstrip())
+            elif state == "a":
+                a_lines.append(raw.rstrip())
+            elif state != "tags":
+                q_lines.append(raw.rstrip())
+            continue
+
+        saw_blank = False
+        if kind == "list" and state == "q" and re.match(r"\s{2,}\S", raw):
+            start_answer(stripped)  # indented plain answer
         elif state == "hint":
             hint_lines.append(raw.rstrip())
+        elif state == "a":
+            a_lines.append(raw.rstrip())
+        elif kind == "heading" and state == "q" \
+                and "\n".join(q_lines).strip():
+            start_answer(stripped)  # first content under ## is answer
+        elif state == "q":
+            q_lines.append(raw.rstrip())
+        elif state is None:
+            pending.append((lineno, raw.rstrip()))
+        # state == "tags": stray lines are ignored, as before
 
     if in_fence:
         issues.append(Issue(source, fence_line, "unclosed code fence"))
@@ -1923,7 +2147,10 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if not cards:
-        print("No Q:/A: cards found. Check README.md for the deck format.",
+        print("No cards found. Supported formats: Q:/A:, "
+              "Question:/Answer:, 題目：/答案：, **Q**/**A**, "
+              "## heading + content, --- front/back, - bullet Q&A. "
+              "Check README.md for the deck format.",
               file=sys.stderr)
         return 1
 

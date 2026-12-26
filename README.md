@@ -291,8 +291,16 @@ directory (override with `--stats-file`), even if you quit with Ctrl+C.
 
 ## Deck Format
 
-A card starts with `Q:` and its answer with `A:`. Headings and prose
-outside cards are ignored, so decks can double as readable notes.
+A card starts with `Q:` and its answer with `A:`. Deck titles and
+prose outside cards are ignored, so decks can double as readable
+notes. Since v3.5.3 the parser (desktop + mobile) also accepts
+`Question:`/`Answer:`, `題目：`/`答案：`, bold `**Q**`/`**A**`
+markers, `## Heading question` with the following content as the
+answer, front/back blocks separated by a `---` rule, and bullet
+lists (`- question` with an indented `- answer`, or `- front: back`
+pairs) — so notes written for other tools import as-is. If a file
+contains no recognizable cards, mobile import now says so (with the
+supported formats) instead of silently doing nothing.
 
 ```markdown
 # Geography
@@ -700,8 +708,13 @@ flashdrill examples/ --export anki --output deck.tsv
 
 ### 牌組格式
 
-一張卡以 `Q:` 開始、答案以 `A:` 開始。卡片外的標題與散文會被忽略，
-所以牌組同時也能當可讀的筆記。
+一張卡以 `Q:` 開始、答案以 `A:` 開始。牌組標題與卡片外的散文會被
+忽略，所以牌組同時也能當可讀的筆記。v3.5.3 起解析器（桌面＋手機）
+也支援 `Question:`/`Answer:`、`題目：`/`答案：`、粗體 `**Q**`/`**A**`
+標記、`## 標題題目`＋後續內容當答案、`---` 分隔的正反面區塊，以及
+條列問答（`- 題目`＋縮排 `- 答案`，或 `- 正面：背面`），其他工具寫的
+筆記可以直接匯入。若檔案裡沒有可辨識的卡片，手機匯入會明確提示
+（附支援格式），不再靜默沒反應。
 
 ```markdown
 # Geography
