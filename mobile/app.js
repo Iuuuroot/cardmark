@@ -1949,7 +1949,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.7.2",
+    app_version: "3.7.3",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -3030,7 +3030,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   }
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.7.2",
+    share_version: SHARE_VERSION, app_version: "3.7.3",
     name: String(name || "").trim().slice(0, 120) ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -3506,6 +3506,144 @@ function todayRecommendation(cards, stats, daily, plan,
            status: session.length ? "ready" : "empty" };
 }
 
+/* ---- v3.7.3 pure helpers: session persistence, focus trap,
+   exam lock.  Session records carry card ids only — never
+   question/answer text — and only for kinds whose whole state
+   is (queue, index): normal and multiple choice (options are
+   rebuilt on render).  Exam/learn/typed/test sessions hold
+   internal state a queue cannot reproduce, so they are never
+   persisted; a reload simply starts fresh instead of resuming
+   a half-true (or, for exams, cheat-able) session. ---- */
+const SESSION_PERSIST_VERSION = 1;
+const SESSION_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+const SESSION_MAX_QUEUE = 10000;
+const SESSION_PERSIST_KINDS = ["normal", "mc"];
+function cleanSessionCount(value) {
+  const n = Math.floor(Number(value));
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+function makePersistedSession(input, now = Date.now()) {
+  if (!input || typeof input !== "object" || input.exam) return null;
+  if (!SESSION_PERSIST_KINDS.includes(input.practiceKind)) return null;
+  const queueIds = (Array.isArray(input.queueIds)
+    ? input.queueIds : [])
+    .filter((id) => typeof id === "string" && id &&
+            id.length <= 200)
+    .slice(0, SESSION_MAX_QUEUE);
+  if (!queueIds.length) return null;
+  const index = Math.floor(Number(input.index));
+  if (!Number.isFinite(index) || index >= queueIds.length) {
+    return null;  // finished session: nothing to resume
+  }
+  const savedAt = Number(now);
+  if (!Number.isFinite(savedAt) || savedAt <= 0) return null;
+  const reviewed = cleanSessionCount(input.reviewed);
+  return { v: SESSION_PERSIST_VERSION,
+           deckId: typeof input.deckId === "string" &&
+                   input.deckId.trim()
+             ? input.deckId.trim().slice(0, 200) : null,
+           deckName: typeof input.deckName === "string"
+             ? input.deckName.slice(0, 200) : "",
+           mode: cleanScope(input.mode),
+           practiceKind: input.practiceKind,
+           queueIds,
+           index: Math.max(0, index),
+           // Revealed is never persisted: after a reload the
+           // answer stays hidden until 顯示答案 is pressed.
+           revealed: false,
+           reviewed,
+           correct: Math.min(reviewed,
+                             cleanSessionCount(input.correct)),
+           savedAt };
+}
+// Silent-drop parser: corrupt JSON, wrong version, a non-
+// persistable kind (incl. a forged "exam"), an empty/oversized
+// queue, a finished index, a future timestamp beyond clock
+// skew, or an age over SESSION_MAX_AGE_MS all yield null.
+function parsePersistedSession(raw, now = Date.now()) {
+  let data = raw;
+  if (typeof raw === "string") {
+    if (!raw.trim()) return null;
+    try { data = JSON.parse(raw); } catch (e) { return null; }
+  }
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    return null;
+  }
+  if (data.v !== SESSION_PERSIST_VERSION) return null;
+  const savedAt = Number(data.savedAt);
+  const at = Number(now);
+  if (!Number.isFinite(savedAt) || !Number.isFinite(at)) return null;
+  if (savedAt > at + 5 * 60 * 1000) return null;
+  if (at - savedAt > SESSION_MAX_AGE_MS) return null;
+  if (Array.isArray(data.queueIds) &&
+      data.queueIds.length > SESSION_MAX_QUEUE) return null;
+  // Rebuild through makePersistedSession so every field is
+  // re-cleaned (extra fields, incl. any answer text a forged
+  // record smuggled in, are dropped).
+  return makePersistedSession(data, savedAt);
+}
+// Validate a parsed record against the live decks.  The deck
+// must still exist (by id; by name only when the record has no
+// id), queue ids that no longer exist are dropped, and the
+// index lands on the first surviving card at/after the saved
+// position — if none survives there, the session is done.
+function validatePersistedSession(session, decks, now = Date.now()) {
+  const clean = parsePersistedSession(session, now);
+  if (!clean || !Array.isArray(decks)) return null;
+  let deckIndex = -1;
+  if (clean.deckId) {
+    deckIndex = decks.findIndex((d) => d && d.id === clean.deckId);
+  } else if (clean.deckName) {
+    deckIndex = decks.findIndex((d) => d &&
+                                d.name === clean.deckName);
+  }
+  if (deckIndex < 0) return null;
+  const deck = decks[deckIndex];
+  const byId = new Map();
+  for (const card of Array.isArray(deck.cards) ? deck.cards : []) {
+    if (card && typeof card === "object" &&
+        !byId.has(cardId(card))) byId.set(cardId(card), card);
+  }
+  const cards = [], queueIds = [];
+  let index = -1;
+  clean.queueIds.forEach((id, at) => {
+    const card = byId.get(id);
+    if (!card) return;
+    if (index < 0 && at >= clean.index) index = cards.length;
+    cards.push(card);
+    queueIds.push(id);
+  });
+  if (!cards.length || index < 0) return null;
+  return { deckIndex, deckId: deck.id || clean.deckId,
+           deckName: deck.name || clean.deckName,
+           mode: clean.mode, practiceKind: clean.practiceKind,
+           queueIds, cards, index, revealed: false,
+           reviewed: clean.reviewed, correct: clean.correct,
+           savedAt: clean.savedAt };
+}
+// Focus-trap arithmetic: given the focusable count, the index
+// of the currently focused element (-1 when focus is outside
+// the sheet), and Tab direction, return the index focus must
+// move to, or null to let Tab proceed naturally inside.
+function focusTrapTarget(count, currentIndex, shiftKey) {
+  const n = Math.floor(Number(count));
+  if (!Number.isFinite(n) || n <= 0) return null;
+  const at = Math.floor(Number(currentIndex));
+  if (!Number.isFinite(at) || at < 0 || at >= n) {
+    return shiftKey ? n - 1 : 0;
+  }
+  if (shiftKey && at === 0) return n - 1;
+  if (!shiftKey && at === n - 1) return 0;
+  return null;
+}
+// Exam lock gate for search / card browser: while an exam is
+// running neither may surface answer content.
+function isExamLocked(exam) { return !!exam; }
+function examLockGate(exam) {
+  const locked = isExamLocked(exam);
+  return { locked, showAnswers: !locked };
+}
+
 if (typeof module !== "undefined" && module.exports) {
   module.exports = { SAMPLE_DECK, parseDeck, cardId, sm2Update, isDue,
                      searchCards, filterCards, formatDeck, streakDays, hintFor,
@@ -3559,7 +3697,12 @@ if (typeof module !== "undefined" && module.exports) {
                      setOwn, cleanCard, cleanCards, cleanDeck,
                      cleanDecks, clampActiveDeck, healState,
                      uniqueDeckName, planMdImport,
-                     MAX_FOLDERS, MAX_FOLDER_DECKS };
+                     MAX_FOLDERS, MAX_FOLDER_DECKS,
+                     SESSION_PERSIST_VERSION, SESSION_MAX_AGE_MS,
+                     SESSION_MAX_QUEUE, SESSION_PERSIST_KINDS,
+                     makePersistedSession, parsePersistedSession,
+                     validatePersistedSession, focusTrapTarget,
+                     isExamLocked, examLockGate };
 }
 
 /* ---------------- browser UI ---------------- */
@@ -3667,6 +3810,8 @@ if (typeof document !== "undefined") {
       examStart: "開始考試", examBar: "⏱ 剩 {time} · 第 {i}/{n} 題",
       examDone: "考試成績單：分數 {score} · 答對 {c}/{n}（{acc}）· 用時 {time}",
       examTimeUp: "時間到，自動交卷。", examMissed: "錯題 {n} 張",
+      examLocked: "🔒 考試進行中，搜尋與卡片瀏覽已鎖定，交卷後自動解鎖",
+      sessionRestored: "✓ 已恢復上次進度（第 {i} / {n} 張）",
       retryMissed: "重練錯題",
       deckMeta: "{cards} 張 · 到期 {due}", sampleDeck: "範例牌組",
       myDeck: "我的牌組", deckStarred: "★ 已收藏牌組",
@@ -3989,6 +4134,8 @@ if (typeof document !== "undefined") {
       examDone: "Exam report: score {score} · {c}/{n} correct ({acc}) · {time}",
       examTimeUp: "Time is up — handed in automatically.",
       examMissed: "{n} missed", retryMissed: "Retry missed",
+      examLocked: "🔒 Exam in progress — search and the card browser are locked until you hand in",
+      sessionRestored: "✓ Resumed where you left off (card {i} / {n})",
       deckMeta: "{cards} cards · {due} due", sampleDeck: "Sample deck",
       myDeck: "My deck", deckStarred: "★ Deck starred",
       backupExport: "Export backup", backupImport: "Import backup",
@@ -4397,6 +4544,100 @@ if (typeof document !== "undefined") {
     again.onclick = null;
     again.textContent = t("again");
   }
+  /* v3.7.3 a11y focus trap, shared by every sheet/page.
+     showSheet/hideSheet hook it synchronously (token guard
+     untouched); sheets toggled via hidden= directly are caught
+     by one MutationObserver, so no sheet needs its own copy.
+     A stack handles nesting (confirm over browser, folder-edit
+     over folder): only the top sheet traps Tab, and closing it
+     returns focus to the element that opened it.  Esc stays
+     with the existing shortcut dispatch, which closes the
+     topmost sheet and thereby triggers the focus return. */
+  const TRAP_SELECTOR = '[id$="-sheet"], #sheet, #stats-page,' +
+    " #match-page, #blocks-page, #sprint-page";
+  const sheetFocusStack = [];  // [{id, returnFocus}]
+  function focusableIn(root) {
+    return [...root.querySelectorAll(
+      'button, input, textarea, select, a[href], ' +
+      '[tabindex]:not([tabindex="-1"])')]
+      .filter((el) => !el.disabled && el.type !== "hidden" &&
+              !el.closest("[hidden]"));
+  }
+  function focusIntoSheet(id) {
+    const sheet = $(id);
+    if (!sheet || sheet.hidden) return;
+    if (sheet.contains(document.activeElement)) return;
+    const items = focusableIn(sheet);
+    if (items.length) { items[0].focus(); return; }
+    const card = sheet.querySelector(".sheet-card") || sheet;
+    if (!card.hasAttribute("tabindex")) {
+      card.setAttribute("tabindex", "-1");
+    }
+    card.focus();
+  }
+  function activateFocusTrap(id) {
+    const sheet = $(id);
+    if (!sheet || sheet.hidden) return;
+    const at = sheetFocusStack.findIndex((e) => e.id === id);
+    if (at >= 0) {
+      // showSheet already activated synchronously; the observer
+      // echo must not recapture (focus is inside by then, and
+      // the original opener would be lost).  Just re-top it.
+      const [entry] = sheetFocusStack.splice(at, 1);
+      sheetFocusStack.push(entry);
+      focusIntoSheet(id);
+      return;
+    }
+    const opener = document.activeElement;
+    sheetFocusStack.push({ id,
+      returnFocus: opener && opener !== document.body &&
+                   !sheet.contains(opener) ? opener : null });
+    focusIntoSheet(id);
+  }
+  function deactivateFocusTrap(id) {
+    const at = sheetFocusStack.findIndex((e) => e.id === id);
+    if (at < 0) return;
+    const [entry] = sheetFocusStack.splice(at, 1);
+    if (at !== sheetFocusStack.length) return;  // not top: keep focus
+    const back = entry.returnFocus;
+    if (back && document.contains(back) && !back.closest("[hidden]")) {
+      back.focus();
+      return;
+    }
+    // Opener gone or inside a now-closed sheet: land in the
+    // sheet still open underneath, if any.
+    const top = sheetFocusStack[sheetFocusStack.length - 1];
+    if (top) focusIntoSheet(top.id);
+  }
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Tab" || !sheetFocusStack.length) return;
+    const top = sheetFocusStack[sheetFocusStack.length - 1];
+    const sheet = $(top.id);
+    if (!sheet || sheet.hidden) return;
+    const items = focusableIn(sheet);
+    const target = focusTrapTarget(
+      items.length, items.indexOf(document.activeElement),
+      e.shiftKey);
+    if (target === null) {
+      if (!items.length) e.preventDefault();
+      return;
+    }
+    e.preventDefault();
+    items[target].focus();
+  }, true);
+  if (typeof MutationObserver !== "undefined") {
+    const trapObserver = new MutationObserver((records) => {
+      for (const record of records) {
+        const el = record.target;
+        if (!el.id) continue;
+        if (el.hidden) deactivateFocusTrap(el.id);
+        else activateFocusTrap(el.id);
+      }
+    });
+    document.querySelectorAll(TRAP_SELECTOR).forEach((el) =>
+      trapObserver.observe(el,
+        { attributes: true, attributeFilter: ["hidden"] }));
+  }
   // v3.6.2: sheet show/hide race guard — rapid close→reopen
   // must not let the close timer hide the reopened sheet.
   function showSheet(id) {
@@ -4405,6 +4646,7 @@ if (typeof document !== "undefined") {
       String(Number(sheet.dataset.sheetToken || 0) + 1);
     const token = sheet.dataset.sheetToken;
     sheet.hidden = false;
+    activateFocusTrap(id);
     requestAnimationFrame(() => {
       if (sheet.dataset.sheetToken === token) {
         sheet.classList.add("show");
@@ -4417,6 +4659,7 @@ if (typeof document !== "undefined") {
       String(Number(sheet.dataset.sheetToken || 0) + 1);
     const token = sheet.dataset.sheetToken;
     sheet.classList.remove("show");
+    deactivateFocusTrap(id);
     setTimeout(() => {
       if (sheet.dataset.sheetToken === token) sheet.hidden = true;
     }, 220);
@@ -4483,6 +4726,129 @@ if (typeof document !== "undefined") {
     render();
   }
   function current() { return queue[index] || null; }
+  /* v3.7.3 session persistence.  A separate localStorage key
+     from the main state: the cross-tab "storage" sync only
+     listens to KEY, so session writes never ping-pong between
+     tabs, and another tab's session record is simply ignored
+     here (last writer wins on next reload).  render() is the
+     single update point — mode switches, grading, next-card
+     and reveal all re-render — and anything non-persistable
+     (exam, learn/typed/test, folder practice, finished or
+     done screen) clears the record instead. */
+  const SESSION_KEY = "cardmark.mobile.session.v1";
+  let lastPersistedCore;  // undefined = unknown (boot)
+  function clearPersistedSession() {
+    lastPersistedCore = null;
+    try { localStorage.removeItem(SESSION_KEY); }
+    catch (e) { /* blocked storage: session just won't resume */ }
+  }
+  function persistSession() {
+    if (folderPractice || exam || doneScreen) {
+      if (lastPersistedCore !== null) clearPersistedSession();
+      return;
+    }
+    ensureDeckIds(state);
+    const deck = state.decks[state.activeDeck] || {};
+    const session = makePersistedSession({
+      deckId: deck.id, deckName: deck.name, mode: state.mode,
+      practiceKind, queueIds: queue.map((c) => cardId(c)),
+      index, reviewed, correct, exam: !!exam });
+    if (!session) {
+      if (lastPersistedCore !== null) clearPersistedSession();
+      return;
+    }
+    // Compare without savedAt: re-renders that change nothing
+    // (language/theme) neither rewrite storage nor extend the
+    // 24h expiry — it runs from the last real progress change.
+    const { savedAt, ...core } = session;
+    const coreJson = JSON.stringify(core);
+    if (coreJson === lastPersistedCore) return;
+    // A queue that no longer belongs to the active deck (e.g.
+    // state replaced by another tab's sync) must not be saved
+    // against this deck.
+    const deckIds = new Set(state.cards.map((c) => cardId(c)));
+    if (!session.queueIds.every((id) => deckIds.has(id))) {
+      clearPersistedSession();
+      return;
+    }
+    try {
+      localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+      lastPersistedCore = coreJson;
+    } catch (e) { /* full/blocked: degrade to no resume */ }
+  }
+  function restoreSession() {
+    let raw = null;
+    try { raw = localStorage.getItem(SESSION_KEY); }
+    catch (e) { return false; }
+    if (raw == null) return false;
+    ensureDeckIds(state);
+    const restored = validatePersistedSession(
+      parsePersistedSession(raw), state.decks);
+    if (!restored) { clearPersistedSession(); return false; }
+    bumpSession();
+    resetAgain();
+    folderPractice = null;
+    exam = null; learn = null; learnQuestion = null;
+    typed = null; typedFeedback = ""; typedBusy = false;
+    test = null; testFeedback = ""; testBusy = false;
+    testDisplayItem = null;
+    if (examTimer) { clearInterval(examTimer); examTimer = null; }
+    $("exam-bar").hidden = true;
+    $("learn-bar").hidden = true;
+    $("typed-bar").hidden = true;
+    $("test-bar").hidden = true;
+    state.activeDeck = restored.deckIndex;
+    state.cards = state.decks[restored.deckIndex].cards;
+    state.mode = restored.mode;
+    practiceKind = restored.practiceKind;
+    queue = restored.cards.slice();
+    index = restored.index;
+    revealed = false;  // answer only via 顯示答案, even resumed
+    hintShown = false;
+    reviewed = restored.reviewed;
+    correct = restored.correct;
+    mcCurrent = null; mcAnswered = false; mcFeedback = "";
+    render();
+    toast(t("sessionRestored",
+            { i: index + 1, n: queue.length }));
+    return true;
+  }
+  /* v3.7.3 exam lock: while exam != null, search and the card
+     browser show the lock notice and never answer content.
+     render() refreshes on lock-state change only, so starting,
+     finishing, timing out, or leaving an exam for another mode
+     all lock/unlock automatically. */
+  let lastExamLocked = false;
+  function showExamLockResults() {
+    const box = $("results");
+    box.innerHTML = "";
+    const div = document.createElement("div");
+    div.className = "result empty exam-locked";
+    div.textContent = t("examLocked");
+    box.appendChild(div);
+    box.hidden = false;
+  }
+  function refreshExamLock() {
+    const locked = isExamLocked(exam);
+    if (locked === lastExamLocked) {
+      // Keep a visible lock notice in the current language.
+      if (locked) document.querySelectorAll(".exam-locked")
+        .forEach((el) => { el.textContent = t("examLocked"); });
+      return;
+    }
+    lastExamLocked = locked;
+    if (locked) {
+      // Purge anything already on screen that shows answers.
+      $("search").value = "";
+      const box = $("results");
+      box.innerHTML = "";
+      box.hidden = true;
+    } else if ($("results").querySelector(".exam-locked")) {
+      $("results").innerHTML = "";
+      $("results").hidden = true;
+    }
+    if (!$("browser-sheet").hidden) renderBrowser();
+  }
   // Static shell nodes never change identity; cache the lists
   // instead of re-querying the DOM on every render (v3.6.0).
   const I18N_NODES = document.querySelectorAll("[data-i18n]");
@@ -4692,6 +5058,8 @@ if (typeof document !== "undefined") {
       again.textContent = doneScreen.againLabel();
       again.onclick = doneScreen.again;
     }
+    persistSession();
+    refreshExamLock();
     save();
   }
   function grade(g) {
@@ -4964,6 +5332,7 @@ if (typeof document !== "undefined") {
   }
   function switchDeck(i) {
     if (!state.decks[i]) return;
+    clearPersistedSession();  // old deck's session never resumes
     if (!folderPractice) {
       state.decks[state.activeDeck].cards = state.cards;
     }
@@ -5895,6 +6264,7 @@ if (typeof document !== "undefined") {
     $("blocks-input").disabled = false;
     $("blocks-submit").disabled = false;
     $("blocks-page").hidden = false;
+    activateFocusTrap("blocks-page");  // capture opener pre-input-focus
     document.body.classList.add("stats-open");
     setBlocksFeedback(t("blocksHint"), "");
     renderBlocksStatus();
@@ -6196,6 +6566,7 @@ if (typeof document !== "undefined") {
     $("sprint-submit").disabled = false;
     $("sprint-skip").disabled = false;
     $("sprint-page").hidden = false;
+    activateFocusTrap("sprint-page");  // capture opener pre-input-focus
     document.body.classList.add("stats-open");
     renderSprint(t("sprintHint"), "");
     if (sprintTimer) clearInterval(sprintTimer);
@@ -6924,6 +7295,10 @@ if (typeof document !== "undefined") {
     });
   // search
   $("search").addEventListener("input", (e) => {
+    if (!examLockGate(exam).showAnswers) {
+      showExamLockResults();  // typed query never yields answers
+      return;
+    }
     const results = searchCards(state.cards, e.target.value);
     const box = $("results");
     box.innerHTML = "";
@@ -6941,6 +7316,7 @@ if (typeof document !== "undefined") {
         card.a.replace(/\n/g, " ") +
         (card.tags.length ? "  " + card.tags.map((x) => "#" + x).join(" ") : "");
       div.addEventListener("click", () => {
+        if (isExamLocked(exam)) { showExamLockResults(); return; }
         box.hidden = true; $("search").value = "";
         state.mode = "all"; state.shuffle = false; start(card);
       });
@@ -7305,6 +7681,24 @@ if (typeof document !== "undefined") {
   let browserSort = "added", browserCards = [];
   let browserMastery = "";
   function renderBrowser() {
+    const locked = !examLockGate(exam).showAnswers;
+    // Lock/unlock every browser control with the list itself;
+    // the close button stays live so the sheet can be dismissed.
+    for (const id of ["browser-search", "browser-tag",
+                      "browser-fav", "browser-add-tag",
+                      "browser-delete"]) $(id).disabled = locked;
+    document.querySelectorAll("[data-sort], [data-mastery]")
+      .forEach((b) => { b.disabled = locked; });
+    if (locked) {
+      browserCards = [];
+      const list = $("browser-list");
+      list.innerHTML = "";
+      const row = document.createElement("p");
+      row.className = "browser-item exam-locked";
+      row.textContent = t("examLocked");
+      list.appendChild(row);
+      return;
+    }
     browserCards = sortCards(
       filterByMastery(
         searchCards(state.cards, $("browser-search").value),
@@ -7364,6 +7758,7 @@ if (typeof document !== "undefined") {
       renderBrowser();
     }));
   $("browser-fav").addEventListener("click", () => {
+    if (isExamLocked(exam)) return;
     const cards = browserSelected();
     for (const card of cards) {
       const id = cardId(card);
@@ -7375,6 +7770,7 @@ if (typeof document !== "undefined") {
     save();
   });
   $("browser-add-tag").addEventListener("click", () => {
+    if (isExamLocked(exam)) return;
     if (folderPractice) { toast(t("folderReadonly")); return; }
     const cards = browserSelected();
     const tags = $("browser-tag").value.split(/[,\s]+/)
@@ -7389,6 +7785,7 @@ if (typeof document !== "undefined") {
     save();
   });
   $("browser-delete").addEventListener("click", () => {
+    if (isExamLocked(exam)) return;
     if (folderPractice) { toast(t("folderReadonly")); return; }
     const cards = browserSelected();
     if (!cards.length) return;
@@ -7530,7 +7927,10 @@ if (typeof document !== "undefined") {
       sprint: () => click("sprint-mode"),
       today: () => startToday(),
       stats: () => openStats(),
-      search: () => $("search").focus(),
+      search: () => {
+        $("search").focus();
+        if (isExamLocked(exam)) showExamLockResults();
+      },
       theme: () => click("theme"),
       language: () => click("lang"),
       undo: () => undoGrade(),
@@ -7618,6 +8018,6 @@ if (typeof document !== "undefined") {
       });
     }).catch(() => {});
   }
-  start();
+  if (!restoreSession()) start();
   if (stateRecovered) toast(t("stateRecovered"));
 }

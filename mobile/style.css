@@ -62,6 +62,9 @@ h1{margin:2px 0 0;font-family:Georgia,"Playfair Display","jf open huninn","Noto 
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .result:last-child{border-bottom:0}
 .result.empty{color:var(--faint)}
+/* v3.7.3 exam lock notice in search results / card browser */
+.result.exam-locked{white-space:normal;cursor:default;color:var(--red)}
+p.browser-item.exam-locked{margin:0;color:var(--red)}
 main{margin-top:14px}
 /* v3.4.3: tapping the card does nothing — no cursor, no press
    scale, no flip animation (that wobble is gone).
