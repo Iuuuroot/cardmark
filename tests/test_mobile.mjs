@@ -86,7 +86,7 @@ const state = { cards: pool, stats: {}, daily: {}, lang: "zh",
 state.stats[m.cardId(pool[0])] = { right: 3, wrong: 1, favorite: true };
 const backup = m.makeBackup(state, "2026-12-25T00:00:00Z");
 assert.equal(backup.kind, "cardmark-backup");
-assert.equal(backup.app_version, "3.7.2");
+assert.equal(backup.app_version, "3.7.3");
 assert.equal(Object.values(backup.stats)[0].question, pool[0].q);
 // Desktop-shaped backup (foreign key + q/a) re-keys to mobile id.
 const desktopBackup = { kind: "cardmark-backup", backup_version: 1,
@@ -611,7 +611,7 @@ console.log("mobile v3.5.7 test/blocks tests OK");
     theme: "light", mode: "all", shuffle: false, dailyGoal: 20,
     folders: [{ id: "folder-1", name: "英文", decks: ["deck-1"] }],
   });
-  assert.equal(backup.app_version, "3.7.2");
+  assert.equal(backup.app_version, "3.7.3");
   assert.equal(backup.settings.folders[0].name, "英文");
   assert.equal(backup.decks[0].id, "deck-1");
   const old = m.parseBackup(JSON.stringify({
@@ -706,7 +706,7 @@ console.log("mobile v3.5.8 folders/mastery/quizlet tests OK");
   }
   const sw = fs.readFileSync(
     path.join(mobileDir, "sw.js"), "utf8");
-  assert.ok(sw.includes('const CACHE = "cardmark-v3.7.2"'));
+  assert.ok(sw.includes('const CACHE = "cardmark-v3.7.3"'));
   for (const entry of m.OFFLINE_SHELL) {
     assert.ok(sw.includes(`"${entry}"`),
               `sw.js SHELL missing ${entry}`);
@@ -779,11 +779,11 @@ console.log("mobile v3.5.9 starred/offline/mode-sheet tests OK");
   assert.ok(appJs.includes("lastSavedJson"));
   assert.ok(!/(^|[^A-Za-z])confirm\(/.test(appJs));
   assert.ok(appJs.includes("askConfirm"));
-  assert.ok(appJs.includes('app_version: "3.7.2"'));
+  assert.ok(appJs.includes('app_version: "3.7.3"'));
   const sw = fs.readFileSync(path.join(
     path.dirname(new URL(import.meta.url).pathname), "..",
     "mobile", "sw.js"), "utf8");
-  assert.ok(sw.includes('const CACHE = "cardmark-v3.7.2"'));
+  assert.ok(sw.includes('const CACHE = "cardmark-v3.7.3"'));
 }
 console.log("mobile v3.6.0 heal/perf/confirm-sheet tests OK");
 
@@ -1044,7 +1044,7 @@ console.log("mobile v3.6.2 dictation/shortcuts tests OK");
     studyPlan: { target_date: "2027-01-15", daily_new: 5,
                  daily_review: 20 },
     sprintBest: 1234 });
-  assert.equal(backup.app_version, "3.7.2");
+  assert.equal(backup.app_version, "3.7.3");
   assert.equal(backup.settings.study_plan.daily_new, 5);
   assert.equal(backup.settings.sprint_best, 1234);
 }
@@ -1370,7 +1370,7 @@ console.log("mobile v3.7.2 cover/today/perf tests OK");
   assert.ok(!html.includes("<select"));
   // M13: SW deletes only its own caches; version untouched.
   assert.ok(sw.includes('k.startsWith("cardmark-")'));
-  assert.ok(sw.includes('const CACHE = "cardmark-v3.7.2"'));
+  assert.ok(sw.includes('const CACHE = "cardmark-v3.7.3"'));
   // H2/H6: quarantine + legacy retry + storage sync.
   assert.ok(appJs.includes('storageKey + ".corrupt"'));
   assert.ok(appJs.indexOf("readStoredState(KEY)") <
@@ -1425,3 +1425,69 @@ console.log("mobile v3.7.2 cover/today/perf tests OK");
   assert.ok(!/(^|[^A-Za-z])alert\(/.test(appJs));
 }
 console.log("mobile v3.7.2 QA sweep tests OK");
+
+// v3.7.3: session persistence, focus trap, exam lock.
+{
+  const now = 1_700_000_000_000;
+  const deck = { id: "d1", name: "Deck", cards: m.parseDeck(
+    "Q: q1\nA: a1\n\nQ: q2\nA: a2\n\nQ: q3\nA: a3\n") };
+  const ids = deck.cards.map((c) => m.cardId(c));
+  const rec = m.makePersistedSession({
+    deckId: "d1", deckName: "Deck", mode: "all",
+    practiceKind: "normal", queueIds: ids, index: 1,
+    reviewed: 1, correct: 1, revealed: true }, now);
+  assert.ok(rec);
+  assert.equal(rec.revealed, false);  // never persisted
+  assert.ok(!JSON.stringify(rec).includes("a1"));  // no answers
+  // exam / learn / finished never persist
+  assert.equal(m.makePersistedSession({
+    practiceKind: "exam", queueIds: ids, index: 0 }, now), null);
+  assert.equal(m.makePersistedSession({
+    practiceKind: "normal", queueIds: ids, index: 0,
+    exam: {} }, now), null);
+  assert.equal(m.makePersistedSession({
+    practiceKind: "learn", queueIds: ids, index: 0 }, now), null);
+  assert.equal(m.makePersistedSession({
+    practiceKind: "normal", queueIds: ids, index: 3 }, now), null);
+  // parse: corrupt / expired / future / forged dropped silently
+  assert.equal(m.parsePersistedSession("{junk", now), null);
+  assert.equal(m.parsePersistedSession(
+    JSON.stringify(rec), now + 25 * 3600 * 1000), null);
+  assert.equal(m.parsePersistedSession(
+    JSON.stringify({ ...rec, savedAt: now + 3600 * 1000 }), now), null);
+  assert.equal(m.parsePersistedSession(
+    JSON.stringify({ ...rec, practiceKind: "exam" }), now), null);
+  const forged = m.parsePersistedSession(
+    JSON.stringify({ ...rec, answer: "a1" }), now);
+  assert.ok(forged && !("answer" in forged));
+  // validate against live decks; deleted card before index skipped
+  const ok = m.validatePersistedSession(rec, [deck], now);
+  assert.equal(ok.index, 1);
+  assert.equal(ok.revealed, false);
+  const shrunk = { ...deck, cards: deck.cards.slice(1) };
+  const ok2 = m.validatePersistedSession(rec, [shrunk], now);
+  assert.equal(ok2.cards.length, 2);
+  assert.equal(ok2.index, 0);  // lands on first surviving >= saved
+  assert.equal(m.validatePersistedSession(rec, [], now), null);
+  // focus trap arithmetic
+  assert.equal(m.focusTrapTarget(3, 2, false), 0);
+  assert.equal(m.focusTrapTarget(3, 0, true), 2);
+  assert.equal(m.focusTrapTarget(3, 1, false), null);
+  assert.equal(m.focusTrapTarget(3, -1, false), 0);
+  assert.equal(m.focusTrapTarget(3, -1, true), 2);
+  assert.equal(m.focusTrapTarget(0, 0, false), null);
+  // exam lock gate
+  assert.deepEqual(m.examLockGate(null),
+                   { locked: false, showAnswers: true });
+  assert.deepEqual(m.examLockGate({}),
+                   { locked: true, showAnswers: false });
+  assert.equal(m.isExamLocked(null), false);
+  // wiring locks
+  const appJs = require("node:fs").readFileSync(
+    new URL("../mobile/app.js", import.meta.url), "utf8");
+  assert.ok(appJs.includes("cardmark.mobile.session.v1"));
+  assert.ok(appJs.includes("activateFocusTrap"));
+  assert.ok(appJs.includes("refreshExamLock"));
+  assert.ok(appJs.includes('t("examLocked")'));
+}
+console.log("mobile v3.7.3 session/focus/exam-lock tests OK");
