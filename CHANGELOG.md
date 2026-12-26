@@ -2,6 +2,45 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.7.2] - 2026-12-27
+
+Deep QA + polish round: a full-mode bug sweep (empty/1-card/
+long text/emoji/rapid taps/language+theme switching/corrupt
+data) with every fix locked by tests. 深度 QA＋打磨輪：全模式
+bug 掃描（空／1 卡／長文字／emoji／快速連點／切語言主題／
+損壞資料），修復皆以 tests 鎖定。Formats unchanged and
+backwards compatible. 格式不變、向後相容。
+
+### Fixed
+
+- **Data safety （資料安全）**: deleting/editing/tagging a card no
+  longer swallows the next card in Question:/題目：/list/--- formats
+  or prose between cards; CSV/Anki/deck-text round-trips keep
+  `#`-leading and multi-line fields; mobile same-name imports keep
+  both decks instead of silently overwriting; corrupt state is
+  quarantined and healed instead of white-screening; multi-tab
+  edits sync via storage events. 刪除／編輯／加標籤不再吞下一張
+  卡或中間文字；匯入匯出 round-trip 不遺失；同名匯入保留兩份；
+  損壞資料隔離修復不白屏；多分頁同步不互覆。
+- **Layout & motion （版面與動畫）**: desktop card area no longer
+  collapses to 1px at default/minimum window sizes or with the
+  adjust panel open (overlay + responsive dashboard); card
+  flip/slide races can't freeze the card; mobile `[hidden]`
+  controls actually hide; goal sheet and toasts layer above
+  everything; native message boxes replaced with in-app sheets.
+  桌面卡片區不再被壓成 1px；轉場競態不卡死；mobile 隱藏控制
+  真的隱藏；彈層與 toast 不被蓋住；原生訊息框全改自製 sheet。
+- **Mode correctness （模式正確性）**: MC feedback/timers, undo,
+  exam finish, typed answers, flash messages and match restore
+  are session-guarded; cloze multi-blank answers required in
+  Test/Blocks/Sprint; Learn 1-card and Exam duplicate cards
+  complete; study-plan/today logic fixed. 各模式計時器與 undo
+  綁 session；克漏字多格必全答；邊界場次可完成。
+- **Performance （效能）**: test-kind counting is linear
+  (2000 cards 15s → <0.5s); pathological regex inputs
+  (20k cloze braces, 50k brackets) no longer freeze the UI.
+  測驗題型計數改線性；病理輸入不再凍結。
+
 ## [3.7.1] - 2026-12-27
 
 Closing quality round: deck covers + today's picks + performance

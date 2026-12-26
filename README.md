@@ -91,7 +91,7 @@ no cloud, your decks stay plain files you own.
 | 📅 Study plan (v3.7.0) | Set a target date (e.g. exam day) + daily new/review quotas; CardMark spreads unseen cards and the SM-2 due distribution over the remaining days, shows today's plan card with a completion ring on the dashboard, projects the finish date, and flags ahead/behind with a streak reminder (mobile Notification permission is only requested from your tap) |
 | 📦 Share packs (v3.7.0) | Export a deck as one `.cardmark.json` share pack (image references listed with a note — files are not embedded), preview name/card count before importing, or copy share text / a `CM1.` share code for a friend. Zero dependencies, no QR/CDN; the same pack and code work on desktop and mobile |
 | ⚡ Typing sprint (v3.7.0) | 60 seconds, type answers against the clock: correct scores with a combo bonus, near misses score partly, skipping breaks the combo. Best score kept locally. Pure game — never touches SM-2 |
-| 🎨 Deck covers + today's picks (v3.7.1) | Give every deck a cover colour + icon (custom picker sheet, shown on the dashboard and in the deck selector, stored locally only), and start one smart session with a single tap: mistake book + due reviews + new cards composed under your study-plan quotas and smart-shuffled (shortcut `Y`, CLI `--today`) |
+| 🎨 Deck covers + today's picks (v3.7.2) | Give every deck a cover colour + icon (custom picker sheet, shown on the dashboard and in the deck selector, stored locally only), and start one smart session with a single tap: mistake book + due reviews + new cards composed under your study-plan quotas and smart-shuffled (shortcut `Y`, CLI `--today`) |
 | 🏅 Achievement badges (v3.6.1) | The Statistics page shows 12 badges — cumulative answers, longest study streak, mastered cards and Match best time — unlocked in colour, locked ones dimmed with a progress bar. Derived from your existing progress, so they unlock retroactively |
 | 📁 Folders (v3.5.8) | Group decks into a folder, see its overview (decks / cards / due / mastery bar), and practise the whole folder in one merged session — progress writes back to each deck. Membership lives in local settings only; deck files are untouched |
 | 🌱 Mastery overview (v3.5.8) | Every deck and folder shows unseen / learning / mastered counts with a segmented progress bar; the card browser filters by mastery bucket |
@@ -625,7 +625,7 @@ both via the official Google Fonts repository, plus **jf open
 | 📅 學習計畫排程（v3.7.0） | 設定目標日期（如考試日）＋每日新卡／複習配額；CardMark 依未學卡與 SM-2 到期分布自動算每日配額，儀表板顯示今日計畫卡＋完成率環，預測完成日期並提示超前／落後與連續天數提醒（手機通知權限只在你點按鈕時請求） |
 | 📦 分享包（v3.7.0） | 把牌組匯出成單一 `.cardmark.json` 分享包（圖片引用附清單說明，檔案未內嵌），匯入前先預覽名稱／張數確認，或複製分享文字／`CM1.` 分享碼傳給朋友。零依賴、不用 QR／CDN，桌面與手機互通 |
 | ⚡ 打字競速（v3.7.0） | 60 秒限時打答案計分：答對得分＋連擊加成，差一點得部分分，跳過斷連擊，最佳成績本地保存。純遊戲，不影響 SM-2 |
-| 🎨 牌組封面＋今日推薦（v3.7.1） | 每個牌組可自訂封面色＋圖示（自製選色 sheet、儀表板與牌組選擇器顯示、只存本地）；儀表板主按鈕一鍵開始智慧場次：錯題本＋到期複習＋新卡依學習計畫配額組場並智慧洗牌（快捷鍵 `Y`、CLI `--today`） |
+| 🎨 牌組封面＋今日推薦（v3.7.2） | 每個牌組可自訂封面色＋圖示（自製選色 sheet、儀表板與牌組選擇器顯示、只存本地）；儀表板主按鈕一鍵開始智慧場次：錯題本＋到期複習＋新卡依學習計畫配額組場並智慧洗牌（快捷鍵 `Y`、CLI `--today`） |
 | 🏅 成就徽章（v3.6.1） | 統計頁新增 12 枚徽章 — 累計答題、最長連續學習、掌握卡數、Match 最佳成績 — 已解鎖彩色顯示，未解鎖淡化附進度條。依既有進度計算，舊進度直接追溯解鎖 |
 | 📁 資料夾（v3.5.8） | 把多個牌組歸入資料夾，看總覽（牌組／卡片／到期／掌握度進度條），一鍵合併整個資料夾練習，進度回寫各牌組。歸屬只存本地設定，不動牌組檔案 |
 | 🌱 掌握度總覽（v3.5.8） | 每個牌組與資料夾顯示未學／學習中／已掌握張數與分段進度條；卡片瀏覽器可依掌握度篩選 |

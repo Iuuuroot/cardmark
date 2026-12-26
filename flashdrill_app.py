@@ -34,12 +34,14 @@ from __future__ import annotations
 import argparse
 import copy
 import json
+import math
 import os
 import random
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from datetime import datetime
@@ -51,10 +53,10 @@ from flashdrill import Card
 
 try:  # tkinter is part of the standard library but may be absent on
     import tkinter as tk  # some minimal Linux installs; the controller
-    from tkinter import filedialog, messagebox, scrolledtext, ttk
+    from tkinter import filedialog, scrolledtext, ttk
 except ImportError:  # pragma: no cover - exercised only without Tk
     tk = None  # type: ignore[assignment]
-    filedialog = messagebox = scrolledtext = ttk = None  # type: ignore[assignment]
+    filedialog = scrolledtext = ttk = None  # type: ignore[assignment]
 
 try:  # Pillow decodes images (JPEG/WebP, EXIF rotation, clipboard).
     from PIL import Image, ImageDraw, ImageGrab, ImageOps, ImageTk
@@ -168,20 +170,102 @@ def settings_path(env: Optional[dict] = None, **kwargs) -> Path:
     return app_data_dir(env=env, **kwargs) / "settings.json"
 
 
+def _clean_str_list(value, limit: int = 50) -> list[str]:
+    """list[str] only: a bare string / nested junk never iterates
+    into characters or paths (recent decks must not walk a tree)."""
+    if not isinstance(value, list):
+        return []
+    result: list[str] = []
+    for item in value:
+        if isinstance(item, str) and item.strip() \
+                and item not in result:
+            result.append(item)
+        if len(result) >= limit:
+            break
+    return result
+
+
+def _clean_best(value):
+    """Finite, non-negative best score, else None (drop the key)."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    if not math.isfinite(value) or value < 0:
+        return None
+    return value
+
+
+def clean_settings(data) -> dict:
+    """Heal a hand-edited / corrupt settings dict at the boundary.
+
+    Unknown keys survive (forward compatibility); known keys are
+    type-checked so unhashable theme/language, string recent_decks,
+    NaN/inf best scores and friends can never crash startup.
+    """
+    if not isinstance(data, dict):
+        return {}
+    cleaned = dict(data)
+    if cleaned.get("theme") not in ("light", "night"):
+        cleaned["theme"] = "light"
+    if cleaned.get("language") not in ("zh", "en"):
+        cleaned["language"] = "zh"
+    if not isinstance(cleaned.get("reduce_motion"), bool):
+        cleaned["reduce_motion"] = bool(
+            cleaned.get("reduce_motion")) \
+            if isinstance(cleaned.get("reduce_motion"), (int, float)) \
+            and not isinstance(cleaned.get("reduce_motion"), bool) \
+            else False
+    for key in ("recent_decks", "deck_history", "favorite_decks"):
+        if key in cleaned:
+            cleaned[key] = _clean_str_list(cleaned[key])
+    for key in list(cleaned):
+        if key in ("blocks_best", "sprint_best") \
+                or str(key).startswith("match_best_"):
+            best = _clean_best(cleaned[key])
+            if best is None:
+                del cleaned[key]
+            else:
+                cleaned[key] = best
+    return cleaned
+
+
 def load_settings(path: Optional[Path] = None) -> dict:
     path = path or settings_path()
     try:
         data = json.loads(Path(path).read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, ValueError):
+        # ValueError covers JSONDecodeError and UnicodeDecodeError
+        # (a non-UTF-8 settings file must not crash startup).
         return {}
-    return data if isinstance(data, dict) else {}
+    return clean_settings(data)
+
+
+def atomic_write_text(path: Path, text: str) -> None:
+    """Write via a temp file in the same folder + os.replace, so a
+    crash / full disk never leaves a half-written JSON behind."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(
+        dir=str(path.parent), prefix=path.name + ".", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp_name, path)
+    except BaseException:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
 
 
 def save_settings(settings: dict, path: Optional[Path] = None) -> None:
     path = path or settings_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(settings, indent=2, ensure_ascii=False),
-                    encoding="utf-8")
+    # Serialise first: unserialisable junk fails before touching disk.
+    text = json.dumps(clean_settings(settings), indent=2,
+                      ensure_ascii=False, allow_nan=False)
+    atomic_write_text(Path(path), text)
 
 
 
@@ -294,6 +378,10 @@ STRINGS: dict[str, dict[str, str]] = {
         "photo_target": "儲存到 {deck}，圖片放在旁邊的 assets 資料夾",
         "photo_save": "儲存圖片卡",
         "cancel": "取消",
+        "notice_ok": "好",
+        "confirm_delete": "刪除",
+        "save_failed": "儲存失敗，請稍後再試",
+        "load_warning": "部分檔案無法讀取（可能不是 UTF-8），已略過：{files}",
         "photo_saved": "✓ 已加入圖片卡",
         "images_saved": "✓ 已加入 {count} 張圖片卡",
         "photo_answer_required": "請先填寫答案",
@@ -791,6 +879,10 @@ STRINGS: dict[str, dict[str, str]] = {
         "photo_target": "Saved to {deck}, image in its assets folder",
         "photo_save": "Save image card",
         "cancel": "Cancel",
+        "notice_ok": "OK",
+        "confirm_delete": "Delete",
+        "save_failed": "Could not save — please try again",
+        "load_warning": "Some files could not be read (not UTF-8?) and were skipped: {files}",
         "photo_saved": "✓ Image card added",
         "images_saved": "✓ {count} image cards added",
         "photo_answer_required": "Please fill in the answer first",
@@ -1283,7 +1375,9 @@ MODES = ("all", "due", "missed", "favorites", "leeches",
 
 
 def translate(language: str, key: str, **kwargs) -> str:
-    text = STRINGS.get(language, STRINGS["zh"]).get(key, key)
+    table = STRINGS.get(language) if isinstance(language, str) \
+        else None
+    text = (table or STRINGS["zh"]).get(key, key)
     return text.format(**kwargs) if kwargs else text
 
 
@@ -1436,6 +1530,7 @@ class SessionController:
             flashdrill.record_review_day(self.daily, grade)
         self.grade_counts[grade] += 1
         self.graded.append((card, grade))
+        _snap = self._undo_stack[-1]
 
         self.reviewed += 1
         self.hint_shown = False
@@ -1446,7 +1541,29 @@ class SessionController:
         else:
             self.streak = 0
         if self.on_grade is not None:
-            self.on_grade(card, grade, record)
+            try:
+                self.on_grade(card, grade, record)
+            except Exception:
+                # Save failed: roll everything back so retrying the
+                # grade counts it exactly once, never twice.
+                self._undo_stack.pop()
+                if _snap["record"] is None:
+                    self.stats.pop(card.id, None)
+                else:
+                    self.stats[card.id] = _snap["record"]
+                if self.daily is not None \
+                        and _snap["daily"] is not None:
+                    self.daily.clear()
+                    self.daily.update(_snap["daily"])
+                self.reviewed = _snap["reviewed"]
+                self.correct = _snap["correct"]
+                self.streak = _snap["streak"]
+                self.best_streak = _snap["best_streak"]
+                self.grade_counts = _snap["grade_counts"]
+                if self.graded:
+                    self.graded.pop()
+                self.hint_shown = False
+                raise
 
         self.index += 1
         self.revealed = False
@@ -1475,6 +1592,17 @@ class SessionController:
         """
         if not self._undo_stack:
             return None
+        _before = {
+            "index": self.index, "reviewed": self.reviewed,
+            "correct": self.correct, "streak": self.streak,
+            "best_streak": self.best_streak,
+            "grade_counts": dict(self.grade_counts),
+            "graded": list(self.graded),
+            "revealed": self.revealed,
+            "stats": copy.deepcopy(self.stats),
+            "daily": copy.deepcopy(self.daily)
+                     if self.daily is not None else None,
+        }
         snap = self._undo_stack.pop()
         card = snap["card"]
         if snap["record"] is None:
@@ -1496,7 +1624,25 @@ class SessionController:
         self.last_typed_correct = None
         if self.on_grade is not None:
             record = self.stats.get(card.id, {})
-            self.on_grade(card, 0, record)  # persist the restore
+            try:
+                self.on_grade(card, 0, record)  # persist the restore
+            except Exception:
+                self._undo_stack.append(snap)
+                self.stats.clear()
+                self.stats.update(_before["stats"])
+                if self.daily is not None \
+                        and _before["daily"] is not None:
+                    self.daily.clear()
+                    self.daily.update(_before["daily"])
+                self.index = _before["index"]
+                self.reviewed = _before["reviewed"]
+                self.correct = _before["correct"]
+                self.streak = _before["streak"]
+                self.best_streak = _before["best_streak"]
+                self.grade_counts = _before["grade_counts"]
+                self.graded = _before["graded"]
+                self.revealed = _before["revealed"]
+                raise
         return card
 
     def summary(self) -> dict:
@@ -1528,18 +1674,58 @@ class AppState:
         self.issues: list = []
         self.deck_paths: list[Path] = []
         self.stats: dict[str, dict] = {}
-        self.daily: dict[str, dict] = flashdrill.load_daily(self.stats_file)
+        # Files skipped because they were not readable UTF-8; the
+        # GUI surfaces these instead of crashing (core loaders raise
+        # UnicodeDecodeError, which is not an OSError).
+        self.load_warnings: list[str] = []
+        try:
+            self.daily: dict[str, dict] = flashdrill.load_daily(
+                self.stats_file)
+        except (OSError, ValueError):
+            self.daily = {}
+            self.load_warnings.append(str(self.stats_file))
 
     # -- loading -------------------------------------------------------
     def load_paths(self, paths: Sequence[Path]) -> tuple[int, list[Path]]:
-        """Load deck files/directories. Returns (card count, missing)."""
-        files, missing = flashdrill.collect_deck_files([Path(p) for p in paths])
-        cards, issues = flashdrill.load_decks(files)
+        """Load deck files/directories. Returns (card count, missing).
+
+        Non-UTF-8 / unreadable decks and stats are skipped with a
+        recorded warning (``load_warnings``) instead of crashing.
+        """
+        files, missing = flashdrill.collect_deck_files(
+            [Path(p) for p in paths])
+        cards: list[Card] = []
+        issues: list = []
+        warnings: list[str] = []
+        kept: list[Path] = []
+        for path in files:
+            try:
+                text = Path(path).read_text(encoding="utf-8")
+            except (OSError, ValueError):
+                warnings.append(str(path))
+                issues.append(flashdrill.Issue(
+                    str(path), 0, "not readable as UTF-8; skipped"))
+                continue
+            deck_cards, deck_issues = flashdrill.parse_text(
+                text, str(path))
+            cards.extend(deck_cards)
+            issues.extend(deck_issues)
+            kept.append(path)
         self.cards = cards
         self.issues = issues
-        self.deck_paths = files
-        self.stats = flashdrill.load_stats(self.stats_file, cards)
-        self.daily = flashdrill.load_daily(self.stats_file)
+        self.deck_paths = kept
+        try:
+            self.stats = flashdrill.load_stats(self.stats_file, cards)
+        except (OSError, ValueError):
+            self.stats = {}
+            warnings.append(str(self.stats_file))
+        try:
+            self.daily = flashdrill.load_daily(self.stats_file)
+        except (OSError, ValueError):
+            self.daily = {}
+            if str(self.stats_file) not in warnings:
+                warnings.append(str(self.stats_file))
+        self.load_warnings = warnings
         return len(cards), missing
 
     def load_builtin_examples(self) -> int:
@@ -1547,8 +1733,15 @@ class AppState:
         return count
 
     def save_stats(self) -> None:
-        self.stats_file.parent.mkdir(parents=True, exist_ok=True)
-        flashdrill.save_stats(self.stats, self.stats_file, daily=self.daily)
+        # Same v3 payload core writes, but atomically (temp +
+        # os.replace) from the desktop layer; core save_stats
+        # itself is untouched for the CLI/other platforms.
+        payload = {"version": 3, "cards": self.stats,
+                   "daily": self.daily}
+        atomic_write_text(
+            self.stats_file,
+            json.dumps(payload, indent=2, ensure_ascii=False,
+                       allow_nan=False))
 
     # -- queries -------------------------------------------------------
     def all_tags(self) -> dict[str, int]:
@@ -2550,11 +2743,15 @@ class Animator:
         """Snap every running animation to its target (reduced motion)."""
         entries, self._entries = self._entries, {}
         for entry in entries.values():
-            target = (entry["anim"].target if entry["kind"] == "tween"
-                      else entry["spring"].target)
-            entry["on_update"](float(target))
-            if entry["on_done"] is not None:
-                entry["on_done"]()
+            try:
+                target = (entry["anim"].target
+                          if entry["kind"] == "tween"
+                          else entry["spring"].target)
+                entry["on_update"](float(target))
+                if entry["on_done"] is not None:
+                    entry["on_done"]()
+            except Exception:
+                continue  # one dead widget must not stop the rest
 
     def is_running(self, key) -> bool:
         return key in self._entries
@@ -2572,29 +2769,46 @@ class Animator:
             0.05, max(0.0, now - self._last_tick))
         self._last_tick = now
         finished = []
-        for key, entry in list(self._entries.items()):
-            if entry["kind"] == "tween":
-                anim = entry["anim"]
-                entry["on_update"](anim.value_at(now))
-                if anim.done_at(now):
-                    finished.append((key, entry))
-            else:
-                spring = entry["spring"]
-                spring.step(dt)
-                if spring.settled(entry["epsilon"],
-                                  entry["epsilon"] * 20.0):
-                    spring.snap()
-                    entry["on_update"](spring.value)
-                    finished.append((key, entry))
-                else:
-                    entry["on_update"](spring.value)
-        for key, entry in finished:
-            if self._entries.get(key) is entry:
-                del self._entries[key]
-                if entry["on_done"] is not None:
-                    entry["on_done"]()
-        if self._entries:
-            self._after_id = self._root.after(FRAME_MS, self._tick)
+        try:
+            for key, entry in list(self._entries.items()):
+                try:
+                    if entry["kind"] == "tween":
+                        anim = entry["anim"]
+                        entry["on_update"](anim.value_at(now))
+                        if anim.done_at(now):
+                            finished.append((key, entry))
+                    else:
+                        spring = entry["spring"]
+                        spring.step(dt)
+                        if spring.settled(entry["epsilon"],
+                                          entry["epsilon"] * 20.0):
+                            spring.snap()
+                            entry["on_update"](spring.value)
+                            finished.append((key, entry))
+                        else:
+                            entry["on_update"](spring.value)
+                except Exception:
+                    # Bad entry (destroyed widget, broken callback):
+                    # drop it and keep every other animation alive.
+                    if self._entries.get(key) is entry:
+                        del self._entries[key]
+            for key, entry in finished:
+                if self._entries.get(key) is entry:
+                    del self._entries[key]
+                    if entry["on_done"] is not None:
+                        try:
+                            entry["on_done"]()
+                        except Exception:
+                            continue
+        finally:
+            # Always keep the frame loop alive while work remains,
+            # even if a callback above misbehaved.
+            if self._entries and self._after_id is None:
+                try:
+                    self._after_id = self._root.after(
+                        FRAME_MS, self._tick)
+                except Exception:
+                    self._after_id = None
 
 
 # ---------------------------------------------------------------------------
@@ -2659,8 +2873,9 @@ THEME_NAMES = tuple(THEMES)
 
 
 def normalize_theme(name) -> str:
-    """Unknown / missing theme settings fall back to light."""
-    return name if name in THEMES else "light"
+    """Unknown / missing / unhashable theme settings -> light."""
+    return name if isinstance(name, str) and name in THEMES \
+        else "light"
 
 
 # Live token dict every widget reads at draw time.  apply_theme()
@@ -3729,6 +3944,8 @@ class IOSSwitch(tk.Canvas if tk is not None else object):  # type: ignore[misc]
         self._stretch = 0.0
         self._press_x: Optional[float] = None
         self._dragged = False
+        self._syncing = False
+        self._trace_id = None
         self._key = f"sw-{id(self)}"
         self._focused = False
         super().__init__(master, height=self.HEIGHT, bg=bg or COLORS["bg"],
@@ -3743,6 +3960,28 @@ class IOSSwitch(tk.Canvas if tk is not None else object):  # type: ignore[misc]
         self.bind("<FocusOut>", lambda _e: self._set_focus(False))
         self.bind("<space>", self._on_toggle_key)
         self.bind("<Return>", self._on_toggle_key)
+        if variable is not None:
+            try:
+                self._trace_id = variable.trace_add(
+                    "write", self._on_variable_write)
+            except Exception:
+                self._trace_id = None
+
+    def _on_variable_write(self, *_args) -> None:
+        """External variable.set() (theme rebuild, mode switches)
+        must move the thumb too, not leave it stale."""
+        if self._syncing or self.variable is None:
+            return
+        try:
+            if not self.winfo_exists():
+                return
+            target = 1.0 if self.variable.get() else 0.0
+        except Exception:
+            return
+        if abs(self._t - target) > 0.001:
+            self.animator.spring_to(
+                self._key, self._t, target, self._set_t,
+                stiffness=340.0, damping=23.0, epsilon=0.001)
 
     def _set_focus(self, focused: bool) -> None:
         self._focused = focused
@@ -3764,8 +4003,12 @@ class IOSSwitch(tk.Canvas if tk is not None else object):  # type: ignore[misc]
 
     config = configure
 
+    def _label_font(self):
+        return (text_font_family(self._text, FONT_MEDIUM, FONT_CJK),
+                11)
+
     def _fit_width(self) -> None:
-        label_w = _text_width(self, self._text, (FONT_MEDIUM, 11)) \
+        label_w = _text_width(self, self._text, self._label_font()) \
             if self._text else 0
         self._label_w = label_w
         badge_w = ICON_BADGE_SIZE + 10 if self._icon else 0
@@ -3778,7 +4021,11 @@ class IOSSwitch(tk.Canvas if tk is not None else object):  # type: ignore[misc]
 
     def set(self, value: bool, animate: bool = True) -> None:
         if self.variable is not None:
-            self.variable.set(bool(value))
+            self._syncing = True
+            try:
+                self.variable.set(bool(value))
+            finally:
+                self._syncing = False
         target = 1.0 if value else 0.0
         if animate:
             self.animator.spring_to(
@@ -3807,10 +4054,18 @@ class IOSSwitch(tk.Canvas if tk is not None else object):  # type: ignore[misc]
         local = event.x - self._track_x() - self.THUMB_D / 2.0
         self._set_t(clamp(local / travel))
 
-    def _on_release(self, _event) -> None:
+    def _on_release(self, event) -> None:
+        was_pressed = self._press_x is not None
         self._press_x = None
         self.animator.animate(f"{self._key}-stretch", self._stretch, 0.0,
                               PRESS_OUT_MS, IOS_EASE, self._set_stretch)
+        inside = (0 <= event.x <= self.winfo_width()
+                  and 0 <= event.y <= self.winfo_height())
+        if not was_pressed or not inside:
+            # Released outside: cancel, thumb returns to the
+            # variable's value, command never fires.
+            self.set(self.get())
+            return
         new_value = (self._t > 0.5) if self._dragged else not self.get()
         self.set(new_value)
         if self.command is not None:
@@ -3851,7 +4106,8 @@ class IOSSwitch(tk.Canvas if tk is not None else object):  # type: ignore[misc]
             label_x = ICON_BADGE_SIZE + 10
         if self._text:
             self.create_text(label_x, h / 2, text=self._text, anchor="w",
-                             fill=COLORS["muted"], font=(FONT_MEDIUM, 11))
+                             fill=COLORS["muted"],
+                             font=self._label_font())
         tx = self._track_x()
         ty = (h - self.TRACK_H) / 2.0
         track = lerp_color(COLORS["track"], COLORS["accent"], clamp(self._t))
@@ -3983,7 +4239,7 @@ class RoundedEntry(tk.Canvas if tk is not None else object):  # type: ignore[mis
         super().__init__(master, height=height, bg=bg or COLORS["panel"],
                          highlightthickness=0, bd=0)
         self.entry = tk.Entry(
-            self, font=font or (FONT, 14), bg=self._fill,
+            self, font=font or (FONT_CJK, 14), bg=self._fill,
             fg=COLORS["fg"], insertbackground=COLORS["fg"],
             relief="flat", highlightthickness=0, bd=0)
         self.entry.bind("<FocusIn>", self._on_focus)
@@ -4057,7 +4313,11 @@ class RoundedPopover(tk.Canvas if tk is not None else object):  # type: ignore[m
         self.on_close = on_close
         self.separator_after = set(separator_after)
         self.selected = selected
-        self.hover = selected if selected >= 0 else 0
+        self.hover = (selected if 0 <= selected < len(self.items)
+                      else 0 if self.items else -1)
+        self._scroll = 0  # first visible row index
+        self._outside_func = None
+        self._resize_func = None
         self._progress = 0.0
         self._closed = False
         self._opened_at = time.monotonic()
@@ -4072,15 +4332,36 @@ class RoundedPopover(tk.Canvas if tk is not None else object):  # type: ignore[m
                 need += 22 + _text_width(
                     app, shortcut, (FONT_MEDIUM, 11))
             width = max(width, int(need) + 24)
-        self._content_w = width
-        self._content_h = int(2 * MENU_PAD + len(self.items) * MENU_ROW_H
-                              + 9 * len(self.separator_after))
+        app.update_idletasks()
+        # Clamp to the window: long menus scroll row-by-row inside
+        # a shell that never exceeds the window height.
+        max_content_h = min(
+            528, max(72, app.winfo_height()
+                     - 2 * int(MENU_SHADOW) - 16))
+        full_h = int(2 * MENU_PAD + len(self.items) * MENU_ROW_H
+                     + 9 * len(self.separator_after))
+        if not self.items:
+            full_h = 64
+        if full_h > max_content_h:
+            visible = max(1, int((max_content_h - 2 * MENU_PAD)
+                                 // MENU_ROW_H))
+            self._visible_rows = visible
+            self._content_h = int(2 * MENU_PAD
+                                  + visible * MENU_ROW_H)
+        else:
+            self._visible_rows = max(1, len(self.items))
+            self._content_h = full_h
+        # Keep the selected/hover row visible from the start.
+        if self.hover >= self._visible_rows:
+            self._scroll = self.hover - self._visible_rows + 1
+        self._content_w = min(
+            width, max(200, app.winfo_width()
+                       - 2 * int(MENU_SHADOW) - 16))
         margin = int(MENU_SHADOW)
         self._margin = margin
-        total_w = width + 2 * margin
+        total_w = self._content_w + 2 * margin
         total_h = self._content_h + 2 * margin
         # Position inside the main window, under the anchor button.
-        app.update_idletasks()
         x = anchor.winfo_rootx() - app.winfo_rootx() - margin
         y = (anchor.winfo_rooty() - app.winfo_rooty()
              + anchor.winfo_height() + 8 - margin)
@@ -4096,13 +4377,25 @@ class RoundedPopover(tk.Canvas if tk is not None else object):  # type: ignore[m
         tk.Misc.lift(self)  # Canvas.lift is tag_raise
         self.bind("<Motion>", self._on_motion)
         self.bind("<ButtonPress-1>", self._on_press)
-        self.bind("<Escape>", lambda _e: self.close())
-        self.bind("<Up>", lambda _e: self._move(-1))
-        self.bind("<Down>", lambda _e: self._move(1))
-        self.bind("<Return>", lambda _e: self._choose(self.hover))
+        self.bind("<Escape>", lambda _e: self.close() or "break")
+        self.bind("<Up>", lambda _e: self._move(-1) or "break")
+        self.bind("<Down>", lambda _e: self._move(1) or "break")
+        self.bind("<Return>",
+                  lambda _e: self._choose(self.hover) or "break")
+        self.bind("<space>",
+                  lambda _e: self._choose(self.hover) or "break")
+        # Plain keys belong to the menu while it is open: they must
+        # not fall through to grade/reveal shortcuts underneath.
+        self.bind("<KeyPress>", self._on_key)
+        self.bind("<MouseWheel>", self._on_wheel)
+        self.bind("<Button-4>", lambda _e: self._scroll_by(-1))
+        self.bind("<Button-5>", lambda _e: self._scroll_by(1))
         self.bind("<FocusOut>", self._on_focus_out)
-        app.bind_all("<ButtonPress-1>", self._on_outside, add="+")
-        app.bind("<Configure>", self._on_app_resize, add="+")
+        self._outside_func = app.bind_all(
+            "<ButtonPress-1>", self._on_outside, add="+")
+        self._resize_func = app.bind(
+            "<Configure>", self._on_app_resize, add="+")
+        app._active_popover = self
         self.focus_set()
         self._draw()
         # Spring entrance: scale from the anchor corner.
@@ -4129,6 +4422,33 @@ class RoundedPopover(tk.Canvas if tk is not None else object):  # type: ignore[m
         if event.widget is self.app and not self._closed:
             self.close()
 
+    def _on_key(self, event):
+        # Specific Up/Down/Return/Escape bindings win over this
+        # generic one in Tk; everything plain is swallowed here.
+        if getattr(event, "state", 0) & 0x4:
+            return None  # Ctrl combos stay global
+        return "break"
+
+    def _max_scroll(self) -> int:
+        return max(0, len(self.items) - self._visible_rows)
+
+    def _scroll_by(self, delta: int):
+        self._scroll = int(clamp(self._scroll + delta, 0,
+                                 self._max_scroll()))
+        self._draw()
+        return "break"
+
+    def _on_wheel(self, event):
+        return self._scroll_by(-1 if event.delta > 0 else 1)
+
+    def _ensure_visible(self, index: int) -> None:
+        if index < self._scroll:
+            self._scroll = index
+        elif index >= self._scroll + self._visible_rows:
+            self._scroll = index - self._visible_rows + 1
+        self._scroll = int(clamp(self._scroll, 0,
+                                 self._max_scroll()))
+
     # -- geometry --------------------------------------------------------
     def _row_rects(self, scale: float):
         """(index, x, y, w, h) per row at the given entrance scale."""
@@ -4137,14 +4457,16 @@ class RoundedPopover(tk.Canvas if tk is not None else object):  # type: ignore[m
         ox, oy = margin, margin
         rects = []
         y = MENU_PAD
-        for index in range(len(self.items)):
+        end = min(len(self.items),
+                  self._scroll + self._visible_rows)
+        for index in range(self._scroll, end):
             rects.append((index,
                           ox + MENU_PAD * scale,
                           oy + y * scale,
                           (self._content_w - 2 * MENU_PAD) * scale,
                           MENU_ROW_H * scale))
             y += MENU_ROW_H
-            if index in self.separator_after:
+            if index in self.separator_after and index + 1 < end:
                 y += 9
         return rects
 
@@ -4218,6 +4540,20 @@ class RoundedPopover(tk.Canvas if tk is not None else object):  # type: ignore[m
                 canvas.create_line(rx + 12 * scale, sy,
                                    rx + rw - 12 * scale, sy,
                                    fill=COLORS["hairline"], width=1)
+        if not self.items:
+            canvas.create_text(
+                x + w / 2, y + h / 2, text="—",
+                fill=COLORS["faint"], font=(FONT_MEDIUM, 12))
+        if self._max_scroll() > 0:
+            # Slim scroll thumb on the shell's right edge.
+            track_h = h - 24 * scale
+            thumb_h = max(24.0, track_h * self._visible_rows
+                          / max(1, len(self.items)))
+            thumb_y = y + 12 * scale + (track_h - thumb_h) * (
+                self._scroll / self._max_scroll())
+            _round_rect(canvas, x + w - 7 * scale, thumb_y,
+                        3.5 * scale, thumb_h, 2 * scale,
+                        fill=COLORS["faint"], outline="")
 
     # -- interaction -----------------------------------------------------
     def _index_at(self, event) -> int:
@@ -4229,11 +4565,14 @@ class RoundedPopover(tk.Canvas if tk is not None else object):  # type: ignore[m
 
     def set_hover(self, index: int) -> None:
         """Move the highlight (mouse, keyboard, and smoke tests)."""
-        if 0 <= index < len(self.items) and index != self.hover:
+        if 0 <= index < len(self.items):
             self.hover = index
+            self._ensure_visible(index)
             self._draw()
 
     def _move(self, delta: int) -> None:
+        if not self.items:
+            return
         self.set_hover((self.hover + delta) % len(self.items))
 
     def _on_motion(self, event) -> None:
@@ -4257,7 +4596,8 @@ class RoundedPopover(tk.Canvas if tk is not None else object):  # type: ignore[m
 
     def _on_focus_out(self, _event) -> None:
         # Defer: choosing an item also moves focus; _choose wins.
-        self.after(60, lambda: None if self._closed else self.close())
+        (getattr(self.app, "_after", None) or self.after)(
+            60, lambda: None if self._closed else self.close())
 
     def _choose(self, index: int) -> None:
         if not (0 <= index < len(self.items)):
@@ -4265,15 +4605,38 @@ class RoundedPopover(tk.Canvas if tk is not None else object):  # type: ignore[m
         command = self.items[index][3]
         self.close()
         if command is not None:
-            self.app.after(10, command)
+            after = getattr(self.app, "_after", None)
+            if after is not None:
+                after(10, command)
+            else:
+                self.app.after(10, command)
 
     def close(self) -> None:
         if self._closed:
             return
         self._closed = True
         self.animator.cancel(self._key)
-        # Global handlers check _closed and go quiet; removing them
-        # would clobber the app's own bindings, so they stay inert.
+        if getattr(self.app, "_active_popover", None) is self:
+            self.app._active_popover = None
+        # Remove exactly our global handlers (by funcid), leaving
+        # the app's own bind_all handlers untouched.
+        if self._resize_func:
+            try:
+                self.app.unbind("<Configure>", self._resize_func)
+            except Exception:
+                pass
+            self._resize_func = None
+        if self._outside_func:
+            try:
+                script = self.app.tk.call(
+                    "bind", "all", "<ButtonPress-1>")
+                kept = [line for line in str(script).splitlines()
+                        if self._outside_func not in line]
+                self.app.tk.call("bind", "all", "<ButtonPress-1>",
+                                 "\n".join(kept))
+            except Exception:
+                pass
+            self._outside_func = None
         self.place_forget()
         self.destroy()
         if self.on_close is not None:
@@ -4309,9 +4672,9 @@ class RoundedDropdown(tk.Canvas if tk is not None else object):  # type: ignore[
         self.bind("<ButtonPress-1>", lambda _e: self._open())
         self.bind("<FocusIn>", lambda _e: self._set_focus(True))
         self.bind("<FocusOut>", lambda _e: self._set_focus(False))
-        self.bind("<Return>", lambda _e: self._open())
-        self.bind("<space>", lambda _e: self._open())
-        self.bind("<Down>", lambda _e: self._open())
+        self.bind("<Return>", lambda _e: self._open() or "break")
+        self.bind("<space>", lambda _e: self._open() or "break")
+        self.bind("<Down>", lambda _e: self._open() or "break")
 
     def _set_focus(self, focused: bool) -> None:
         self._focused = focused
@@ -4406,7 +4769,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self.settings_file = settings_file or settings_path()
         self.settings = load_settings(self.settings_file)
         self.language = self.settings.get("language", language)
-        if self.language not in STRINGS:
+        if not isinstance(self.language, str) \
+                or self.language not in STRINGS:
             self.language = "zh"
         self._reduce_motion = bool(self.settings.get("reduce_motion", False))
         self.theme = apply_theme(self.settings.get("theme", "light"))
@@ -4497,6 +4861,18 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self._sprint_after = None
         self._stats_back_btn = None
         self._stats_title_label = None
+        # v3.7.2 QA: app-level after registry (rebuild cancels all),
+        # flash/MC tokens, exam-finished latch, popover + toast.
+        self._after_ids: set = set()
+        self._flash_token = 0
+        self._flash_after = None
+        self._mc_token = 0
+        self._exam_finished = False
+        self._active_popover = None
+        self._toast = None
+        self._notice_dialog = None
+        self._dashboard_h = 240
+        self._relayouting = False
 
         self._build_ui()
         # Ctrl+V pastes a clipboard image into a new card — but never
@@ -4520,6 +4896,67 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                                   self._set_card_fade)
         self.protocol("WM_DELETE_WINDOW", self._on_close)
 
+    # -- app-level timers / persistence helpers ----------------------
+    def _after(self, ms, callback):
+        """after() tracked in a registry so a theme rebuild can
+        cancel every pending app callback (flash/badge/MC/typed/
+        test/match/exam...) before their widgets die."""
+        holder: dict = {}
+
+        def run():
+            self._after_ids.discard(holder.get("id"))
+            callback()
+
+        holder["id"] = super().after(ms, run)
+        self._after_ids.add(holder["id"])
+        return holder["id"]
+
+    def _cancel_after(self, after_id) -> None:
+        if after_id is None:
+            return
+        self._after_ids.discard(after_id)
+        try:
+            super().after_cancel(after_id)
+        except Exception:
+            pass
+
+    def _cancel_all_afters(self) -> None:
+        for after_id in list(self._after_ids):
+            try:
+                super().after_cancel(after_id)
+            except Exception:
+                pass
+        self._after_ids.clear()
+        self._exam_after = None
+        self._match_after = None
+        self._blocks_after = None
+        self._sprint_after = None
+        self._photo_resize_after = None
+        self._flash_after = None
+
+    def _save_settings_quiet(self, flash: bool = True) -> bool:
+        try:
+            save_settings(self.settings, self.settings_file)
+            return True
+        except Exception:
+            if flash:
+                try:
+                    self._flash_summary(self._t("save_failed"))
+                except Exception:
+                    pass
+            return False
+
+    def _save_stats_quiet(self) -> bool:
+        """For learn/typed/test commits: the event is already
+        consumed exactly once, so keep the in-memory record and
+        warn instead of letting a retry double-grade."""
+        try:
+            self.state.save_stats()
+            return True
+        except Exception:
+            self._flash_summary(self._t("save_failed"))
+            return False
+
     # -- construction --------------------------------------------------
     def _build_ui(self) -> None:
         # Resolve bundled-first stacks against registered/installed
@@ -4539,7 +4976,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         except Exception:  # pragma: no cover - font listing is best-effort
             pass
         self.geometry("1040x1000")
-        self.minsize(760, 680)
+        self.minsize(760, 720)
         self.configure(bg=COLORS["bg"])
         style = ttk.Style(self)
         try:
@@ -4570,8 +5007,10 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         heading.pack(side="left")
         # Magazine masthead: tracked folio line over a display-serif
         # wordmark, status as the quiet standfirst below.
-        ttk.Label(heading, text=letterspace("Flashcards · SM-2"),
-                  style="Kicker.TLabel").pack(anchor="w")
+        self._kicker_label = ttk.Label(
+            heading, text=letterspace("Flashcards · SM-2"),
+            style="Kicker.TLabel")
+        self._kicker_label.pack(anchor="w")
         # All-caps wordmark, subtly tracked (Playfair's thin space is
         # only ~0.05 em) for the fashion-masthead voice.
         ttk.Label(heading, text=letterspace(WORDMARK),
@@ -4691,9 +5130,61 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         # the card, it only borrows card height.
         self.adjust_panel = RoundedPanel(
             self, radius=RADIUS["panel"], height=0)
-        # Not packed at all while collapsed — zero pixels, no seam.
-        panel = tk.Frame(self.adjust_panel.inner, bg=COLORS["panel"])
-        panel.pack(fill="both", expand=True, padx=8, pady=4)
+        # Overlay (placed, never packed): opening adjust floats
+        # over dashboard/card instead of squeezing the card to 1px.
+        # Content scrolls when the window is too short for it all.
+        self._adjust_canvas = tk.Canvas(
+            self.adjust_panel.inner, bg=COLORS["panel"],
+            highlightthickness=0, bd=0)
+        self._adjust_scrollbar = tk.Scrollbar(
+            self.adjust_panel.inner, orient="vertical",
+            command=self._adjust_canvas.yview, width=8,
+            bg=COLORS["track"], troughcolor=COLORS["panel"],
+            activebackground=COLORS["faint"],
+            highlightthickness=0, bd=0)
+        self._adjust_hscrollbar = tk.Scrollbar(
+            self.adjust_panel.inner, orient="horizontal",
+            command=self._adjust_canvas.xview, width=8,
+            bg=COLORS["track"], troughcolor=COLORS["panel"],
+            activebackground=COLORS["faint"],
+            highlightthickness=0, bd=0)
+        self._adjust_canvas.configure(
+            yscrollcommand=self._adjust_scrollbar.set,
+            xscrollcommand=self._adjust_hscrollbar.set)
+        self._adjust_hscrollbar.pack(side="bottom", fill="x")
+        self._adjust_scrollbar.pack(side="right", fill="y")
+        self._adjust_canvas.pack(side="left", fill="both",
+                                 expand=True, padx=8, pady=4)
+        panel = tk.Frame(self._adjust_canvas, bg=COLORS["panel"])
+        self._adjust_window = self._adjust_canvas.create_window(
+            (0, 0), window=panel, anchor="nw")
+
+        def _adjust_layout(_event=None):
+            width = self._adjust_canvas.winfo_width()
+            height = self._adjust_canvas.winfo_height()
+            if width > 1:
+                self._adjust_canvas.itemconfigure(
+                    self._adjust_window,
+                    width=max(width, panel.winfo_reqwidth()))
+            self._adjust_canvas.configure(
+                scrollregion=self._adjust_canvas.bbox("all"))
+            # Scrollbars appear only when content actually overflows.
+            need_v = panel.winfo_reqheight() > height + 4
+            need_h = panel.winfo_reqwidth() > width + 4
+            if need_v and not self._adjust_scrollbar.winfo_ismapped():
+                self._adjust_scrollbar.pack(side="right", fill="y")
+            elif not need_v \
+                    and self._adjust_scrollbar.winfo_ismapped():
+                self._adjust_scrollbar.pack_forget()
+            if need_h \
+                    and not self._adjust_hscrollbar.winfo_ismapped():
+                self._adjust_hscrollbar.pack(side="bottom", fill="x")
+            elif not need_h \
+                    and self._adjust_hscrollbar.winfo_ismapped():
+                self._adjust_hscrollbar.pack_forget()
+        self._adjust_layout_fn = _adjust_layout
+        panel.bind("<Configure>", _adjust_layout)
+        self._adjust_canvas.bind("<Configure>", _adjust_layout)
         white = COLORS["panel"]
 
         def row(parent):
@@ -4958,7 +5449,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             bg=COLORS["card"], fg=COLORS["fg"],
             insertbackground=COLORS["fg"], relief="flat",
             padx=38, pady=16, spacing1=2, spacing2=5, spacing3=4,
-            state="disabled",
+            state="disabled", takefocus=0,
             highlightthickness=0, bd=0)
         frame = getattr(self.txt_card, "frame", None)
         if frame is not None:
@@ -5039,6 +5530,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             self.txt_card.tag_configure(
                 f"{prefix}_list", lmargin1=26, lmargin2=26)
         self.card_outer.bind("<Configure>", self._on_card_resize)
+        self.card_bg.configure(takefocus=0)
         # v3.4.3: clicking the card body deliberately does nothing
         # (no reveal, no press/flip animation) — only the
         # Show-answer button (or Space) reveals the answer.
@@ -5155,7 +5647,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self.lbl_stats = tk.Label(
             self.stats_panel.inner, bg=COLORS["panel"],
             fg=COLORS["muted"],
-            font=(FONT, TYPE_SCALE["body"]), justify="left", anchor="nw")
+            font=(FONT_CJK, TYPE_SCALE["body"]), justify="left", anchor="nw")
         self.lbl_stats.pack(fill="both", expand=True, padx=10, pady=8)
         self.stats_panel.bind(
             "<Configure>",
@@ -5200,6 +5692,13 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self.bottom.pack(fill="x")
         self.bottom.pack_propagate(False)
 
+        # Pill toast for flash messages (accent + check), floating
+        # over the lower edge; click dismisses.
+        self._toast = tk.Canvas(
+            self, height=42, bg=COLORS["bg"],
+            highlightthickness=0, bd=0, takefocus=0)
+        self._toast.bind("<ButtonPress-1>",
+                         lambda _e: self._hide_toast())
         # Keyboard shortcuts (v3.6.2: one core mapping, ? sheet;
         # plain keys pause while typing — see _on_shortcut_key).
         self.bind_all("<KeyPress>", self._on_shortcut_key)
@@ -5236,6 +5735,27 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         canvas.create_line(x + RADIUS["card"] * 0.75, y + 1,
                            x + card_w - RADIUS["card"] * 0.75, y + 1,
                            fill=specular, width=1)
+        # Short card (minimum window + options): shrink the
+        # question type so the prompt itself stays visible.
+        qsize = 19 if h < 160 else TYPE_SCALE["card_question"]
+        if getattr(self, "_card_qsize", None) != qsize:
+            self._card_qsize = qsize
+            self.txt_card.configure(
+                font=(FONT_DISPLAY, qsize),
+                pady=4 if h < 160 else 16)
+            self.txt_card.tag_configure(
+                "question_cjk", font=(FONT_CJK, qsize))
+            self.txt_card.tag_configure(
+                "mdq_bold", font=(FONT_SEMIBOLD, qsize, "bold"))
+            self.txt_card.tag_configure(
+                "mdq_bold_cjk", font=(FONT_CJK, qsize, "bold"))
+            self.txt_card.tag_configure(
+                "mdq_italic", font=(FONT_DISPLAY, qsize, "italic"))
+            self.txt_card.tag_configure(
+                "mdq_code",
+                font=("Consolas", max(12, qsize - 5)))
+            self.txt_card.tag_configure(
+                "mdq_link", font=(FONT_MEDIUM, qsize))
         inset = 14
         text_w = max(10.0, card_w - 2 * inset)
         self.txt_card.place(x=x + inset, y=y + inset, width=text_w,
@@ -5246,13 +5766,132 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         if event.widget is not self:
             return
         deco = getattr(self, "_header_deco", None)
-        if deco is None:
+        if deco is not None:
+            if event.width < 900 and deco.winfo_ismapped():
+                deco.pack_forget()
+            elif event.width >= 900 and not deco.winfo_ismapped():
+                deco.pack(side="right", padx=(0, 18),
+                          after=self.seg_language)
+        self._relayout_chrome()
+        toast = getattr(self, "_toast", None)
+        if toast is not None and toast.winfo_ismapped() \
+                and getattr(self, "_toast_text", ""):
+            token = self._flash_token
+            self.after_idle(
+                lambda: token == self._flash_token
+                and self._toast is not None
+                and self._toast.winfo_ismapped()
+                and self._show_toast(self._toast_text))
+        if self._adjust_open:
+            self._place_adjust()
+        if self._options_visible():
+            # Option row caps depend on window height.
+            self._refresh_mc_panel()
+
+    def _options_visible(self) -> bool:
+        frame = getattr(self, "mc_frame", None)
+        if frame is not None and frame.winfo_ismapped():
+            return True
+        # Frame may not be mapped yet during a resize race; the
+        # practice kind + live question already say options show.
+        return bool(getattr(self, "_mc_current", None) is not None
+                    and getattr(self, "practice_kind", "")
+                    in ("mc", "exam", "learn", "test"))
+
+    def _dashboard_target_height(self, options: bool = False) -> int:
+        """Dashboard scales/collapses with window height and yields
+        entirely while MC options are the answer path, so the card
+        never collapses to 1px at default or minimum size."""
+        if options:
+            return 0
+        height = self.winfo_height()
+        if height <= 1:
+            height = 1000
+        if height < 800:
+            return 0
+        if height < 940:
+            return 148
+        return 240
+
+    def _relayout_chrome(self, options: bool = None) -> None:
+        if self._relayouting:
             return
-        if event.width < 900 and deco.winfo_ismapped():
-            deco.pack_forget()
-        elif event.width >= 900 and not deco.winfo_ismapped():
-            deco.pack(side="right", padx=(0, 18),
-                      after=self.seg_language)
+        dashboard = getattr(self, "dashboard", None)
+        if dashboard is None or not hasattr(self, "card_outer"):
+            return
+        if options is None:
+            options = self._options_visible()
+        target = self._dashboard_target_height(options)
+        # Short windows: masthead kicker/status and the bottom
+        # safe-area yield their height to the card.
+        short = self.winfo_height() < 800
+        for name in ("_kicker_label", "lbl_status"):
+            widget = getattr(self, name, None)
+            if widget is None:
+                continue
+            if short and widget.winfo_ismapped():
+                widget.pack_forget()
+            elif not short and not widget.winfo_ismapped():
+                widget.pack(anchor="w",
+                            pady=(2, 0) if name == "lbl_status"
+                            else 0)
+        # Narrow windows: decks/stats (also in Adjust) yield so
+        # the Start pill is never cut off.
+        narrow = self.winfo_width() < 880
+        for name in ("btn_decks", "btn_stats_page"):
+            widget = getattr(self, name, None)
+            if widget is None:
+                continue
+            if narrow and widget.winfo_ismapped():
+                widget.pack_forget()
+            elif not narrow and not widget.winfo_ismapped():
+                widget.pack(side="left", padx=(0, SPACE["item"]),
+                            before=self.btn_adjust)
+        bottom = getattr(self, "bottom", None)
+        if bottom is not None:
+            if self.winfo_height() < 800 \
+                    and bottom.winfo_ismapped():
+                bottom.pack_forget()
+            elif self.winfo_height() >= 800 \
+                    and not bottom.winfo_ismapped():
+                bottom.pack(fill="x")
+        if target == self._dashboard_h and (
+                (target > 0) == bool(dashboard.winfo_ismapped())):
+            return
+        self._relayouting = True
+        try:
+            self._dashboard_h = target
+            if target <= 0:
+                dashboard.pack_forget()
+            else:
+                dashboard.configure(height=target)
+                if not dashboard.winfo_ismapped():
+                    dashboard.pack(fill="x", padx=SPACE["page"],
+                                   pady=(10, 0),
+                                   before=self.card_outer)
+                self._draw_dashboard()
+        finally:
+            self._relayouting = False
+
+    def _place_adjust(self) -> None:
+        """Adjust as a floating overlay under the toolbar, height
+        clamped to the window (content scrolls inside)."""
+        page = SPACE["page"]
+        width = max(320, self.winfo_width() - 2 * page)
+        try:
+            y = (self.btn_adjust.winfo_rooty() - self.winfo_rooty()
+                 + self.btn_adjust.winfo_height() + 54)
+        except Exception:
+            y = 210
+        height = min(self.ADJUST_HEIGHT,
+                     max(240, self.winfo_height() - y - 20))
+        self.adjust_panel.place(x=page, y=y, width=width,
+                                height=height)
+        tk.Misc.lift(self.adjust_panel)
+        self.update_idletasks()
+        layout = getattr(self, "_adjust_layout_fn", None)
+        if layout is not None:
+            layout()
 
     def _on_card_resize(self, _event) -> None:
         self._layout_card()
@@ -5264,8 +5903,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 self.txt_card.winfo_width() - 92
                 - self._card_photo_width) > 48:
             if self._photo_resize_after is not None:
-                self.after_cancel(self._photo_resize_after)
-            self._photo_resize_after = self.after(
+                self._cancel_after(self._photo_resize_after)
+            self._photo_resize_after = self._after(
                 180, self._render_current)
 
     def _set_card_dy(self, value: float) -> None:
@@ -5297,31 +5936,40 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
 
     def _transition_card(self, kind: Optional[str], render,
                          direction: int = 1) -> None:
-        """Flip / directional slide / fade the card around a re-render."""
+        """Flip / directional slide / fade the card around a re-render.
+
+        Every channel (dx/dy/fade/scale) is cancelled and reset
+        first, so interrupting a flip with a slide (or vice versa)
+        can never strand the card at scale 0.04 or fade 0.
+        """
         self._card_token += 1
         token = self._card_token
+        for channel in ("card-dx", "card-dy", "card-fade",
+                        "card-scale"):
+            self.animator.cancel(channel)
+        self._card_dx = 0.0
+        self._card_dy = 0.0
+        self._card_scale = 1.0
         if kind is None or self._reduce_motion:
-            self.animator.cancel("card-dx")
-            self.animator.cancel("card-fade")
-            self.animator.cancel("card-scale")
-            self._card_dx, self._card_scale = 0.0, 1.0
             render()
             self._set_card_fade(1.0)
+            self._layout_card()
             return
+        self._set_card_fade(1.0)
         if kind == "flip":
             def midpoint():
                 if token != self._card_token:
                     return
                 render()
                 self.animator.animate(
-                    "card-scale", self._card_scale, 1.0, FLIP_HALF_MS + 30,
-                    IOS_EASE, self._set_card_scale)
+                    "card-scale", self._card_scale, 1.0,
+                    FLIP_HALF_MS + 30, IOS_EASE, self._set_card_scale)
             self.animator.animate(
-                "card-scale", self._card_scale, 0.04, FLIP_HALF_MS,
+                "card-scale", 1.0, 0.04, FLIP_HALF_MS,
                 EASE_IN, self._set_card_scale, on_done=midpoint)
             return
-        # Directional slide: old content drifts out, new slides in from
-        # the side the user is travelling toward, fading throughout.
+        # Directional slide: old content drifts out, new slides in
+        # from the side the user is travelling toward.
         slide = 30.0 if kind == "slide" else 10.0
 
         def swap():
@@ -5329,25 +5977,46 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 return
             render()
             self._card_dx = direction * slide
+            self._card_scale = 1.0
             self._set_card_fade(0.0)
-            self.animator.animate("card-dx", self._card_dx, 0.0, SLIDE_MS,
-                                  IOS_EASE, self._set_card_dx)
+            self.animator.animate("card-dx", self._card_dx, 0.0,
+                                  SLIDE_MS, IOS_EASE,
+                                  self._set_card_dx)
             self.animator.animate("card-fade", 0.0, 1.0, SLIDE_MS,
                                   IOS_EASE, self._set_card_fade)
 
-        self.animator.animate("card-dx", self._card_dx, -direction * 16.0,
+        self.animator.animate("card-dx", 0.0, -direction * 16.0,
                               120, EASE_IN, self._set_card_dx)
-        self.animator.animate("card-fade", self._card_fade, 0.0, 120,
-                              EASE_IN, self._set_card_fade, on_done=swap)
+        self.animator.animate("card-fade", 1.0, 0.0, 120,
+                              EASE_IN, self._set_card_fade,
+                              on_done=swap)
 
     def _morph_height(self, frame, target: int, on_done=None) -> None:
         """Smoothly grow/collapse a packed panel instead of snapping."""
-        current = frame.winfo_height() if frame.winfo_ismapped() else 0
+        try:
+            if not frame.winfo_exists():
+                return
+            current = frame.winfo_height() \
+                if frame.winfo_ismapped() else 0
+        except Exception:
+            return
+
+        def apply(value):
+            try:
+                if frame.winfo_exists():
+                    frame.configure(height=max(0, int(value)))
+            except Exception:
+                pass
+
+        def done():
+            try:
+                if frame.winfo_exists() and on_done is not None:
+                    on_done()
+            except Exception:
+                pass
         self.animator.animate(
             f"height-{id(frame)}", float(current), float(target),
-            HEIGHT_MS, IOS_EASE,
-            lambda v: frame.configure(height=max(0, int(v))),
-            on_done=on_done)
+            HEIGHT_MS, IOS_EASE, apply, on_done=done)
 
     # -- language / mode -------------------------------------------------
     def _t(self, key: str, **kwargs) -> str:
@@ -5482,14 +6151,42 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
     def _toggle_adjust(self) -> None:
         self._adjust_open = not self._adjust_open
         if self._adjust_open:
-            self.adjust_panel.configure(height=0)
-            self.adjust_panel.pack(fill="x", padx=SPACE["page"],
-                                   pady=(12, 4), before=self.card_outer)
-            self._morph_height(self.adjust_panel, self.ADJUST_HEIGHT)
+            self._place_adjust()
+            self._adjust_canvas.yview_moveto(0)
+            self._adjust_canvas.xview_moveto(0)
+            # Wheel scrolling while the overlay is open.
+            self.bind_all("<MouseWheel>", self._adjust_wheel,
+                          add="+")
+            self.bind_all("<Button-4>", self._adjust_wheel,
+                          add="+")
+            self.bind_all("<Button-5>", self._adjust_wheel,
+                          add="+")
         else:
-            self._morph_height(
-                self.adjust_panel, 0,
-                on_done=lambda: self.adjust_panel.pack_forget())
+            self._close_adjust()
+
+    def _adjust_wheel(self, event):
+        if not self._adjust_open:
+            return None
+        delta = getattr(event, "delta", 0)
+        step = -1 if delta > 0 or getattr(event, "num", 0) == 4 \
+            else 1
+        if getattr(event, "state", 0) & 0x1:  # Shift: horizontal
+            self._adjust_canvas.xview_scroll(step, "units")
+        else:
+            self._adjust_canvas.yview_scroll(step, "units")
+        return "break"
+
+    def _close_adjust(self) -> None:
+        self._adjust_open = False
+        for sequence in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+            try:
+                self.unbind_all(sequence)
+            except Exception:
+                pass
+        try:
+            self.adjust_panel.place_forget()
+        except Exception:
+            pass
 
     def _on_option(self, action) -> None:
         action()
@@ -5516,12 +6213,19 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             text=summary, font=self._ui_font(summary, 11))
 
     def _toggle_theme(self) -> None:
-        """Flip light/night instantly, persist, keep session state."""
+        """Flip light/night instantly, persist, keep session state.
+        A save failure still completes the switch, with a hint."""
         self.theme = apply_theme(
             "night" if self.theme == "light" else "light")
         self.settings["theme"] = self.theme
-        save_settings(self.settings, self.settings_file)
+        saved = True
+        try:
+            save_settings(self.settings, self.settings_file)
+        except Exception:
+            saved = False
         self._rebuild_ui()
+        if not saved:
+            self._flash_summary(self._t("save_failed"))
 
     def _rebuild_ui(self) -> None:
         """Recreate every widget so stored fills pick up new tokens.
@@ -5541,6 +6245,28 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 typed_text = self.ent_typed.get()
             except Exception:
                 typed_text = ""
+        # Cancel every app-level timer first: flash/badge/MC commit/
+        # typed+test advance/match restore/exam+game ticks all point
+        # at widgets that are about to die (exam rescheduled below,
+        # exactly once).
+        self._cancel_all_afters()
+        if self._active_popover is not None:
+            try:
+                self._active_popover.close()
+            except Exception:
+                pass
+            self._active_popover = None
+        if self._adjust_open:
+            self._close_adjust()
+        # Pending feedback commits were cancelled: un-latch them so
+        # the round is usable again instead of stuck busy/answered.
+        if self._mc_answered:
+            self._mc_answered = False
+            self._mc_feedback = ""
+        was_typed_busy = self._typed_busy
+        was_test_busy = self._test_busy
+        self._typed_busy = False
+        self._test_busy = False
         self.animator.cancel_all()  # springs point at dying widgets
         for child in list(self.winfo_children()):
             child.destroy()
@@ -5560,12 +6286,13 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                      "_folders_dialog", "_folder_edit_dialog",
                      "_quizlet_dialog", "_shortcuts_dialog",
                      "_plan_dialog", "_share_dialog",
-                     "_sprint_dialog"):
+                     "_sprint_dialog", "_notice_dialog",
+                     "_cover_dialog"):
             setattr(self, name, None)
         self._match_game = None
         if self._match_after is not None:
             try:
-                self.after_cancel(self._match_after)
+                self._cancel_after(self._match_after)
             except Exception:
                 pass
             self._match_after = None
@@ -5573,13 +6300,13 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self._sprint_game = None
         if getattr(self, "_sprint_after", None) is not None:
             try:
-                self.after_cancel(self._sprint_after)
+                self._cancel_after(self._sprint_after)
             except Exception:
                 pass
             self._sprint_after = None
         if self._blocks_after is not None:
             try:
-                self.after_cancel(self._blocks_after)
+                self._cancel_after(self._blocks_after)
             except Exception:
                 pass
             self._blocks_after = None
@@ -5589,9 +6316,18 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self._card_fade = 1.0
         self._card_scale = 1.0
         self.configure(bg=COLORS["bg"])
+        self._dashboard_h = 240
         self._build_ui()
         for name, value in keep.items():
             getattr(self, name).set(value)
+        # Switch thumbs must match their variables immediately
+        # (setting the var alone left thumbs at the old side).
+        for switch, name in ((self.sw_shuffle, "var_shuffle"),
+                             (self.sw_reverse, "var_reverse"),
+                             (self.sw_type, "var_type")):
+            switch.set(keep.get(name, False), animate=False)
+        self.sw_reduce.set(self._reduce_motion, animate=False)
+        self._relayout_chrome()
         self._apply_language()
         self.update_idletasks()
         self._layout_card()
@@ -5617,7 +6353,23 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             if typed_text:
                 self.ent_typed.insert(0, typed_text)
         if self.exam is not None and not self.exam.done:
-            self._exam_after = self.after(250, self._exam_tick)
+            # Exactly one exam timer chain after a rebuild.
+            self._cancel_after(self._exam_after)
+            self._exam_after = self._after(250, self._exam_tick)
+        if was_typed_busy and self.typed is not None:
+            # The advance timer was cancelled above; re-arm it so
+            # the answered card is not submitted twice.
+            self._typed_busy = True
+            session = self.typed
+            self._after(300, lambda: self._advance_typed(session))
+        if was_test_busy and self.test is not None:
+            self._test_busy = True
+            session = self.test
+            self._after(300, lambda: self._advance_test(session))
+        if self.session is not None and self.session.finished \
+                and self.practice_kind == "normal" \
+                and not self._exam_finished:
+            self._after(300, self._show_summary)
         if stats_was_open:
             # Theme rebuild destroyed the stats window with the
             # rest of the tree; reopen it in the new theme.
@@ -5627,15 +6379,23 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         direction = 1 if index == 1 else -1
         self.language = "zh" if index == 0 else "en"
         self.settings["language"] = self.language
-        save_settings(self.settings, self.settings_file)
+        saved = True
+        try:
+            save_settings(self.settings, self.settings_file)
+        except Exception:
+            saved = False
         self._apply_language("slide", direction)
+        if not saved:
+            self._flash_summary(self._t("save_failed"))
 
     def _on_mode(self, index: int) -> None:
         direction = 1 if index > self._mode_index else -1
         self._mode_index = index
         self.badge_mode.set_icon(CONTROL_ICONS[f"mode_{MODES[index]}"])
         self.badge_mode.set_active(True)
-        self.after(650, lambda: self.badge_mode.set_active(False))
+        badge = self.badge_mode
+        self._after(650, lambda: badge.winfo_exists()
+                    and badge.set_active(False))
         self._start_session("slide", direction)
         self._refresh_summary()
 
@@ -5648,7 +6408,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
     def _on_reduce_motion(self) -> None:
         self._reduce_motion = bool(self.var_reduce.get())
         self.settings["reduce_motion"] = self._reduce_motion
-        save_settings(self.settings, self.settings_file)
+        self._save_settings_quiet()
         if self._reduce_motion:
             self.animator.finish_all()
             self._card_dx, self._card_scale = 0.0, 1.0
@@ -5656,8 +6416,11 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
 
     # -- deck loading ----------------------------------------------------
     def _restore_recent_or_examples(self) -> None:
-        recent = [Path(p) for p in self.settings.get("recent_decks", [])
-                  if Path(p).exists()]
+        # list[str] of files only: a directory entry must never
+        # trigger a recursive walk of the filesystem at startup.
+        recent = [Path(p) for p in _clean_str_list(
+                      self.settings.get("recent_decks", []), limit=20)
+                  if Path(p).is_file()]
         if recent:
             self._load(recent)
         else:
@@ -5666,8 +6429,13 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
     def _load(self, paths: Sequence[Path]) -> None:
         count, missing = self.state.load_paths(list(paths))
         if missing:
-            messagebox.showwarning(
+            self._show_notice(
                 self._t("title"), "\n".join(str(p) for p in missing))
+        if self.state.load_warnings:
+            self._flash_summary(self._t(
+                "load_warning",
+                files=", ".join(Path(p).name for p in
+                                self.state.load_warnings[:3])))
         if self.state.deck_paths:
             self.settings["recent_decks"] = [
                 str(p) for p in self.state.deck_paths]
@@ -5675,11 +6443,12 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                        for p in builtin_deck_paths()}
             history = [str(p) for p in self.state.deck_paths
                        if str(Path(p).resolve()) not in builtin]
-            for old in self.settings.get("deck_history", []):
+            for old in _clean_str_list(
+                    self.settings.get("deck_history", [])):
                 if old not in history:
                     history.append(old)
             self.settings["deck_history"] = history[:12]
-            save_settings(self.settings, self.settings_file)
+            self._save_settings_quiet()
         self._refresh_tags()
         self._refresh_status()
         self._start_session("slide", 1)
@@ -5767,9 +6536,180 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self._open_image_queue([path])
 
     def _flash_summary(self, text: str) -> None:
+        """Transient message: summary line + accent pill toast.
+
+        A token guards the timers: a newer flash cancels/replaces
+        the older one, so a stale timer can never erase fresh text.
+        """
+        self._flash_token += 1
+        token = self._flash_token
+        self._cancel_after(self._flash_after)
         self.lbl_summary.configure(
             text=text, font=self._ui_font(text, 11))
-        self.after(4000, self._refresh_summary)
+        self._show_toast(text)
+
+        def expire():
+            if token != self._flash_token:
+                return
+            self._hide_toast()
+            self._refresh_summary()
+        self._flash_after = self._after(4000, expire)
+
+    def _show_toast(self, text: str) -> None:
+        toast = getattr(self, "_toast", None)
+        if toast is None:
+            return
+        try:
+            if not toast.winfo_exists():
+                return
+        except Exception:
+            return
+        self._toast_text = text
+        label = text if text.startswith("✓") else f"✓ {text}"
+        font = self._ui_font(label, 12, semibold=True)
+        width = min(max(180, _text_width(self, label, font) + 56),
+                    max(200, self.winfo_width() - 80))
+        # Truncate to the pill so long paths never overflow it.
+        while label and _text_width(self, label, font) > width - 48:
+            label = label[:-2].rstrip() + "…"
+        toast.configure(width=width, height=42)
+        toast.delete("all")
+        _round_rect(toast, 1, 1, width - 2, 40, 20,
+                    fill=COLORS["accent"], outline="")
+        toast.create_text(width / 2, 21, text=label,
+                          fill=COLORS["accent_fg"], font=font)
+        try:
+            self.update_idletasks()
+            card_bottom = (self.card_outer.winfo_rooty()
+                           - self.winfo_rooty()
+                           + self.card_outer.winfo_height())
+            toast_y = (self.winfo_height() - 34
+                       if self.card_outer.winfo_height() < 160
+                       else max(80, card_bottom - 30))
+        except Exception:
+            toast_y = self.winfo_height() - 96
+        toast.place(relx=0.5, y=toast_y, anchor="center")
+        tk.Misc.lift(toast)
+
+    def _hide_toast(self) -> None:
+        toast = getattr(self, "_toast", None)
+        if toast is not None:
+            try:
+                toast.place_forget()
+            except Exception:
+                pass
+
+    def _show_notice(self, title: str, body: str) -> None:
+        """Custom sheet replacing native info/warning/
+        error dialogs (filedialogs stay native, per design)."""
+        existing = getattr(self, "_notice_dialog", None)
+        if existing is not None:
+            try:
+                existing.destroy()
+            except Exception:
+                pass
+        window = tk.Toplevel(self)
+        self._notice_dialog = window
+        window.title(title)
+        window.configure(bg=COLORS["bg"])
+        width, height = 560, 420
+        try:
+            x = self.winfo_rootx() + max(
+                0, (self.winfo_width() - width) // 2)
+            y = self.winfo_rooty() + max(
+                0, (self.winfo_height() - height) // 2)
+            window.geometry(f"{width}x{height}+{x}+{y}")
+        except Exception:
+            window.geometry(f"{width}x{height}")
+        window.transient(self)
+        sheet = RoundedPanel(window, radius=RADIUS["sheet"],
+                             bg=COLORS["bg"], inset=18)
+        sheet.pack(fill="both", expand=True, padx=14, pady=14)
+        inner = tk.Frame(sheet.inner, bg=COLORS["panel"])
+        inner.pack(fill="both", expand=True, padx=20, pady=14)
+        tk.Label(inner, text=letterspace(title),
+                 bg=COLORS["panel"], fg=COLORS["fg"],
+                 font=(text_font_family(title, FONT_SEMIBOLD,
+                                        FONT_CJK), 13,
+                       "bold" if contains_cjk(title)
+                       else "normal")).pack(anchor="w", pady=(4, 10))
+        text = scrolledtext.ScrolledText(
+            inner, wrap="word", font=self._ui_font(body, 13),
+            bg=COLORS["card"], fg=COLORS["fg"], relief="flat",
+            padx=14, pady=12, highlightthickness=0, bd=0,
+            takefocus=0)
+        text.pack(fill="both", expand=True, pady=(0, 12))
+        text.insert("1.0", body)
+        text.configure(state="disabled")
+        text.vbar.configure(
+            bg=COLORS["track"], troughcolor=COLORS["card"],
+            activebackground=COLORS["faint"],
+            highlightthickness=0, bd=0, width=8)
+
+        def close():
+            if self._notice_dialog is window:
+                self._notice_dialog = None
+            window.destroy()
+        AnimatedButton(
+            inner, self.animator, text=self._t("notice_ok"),
+            command=close, fill=COLORS["accent"],
+            fg=COLORS["accent_fg"], bg=COLORS["panel"], height=46,
+            bold=True, radius=RADIUS["pill"]).pack(fill="x")
+        window.bind("<Escape>", lambda _e: close())
+        window.protocol("WM_DELETE_WINDOW", close)
+
+    def _confirm_sheet(self, title: str, body: str,
+                       on_confirm) -> None:
+        """Custom confirm sheet (no native yes/no dialog)."""
+        window = tk.Toplevel(self)
+        window.title(title)
+        window.configure(bg=COLORS["bg"])
+        width, height = 520, 340
+        try:
+            x = self.winfo_rootx() + max(
+                0, (self.winfo_width() - width) // 2)
+            y = self.winfo_rooty() + max(
+                0, (self.winfo_height() - height) // 2)
+            window.geometry(f"{width}x{height}+{x}+{y}")
+        except Exception:
+            window.geometry(f"{width}x{height}")
+        window.transient(self)
+        sheet = RoundedPanel(window, radius=RADIUS["sheet"],
+                             bg=COLORS["bg"], inset=18)
+        sheet.pack(fill="both", expand=True, padx=14, pady=14)
+        inner = tk.Frame(sheet.inner, bg=COLORS["panel"])
+        inner.pack(fill="both", expand=True, padx=20, pady=14)
+        tk.Label(inner, text=letterspace(title),
+                 bg=COLORS["panel"], fg=COLORS["fg"],
+                 font=(text_font_family(title, FONT_SEMIBOLD,
+                                        FONT_CJK), 13,
+                       "bold" if contains_cjk(title)
+                       else "normal")).pack(anchor="w", pady=(4, 10))
+        tk.Label(inner, text=body, bg=COLORS["panel"],
+                 fg=COLORS["muted"], font=self._ui_font(body, 13),
+                 wraplength=420, justify="left").pack(
+                     anchor="w", pady=(0, 18))
+        actions = tk.Frame(inner, bg=COLORS["panel"])
+        actions.pack(fill="x", side="bottom")
+
+        def confirm():
+            window.destroy()
+            on_confirm()
+        AnimatedButton(
+            actions, self.animator,
+            text=self._t("confirm_delete"), command=confirm,
+            fill=COLORS["accent"], fg=COLORS["accent_fg"],
+            bg=COLORS["panel"], height=46, bold=True,
+            radius=RADIUS["pill"]).pack(
+                side="left", fill="x", expand=True, padx=(0, 10))
+        AnimatedButton(
+            actions, self.animator, text=self._t("cancel"),
+            command=window.destroy, fill=COLORS["badge"],
+            bg=COLORS["panel"], height=46,
+            radius=RADIUS["pill"]).pack(
+                side="left", fill="x", expand=True)
+        window.bind("<Escape>", lambda _e: window.destroy())
+        window.protocol("WM_DELETE_WINDOW", window.destroy)
 
     def _open_image_queue(self, paths: Sequence[Path]) -> None:
         self._image_queue = ImageUploadQueue(paths)
@@ -6031,7 +6971,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         first = queue.saved[0]
         self.settings["recent_decks"] = [
             str(p) for p in self.state.deck_paths]
-        save_settings(self.settings, self.settings_file)
+        self._save_settings_quiet()
         # Jump straight to the first new card: clear filters that
         # could hide it, start a fresh session, land on the image.
         self._mode_index = 0
@@ -6157,7 +7097,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 self._set_typed_frame(False)
             if self._exam_after is not None:
                 try:
-                    self.after_cancel(self._exam_after)
+                    self._cancel_after(self._exam_after)
                 except Exception:
                     pass
                 self._exam_after = None
@@ -6166,6 +7106,9 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self._mc_current = None
         self._mc_answered = False
         self._mc_feedback = ""
+        self._mc_token += 1
+        if _kind == "normal":
+            self._exam_finished = False
         self._hide_summary()
         if cards_override is not None:
             self.session = self.state.start_session_cards(
@@ -6575,7 +7518,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
 
     def _update_buttons(self) -> None:
         session = self.session
-        active = session is not None and not session.finished
+        active = session is not None and not session.finished \
+            and not self._exam_finished
         self.btn_reveal.configure(
             state="normal" if active and not session.revealed else "disabled")
         self.btn_reveal.set_icon(
@@ -6600,7 +7544,9 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             pulse=False)
         self.btn_undo.configure(
             state="normal" if session is not None and session.can_undo
-            and self.practice_kind == "normal" else "disabled")
+            and self.practice_kind == "normal"
+            and self.exam is None and not self._exam_finished
+            else "disabled")
         if hasattr(self, "btn_speak_q"):
             self.btn_speak_q.configure(
                 state="normal" if active else "disabled")
@@ -6658,7 +7604,10 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 self.btn_speak_a.configure(text=self._t("speak_answer"))
 
     def _typing(self, event) -> bool:
-        return isinstance(event.widget, (tk.Entry, tk.Text))
+        widget = getattr(event, "widget", None)
+        if widget is getattr(self, "txt_card", None):
+            return False  # card focus must not eat Space / 1-4
+        return isinstance(widget, (tk.Entry, tk.Text))
 
     def _on_space(self, event) -> None:
         # Keyboard equivalent of the Show-answer button (reveal
@@ -6685,7 +7634,13 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         if self.practice_kind in ("mc", "exam", "learn") \
                 and self._mc_current is not None:
             return
-        if self.session is not None and self.session.reveal():
+        if self._exam_finished or self.session is None \
+                or self.session.finished or self.session.revealed:
+            return  # repeat reveal is a no-op, not a re-flip
+        if self.exam is not None and self.exam.expired:
+            self._finish_exam(time_up=True)
+            return
+        if self.session.reveal():
             self._show_current("flip")
 
     def _show_hint(self) -> None:
@@ -6697,14 +7652,19 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             return
         if self.practice_kind in ("learn", "write", "spell", "dictation", "test"):
             return
-        if self.session is not None and not self.session.revealed:
-            self.session.show_hint(self.language)
-            self._show_current("fade")
+        if self._exam_finished or self.session is None \
+                or self.session.finished or self.session.revealed \
+                or self.session.hint_shown:
+            return  # repeat hint is a no-op
+        self.session.show_hint(self.language)
+        self._show_current("fade")
 
     def _next_card(self) -> None:
         """下一題: skip without grading (no stats recorded)."""
         if self.practice_kind in ("learn", "write", "spell", "dictation", "test"):
             return  # adaptive/typed/test rounds: no skipping
+        if self._exam_finished:
+            return
         if self.session is not None and self.session.skip():
             self.ent_typed.delete(0, "end")
             self._hide_summary()
@@ -6714,7 +7674,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                     self._finish_exam()
                 else:
                     delay = 0 if self._reduce_motion else SLIDE_MS + 60
-                    self.after(delay, self._show_summary)
+                    self._after(delay, self._show_summary)
 
     def _on_next_key(self, event):
         # Plain N / Right only; Ctrl+N stays 新增卡 (bind_all above).
@@ -6748,6 +7708,12 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             top = self
         state = getattr(event, "state", 0) or 0
         ctrl = bool(state & 0x4)
+        popover = getattr(self, "_active_popover", None)
+        if popover is not None and not popover._closed and not ctrl:
+            # Menu open: plain keys (Space/1-4/letters) belong to
+            # it; its own Up/Down/Return/Escape bindings handle
+            # navigation, nothing leaks to grade/reveal below.
+            return "break"
         alt = bool(state & 0x8)
         shift = bool(state & 0x1)
         key = getattr(event, "char", "") or ""
@@ -6966,19 +7932,36 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         if self.practice_kind == "test" and self.test is not None:
             self._submit_test_written()
             return
-        if self.practice_kind == "learn":
+        if self.practice_kind in ("learn", "mc", "exam"):
             return
-        if self.session is None or self.session.finished:
+        if self._exam_finished or self.session is None \
+                or self.session.finished or self.session.revealed:
+            return
+        if not self.ent_typed.get().strip():
+            self._flash_summary(self._t("typed_empty"))
+            self.ent_typed.focus_set()
             return
         self.session.check_typed(self.ent_typed.get())
         self._show_current("flip")
 
     def _grade(self, grade: int) -> None:
         if self.session is None or self.practice_kind in (
-                "learn", "write", "spell", "dictation", "test"):
+                "learn", "write", "spell", "dictation", "test", "mc"):
+            return
+        if self._exam_finished:
+            return
+        if self.exam is not None and self.exam.expired:
+            self._finish_exam(time_up=True)
             return
         card = self.session.current
-        record = self.session.grade(grade)  # saves stats via callback
+        try:
+            record = self.session.grade(grade)  # saves via callback
+        except Exception:
+            # Rolled back in the controller: still revealed, retry
+            # grades exactly once.
+            self._flash_summary(self._t("save_failed"))
+            self._update_buttons()
+            return
         if record is None:
             return
         if self.exam is not None and card is not None:
@@ -6995,7 +7978,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 self._finish_exam()
             else:
                 delay = 0 if self._reduce_motion else SLIDE_MS + 60
-                self.after(delay, self._show_summary)
+                self._after(delay, self._show_summary)
 
     # -- v3.4.0: TTS / multiple choice / exam / decks / backup --------
     def _speak(self, which: str) -> None:
@@ -7031,6 +8014,17 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         if len(self.state.cards) < 2:
             self._flash_summary(self._t("mc_unavailable"))
             return
+        # Pseudo-MC guard: without at least two distinct option
+        # texts for the first card, do not enter the mode at all.
+        first = self._practice_cards()[0]
+        probe = flashdrill.make_multiple_choice(
+            first, self.state.cards,
+            reverse=bool(self.var_reverse.get()),
+            rng=random.Random())
+        if not probe or len(probe.get("options") or []) < 2:
+            self._flash_summary(self._t("mc_unavailable"))
+            return
+        self._exam_finished = False
         self.practice_kind = "mc"
         self.exam = None
         self.learn = None
@@ -7045,7 +8039,10 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self._start_session("fade", _kind="mc")
         if self._mc_current is None and self.session is not None \
                 and not self.session.finished:
+            # Options vanished: fall back to a normal session
+            # instead of stranding the user in a fake MC mode.
             self._flash_summary(self._t("mc_unavailable"))
+            self._start_session("fade")
 
     def _refresh_mc_panel(self) -> None:
         frame = getattr(self, "mc_frame", None)
@@ -7060,6 +8057,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             frame.pack_forget()
             self._mc_current = None
             self._set_option_actions(True)
+            self._relayout_chrome(options=False)
             return
         if self.practice_kind == "test" and self.test is not None \
                 and card is not None:
@@ -7089,11 +8087,13 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             if card is None:
                 self._mc_current = None
             self._set_option_actions(False)
+            self._relayout_chrome(options=False)
             return
         elif self.practice_kind == "learn":
             if self._learn_question is None:
                 frame.pack_forget()
                 self._set_option_actions(False)
+                self._relayout_chrome(options=False)
                 return
             self._mc_current = {
                 "card_id": card.id,
@@ -7108,11 +8108,23 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             self._mc_current = ({"card_id": card.id, **built}
                                 if built else None)
             self._mc_answered = False
-            if built is None:
+            self._mc_token += 1
+            if built is None or len(built.get("options") or []) < 2:
+                self._mc_current = None
                 frame.pack_forget()
                 self._set_option_actions(False)
+                self._relayout_chrome(options=False)
                 return
         options = self._mc_current["options"]
+        if len(options) < 2 or not (
+                0 <= self._mc_current.get("correct_index", -1)
+                < len(options)):
+            # Invalid/pseudo options never render as a question.
+            self._mc_current = None
+            frame.pack_forget()
+            self._set_option_actions(False)
+            self._relayout_chrome(options=False)
+            return
         if self._mc_feedback:
             title = self._mc_feedback
         elif self.practice_kind == "test" and self.test is not None \
@@ -7128,18 +8140,31 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             title = self._t("mc_title")
         self.lbl_mc.configure(text=title, font=self._ui_font(title, 11))
         avail = max(320, self.winfo_width() - 2 * SPACE["page"] - 80)
+        # Long options: cap each row by window height and truncate
+        # with an ellipsis instead of eating the whole card.
+        win_h = self.winfo_height() or 1000
+        max_row = 46 if win_h < 800 else 62 if win_h < 940 else 84
         for i, btn in enumerate(self.mc_buttons):
             if i < len(options):
                 text = options[i].replace("\n", " ")
                 lines = max(1, -(-_text_width(self, text, btn._font)
                                    // avail))
+                max_lines = max(1, (max_row - 24) // 22)
+                if lines > max_lines:
+                    budget = avail * max_lines
+                    while text and _text_width(
+                            self, text + "…", btn._font) > budget:
+                        text = text[:-8].rstrip()
+                    text = text + "…"
+                    lines = max_lines
                 badge = ("✓✗"[i] if self.practice_kind == "test"
                          and self.test is not None
                          and self.test.current is not None
                          and self.test.current["kind"] == "truefalse"
                          and i < 2 else "ABCD"[i])
                 btn.configure(text=text, badge=badge,
-                              height=max(50, lines * 22 + 24),
+                              height=min(max_row,
+                                         max(44, lines * 22 + 24)),
                               state="disabled" if self._mc_answered
                               else "normal")
                 if not self._mc_answered:
@@ -7147,8 +8172,9 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                     btn.fg = COLORS["fg"]
                     btn._draw()
             else:
-                btn.configure(text="", state="disabled")
+                btn.configure(text="", state="disabled", height=1)
         self._set_option_actions(True)
+        self._relayout_chrome(options=True)
         if not frame.winfo_ismapped():
             frame.pack(fill="x", padx=SPACE["page"],
                        before=self.actions_frame)
@@ -7173,10 +8199,14 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
     def _answer_mc(self, index: int) -> None:
         session = self.session
         if session is None or self._mc_current is None \
-                or self._mc_answered:
+                or self._mc_answered or self._exam_finished:
+            return
+        if self.exam is not None and self.exam.expired:
+            self._finish_exam(time_up=True)
             return
         card = session.current
-        if card is None or index >= len(self._mc_current["options"]):
+        if card is None or not (0 <= index
+                                < len(self._mc_current["options"])):
             return
         correct = index == self._mc_current["correct_index"]
         self._mc_answered = True
@@ -7193,11 +8223,31 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             text=self._mc_feedback,
             font=self._ui_font(self._mc_feedback, 12, semibold=True))
         delay = 250 if self._reduce_motion else 950
-        self.after(delay,
-                   lambda: self._commit_mc(card, correct, index))
+        token = self._mc_token
+        kind = self.practice_kind
+        exam, learn, test = self.exam, self.learn, self.test
+        self._after(delay, lambda: self._commit_mc(
+            card, correct, index, session=session, token=token,
+            kind=kind, exam=exam, learn=learn, test=test))
 
     def _commit_mc(self, card, correct: bool,
-                   index: int = -1) -> None:
+                   index: int = -1, session=None, token=None,
+                   kind=None, exam=None, learn=None,
+                   test=None) -> None:
+        # Session guard: a timer from a previous session/mode must
+        # never grade the new session's card (even the same card).
+        if session is not None and self.session is not session:
+            return
+        if token is not None and token != self._mc_token:
+            return
+        if kind is not None and kind != self.practice_kind:
+            return
+        if exam is not None and self.exam is not exam:
+            return
+        if learn is not None and self.learn is not learn:
+            return
+        if test is not None and self.test is not test:
+            return
         session = self.session
         if session is None or session.current is not card:
             return
@@ -7209,18 +8259,28 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         if self.practice_kind == "learn" and self.learn is not None:
             self._commit_learn(card, correct)
             return
+        try:
+            session.answer_multiple_choice(correct)
+        except Exception:
+            # Rolled back: let the user pick again, grade once.
+            self._mc_answered = False
+            self._mc_feedback = ""
+            self._flash_summary(self._t("save_failed"))
+            self._refresh_mc_panel()
+            self._update_buttons()
+            return
         if self.exam is not None:
             self.exam.answer(card, correct)
-        session.answer_multiple_choice(correct)
         self._mc_current = None
         self._mc_answered = False
+        self._mc_token += 1
         self._show_current("slide", 1)
         if session.finished:
             if self.exam is not None:
                 self._finish_exam()
             else:
                 delay = 0 if self._reduce_motion else SLIDE_MS + 60
-                self.after(delay, self._show_summary)
+                self._after(delay, self._show_summary)
 
     # -- v3.5.5: adaptive Learn mode ------------------------------------
     def _toggle_learn(self) -> None:
@@ -7238,7 +8298,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         session = flashdrill.LearnSession(
             round_cards, pool=self.state.cards)
         question = session.question(random.Random())
-        if not round_cards or question is None:
+        if not round_cards or question is None \
+                or len(question.get("options") or []) < 2:
             self._flash_summary(self._t("learn_unavailable"))
             return
         if self._adjust_open:
@@ -7246,6 +8307,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         if self._typed_open:
             self.var_type.set(False)
             self._toggle_typed()
+        self._exam_finished = False
         self.practice_kind = "learn"
         self.typed = None
         self.test = None
@@ -7253,7 +8315,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self.exam = None
         if self._exam_after is not None:
             try:
-                self.after_cancel(self._exam_after)
+                self._cancel_after(self._exam_after)
             except Exception:
                 pass
             self._exam_after = None
@@ -7297,7 +8359,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             flashdrill.sm2_update(record, event["grade"])
             flashdrill.record_review_day(
                 self.state.daily, event["grade"])
-            self.state.save_stats()
+            self._save_stats_quiet()
             goal = flashdrill.daily_goal_progress(
                 self.state.daily, self.daily_goal)
             if goal["reached"] and goal["today"] == goal["goal"]:
@@ -7387,6 +8449,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             return
         if self._adjust_open:
             self._toggle_adjust()  # give the card its height back
+        self._exam_finished = False
         self.practice_kind = mode
         self.learn = None
         self._learn_question = None
@@ -7395,7 +8458,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self.exam = None
         if self._exam_after is not None:
             try:
-                self.after_cancel(self._exam_after)
+                self._cancel_after(self._exam_after)
             except Exception:
                 pass
             self._exam_after = None
@@ -7477,7 +8540,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             flashdrill.sm2_update(record, event["grade"])
             flashdrill.record_review_day(
                 self.state.daily, event["grade"])
-            self.state.save_stats()
+            self._save_stats_quiet()
             goal = flashdrill.daily_goal_progress(
                 self.state.daily, self.daily_goal)
             if goal["reached"] and goal["today"] == goal["goal"]:
@@ -7491,7 +8554,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             self._show_current("fade")
             delay = 250 if self._reduce_motion else 700
             session = self.typed
-            self.after(delay, lambda: self._advance_typed(session))
+            self._after(delay, lambda: self._advance_typed(session))
             return
         if event["result"] == "near":
             self._typed_feedback = self._t("typed_near")
@@ -7728,6 +8791,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             return False
         if self._adjust_open:
             self._toggle_adjust()  # give the card its height back
+        self._exam_finished = False
         self.practice_kind = "test"
         self._test_config = (flashdrill.clean_test_count(count),
                              list(kinds))
@@ -7737,7 +8801,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self.exam = None
         if self._exam_after is not None:
             try:
-                self.after_cancel(self._exam_after)
+                self._cancel_after(self._exam_after)
             except Exception:
                 pass
             self._exam_after = None
@@ -7789,7 +8853,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             card.question, card.answer
         flashdrill.sm2_update(record, event["grade"])
         flashdrill.record_review_day(self.state.daily, event["grade"])
-        self.state.save_stats()
+        self._save_stats_quiet()
         goal = flashdrill.daily_goal_progress(
             self.state.daily, self.daily_goal)
         if goal["reached"] and goal["today"] == goal["goal"]:
@@ -7842,7 +8906,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self._show_current("fade")
         delay = 250 if self._reduce_motion else 950
         session = self.test
-        self.after(delay, lambda: self._advance_test(session))
+        self._after(delay, lambda: self._advance_test(session))
 
     def _advance_test(self, session=None) -> None:
         if session is not None and self.test is not session:
@@ -8066,8 +9130,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             self._blocks_tick()
 
     def _blocks_best(self) -> int:
-        best = self.settings.get("blocks_best")
-        return int(best) if isinstance(best, (int, float)) else 0
+        best = _clean_best(self.settings.get("blocks_best"))
+        return int(best) if best is not None else 0
 
     def _record_blocks_best(self) -> bool:
         """Persist the best Blocks score locally (settings only —
@@ -8076,7 +9140,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         if game is None or game.score <= self._blocks_best():
             return False
         self.settings["blocks_best"] = game.score
-        save_settings(self.settings, self.settings_file)
+        self._save_settings_quiet()
         return True
 
     def _refresh_blocks_status(self) -> None:
@@ -8153,7 +9217,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                         answer=event["expected"]), "bad")
         self._draw_blocks()
         self._refresh_blocks_status()
-        self._blocks_after = self.after(50, self._blocks_tick)
+        self._blocks_after = self._after(50, self._blocks_tick)
 
     def _submit_blocks(self) -> None:
         game = self._blocks_game
@@ -8181,7 +9245,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             return
         if self._blocks_after is not None:
             try:
-                self.after_cancel(self._blocks_after)
+                self._cancel_after(self._blocks_after)
             except Exception:
                 pass
             self._blocks_after = None
@@ -8202,7 +9266,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self._record_blocks_best()
         if self._blocks_after is not None:
             try:
-                self.after_cancel(self._blocks_after)
+                self._cancel_after(self._blocks_after)
             except Exception:
                 pass
             self._blocks_after = None
@@ -8295,7 +9359,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             if not self._reduce_motion:
                 # Staggered spring entrance, tile by tile.
                 btn._set_scale(0.92)
-                self.after(index * 45, lambda b=btn: self.animator
+                self._after(index * 45, lambda b=btn: self.animator
                            .spring_to(f"match-in-{id(b)}", 0.92, 1.0,
                                       b._set_scale, stiffness=320.0,
                                       damping=24.0))
@@ -8318,7 +9382,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 or self._match_game.done:
             return
         self._refresh_match_status()
-        self._match_after = self.after(100, self._match_tick)
+        self._match_after = self._after(100, self._match_tick)
 
     def _pick_match_tile(self, tile: dict) -> None:
         game = self._match_game
@@ -8352,36 +9416,49 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 btn.fill, btn.fg = COLORS["red"], "#ffffff"
                 btn._draw()
 
-                def restore(b=btn):
+                def restore(b=btn, tid=tile_id, g=game):
+                    # Race guard: only restore if this is still the
+                    # same game, tile not re-selected/matched since.
+                    if self._match_game is not g:
+                        return
+                    try:
+                        if not b.winfo_exists():
+                            return
+                    except Exception:
+                        return
+                    tile = g._by_tile.get(tid)
+                    if tile is None or g.selected == tid \
+                            or tile["card_id"] in g.matched:
+                        return
                     if b._state == "normal":
                         b.fill, b.fg = COLORS["card"], COLORS["fg"]
                         b._draw()
-                self.after(420, restore)
+                self._after(420, restore)
         self._refresh_match_status()
 
     def _finish_match(self) -> None:
         assert self._match_game is not None
         if self._match_after is not None:
             try:
-                self.after_cancel(self._match_after)
+                self._cancel_after(self._match_after)
             except Exception:
                 pass
             self._match_after = None
         report = self._match_game.report()
         key = f"match_best_{report['pairs']}"
-        previous = self.settings.get(key)
-        is_record = not isinstance(previous, (int, float)) \
+        previous = _clean_best(self.settings.get(key))
+        is_record = previous is None \
             or report["elapsed_seconds"] < float(previous)
         if is_record:
             self.settings[key] = report["elapsed_seconds"]
-            save_settings(self.settings, self.settings_file)
+            self._save_settings_quiet()
         best = float(self.settings[key])
         minutes = int(best) // 60
         best_text = f"{minutes}:{best - minutes * 60:04.1f}"
         text = self._t("match_done", time=report["elapsed_text"],
                        mistakes=report["mistakes"]) + "\n" + \
             (self._t("match_record") + " "
-             if is_record and isinstance(previous, (int, float))
+             if is_record and previous is not None
              else "") + self._t("match_best", time=best_text)
         self._match_done_label.configure(
             text=text, font=self._ui_font(text, 15, semibold=True))
@@ -8390,7 +9467,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
     def _close_match(self) -> None:
         if self._match_after is not None:
             try:
-                self.after_cancel(self._match_after)
+                self._cancel_after(self._match_after)
             except Exception:
                 pass
             self._match_after = None
@@ -8455,8 +9532,18 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             self._flash_scope_empty()
             return
         cards = cards[:max(1, count)]
+        probe = flashdrill.make_multiple_choice(
+            cards[0], self.state.cards,
+            reverse=bool(self.var_reverse.get()),
+            rng=random.Random())
+        if not probe or len(probe.get("options") or []) < 2:
+            self._flash_summary(self._t("mc_unavailable"))
+            return
         if self._adjust_open:
             self._toggle_adjust()
+        self._exam_finished = False
+        self._cancel_after(self._exam_after)
+        self._exam_after = None
         self.practice_kind = "exam"
         self.typed = None
         self.test = None
@@ -8478,8 +9565,9 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self._exam_tick()
 
     def _exam_tick(self) -> None:
+        self._exam_after = None
         exam = self.exam
-        if exam is None:
+        if exam is None or self._exam_finished:
             return
         if exam.expired:
             self._finish_exam(time_up=True)
@@ -8491,7 +9579,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             current=min(exam.answered + 1, exam.total),
             total=exam.total)
         self.lbl_exam.configure(text=text, font=self._ui_font(text, 12))
-        self._exam_after = self.after(250, self._exam_tick)
+        self._exam_after = self._after(250, self._exam_tick)
 
     def _finish_exam(self, time_up: bool = False) -> None:
         exam = self.exam
@@ -8500,14 +9588,23 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         report = exam.finish()
         self.exam = None
         self.practice_kind = "normal"
+        # Latch: the leftover exam session behind the sheet must
+        # not accept reveal/grade/typed/undo after time is up.
+        self._exam_finished = True
+        self._mc_current = None
+        self._mc_answered = False
+        self._mc_token += 1
         if self._exam_after is not None:
             try:
-                self.after_cancel(self._exam_after)
+                self._cancel_after(self._exam_after)
             except Exception:
                 pass
             self._exam_after = None
         self.lbl_exam.configure(text="")
         self.mc_frame.pack_forget()
+        self._set_option_actions(False)
+        self._relayout_chrome(options=False)
+        self._update_buttons()
         window, body, header = self._sheet_dialog(
             "exam_done_title", "640x620")
         badge = IconBadge(header, self.animator,
@@ -8542,6 +9639,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         def retry():
             window.destroy()
             if missed:
+                self._exam_finished = False
                 self.practice_kind = "normal"
                 self.session = SessionController(
                     missed, self.state.stats,
@@ -8584,8 +9682,10 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         badge = IconBadge(header, self.animator, CONTROL_ICONS["decks"],
                           bg=COLORS["panel"])
         badge.pack(side="left", padx=(0, 12))
-        favorites = list(self.settings.get("favorite_decks", []))
-        history = list(self.settings.get("deck_history", []))
+        favorites = _clean_str_list(
+            self.settings.get("favorite_decks", []))
+        history = _clean_str_list(
+            self.settings.get("deck_history", []))
         current = [str(p) for p in self.state.deck_paths]
         ordered: list[tuple[str, str]] = []
         for path in current:
@@ -8644,13 +9744,14 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             starred = path_text in favorites
 
             def toggle(p=path_text):
-                favs = list(self.settings.get("favorite_decks", []))
+                favs = _clean_str_list(
+                    self.settings.get("favorite_decks", []))
                 if p in favs:
                     favs.remove(p)
                 else:
                     favs.insert(0, p)
                 self.settings["favorite_decks"] = favs[:20]
-                save_settings(self.settings, self.settings_file)
+                self._save_settings_quiet()
                 close()
                 self._open_decks()
 
@@ -8703,7 +9804,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             backup = flashdrill.parse_backup(
                 Path(path).read_text(encoding="utf-8"))
         except Exception as exc:
-            messagebox.showwarning(
+            self._show_notice(
                 self._t("backup_title"),
                 self._t("backup_bad", error=str(exc)))
             return
@@ -8721,14 +9822,16 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                  wraplength=460).pack(anchor="w", pady=(20, 22))
 
         def apply(mode: str):
-            settings = self.state.apply_backup(backup, mode)
+            settings = clean_settings(
+                self.state.apply_backup(backup, mode))
             for key in ("language", "theme", "reduce_motion",
                         "deck_history", "favorite_decks", "folders",
                         "study_plan", "sprint_best", "deck_covers"):
                 if key in settings:
                     self.settings[key] = settings[key]
-            save_settings(self.settings, self.settings_file)
-            if settings.get("language") in STRINGS:
+            self._save_settings_quiet()
+            if isinstance(settings.get("language"), str) \
+                    and settings["language"] in STRINGS:
                 self.language = settings["language"]
             self.study_plan = flashdrill.clean_study_plan(
                 self.settings.get("study_plan"))
@@ -8781,18 +9884,21 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             (self._t("dashboard_streak"),
              self._t("dashboard_days", days=data["streak_days"]), "flame"),
         ]
+        compact = h < 200
         # v3.5.1: no heatmap here — metrics span the full strip.
         metrics_w = w - 24
         cell = metrics_w / len(metrics)
         for i, (label, value, glyph) in enumerate(metrics):
             x = 26 + i * cell
-            draw_icon(canvas, glyph, x + 9, 26, 18, COLORS["muted"])
+            draw_icon(canvas, glyph, x + 9, 22 if compact else 26,
+                      18, COLORS["muted"])
             canvas.create_text(
-                x + 24, 26, anchor="w", text=value, fill=COLORS["fg"],
-                font=(FONT_DISPLAY, 20))
+                x + 24, 22 if compact else 26, anchor="w",
+                text=value, fill=COLORS["fg"],
+                font=(FONT_DISPLAY, 18 if compact else 20))
             canvas.create_text(
-                x + 2, 52, anchor="w", text=label, fill=COLORS["faint"],
-                font=self._ui_font(label, 10))
+                x + 2, 44 if compact else 52, anchor="w", text=label,
+                fill=COLORS["faint"], font=self._ui_font(label, 10))
         # Daily goal progress bar (v3.5) under the metrics.
         goal = flashdrill.daily_goal_progress(
             self.state.daily, self.daily_goal)
@@ -8800,10 +9906,10 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             "goal_reached" if goal["reached"] else "goal_progress",
             today=goal["today"], goal=goal["goal"])
         canvas.create_text(
-            28, 76, anchor="w", text=goal_text,
+            28, 64 if compact else 76, anchor="w", text=goal_text,
             fill=COLORS["green"] if goal["reached"] else COLORS["muted"],
             font=self._ui_font(goal_text, 11, semibold=goal["reached"]))
-        bar_x, bar_y, bar_w = 28, 92, max(120, metrics_w - 40)
+        bar_x, bar_y, bar_w = 28, 78 if compact else 92, max(120, metrics_w - 40)
         _round_rect(canvas, bar_x, bar_y, bar_w, 10, 5,
                     fill=COLORS["track"], outline="")
         filled = bar_w * goal["ratio"]
@@ -8811,13 +9917,19 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             _round_rect(canvas, bar_x, bar_y, max(10, filled), 10, 5,
                         fill=COLORS["green"] if goal["reached"]
                         else COLORS["accent"], outline="")
+        info = self._plan_info()
+        if compact:
+            # Short window: metrics + goal + today row only; the
+            # plan card returns at full height.
+            self._draw_today_row(canvas, w, h, row_y=96)
+            self._maybe_plan_reminder(info)
+            return
         today_text = self._t("dashboard_today",
                              count=data["today_reviewed"])
         canvas.create_text(
             28, 112, anchor="w", text=today_text,
             fill=COLORS["muted"], font=self._ui_font(today_text, 10))
         # --- v3.7.0 today plan card: completion ring + quota ---
-        info = self._plan_info()
         plan_y = 124
         _round_rect(canvas, 18, plan_y, w - 36, 48,
                     RADIUS["control"], fill=COLORS["badge"],
@@ -8883,17 +9995,17 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
 
     def _save_deck_covers(self) -> None:
         self.settings["deck_covers"] = self.deck_covers
-        save_settings(self.settings, self.settings_file)
+        self._save_settings_quiet()
 
-    def _draw_today_row(self, canvas, w: float, h: float) -> None:
+    def _draw_today_row(self, canvas, w: float, h: float,
+                        row_y: float = 180) -> None:
         """Cover chip (left, tap to customise) + today's picks mix
         + the primary one-tap start pill (right)."""
-        row_y = 180
         rec = self.state.today_recommendation(self.study_plan)
         cover = self._deck_cover(self._current_deck_key())
         deck_name = self.state.deck_display_name()
         # Cover chip: coloured rounded square + white glyph.
-        chip_x, chip_d = 28, 40
+        chip_x, chip_d = 28, 36 if row_y < 180 else 40
         _round_rect(canvas, chip_x, row_y, chip_d, chip_d, 13,
                     fill=cover["color_hex"], outline="")
         draw_icon(canvas, cover["icon"], chip_x + chip_d / 2,
@@ -8934,7 +10046,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             "cover": (chip_x, row_y, chip_x + chip_d, row_y + chip_d),
             "start": (pill_x, pill_y, pill_x + pill_w,
                       pill_y + pill_h),
-            "plan": (18, 124, w - 18, 172),
+            "plan": (18, 124, w - 18, 172) if row_y >= 180
+                    else (0, 0, 0, 0),
         }
 
     def _on_dashboard_click(self, event) -> None:
@@ -9118,8 +10231,17 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
     def _undo_grade(self) -> None:
         if self.session is None or not self.session.can_undo:
             return
+        if self.practice_kind != "normal" or self.exam is not None \
+                or self._exam_finished \
+                or self._mc_current is not None:
+            return  # no undo inside MC/exam/learn/typed/test
         self._hide_summary()
-        if self.session.undo() is not None:
+        try:
+            undone = self.session.undo()
+        except Exception:
+            self._flash_summary(self._t("save_failed"))
+            return
+        if undone is not None:
             self.ent_typed.delete(0, "end")
             self._show_current("slide", -1)
             self._flash_summary(self._t("undo_done"))
@@ -9218,7 +10340,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                                  highlightthickness=0, bd=0)
         scrollbar.pack(side="right", fill="y")
         listbox = tk.Listbox(
-            results_frame, font=(FONT, 13), bg=COLORS["card"],
+            results_frame, font=self._ui_font("字", 13), bg=COLORS["card"],
             fg=COLORS["fg"], selectbackground=COLORS["accent"],
             selectforeground=COLORS["accent_fg"], relief="flat", bd=0,
             highlightthickness=1, highlightbackground=COLORS["hairline"],
@@ -9358,7 +10480,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self._close_new_card()
         self.settings["recent_decks"] = [
             str(p) for p in self.state.deck_paths]
-        save_settings(self.settings, self.settings_file)
+        self._save_settings_quiet()
         self._jump_to_card(card)
         self._flash_summary(f"{self._t('new_card_saved')} · {deck.name}")
 
@@ -9574,16 +10696,17 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         card = card or self._current_card()
         if card is None:
             return
-        if not messagebox.askyesno(self._t("delete_card"),
-                                   self._t("delete_confirm")):
-            return
-        try:
-            self.state.delete_cards([card])
-        except (OSError, ValueError) as error:
-            messagebox.showerror(self._t("title"), str(error))
-            return
-        self._after_library_change()
-        self._flash_summary(self._t("card_deleted"))
+
+        def confirmed():
+            try:
+                self.state.delete_cards([card])
+            except (OSError, ValueError) as error:
+                self._show_notice(self._t("title"), str(error))
+                return
+            self._after_library_change()
+            self._flash_summary(self._t("card_deleted"))
+        self._confirm_sheet(self._t("delete_card"),
+                            self._t("delete_confirm"), confirmed)
 
     def _open_browser(self) -> None:
         if self._browser_dialog is not None:
@@ -9619,7 +10742,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             highlightthickness=0, bd=0)
         scrollbar.pack(side="right", fill="y")
         listbox = tk.Listbox(
-            results_frame, font=(FONT, 13), bg=COLORS["card"],
+            results_frame, font=self._ui_font("字", 13), bg=COLORS["card"],
             fg=COLORS["fg"], selectbackground=COLORS["accent"],
             selectforeground=COLORS["accent_fg"], relief="flat", bd=0,
             highlightthickness=1,
@@ -9733,19 +10856,21 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             cards = selected()
             if not cards:
                 return
-            if not messagebox.askyesno(
-                    self._t("bulk_delete"),
-                    self._t("delete_many_confirm", count=len(cards))):
-                return
-            try:
-                removed = self.state.delete_cards(cards)
-            except (OSError, ValueError) as error:
-                messagebox.showerror(self._t("title"), str(error))
-                return
-            refresh()
-            self._after_library_change()
-            self._flash_summary(
-                self._t("cards_deleted", count=removed))
+
+            def confirmed():
+                try:
+                    removed = self.state.delete_cards(cards)
+                except (OSError, ValueError) as error:
+                    self._show_notice(self._t("title"), str(error))
+                    return
+                refresh()
+                self._after_library_change()
+                self._flash_summary(
+                    self._t("cards_deleted", count=removed))
+            self._confirm_sheet(
+                self._t("bulk_delete"),
+                self._t("delete_many_confirm", count=len(cards)),
+                confirmed)
 
         def bulk_tag():
             cards = selected()
@@ -9755,7 +10880,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             try:
                 self.state.bulk_add_tags(cards, tags)
             except (OSError, ValueError) as error:
-                messagebox.showerror(self._t("title"), str(error))
+                self._show_notice(self._t("title"), str(error))
                 return
             tag_entry.delete(0, "end")
             refresh()
@@ -9792,15 +10917,17 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
 
     def _save_folders(self, folders: list[dict]) -> None:
         self.settings["folders"] = flashdrill.clean_folders(folders)
-        save_settings(self.settings, self.settings_file)
+        self._save_settings_quiet()
 
     def _known_deck_paths(self) -> list[Path]:
         """Current + favourite + recent decks that still exist."""
         ordered: list[str] = []
         for path in ([str(p) for p in self.state.deck_paths]
-                     + list(self.settings.get("favorite_decks", []))
-                     + list(self.settings.get("deck_history", []))):
-            if path not in ordered and Path(path).exists():
+                     + _clean_str_list(
+                         self.settings.get("favorite_decks", []))
+                     + _clean_str_list(
+                         self.settings.get("deck_history", []))):
+            if path not in ordered and Path(path).is_file():
                 ordered.append(path)
         return [Path(p) for p in ordered]
 
@@ -10137,7 +11264,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 content = Path(chosen).read_text(
                     encoding="utf-8-sig")
             except (OSError, ValueError) as error:
-                messagebox.showerror(self._t("title"), str(error))
+                self._show_notice(self._t("title"), str(error))
                 return
             text_box.delete("1.0", "end")
             text_box.insert("1.0", content)
@@ -10258,7 +11385,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                         text_box.get("1.0", "end"), term, card,
                         title=name_entry.get().strip() or "Quizlet")
             except (OSError, ValueError) as error:
-                messagebox.showerror(self._t("title"), str(error))
+                self._show_notice(self._t("title"), str(error))
                 return
             if not imported:
                 # Import always gives feedback, even on failure.
@@ -10269,7 +11396,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             close()
             self.settings["recent_decks"] = [
                 str(p) for p in self.state.deck_paths]
-            save_settings(self.settings, self.settings_file)
+            self._save_settings_quiet()
             self._after_library_change()
             message = self._t("quizlet_done", count=len(imported),
                               deck=deck.name)
@@ -10296,7 +11423,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             deck, imported, warnings = self.state.import_file(
                 Path(chosen))
         except (OSError, ValueError) as error:
-            messagebox.showerror(self._t("title"), str(error))
+            self._show_notice(self._t("title"), str(error))
             return
         if not imported:
             body = self._t("import_none")
@@ -10306,7 +11433,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             return
         self.settings["recent_decks"] = [
             str(p) for p in self.state.deck_paths]
-        save_settings(self.settings, self.settings_file)
+        self._save_settings_quiet()
         self._after_library_change()
         message = self._t("import_done", count=len(imported),
                           deck=deck.name)
@@ -10327,7 +11454,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             self.state.printable_html(
                 self.language, self._selected_mode(),
                 self._selected_tag()), encoding="utf-8")
-        messagebox.showinfo(
+        self._show_notice(
             self._t("title"),
             self._t("export_done",
                     cards=len(self.state.select(
@@ -10368,7 +11495,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         if getattr(self, "lbl_summary", None) is None:
             return
         self.settings["plan_reminded_date"] = today
-        save_settings(self.settings, self.settings_file)
+        self._save_settings_quiet()
         self._flash_summary(self._reminder_text(info))
 
     def _open_plan_dialog(self) -> None:
@@ -10406,7 +11533,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                      font=self._ui_font(label, 13)).pack(
                          anchor="w", pady=(8, 4))
             entry = RoundedEntry(
-                body, font=(FONT, 16), height=48,
+                body, font=(FONT_CJK, 16), height=48,
                 fill=COLORS["card"], bg=COLORS["panel"],
                 radius=RADIUS["input"] + 4)
             entry.pack(fill="x")
@@ -10489,7 +11616,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 self.settings.pop("study_plan", None)
             else:
                 self.settings["study_plan"] = self.study_plan
-            save_settings(self.settings, self.settings_file)
+            self._save_settings_quiet()
             close()
             self._draw_dashboard()
             self._flash_summary(self._t("plan_saved"))
@@ -10497,7 +11624,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         def clear():
             self.study_plan = None
             self.settings.pop("study_plan", None)
-            save_settings(self.settings, self.settings_file)
+            self._save_settings_quiet()
             close()
             self._draw_dashboard()
             self._flash_summary(self._t("plan_cleared"))
@@ -10619,7 +11746,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 parsed = flashdrill.parse_share_pack(
                     Path(chosen).read_text(encoding="utf-8"))
             except Exception as exc:
-                messagebox.showwarning(
+                self._show_notice(
                     self._t("share_title"),
                     self._t("share_bad", error=str(exc)))
                 return
@@ -10646,7 +11773,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                  font=self._ui_font(paste_label, 12)).pack(
                      anchor="w", pady=(6, 4))
         paste_entry = RoundedEntry(
-            body, font=(FONT, 13), height=48,
+            body, font=(FONT_CJK, 13), height=48,
             fill=COLORS["card"], bg=COLORS["panel"],
             radius=RADIUS["input"] + 4)
         paste_entry.pack(fill="x")
@@ -10656,7 +11783,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 parsed = flashdrill.decode_share_code(
                     paste_entry.get())
             except Exception as exc:
-                messagebox.showwarning(
+                self._show_notice(
                     self._t("share_title"),
                     self._t("share_bad", error=str(exc)))
                 return
@@ -10826,16 +11953,15 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self._sprint_tick()
 
     def _sprint_best(self) -> int:
-        best = self.settings.get("sprint_best")
-        return int(best) if isinstance(best, (int, float)) \
-            and not isinstance(best, bool) else 0
+        best = _clean_best(self.settings.get("sprint_best"))
+        return int(best) if best is not None else 0
 
     def _record_sprint_best(self) -> bool:
         game = getattr(self, "_sprint_game", None)
         if game is None or game.score <= self._sprint_best():
             return False
         self.settings["sprint_best"] = game.score
-        save_settings(self.settings, self.settings_file)
+        self._save_settings_quiet()
         return True
 
     def _refresh_sprint(self, feedback: str = "",
@@ -10877,7 +12003,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             self._finish_sprint()
             return
         self._refresh_sprint()
-        self._sprint_after = self.after(100, self._sprint_tick)
+        self._sprint_after = self._after(100, self._sprint_tick)
 
     def _submit_sprint(self) -> None:
         game = getattr(self, "_sprint_game", None)
@@ -10932,7 +12058,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             return
         if getattr(self, "_sprint_after", None) is not None:
             try:
-                self.after_cancel(self._sprint_after)
+                self._cancel_after(self._sprint_after)
             except Exception:
                 pass
             self._sprint_after = None
@@ -10953,7 +12079,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self._record_sprint_best()
         if getattr(self, "_sprint_after", None) is not None:
             try:
-                self.after_cancel(self._sprint_after)
+                self._cancel_after(self._sprint_after)
             except Exception:
                 pass
             self._sprint_after = None
@@ -10969,7 +12095,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                           CONTROL_ICONS["daily_goal"],
                           bg=COLORS["panel"])
         badge.pack(side="left", padx=(0, 12))
-        entry = RoundedEntry(body, font=(FONT, 18), height=52,
+        entry = RoundedEntry(body, font=(FONT_CJK, 18), height=52,
                              fill=COLORS["card"], bg=COLORS["panel"],
                              radius=RADIUS["input"] + 4)
         entry.pack(fill="x", pady=(22, 0))
@@ -10978,7 +12104,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         def save():
             self.daily_goal = flashdrill.clean_daily_goal(entry.get())
             self.settings["daily_goal"] = self.daily_goal
-            save_settings(self.settings, self.settings_file)
+            self._save_settings_quiet()
             window.destroy()
             self._draw_dashboard()
             self._flash_summary(
@@ -11105,7 +12231,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             if getattr(self, "_stats_page_window", None) is window:
                 self._stats_page_window = None
         window.bind("<Destroy>", _closed)
-        window.after(30, lambda: self._draw_stats_page(canvas))
+        self._after(30, lambda: self._draw_stats_page(canvas))
 
     def _refresh_stats_page_language(self) -> None:
         """An open Statistics page follows language switches."""
@@ -11402,7 +12528,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                              bg=COLORS["bg"], inset=18)
         sheet.pack(fill="both", expand=True, padx=14, pady=14)
         text = scrolledtext.ScrolledText(
-            sheet.inner, wrap="word", font=(FONT, TYPE_SCALE["body"]),
+            sheet.inner, wrap="word",
+            font=self._ui_font(body, TYPE_SCALE["body"]),
             bg=COLORS["panel"], fg=COLORS["fg"], relief="flat",
             padx=14, pady=12, highlightthickness=0, bd=0)
         text.pack(fill="both", expand=True, padx=6, pady=6)
@@ -11431,7 +12558,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                                      self._selected_tag())
         Path(chosen).write_text(
             flashdrill.export_cards(selected, fmt), encoding="utf-8")
-        messagebox.showinfo(
+        self._show_notice(
             self._t("title"),
             self._t("export_done", cards=len(selected), path=chosen))
 
