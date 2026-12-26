@@ -337,3 +337,482 @@ main{margin-top:12px}
   .deck-meta{display:none}
   .pill,.mode{padding:0 12px}
 }
+
+/* v3.5.4: typography & spacing — less crowded. Huninn ships a
+   single weight, so font-weight 600/700 made the browser fake-bold
+   it (thick, cramped strokes); UI text now uses 400/500 and lets
+   size + spacing carry hierarchy. Question serif is smaller with
+   taller line-height; card padding and row gaps grow; the big
+   reveal pill drops its wide letter-spacing. Same tokens in
+   light/night and EN/ZH (sizes are language-independent). */
+body{padding:22px 20px calc(28px + env(safe-area-inset-bottom));
+  line-height:1.6;-webkit-font-smoothing:antialiased;
+  text-rendering:optimizeLegibility}
+h1{font-weight:400;letter-spacing:.06em}
+.kicker{letter-spacing:.24em;font-weight:500}
+.pill,.mode,.grade,.mc-option{font-weight:500;font-size:14.5px;
+  min-height:46px;padding:0 18px;letter-spacing:.01em}
+.mode{color:var(--muted)}
+.mode.on{font-weight:600}
+.dashboard{margin-top:16px;padding:16px 8px}
+.dashboard strong{font-weight:400;font-size:clamp(19px,5.2vw,21px);
+  line-height:1.3}
+.dashboard span{display:block;margin-top:3px;font-size:11.5px;
+  line-height:1.5;letter-spacing:.04em}
+.modes{margin-top:14px;gap:9px}
+.deck-row{margin-top:14px}
+.deck-open{font-weight:500;font-size:15.5px;padding:12px 22px}
+.search-row{margin-top:12px}
+#search{font-size:15.5px;padding:13px 20px}
+main{margin-top:16px}
+#card{padding:34px 30px;min-height:284px}
+.label{font-size:10.5px;letter-spacing:.24em;font-weight:600}
+.q{margin-top:16px;font-size:clamp(23px,6vw,26px);font-weight:400;
+  line-height:1.52;letter-spacing:.01em}
+.tags{margin-top:20px;font-size:12.5px;letter-spacing:.06em}
+.answer-label{margin-top:30px}
+.a{margin-top:12px;font-size:17.5px;line-height:1.68}
+.hint-text{margin-top:14px;font-size:15.5px;line-height:1.65}
+.big{margin-top:18px;min-height:58px;font-size:15.5px;font-weight:600;
+  letter-spacing:.12em}
+.hint-next{gap:12px;margin-top:12px}
+.hint-next .pill{min-height:50px}
+#grades{margin-top:14px;gap:10px}
+.grade{min-height:48px;font-size:13.5px;padding:0 4px}
+.bar{margin-top:22px}
+.meta{margin-top:10px;font-size:12.5px;line-height:1.6}
+.hint,.storage{font-size:12px;line-height:1.65;margin-top:6px}
+.tools{margin-top:20px;gap:10px}
+#mc-options{margin-top:16px;gap:12px}
+.mc-option{min-height:58px;padding:8px 18px;line-height:1.55;
+  font-size:15px}
+.sheet-card{gap:14px;padding:24px}
+.sheet-card h2{font-weight:600;line-height:1.5}
+.deck-item-name{font-weight:600;font-size:16.5px}
+.stats-head h2{font-weight:600}
+#stats-date{font-weight:600}
+.stats-metrics strong{font-weight:400}
+.goal-row{font-weight:600}
+@media (max-width:380px){
+  body{padding-left:16px;padding-right:16px}
+  #card{padding:28px 24px}
+  .pill,.mode{padding:0 14px}
+}
+
+/* v3.5.4 MC options: full-width stacked cards (one per row) so
+   long answers breathe — left-aligned text, circular letter
+   badge, 15px/1.6, roomy padding, card radius instead of the
+   cramped 2x2 pills. Short options stack too, for consistency.
+   Right/wrong colours are unchanged. */
+#mc-options{grid-template-columns:1fr;gap:12px}
+.mc-option{width:100%;display:flex;align-items:flex-start;gap:14px;
+  justify-content:flex-start;text-align:left;white-space:normal;
+  min-height:64px;padding:16px 18px;border-radius:22px;
+  font-size:15px;font-weight:500;line-height:1.6}
+.mc-badge{flex:0 0 auto;width:30px;height:30px;margin-top:1px;
+  border-radius:50%;border:1px solid var(--hair);
+  background:var(--track);color:var(--fg);
+  display:inline-flex;align-items:center;justify-content:center;
+  font-size:13px;font-weight:600;line-height:1}
+.mc-label{flex:1 1 auto;min-width:0;overflow-wrap:break-word}
+.mc-option.right .mc-badge,.mc-option.wrong .mc-badge{
+  background:rgba(255,255,255,.22);border-color:transparent;color:#fff}
+.mc-feedback{font-weight:600;line-height:1.6}
+
+/* v3.5.5: Learn + Match, Apple design language — spring easing
+   (overshoot cubic-bezier), continuous-feeling large radii,
+   frosted-glass sheets (backdrop-filter), press scale with
+   rebound, staggered tile entrance.  The flashcard itself stays
+   inert on tap (v3.4.3 rule); only buttons/tiles animate. */
+:root{--spring:cubic-bezier(.34,1.56,.64,1);
+  --spring-soft:cubic-bezier(.22,1.36,.36,1);
+  --glass:rgba(255,255,255,.72);--glass-hair:rgba(20,20,25,.08)}
+:root[data-theme="night"]{--glass:rgba(28,28,33,.66);
+  --glass-hair:rgba(255,255,255,.10)}
+.pill,.mode,.grade,.mc-option,.deck-open,.star{
+  transition:transform .34s var(--spring),background .22s,color .22s,
+    border-color .22s,opacity .22s}
+.pill:active,.mode:active,.grade:active,.mc-option:active{
+  transform:scale(.955);transition-duration:.08s}
+button:focus-visible,input:focus-visible{
+  outline:2px solid var(--accent);outline-offset:2px}
+#deck-sheet,#exam-sheet,#backup-sheet,#browser-sheet,#goal-sheet,
+#sheet{backdrop-filter:blur(14px) saturate(1.4);
+  -webkit-backdrop-filter:blur(14px) saturate(1.4)}
+.sheet-card{background:var(--glass);border-top:1px solid var(--glass-hair);
+  backdrop-filter:blur(22px) saturate(1.5);
+  -webkit-backdrop-filter:blur(22px) saturate(1.5)}
+.learn-bar{margin:12px 0 0;text-align:center;color:var(--muted);
+  font-size:13.5px;font-weight:600;line-height:1.6}
+.learn-chip{display:inline-flex;align-items:center;gap:8px;margin-top:16px;
+  padding:6px 14px;border-radius:999px;background:var(--track);
+  color:var(--muted);font-size:12.5px;font-weight:600;line-height:1.5}
+.learn-pips{display:inline-flex;gap:5px}
+.learn-pip{width:8px;height:8px;border-radius:50%;background:var(--hair);
+  transition:background .3s,transform .34s var(--spring)}
+.learn-pip.on{background:var(--green);transform:scale(1.25)}
+#match-page{position:fixed;inset:0;z-index:16;background:var(--glass);
+  backdrop-filter:blur(22px) saturate(1.5);
+  -webkit-backdrop-filter:blur(22px) saturate(1.5);
+  overflow-y:auto;padding:20px 18px calc(28px + env(safe-area-inset-bottom));
+  max-width:560px;margin:0 auto;animation:match-in .42s var(--spring-soft)}
+#match-page[hidden]{display:none}
+@keyframes match-in{from{opacity:0;transform:translateY(26px) scale(.99)}
+  to{opacity:1;transform:none}}
+.match-head{display:flex;align-items:center;gap:12px}
+.match-head h2{flex:1;margin:0;font-size:22px;font-weight:600;
+  line-height:1.5;text-align:center}
+.match-status{margin:14px 0 0;text-align:center;color:var(--muted);
+  font-size:15px;font-weight:600;line-height:1.6;
+  font-variant-numeric:tabular-nums}
+.match-grid{margin-top:16px;display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.match-tile{min-height:104px;padding:16px 12px;border:1px solid var(--hair);
+  border-radius:24px;background:var(--panel);color:var(--fg);
+  font-size:15px;font-weight:500;line-height:1.55;cursor:pointer;
+  display:flex;align-items:center;justify-content:center;text-align:center;
+  overflow-wrap:break-word;box-shadow:0 8px 20px var(--shadow);
+  transition:transform .36s var(--spring),background .22s,
+    border-color .22s,opacity .3s;
+  animation:tile-in .5s var(--spring-soft) backwards}
+@keyframes tile-in{from{opacity:0;transform:translateY(18px) scale(.92)}
+  to{opacity:1;transform:none}}
+.match-tile:active{transform:scale(.94);transition-duration:.08s}
+.match-tile.selected{border-color:var(--accent);border-width:2px;
+  transform:scale(1.045);background:var(--card)}
+.match-tile.matched{background:var(--green);border-color:var(--green);
+  color:#fff;opacity:.55;transform:scale(.96);pointer-events:none;
+  box-shadow:none}
+.match-tile.wrong{background:var(--red);border-color:var(--red);color:#fff;
+  animation:tile-shake .38s var(--spring-soft)}
+@keyframes tile-shake{0%,100%{transform:translateX(0)}
+  25%{transform:translateX(-6px)}55%{transform:translateX(5px)}
+  80%{transform:translateX(-3px)}}
+.match-done{margin:22px 0 0;text-align:center;font-size:17px;
+  font-weight:600;line-height:1.65;white-space:pre-line;
+  animation:tile-in .5s var(--spring)}
+@media (prefers-reduced-motion:reduce){
+  .pill,.mode,.grade,.mc-option,.deck-open,.star,.match-tile,
+  #match-page,.match-done{animation:none;transition:none}
+  .pill:active,.mode:active,.grade:active,.mc-option:active,
+  .match-tile:active{transform:none}
+}
+
+/* v3.5.6: Write + Spell typed modes, same Apple language as
+   v3.5.5 — spring press rebound, continuous large radii, frosted
+   glass panel.  The flashcard itself stays inert on tap; only the
+   input shakes on a miss, never the card. */
+.typed-panel{margin-top:16px;padding:18px;border-radius:24px;
+  background:var(--glass);border:1px solid var(--glass-hair);
+  backdrop-filter:blur(22px) saturate(1.5);
+  -webkit-backdrop-filter:blur(22px) saturate(1.5);
+  box-shadow:0 12px 32px var(--shadow);
+  animation:tile-in .45s var(--spring-soft)}
+.typed-panel[hidden]{display:none}
+.typed-row{display:flex;gap:10px;align-items:stretch;min-width:0}
+#typed-input{flex:1 1 auto;min-width:0;min-height:54px;
+  padding:12px 20px;border-radius:999px;border:1px solid var(--hair);
+  background:var(--panel);color:var(--fg);font-size:17px;
+  font-weight:500;line-height:1.5;outline:none;
+  transition:border-color .22s,transform .34s var(--spring)}
+#typed-input:focus{border-color:var(--accent)}
+#typed-input.shake{animation:tile-shake .38s var(--spring-soft)}
+#typed-check,#typed-replay{flex:0 0 auto;min-height:54px}
+#typed-check:active,#typed-replay:active{transform:scale(.94);
+  transition-duration:.08s}
+.typed-mask{margin:0 0 14px;text-align:center;font-size:22px;
+  font-weight:600;letter-spacing:.34em;line-height:1.6;
+  color:var(--fg);overflow-wrap:anywhere;
+  font-variant-numeric:tabular-nums}
+.typed-feedback{margin:14px 0 0;text-align:center;font-size:15.5px;
+  font-weight:600;line-height:1.65;white-space:pre-line;
+  animation:tile-in .4s var(--spring)}
+.typed-feedback.good{color:var(--green)}
+.typed-feedback.bad{color:var(--red)}
+.typed-feedback.near{color:var(--orange,#e8890c)}
+.typed-chip{display:inline-flex;align-items:center;gap:8px;
+  margin-top:16px;padding:6px 14px;border-radius:999px;
+  background:var(--track);color:var(--muted);font-size:12.5px;
+  font-weight:600;line-height:1.5}
+@media (prefers-reduced-motion:reduce){
+  .typed-panel,.typed-feedback{animation:none;transition:none}
+  #typed-input{transition:none}
+  #typed-input.shake{animation:none}
+  #typed-check:active,#typed-replay:active{transform:none}
+}
+
+/* v3.5.7: Test generator + Blocks game, same Apple language —
+   spring easing with overshoot, frosted-glass sheets, continuous
+   large radii, press scale with rebound.  The flashcard itself
+   stays inert on tap; only buttons/blocks animate. */
+#test-sheet,#test-report-sheet{position:fixed;inset:0;
+  background:var(--scrim);display:flex;align-items:flex-end;
+  justify-content:center;z-index:15;opacity:0;transition:opacity .22s;
+  backdrop-filter:blur(14px) saturate(1.4);
+  -webkit-backdrop-filter:blur(14px) saturate(1.4)}
+#test-sheet[hidden],#test-report-sheet[hidden]{display:none}
+#test-sheet.show,#test-report-sheet.show{opacity:1}
+.test-card,.test-report-card{transform:translateY(28px);
+  transition:transform .34s var(--spring-soft);max-height:88vh;
+  overflow-y:auto;border-radius:28px 28px 0 0}
+#test-sheet.show .test-card,
+#test-report-sheet.show .test-report-card{transform:translateY(0)}
+.test-kind-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.test-kind{min-height:54px;padding:10px 14px;border-radius:20px;
+  border:1px solid var(--hair);background:var(--card);color:var(--fg);
+  font-size:15px;font-weight:500;line-height:1.55;cursor:pointer;
+  transition:transform .34s var(--spring),background .22s,
+    color .22s,border-color .22s,opacity .22s}
+.test-kind:active{transform:scale(.955);transition-duration:.08s}
+.test-kind.on{background:var(--accent);color:var(--accent-fg);
+  border-color:var(--accent)}
+.test-kind:disabled{opacity:.4;cursor:default}
+.test-hint{margin:0;color:var(--red);font-size:14px;font-weight:600;
+  line-height:1.6}
+.test-chip{margin-top:16px}
+.test-statement{margin-top:18px;padding:16px 20px;border-radius:22px;
+  background:var(--track);font-size:18px;font-weight:500;
+  line-height:1.6;overflow-wrap:break-word;
+  animation:tile-in .45s var(--spring-soft)}
+.test-report-score{margin:0;font-size:18px;font-weight:600;
+  line-height:1.65;white-space:pre-line}
+.test-report-kinds{margin:0;color:var(--muted);font-size:14px;
+  line-height:1.65}
+.test-review{display:flex;flex-direction:column;gap:10px;
+  overflow-y:auto;max-height:42vh;padding:2px}
+.test-review-item{border-radius:20px;padding:14px 18px;
+  background:var(--card);border:1px solid var(--hair);
+  font-size:14.5px;line-height:1.6;overflow-wrap:break-word;
+  animation:tile-in .45s var(--spring-soft) backwards}
+.test-review-item.right{border-color:var(--green)}
+.test-review-item.wrong{border-color:var(--red)}
+.test-review-q{font-weight:600}
+.test-review-a{color:var(--muted);margin-top:2px}
+#blocks-page{position:fixed;inset:0;z-index:16;background:var(--glass);
+  backdrop-filter:blur(22px) saturate(1.5);
+  -webkit-backdrop-filter:blur(22px) saturate(1.5);
+  overflow-y:auto;padding:20px 18px calc(28px + env(safe-area-inset-bottom));
+  max-width:560px;margin:0 auto;animation:match-in .42s var(--spring-soft)}
+#blocks-page[hidden]{display:none}
+.blocks-field{position:relative;margin-top:16px;height:46vh;
+  min-height:300px;border-radius:28px;background:var(--panel);
+  border:1px solid var(--hair);overflow:hidden;
+  box-shadow:0 12px 32px var(--shadow)}
+.blocks-ground{position:absolute;left:18px;right:18px;bottom:22px;
+  height:2px;border-radius:99px;background:var(--hair)}
+.blocks-block{position:absolute;top:14px;left:50%;width:min(88%,440px);
+  min-height:84px;padding:18px 22px;border-radius:24px;
+  background:var(--card);border:1px solid var(--hair);
+  color:var(--fg);font-size:19px;font-weight:500;line-height:1.55;
+  text-align:center;display:flex;align-items:center;
+  justify-content:center;overflow-wrap:break-word;
+  box-shadow:0 14px 30px var(--shadow);will-change:transform;
+  transition:border-color .22s,background .22s}
+.blocks-block.danger{border-color:var(--red);
+  background:color-mix(in srgb,var(--red) 16%,var(--card))}
+.blocks-block.pop{animation:blocks-pop .38s var(--spring)}
+@keyframes blocks-pop{0%{scale:.94}55%{scale:1.045}100%{scale:1}}
+.blocks-feedback{margin:14px 0 0;min-height:26px;text-align:center;
+  font-size:15.5px;font-weight:600;line-height:1.65;
+  white-space:pre-line;color:var(--muted)}
+.blocks-feedback.good{color:var(--green)}
+.blocks-feedback.bad{color:var(--red)}
+.blocks-feedback.near{color:var(--orange)}
+.blocks-row{margin-top:12px}
+#blocks-input{flex:1 1 auto;min-width:0;min-height:54px;
+  padding:12px 20px;border-radius:999px;border:1px solid var(--hair);
+  background:var(--panel);color:var(--fg);font-size:17px;
+  font-weight:500;line-height:1.5;outline:none;
+  transition:border-color .22s,transform .34s var(--spring)}
+#blocks-input:focus{border-color:var(--accent)}
+#blocks-input.shake{animation:tile-shake .38s var(--spring-soft)}
+#blocks-submit{flex:0 0 auto;min-height:54px}
+#blocks-submit:active{transform:scale(.94);transition-duration:.08s}
+@media (prefers-reduced-motion:reduce){
+  #test-sheet,#test-report-sheet,.test-card,.test-report-card,
+  .test-kind,.test-statement,.test-review-item,#blocks-page,
+  .blocks-block,.blocks-feedback{animation:none;transition:none}
+  .test-kind:active,#blocks-submit:active{transform:none}
+  #blocks-input.shake{animation:none}
+}
+
+/* v3.5.8: folders, mastery overview, Quizlet import — frosted
+   sheets, continuous radii, spring press rebound, segmented
+   mastery bars.  Pure-white / night tokens only. */
+#folder-sheet,#folder-edit-sheet,#quizlet-sheet{position:fixed;
+  inset:0;background:var(--scrim);display:flex;align-items:flex-end;
+  justify-content:center;z-index:15;opacity:0;transition:opacity .22s}
+#folder-sheet[hidden],#folder-edit-sheet[hidden],
+#quizlet-sheet[hidden]{display:none}
+#folder-sheet.show,#folder-edit-sheet.show,#quizlet-sheet.show{opacity:1}
+.folder-card,.quizlet-card{transform:translateY(28px);
+  transition:transform .42s var(--spring-soft);
+  max-height:88vh;overflow-y:auto;border-radius:28px 28px 0 0;
+  background:var(--glass);backdrop-filter:blur(14px) saturate(1.5);
+  -webkit-backdrop-filter:blur(14px) saturate(1.5);
+  border-top:1px solid var(--glass-hair)}
+#folder-sheet.show .folder-card,
+#folder-edit-sheet.show .folder-card,
+#quizlet-sheet.show .quizlet-card{transform:translateY(0)}
+.folder-create{display:flex;gap:10px;align-items:stretch}
+.folder-create input{flex:1;min-width:0}
+.folder-create .pill{display:flex;align-items:center;justify-content:center;
+  transition:transform .34s var(--spring),background .22s,color .22s}
+.folder-create .pill:active{transform:scale(.955);transition-duration:.08s}
+#folder-list,#folder-edit-list{display:flex;flex-direction:column;
+  gap:10px;overflow-y:auto;padding:2px}
+.folder-item{background:var(--card);border:1px solid var(--hair);
+  border-radius:24px;padding:16px 18px;
+  animation:tile-in .45s var(--spring-soft) backwards}
+.folder-item-head{display:flex;flex-direction:column}
+.folder-actions{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+.folder-actions .pill{flex:1 1 auto;padding:12px 14px;
+  transition:transform .34s var(--spring),background .22s,color .22s}
+.folder-actions .pill:active{transform:scale(.955);transition-duration:.08s}
+.folder-empty,.folder-hint{margin:0;color:var(--muted);font-size:14px;
+  line-height:1.6}
+.folder-deck-row{display:flex;align-items:center;gap:12px;width:100%;
+  text-align:left;background:var(--card);color:var(--fg);
+  border:1px solid var(--hair);border-radius:24px;padding:12px 16px;
+  cursor:pointer;transition:transform .34s var(--spring),
+  background .22s,color .22s,border-color .22s}
+.folder-deck-row:active{transform:scale(.97);transition-duration:.08s}
+.folder-deck-row.on{background:var(--accent);color:var(--accent-fg);
+  border-color:var(--accent)}
+.folder-deck-row.on .deck-item-meta{color:var(--accent-fg);opacity:.75}
+.folder-check{font-size:20px;font-weight:800;flex:0 0 auto;width:26px;
+  text-align:center}
+.folder-deck-main{flex:1;min-width:0;display:flex;flex-direction:column}
+.mastery-bar{display:flex;height:8px;border-radius:99px;overflow:hidden;
+  background:var(--track);margin-top:8px}
+.mastery-bar i{display:block;height:100%;
+  transition:width .5s var(--spring-soft)}
+.mastery-bar .mb-learning{background:var(--orange)}
+.mastery-bar .mb-mastered{background:var(--green)}
+.deck-item-main .mastery-bar{margin-top:8px}
+.browser-mastery .pill.on{background:var(--accent);color:var(--accent-fg)}
+#quizlet-text{border:1px solid var(--hair);border-radius:20px;
+  padding:14px 16px;font-size:15px;line-height:1.55;background:var(--card);
+  color:var(--fg);outline:none;resize:vertical;min-height:120px;
+  transition:border-color .22s}
+#quizlet-text:focus{border-color:var(--accent)}
+.sep-row{display:flex;gap:8px;flex-wrap:wrap;align-items:stretch}
+.sep-chip{min-height:48px;padding:10px 16px;border-radius:999px;
+  border:1px solid var(--hair);background:var(--card);color:var(--fg);
+  font-size:14px;font-weight:600;line-height:1.5;cursor:pointer;
+  transition:transform .34s var(--spring),background .22s,color .22s,
+  border-color .22s}
+.sep-chip:active{transform:scale(.955);transition-duration:.08s}
+.sep-chip.on{background:var(--accent);color:var(--accent-fg);
+  border-color:var(--accent)}
+.sep-row input{flex:1 1 140px;min-width:0}
+.quizlet-preview-label{margin:0;font-size:15px;font-weight:700;
+  line-height:1.6}
+.quizlet-preview{display:flex;flex-direction:column;gap:8px;
+  max-height:30vh;overflow-y:auto;padding:2px}
+.quizlet-preview-item{border-radius:20px;padding:12px 16px;
+  background:var(--card);border:1px solid var(--hair);font-size:14.5px;
+  line-height:1.6;overflow-wrap:break-word;
+  animation:tile-in .45s var(--spring-soft) backwards}
+.quizlet-preview-warn{color:var(--red);font-size:13.5px;font-weight:600;
+  line-height:1.6}
+@media (prefers-reduced-motion:reduce){
+  #folder-sheet,#folder-edit-sheet,#quizlet-sheet,.folder-card,
+  .quizlet-card,.folder-item,.folder-deck-row,.sep-chip,
+  .quizlet-preview-item,.mastery-bar i{animation:none;transition:none}
+  .folder-actions .pill:active,.folder-create .pill:active,
+  .folder-deck-row:active,.sep-chip:active{transform:none}
+}
+
+/* v3.5.9: mode sheet + starred banner + offline bar.  Scope chips
+   stay on the home screen; eight practice modes move into one
+   frosted sheet with equal tiles (no more 14-pill scroll).  One
+   control height (52px tiles / 48px chips), spring press rebound,
+   continuous radii, pure-white / night tokens only. */
+.modes{flex-wrap:wrap;overflow-x:visible}
+.modes .mode{min-height:48px;display:inline-flex;align-items:center;
+  justify-content:center;padding:0 16px}
+.modes-open{display:flex;align-items:center;gap:10px;width:100%;
+  min-height:52px;margin-top:10px;padding:0 20px;border:0;
+  border-radius:999px;background:var(--accent);
+  color:var(--accent-fg);font-size:15px;font-weight:700;
+  cursor:pointer;transition:transform .34s var(--spring),
+  background .22s,color .22s}
+.modes-open:active{transform:scale(.97);transition-duration:.08s}
+.modes-open-current{margin-left:auto;font-size:13px;font-weight:600;
+  opacity:.72;white-space:nowrap}
+.offline-bar{margin:10px 0 0;padding:10px 16px;border-radius:18px;
+  background:var(--panel);border:1px solid var(--hair);
+  color:var(--muted);font-size:13.5px;font-weight:600;
+  line-height:1.55;text-align:center}
+#mode-sheet{position:fixed;inset:0;background:var(--scrim);
+  display:flex;align-items:flex-end;justify-content:center;
+  z-index:15;opacity:0;transition:opacity .22s;
+  backdrop-filter:blur(14px) saturate(1.4);
+  -webkit-backdrop-filter:blur(14px) saturate(1.4)}
+#mode-sheet[hidden]{display:none}
+#mode-sheet.show{opacity:1}
+.mode-card{transform:translateY(28px);
+  transition:transform .42s var(--spring-soft);
+  max-height:88vh;overflow-y:auto;border-radius:28px 28px 0 0;
+  background:var(--glass);backdrop-filter:blur(14px) saturate(1.5);
+  -webkit-backdrop-filter:blur(14px) saturate(1.5);
+  border-top:1px solid var(--glass-hair)}
+#mode-sheet.show .mode-card{transform:translateY(0)}
+.sheet-grabber{width:44px;height:5px;border-radius:99px;
+  background:var(--hair);margin:0 auto}
+.starred-banner{display:flex;align-items:center;gap:14px;width:100%;
+  min-height:64px;padding:12px 18px;border-radius:24px;
+  border:1px solid var(--hair);background:var(--card);
+  color:var(--fg);text-align:left;cursor:pointer;
+  transition:transform .34s var(--spring),background .22s,
+  color .22s,border-color .22s}
+.starred-banner:active{transform:scale(.97);
+  transition-duration:.08s}
+.starred-banner.on{background:var(--accent);
+  color:var(--accent-fg);border-color:var(--accent)}
+.starred-banner-star{font-size:26px;line-height:1;flex:0 0 auto}
+.starred-banner-text{flex:1;min-width:0;display:flex;
+  flex-direction:column;gap:2px}
+.starred-banner-text strong{font-size:16px;line-height:1.4}
+.starred-banner-text small{font-size:13px;line-height:1.5;
+  color:var(--muted)}
+.starred-banner.on .starred-banner-text small{
+  color:var(--accent-fg);opacity:.75}
+.mode-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.mode-tile{min-height:52px;padding:12px 14px;border-radius:20px;
+  border:1px solid var(--hair);background:var(--card);
+  color:var(--fg);font-size:15px;font-weight:600;line-height:1.5;
+  cursor:pointer;display:flex;align-items:center;
+  justify-content:center;text-align:center;
+  transition:transform .34s var(--spring),background .22s,
+  color .22s,border-color .22s}
+.mode-tile:active{transform:scale(.955);transition-duration:.08s}
+.mode-tile.on{background:var(--accent);color:var(--accent-fg);
+  border-color:var(--accent);font-weight:700}
+@media (prefers-reduced-motion:reduce){
+  #mode-sheet,.mode-card,.modes-open,.starred-banner,
+  .mode-tile{animation:none;transition:none}
+  .modes-open:active,.starred-banner:active,
+  .mode-tile:active{transform:none}
+}
+
+/* v3.6.0: in-app delete-confirm sheet (replaces native confirm).
+   Same frosted glass + continuous radius + spring press as the
+   mode sheet; danger pill uses the desaturated red token. */
+#confirm-sheet{position:fixed;inset:0;background:var(--scrim);
+  display:flex;align-items:flex-end;justify-content:center;
+  z-index:30;backdrop-filter:blur(14px) saturate(1.4);
+  -webkit-backdrop-filter:blur(14px) saturate(1.4)}
+#confirm-sheet[hidden]{display:none}
+.confirm-card{background:var(--glass);border-top:1px solid var(--glass-hair);
+  border-radius:28px 28px 0 0;align-items:stretch;
+  transform:translateY(18px);opacity:0;
+  transition:transform .34s var(--spring),opacity .24s}
+#confirm-sheet.show .confirm-card{transform:none;opacity:1}
+.confirm-text{margin:2px 2px 4px;font-size:16px;line-height:1.55;
+  text-align:center;color:var(--fg)}
+.pill.danger{background:var(--red);color:#fff;min-height:52px}
+.pill.danger:active{transform:scale(.955)}
+@media (prefers-reduced-motion:reduce){
+  .confirm-card{transition:none;transform:none}}

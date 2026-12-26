@@ -32,16 +32,50 @@
   <div><strong id="m-streak">0</strong><span data-i18n="streak">連續學習</span></div>
 </section>
 
-<nav class="modes">
-  <button class="mode on" data-mode="all" data-i18n="all">全部</button>
-  <button class="mode" data-mode="due" data-i18n="dueM">到期</button>
-  <button class="mode" data-mode="missed" data-i18n="missed">錯題</button>
-  <button class="mode" data-mode="favorites" data-i18n="fav">收藏</button>
-  <button class="mode" data-mode="leeches" data-i18n="leeches">困難卡</button>
+<!-- v3.5.9: scope chips stay visible; the eight practice modes
+     live in one frosted mode sheet instead of a 14-pill scroll. -->
+<nav class="modes" aria-label="scope">
+  <button class="mode scope on" data-mode="all" data-i18n="all">全部</button>
+  <button class="mode scope" data-mode="due" data-i18n="dueM">到期</button>
+  <button class="mode scope" data-mode="missed" data-i18n="missed">錯題</button>
+  <button class="mode scope" data-mode="favorites" data-i18n="fav">★ 收藏</button>
+  <button class="mode scope" data-mode="leeches" data-i18n="leeches">困難卡</button>
   <button id="shuffle" class="mode" data-i18n="shuffle">洗牌</button>
-  <button id="mc-mode" class="mode" data-i18n="mcMode">選擇題</button>
-  <button id="exam-mode" class="mode" data-i18n="examMode">計時考試</button>
 </nav>
+<button id="modes-open" class="modes-open" aria-haspopup="dialog">
+  <span id="modes-open-label" data-i18n="modesTitle">練習模式</span>
+  <span id="modes-open-current" class="modes-open-current"></span>
+  <span class="deck-chevron" aria-hidden="true">⌄</span>
+</button>
+<p id="offline-bar" class="offline-bar" hidden></p>
+<div id="mode-sheet" hidden>
+  <div class="sheet-card mode-card" role="dialog" aria-modal="true">
+    <div class="sheet-grabber" aria-hidden="true"></div>
+    <div class="deck-sheet-head">
+      <h2 data-i18n="modesTitle">練習模式</h2>
+      <button id="mode-close" class="pill ghost" data-i18n="statsBack">← 返回</button>
+    </div>
+    <button id="starred-practice" class="starred-banner">
+      <span class="starred-banner-star" aria-hidden="true">★</span>
+      <span class="starred-banner-text">
+        <strong data-i18n="starredPractice">星號專練</strong>
+        <small id="starred-count"></small>
+      </span>
+      <span class="deck-chevron" aria-hidden="true">›</span>
+    </button>
+    <p class="folder-hint" data-i18n="modesScopeHint">目前範圍會套用到所有模式；選「★ 收藏」就只練星號卡。</p>
+    <div class="mode-grid">
+      <button id="learn-mode" class="mode-tile" data-i18n="learnMode">學習模式</button>
+      <button id="mc-mode" class="mode-tile" data-i18n="mcMode">選擇題</button>
+      <button id="write-mode" class="mode-tile" data-i18n="writeMode">書寫模式</button>
+      <button id="spell-mode" class="mode-tile" data-i18n="spellMode">拼字模式</button>
+      <button id="test-mode" class="mode-tile" data-i18n="testMode">測驗</button>
+      <button id="exam-mode" class="mode-tile" data-i18n="examMode">計時考試</button>
+      <button id="match-mode" class="mode-tile" data-i18n="matchMode">配對遊戲</button>
+      <button id="blocks-mode" class="mode-tile" data-i18n="blocksMode">方塊遊戲</button>
+    </div>
+  </div>
+</div>
 
 <div class="deck-row">
   <button id="deck-open" class="deck-open" aria-haspopup="dialog">
@@ -60,6 +94,9 @@
   </div>
 </div>
 <p id="exam-bar" class="exam-bar" hidden></p>
+<p id="learn-bar" class="learn-bar" hidden></p>
+<p id="typed-bar" class="learn-bar typed-bar" hidden></p>
+<p id="test-bar" class="learn-bar test-bar" hidden></p>
 
 <div class="search-row">
   <input id="search" type="search" autocomplete="off">
@@ -77,6 +114,16 @@
   <button id="reveal" class="pill black big" data-i18n="reveal">顯示答案</button>
   <div id="mc-options" hidden></div>
   <p id="mc-feedback" class="mc-feedback" hidden></p>
+  <div id="typed-panel" class="typed-panel" hidden>
+    <p id="typed-mask" class="typed-mask" hidden></p>
+    <div class="typed-row">
+      <input id="typed-input" type="text" autocomplete="off"
+             autocapitalize="off" autocorrect="off" spellcheck="false">
+      <button id="typed-replay" class="pill ghost" hidden>🔊</button>
+      <button id="typed-check" class="pill black"></button>
+    </div>
+    <p id="typed-feedback" class="typed-feedback" aria-live="polite" hidden></p>
+  </div>
   <div id="hint-next" class="hint-next">
     <button id="hint" class="pill ghost" data-i18n="hint">💡 提示</button>
     <button id="next" class="pill ghost" data-i18n="next">下一題 →</button>
@@ -112,6 +159,8 @@
   <label class="pill ghost" for="import-csv-file" data-i18n="importCsv">匯入 CSV</label>
   <input id="import-csv-file" type="file" accept=".csv,.tsv,.txt,text/csv" hidden>
   <button id="print-export" class="pill ghost" data-i18n="printExport">列印 HTML</button>
+  <button id="folders-open" class="pill ghost" data-i18n="folders">資料夾</button>
+  <button id="quizlet-open" class="pill ghost" data-i18n="importQuizlet">匯入 Quizlet</button>
   <button id="add" class="pill black" data-i18n="add">新增卡</button>
 </footer>
 <p id="storage" class="storage"></p>
@@ -157,6 +206,12 @@
   <div class="sheet-card browser-card">
     <h2 data-i18n="browserTitle">卡片瀏覽器</h2>
     <input id="browser-search" type="search" autocomplete="off">
+    <div class="browser-sort browser-mastery">
+      <button class="pill ghost on" data-mastery="" data-i18n="masteryAll">全部掌握度</button>
+      <button class="pill ghost" data-mastery="unseen" data-i18n="masteryUnseen">未學</button>
+      <button class="pill ghost" data-mastery="learning" data-i18n="masteryLearning">學習中</button>
+      <button class="pill ghost" data-mastery="mastered" data-i18n="masteryMastered">已掌握</button>
+    </div>
     <div class="browser-sort">
       <button class="pill ghost" data-sort="due" data-i18n="sortDue">排序：到期</button>
       <button class="pill ghost" data-sort="accuracy" data-i18n="sortAccuracy">排序：正確率</button>
@@ -181,6 +236,50 @@
       <button id="goal-cancel" class="pill ghost" data-i18n="cancel">取消</button>
       <button id="goal-save" class="pill black" data-i18n="save">儲存</button>
     </div>
+  </div>
+</div>
+<div id="confirm-sheet" hidden>
+  <div class="sheet-card confirm-card" role="alertdialog"
+       aria-modal="true" aria-describedby="confirm-text">
+    <div class="sheet-grabber" aria-hidden="true"></div>
+    <p id="confirm-text" class="confirm-text"></p>
+    <div class="sheet-actions">
+      <button id="confirm-cancel" class="pill ghost"
+              data-i18n="cancel">取消</button>
+      <button id="confirm-ok" class="pill danger">刪除</button>
+    </div>
+  </div>
+</div>
+<div id="test-sheet" hidden>
+  <div class="sheet-card test-card" role="dialog" aria-modal="true">
+    <h2 data-i18n="testTitle">測驗產生器</h2>
+    <label data-i18n="testCount">題數</label>
+    <input id="test-count" type="number" min="1" max="100" value="20">
+    <label data-i18n="testKinds">題型（可複選）</label>
+    <div id="test-kind-grid" class="test-kind-grid">
+      <button class="test-kind on" data-kind="choice"></button>
+      <button class="test-kind on" data-kind="truefalse"></button>
+      <button class="test-kind on" data-kind="matching"></button>
+      <button class="test-kind on" data-kind="written"></button>
+    </div>
+    <p id="test-hint" class="test-hint" aria-live="polite" hidden></p>
+    <div class="sheet-actions">
+      <button id="test-cancel" class="pill ghost" data-i18n="cancel">取消</button>
+      <button id="test-start" class="pill black"></button>
+    </div>
+  </div>
+</div>
+<div id="test-report-sheet" hidden>
+  <div class="sheet-card test-report-card" role="dialog" aria-modal="true">
+    <h2 data-i18n="testDoneTitle">測驗成績單</h2>
+    <p id="test-report-score" class="test-report-score"></p>
+    <p id="test-report-kinds" class="test-report-kinds"></p>
+    <div id="test-review" class="test-review"></div>
+    <div class="sheet-actions">
+      <button id="test-review-missed" class="pill black"></button>
+      <button id="test-again" class="pill ghost"></button>
+    </div>
+    <button id="test-report-close" class="pill ghost" data-i18n="cancel">取消</button>
   </div>
 </div>
 <section id="stats-page" hidden aria-label="statistics">
@@ -226,6 +325,91 @@
     <div id="stats-week" class="stats-week"></div>
   </div>
 </section>
+<section id="match-page" hidden aria-label="match game">
+  <div class="match-head">
+    <button id="match-close" class="pill ghost" data-i18n="statsBack">← 返回</button>
+    <h2 data-i18n="matchMode">配對遊戲</h2>
+    <button id="match-restart" class="pill ghost" data-i18n="matchRestart">重玩</button>
+  </div>
+  <p id="match-status" class="match-status" aria-live="polite"></p>
+  <div id="match-grid" class="match-grid"></div>
+  <p id="match-done" class="match-done" hidden></p>
+</section>
+<section id="blocks-page" hidden aria-label="blocks game">
+  <div class="match-head">
+    <button id="blocks-close" class="pill ghost" data-i18n="statsBack">← 返回</button>
+    <h2 data-i18n="blocksMode">方塊遊戲</h2>
+    <button id="blocks-restart" class="pill ghost" data-i18n="matchRestart">重玩</button>
+  </div>
+  <p id="blocks-status" class="match-status" aria-live="polite"></p>
+  <div id="blocks-field" class="blocks-field">
+    <div id="blocks-block" class="blocks-block"></div>
+    <div class="blocks-ground" aria-hidden="true"></div>
+  </div>
+  <p id="blocks-feedback" class="blocks-feedback" aria-live="polite"></p>
+  <div class="typed-row blocks-row">
+    <input id="blocks-input" type="text" autocomplete="off"
+           autocapitalize="off" autocorrect="off" spellcheck="false">
+    <button id="blocks-submit" class="pill black"></button>
+  </div>
+</section>
+<div id="folder-sheet" hidden>
+  <div class="sheet-card folder-card" role="dialog" aria-modal="true">
+    <div class="deck-sheet-head">
+      <h2 data-i18n="foldersTitle">資料夾</h2>
+      <button id="folder-close" class="pill ghost" data-i18n="statsBack">← 返回</button>
+    </div>
+    <div class="folder-create">
+      <input id="folder-name" type="text" autocomplete="off">
+      <button id="folder-create" class="pill black" data-i18n="folderNew">新增資料夾</button>
+    </div>
+    <div id="folder-list"></div>
+  </div>
+</div>
+<div id="folder-edit-sheet" hidden>
+  <div class="sheet-card folder-card" role="dialog" aria-modal="true">
+    <h2 data-i18n="folderEditTitle">編輯資料夾</h2>
+    <input id="folder-edit-name" type="text" autocomplete="off">
+    <p class="folder-hint" data-i18n="folderPickDecks">勾選要放入這個資料夾的牌組</p>
+    <div id="folder-edit-list"></div>
+    <div class="sheet-actions">
+      <button id="folder-edit-cancel" class="pill ghost" data-i18n="cancel">取消</button>
+      <button id="folder-edit-save" class="pill black" data-i18n="folderSave">儲存資料夾</button>
+    </div>
+  </div>
+</div>
+<div id="quizlet-sheet" hidden>
+  <div class="sheet-card quizlet-card" role="dialog" aria-modal="true">
+    <h2 data-i18n="quizletTitle">匯入 Quizlet 格式</h2>
+    <p class="folder-hint" data-i18n="quizletHint">貼上 Quizlet 匯出的文字（或選檔案），選分隔方式，先預覽再匯入成新牌組。</p>
+    <div class="folder-create">
+      <input id="quizlet-name" type="text" autocomplete="off" value="Quizlet">
+      <label class="pill ghost" for="quizlet-file" data-i18n="quizletFile">選檔案</label>
+      <input id="quizlet-file" type="file" accept=".txt,.csv,.tsv,text/plain" hidden>
+    </div>
+    <textarea id="quizlet-text" rows="6" autocomplete="off"
+              autocapitalize="off" autocorrect="off" spellcheck="false"></textarea>
+    <label data-i18n="quizletTermSep">詞彙／定義分隔</label>
+    <div class="sep-row" id="quizlet-term-row">
+      <button class="sep-chip on" data-term-sep="tab" data-i18n="sepTab">Tab</button>
+      <button class="sep-chip" data-term-sep="comma" data-i18n="sepComma">逗號</button>
+      <button class="sep-chip" data-term-sep="custom" data-i18n="sepCustom">自訂</button>
+      <input id="quizlet-term-custom" type="text" autocomplete="off">
+    </div>
+    <label data-i18n="quizletCardSep">卡片分隔</label>
+    <div class="sep-row" id="quizlet-card-row">
+      <button class="sep-chip on" data-card-sep="newline" data-i18n="sepNewline">換行</button>
+      <button class="sep-chip" data-card-sep="custom" data-i18n="sepCustom">自訂</button>
+      <input id="quizlet-card-custom" type="text" autocomplete="off">
+    </div>
+    <p id="quizlet-preview-label" class="quizlet-preview-label" aria-live="polite"></p>
+    <div id="quizlet-preview" class="quizlet-preview"></div>
+    <div class="sheet-actions">
+      <button id="quizlet-cancel" class="pill ghost" data-i18n="cancel">取消</button>
+      <button id="quizlet-confirm" class="pill black"></button>
+    </div>
+  </div>
+</div>
 <div id="toast"></div>
 <script src="app.js"></script>
 </body>
