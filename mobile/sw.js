@@ -1,10 +1,10 @@
-// CardMark service worker — full offline shell (v3.7.1).
+// CardMark service worker — full offline shell (v3.7.2).
 // SHELL must list every static asset the app needs offline
 // (HTML/CSS/JS, manifest, icons, rounded font + its licence).
 // tests/test_v360.py + tests/test_mobile.mjs cross-check this
 // list against mobile/ on disk and OFFLINE_SHELL in app.js, so
 // a new asset can never silently miss the precache.
-const CACHE = "cardmark-v3.7.1";
+const CACHE = "cardmark-v3.7.2";
 const SHELL = ["./", "index.html", "style.css", "app.js",
                "manifest.json", "icon-192.png", "icon-512.png",
                "icon.svg", "fonts/jf-openhuninn-2.1.woff2",
@@ -23,8 +23,11 @@ self.addEventListener("install", (e) => {
 });
 
 self.addEventListener("activate", (e) => {
+  // v3.7.2 QA: only ever delete our own cardmark-* caches;
+  // other apps on the same origin keep theirs.
   e.waitUntil(caches.keys().then((keys) => Promise.all(
-    keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+    keys.filter((k) => k.startsWith("cardmark-") && k !== CACHE)
+      .map((k) => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
 

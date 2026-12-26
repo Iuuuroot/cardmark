@@ -10,6 +10,7 @@
   --muted:#55565a; --faint:#76777c; --hair:#e1e1e4; --track:#e8e8ea;
   --accent:#111111; --accent-fg:#ffffff; --mode:#efeff1;
   --shadow:rgba(20,20,25,.10); --scrim:rgba(40,40,46,.42);
+  --badge:#efeff1;
   --red:#a85a54; --orange:#a9824f; --green:#4e7a5f; --teal:#5e6e82;
 }
 :root[data-theme="night"]{ /* night: deep black, inverted pill */
@@ -17,9 +18,13 @@
   --muted:#b8b8bf; --faint:#9a9aa2; --hair:#33333a; --track:#2a2a30;
   --accent:#f5f5f7; --accent-fg:#111111; --mode:#26262c;
   --shadow:rgba(0,0,0,.55); --scrim:rgba(0,0,0,.62);
+  --badge:#26262c;
   --red:#d79a94; --orange:#d3b183; --green:#8fb8a0; --teal:#9db3cc;
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+/* v3.7.2 QA: hidden always wins, even over display:flex/grid
+   component rules (sheets, done screen, typed panel, ...). */
+[hidden]{display:none!important}
 body{margin:0 auto;max-width:560px;padding:20px 18px calc(24px + env(safe-area-inset-bottom));
   background:var(--bg);color:var(--fg);transition:background .3s,color .3s;
   font-family:"jf open huninn",-apple-system,"PingFang TC","Microsoft JhengHei UI","Noto Sans TC",sans-serif}
@@ -100,7 +105,7 @@ main{margin-top:14px}
 .sheet-actions .pill{flex:1;padding:14px}
 #toast{position:fixed;left:50%;bottom:28px;transform:translate(-50%,16px);
   background:var(--accent);color:var(--accent-fg);border-radius:18px;padding:11px 20px;font-size:14px;line-height:1.45;
-  opacity:0;pointer-events:none;transition:.3s;z-index:20;max-width:min(92vw,560px);text-align:center}
+  opacity:0;pointer-events:none;transition:.3s;z-index:60;max-width:min(92vw,560px);text-align:center}
 #toast.show{opacity:1;transform:translate(-50%,0)}
 
 .header-actions{display:flex;gap:8px}
@@ -164,6 +169,9 @@ main{margin-top:14px}
   overflow-x:auto;font-size:14px}
 #browser-sheet,#goal-sheet{position:fixed;inset:0;background:var(--scrim);
   display:flex;align-items:flex-end;justify-content:center;z-index:10}
+/* v3.7.2 QA: goal sheet opens from the stats page (z-index:14),
+   so it must sit above it. */
+#goal-sheet{z-index:18}
 #browser-sheet[hidden],#goal-sheet[hidden]{display:none}
 .browser-card{max-height:88vh;overflow-y:auto}
 #browser-list{display:flex;flex-direction:column;gap:8px;overflow-y:auto;
@@ -937,7 +945,7 @@ select:focus-visible,a:focus-visible,[tabindex]:focus-visible{
   font-size:13px;line-height:1.5;resize:vertical}
 #sprint-page{position:fixed;inset:0;background:var(--bg);z-index:25;
   padding:20px 18px calc(24px + env(safe-area-inset-bottom));
-  overflow-y:auto}
+  overflow-y:auto;max-width:560px;margin:0 auto}
 #sprint-page[hidden]{display:none}
 .sprint-prompt{margin-top:14px;background:var(--card);
   border:1px solid var(--hair);border-radius:28px;padding:34px 24px;

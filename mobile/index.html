@@ -5,6 +5,22 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#ffffff">
 <title>CardMark</title>
+<!-- v3.7.2 QA: apply the saved night theme before the stylesheet
+     paints, so a night-mode first load never flashes white. -->
+<style>html{background:#ffffff}
+html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
+<script>
+try {
+  var savedTheme = JSON.parse(
+    localStorage.getItem("cardmark.mobile.v1") ||
+    localStorage.getItem("mdflashdrill.mobile.v1") || "null");
+  if (savedTheme && savedTheme.theme === "night") {
+    document.documentElement.dataset.theme = "night";
+    document.querySelector('meta[name="theme-color"]')
+      .content = "#0b0b0f";
+  }
+} catch (e) { /* corrupt state heals in app.js; light is fine */ }
+</script>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png" type="image/png">
 <link rel="apple-touch-icon" href="icon-192.png">
