@@ -2,6 +2,258 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.7.1] - 2026-12-27
+
+Closing quality round: deck covers + today's picks + performance
++ a full regression sweep. 收尾品質輪：牌組封面＋今日推薦＋效能
+優化＋全面回歸掃描。Deck/stats/backup formats are unchanged;
+covers live in settings/state only (additive — older versions
+and backups ignore them). 牌組／進度／備份格式不變；封面只存
+設定（附加欄位，舊版與舊備份直接忽略）。
+
+### Added
+
+- **Deck covers （牌組封面）** (desktop + mobile): every deck gets
+  a cover colour (8) + icon (8), picked in a custom in-app sheet
+  with a live preview and reset-to-default; uncustomised decks
+  get a stable derived cover so the library reads at a glance.
+  Covers show on the dashboard and in the deck selector, sync
+  through backups, and never touch deck files. 牌組封面：8 色＋
+  8 圖示自製 sheet 選取（即時預覽、可恢復預設），未自訂的牌組
+  有穩定預設封面；儀表板與牌組選擇器顯示，隨備份同步，不動
+  牌組檔。
+- **Today's picks （今日推薦）** (desktop + mobile + CLI
+  `--today`, shortcut `Y`): one dashboard main button composes
+  today's session from the mistake book (weakest first, capped
+  at half the review quota) + due reviews + new cards under the
+  study-plan quotas (40 review / 10 new without a plan),
+  smart-shuffled — buckets interleave and the order is a stable
+  per-day shuffle, so the count and the session always agree.
+  An empty day says so instead of silently drilling the whole
+  deck. 今日推薦：儀表板主按鈕一鍵組今日場次（錯題本最弱先練
+  ＋到期＋新卡，依計畫配額；無計畫時複習 40／新卡 10），智慧
+  洗牌交錯出題且同日順序穩定；空日明說休息，不偷用全牌組。
+
+### Performance
+
+- **5000-card hot spots cached** (desktop + mobile): card ids
+  and search haystacks are cached per card (verified against
+  current text, so edits never serve stale values), the
+  dashboard is a single pass, due checks compare ISO days as
+  strings, and markdown stripping skips plain cards. Measured
+  on a 5000-card deck: dashboard ~66ms → ~20ms, search
+  ~11ms → ~2.5ms, Learn queue ~93ms → ~29ms, mastery
+  ~25ms → ~7ms. 5000 卡熱點快取：卡片 id／搜尋索引快取（以
+  現行文字驗證）、儀表板單次掃描、到期日字串比較、純文字卡
+  跳過 Markdown 處理；實測儀表板約 66→20ms、搜尋 11→2.5ms。
+
+### Fixed
+
+- **Full regression sweep** (every mode — Flashcards / Learn /
+  Match / Write / Spell / Test / Blocks / Dictation / Sprint /
+  mistake book / starred / folders / plan / share — on empty
+  decks, 1-card decks, long text, language/theme switches,
+  rapid repeated taps and corrupt data): a CSV/TSV field past
+  the csv module's 128 KiB limit crashed the import (now parses,
+  or warns cleanly); junk folder deck lists given as a string
+  split into one-letter deck keys (now heal to empty); junk
+  backup `settings`/`daily` reached the restore UI and could
+  crash it (now heal to `{}`); junk exam minutes crashed or
+  expired instantly (now heal to 10 minutes); junk mobile due
+  dates now heal to due like desktop. 全面回歸掃描（全模式×
+  空 deck／1 卡／長文字／切語言主題／快速連點／損壞資料）：
+  超大 CSV 欄位不再 crash 匯入、損壞資料夾清單不再拆成單字
+  key、損壞備份 settings/daily 自動修復、損壞考試分鐘修復為
+  10 分鐘、手機損壞到期日與桌面一致修復為到期。
+
+## [3.7.0] - 2026-12-27
+
+Major update: study plan scheduling + share packs + typing
+sprint, plus a v3.6.2 regression sweep. 大更新：學習計畫排程＋
+分享包＋打字競速，另含 v3.6.2 回歸檢查修復。Deck and stats
+formats are unchanged; the plan and sprint best live in
+settings/state only (additive — older versions and backups
+ignore them), and share packs are a new standalone file.
+牌組與進度格式不變；計畫與競速最佳成績只存設定（附加欄位，
+舊版與舊備份直接忽略），分享包是新的獨立檔案。
+
+### Added
+
+- **Study plan scheduling （學習計畫排程）** (desktop + mobile):
+  set a target date (e.g. exam day) and daily new-card / review
+  quotas. CardMark spreads the unseen cards and the SM-2 due
+  distribution over the remaining study days, derives today's
+  quota (never less than finishing on time requires), projects
+  the finish date at your pace, and calls the plan ahead / on
+  track / behind. The dashboard gains a today-plan card with a
+  completion ring; a once-a-day local reminder speaks up when
+  the streak is at risk or the plan slips (mobile Notification
+  permission is requested only from the plan sheet button, and
+  the in-app toast is the fallback). 學習計畫排程：目標日期＋
+  每日新卡／複習配額，依 SM-2 到期分布算今日配額與完成預測，
+  儀表板今日計畫卡＋完成率環，超前／落後提示與連續天數提醒；
+  手機通知權限只在使用者點按鈕時請求，無權限降級 App 內提示。
+- **Share packs （分享包）** (desktop + mobile): export the
+  current deck as one `.cardmark.json` file carrying cards
+  (question/answer/tags/hint/cloze) plus an explicit list of
+  Markdown image references with a note that image files are
+  not embedded. Import previews name, card count, image count
+  and samples in a custom sheet before anything is added.
+  Share text with import instructions and a copyable `CM1.`
+  share code (base64url UTF-8 JSON, zero dependencies — no QR
+  encoder, CDN or package) travel by clipboard / system share;
+  the same pack and code work on both ends. 分享包：牌組匯出
+  單一 .cardmark.json（附圖片引用清單與未內嵌說明），匯入先
+  預覽名稱／張數／圖片數確認；分享文字＋CM1. 分享碼複製，
+  零依賴，桌面手機互通。
+- **Typing sprint （打字競速）** (desktop + mobile, shortcut
+  `V`): 60 seconds of timed typed answers — correct scores
+  with a combo bonus, near misses score partly and halve the
+  combo, wrong/skipped break it; best score kept locally.
+  Pure game like Match/Blocks: SM-2 and daily counts are
+  untouched. 打字競速：60 秒限時打答案計分，連擊加成、差一點
+  部分分、最佳成績本地保存，純遊戲不影響 SM-2。
+
+### Fixed
+
+- **Mobile day keys are local, not UTC**: the daily goal,
+  streak, due dates and recorded review days used
+  `toISOString()` (UTC), so in Taiwan (UTC+8) "today" rolled
+  over at 08:00 instead of midnight. All calendar-day keys now
+  use local date components. 手機日期鍵改本地日期：每日目標／
+  連續天數／到期日不再以 UTC 計算，台灣時間凌晨不再算成昨天。
+- **Statistics totals ignore junk dates** (desktop + mobile):
+  invalid daily keys (e.g. `2026-13-99`) or string counts could
+  still inflate — or string-concatenate — the lifetime review
+  total after badges stopped counting them. 統計總複習數忽略
+  損壞日期與字串計數。
+- **Multi-blank cloze needs every part** (desktop + mobile):
+  a two-blank answer ("France; Germany") went through the
+  alternatives splitter, so typing just "France" counted as
+  correct in Write/Dictation. Cloze parts are now all required,
+  in order, with any separator. 多格克漏字需全部打對，只打一格
+  不再算答對。
+- Legacy `Spacebar` key name resolves to reveal; older mobile
+  sheets gained dialog roles for screen readers. 舊鍵名
+  Spacebar 可顯示答案；舊 sheet 補 dialog aria。
+
+## [3.6.2] - 2026-12-27
+
+Dictation mode + keyboard shortcuts/accessibility, plus a v3.6.1
+regression sweep. 聽寫模式＋鍵盤快捷鍵／無障礙，另含 v3.6.1
+回歸檢查修復。Deck, stats and backup formats are unchanged and
+stay backward compatible; no new persisted fields. 牌組、進度與
+備份格式不變、向後相容，不新增持久化欄位。
+
+### Added
+
+- **Dictation （聽寫模式）** (desktop + mobile): text-to-speech
+  reads the answer and you type what you hear, with the same
+  tolerant bounded checking as Write. Cloze cards read the full
+  sentence and expect the missing part; when the answer is too
+  long the question is read instead and the answer is the clue.
+  Replay and slow replay (TTS rate where the platform supports
+  it), a first-letter hint, near-miss feedback, and a graceful
+  clue-only fallback when the device has no speech. SM-2 is
+  recorded once per finished card (clean first try = Good, hint /
+  near / one miss = Hard, copying = Again). 聽寫模式：語音朗讀
+  答案、打字聽寫，容錯比對同書寫模式；克漏字朗讀完整句、只打
+  缺字，答案太長改朗讀題目；可重播、慢速重播、首字提示，無
+  語音裝置可看線索繼續；每卡完成記一次 SM-2。
+- **Keyboard shortcuts + accessibility** (desktop + mobile
+  external keyboards): one shared mapping — `?` opens an in-app
+  shortcut sheet; Space reveals (button-equivalent only), 1–4
+  grades, A–D picks options, N/→ next, H hint, F star, R /
+  Shift+R read aloud / slow, [ ] scope, K mistake book, * starred,
+  L/W/S/D/C/T/X/G/B modes, I statistics, / search, Shift+T theme,
+  Shift+L language, Ctrl+Z undo, Ctrl+N new card, Esc closes.
+  Single keys pause while typing. Mobile gains aria labels/roles
+  on the main controls, a progressbar, live regions and
+  keyboard-reachable file pickers; focus is visible everywhere
+  and reduced-motion is respected. 鍵盤快捷鍵＋無障礙：桌面與
+  手機外接鍵盤共用一張對照表，`?` 開自製一覽 sheet，打字時
+  單鍵不觸發；手機補 aria、進度條與即時播報，focus 可見，
+  尊重 reduced-motion。
+
+### Fixed
+
+- **Legacy mistake-book cards demote before graduating**: cards
+  that entered the book from pre-v3.6.1 progress used to leave it
+  after a single correct answer; now one correct demotes and two
+  in a row graduate, as documented. 舊錯題答對一次先降權、
+  連對兩次才畢業。
+- **Junk data cannot unlock badges**: invalid daily date keys,
+  NaN/Infinity recent results and boolean Match best times no
+  longer count toward achievements, and junk `last_wrong` dates
+  sort last in the mistake book. 損壞日期／數值不再解鎖徽章。
+- **Statistics page follows language/theme** (desktop): switching
+  language redraws it, switching theme keeps it open, and it now
+  scrolls with PageUp/PageDown/arrows. 統計頁跟隨語言／主題
+  切換並支援鍵盤捲動。
+- **Rapid sheet open/close** (mobile): a close timer can no
+  longer hide a sheet that was reopened in the meantime.
+  快速開關 sheet 不再被舊計時器藏掉。
+
+## [3.6.1] - 2026-12-27
+
+Mistake book + achievement badges, plus a boundary bug sweep.
+錯題本＋成就徽章，另含邊界 bug 掃描修復。Deck format unchanged;
+stats/backup gain one additive field (`recent_results`) and stay
+backward compatible — older versions ignore it. 牌組格式不變；
+進度／備份新增一個附加欄位（`recent_results`），向後相容，
+舊版會直接忽略。
+
+### Added
+
+- **Mistake book （錯題本）** (desktop + mobile + CLI): cards
+  answered wrong auto-collect into a new practice scope beside
+  starred-only, weakest first, with a one-tap entry next to the
+  starred one. One correct answer demotes a card; two correct in
+  a row graduate it out of the book. Every mode (Learn / Match /
+  Write / Spell / Test / Blocks / MC / exam) can drill just the
+  book, and existing progress counts — cards missed before this
+  version are already in it. CLI: `--mistakes-only`. 錯題本：
+  答錯的卡自動收集成新範圍，與星號專練並列、最弱先練，桌面＋
+  手機一鍵入口；答對一次降權、連對兩次畢業；所有模式都能只練
+  錯題本；舊進度也算，以前答錯的卡已在書中。
+- **Achievement badges （成就徽章）** (desktop + mobile): the
+  Statistics page gains 12 badges — cumulative answers
+  (10 / 100 / 500 / 1,000), longest study streak (3 / 7 / 30
+  days, never re-locks), mastered cards (10 / 50 / 100) and Match
+  best time (under 1:00 / 0:30). Unlocked badges show in colour;
+  locked ones are dimmed with a progress bar. Badges derive from
+  existing progress, so they unlock retroactively. 成就徽章：
+  統計頁新增 12 枚 — 累計答題、最長連續學習（不重新上鎖）、
+  掌握卡數、Match 最佳成績；已解鎖彩色、未解鎖淡化附進度條；
+  依既有進度追溯解鎖。
+
+### Fixed
+
+- **Huge pastes no longer freeze Write/Spell** (desktop +
+  mobile): typed-answer checking ran a full quadratic edit
+  distance twice per variant, so pasting a very long text hung
+  the app for seconds. Checking is now a single bounded pass
+  that stops once the answer is known to be more than a near
+  miss. 超長貼上不再卡死書寫／拼字：打字核對改為單次有界
+  計算，確定不是「差一點」就停。
+- **Duplicate cards no longer double-count totals**: the same
+  card arriving twice (two decks in a folder, a deck loaded
+  twice) inflated dashboard/statistics totals and answer counts;
+  they now count once, matching starred/mastery summaries.
+  重複卡不再重複計數：儀表板／統計總數與答題數只算一次。
+- **Damaged backups fail cleanly**: a junk `backup_version`
+  (list/text/null) crashed restore with a raw type error on
+  desktop and was silently accepted on mobile; both now report
+  a damaged backup. Junk daily date keys from backups/local
+  storage are dropped instead of polluting streak/heatmap.
+  損壞備份乾淨報錯；備份裡的無效日期不再污染連續天數／熱力圖。
+- Starred quick entry now respects the tag filter on desktop
+  (it counted the whole deck, then could start an empty session
+  under a tag with no starred cards). 桌面星號專練入口現在
+  尊重標籤篩選，不再開到空場次。
+- Mobile missed-scope filter no longer string-compares junk
+  counters; heatmap week count is capped at a year on both ends.
+
 ## [3.6.0] - 2026-12-27
 
 Major update / 大更新： the complete study suite gathered into one

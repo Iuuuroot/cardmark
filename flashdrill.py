@@ -64,11 +64,40 @@ Features
 * v3.5.1: dedicated statistics page data (today's date, daily-goal
   percent, streak, totals, accuracy, due, 12-week heatmap, 7-day
   bars) — the home dashboard keeps only concise numbers
+* v3.6.1: mistake book (錯題本 — recent wrong answers auto-collect
+  into a weakest-first scope beside starred-only; two consecutive
+  correct answers graduate a card out, one correct demotes it) +
+  achievement badges on the statistics page (answers / streak /
+  mastered / Match best time), plus a boundary sweep (bounded
+  edit distance so a huge paste cannot freeze Write/Spell,
+  duplicate cards no longer double-count dashboard totals, junk
+  backup versions rejected cleanly)
+* v3.6.2: Dictation mode (聽寫 — TTS reads the answer, or the
+  full cloze sentence / a long card's question, and you type what
+  you hear: tolerant bounded checking, replay + slow replay,
+  first-character hint, graceful no-TTS fallback) + complete
+  keyboard shortcuts with a ``?`` sheet and accessibility polish
+  (aria labels/roles, visible focus, reduced motion), plus a
+  v3.6.1 regression sweep (legacy mistake-book cards now demote
+  before graduating, junk daily keys cannot unlock badges)
+* v3.7.1: deck covers （牌組封面色/圖示自訂，additive settings),
+  smart today recommendation （今日推薦：due + mistake book + new
+  quota, stable smart shuffle, one-tap start) and a closing
+  quality sweep (5000-card hot spots cached, corrupt-data heals)
+* v3.7.0: study plan scheduling （學習計畫 — target date + daily
+  new/review quotas, SM-2 due-distribution forecast, today plan
+  card with completion ring, ahead/behind projection, streak
+  reminder copy), share packs （分享包 — one .cardmark.json file
+  with image-reference notes, preview-then-import, share text +
+  copyable CM1. share code, zero dependencies, no QR/CDN) and
+  the typing sprint （打字競速 — timed typed answers, combo
+  scoring, pure game), plus a v3.6.2 regression sweep
 """
 
 from __future__ import annotations
 
 import argparse
+import base64
 import csv
 import hashlib
 import html as _html
@@ -80,11 +109,12 @@ import re
 import sys
 import time
 import unicodedata
+import zlib
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from pathlib import Path
 
-__version__ = "3.6.0"
+__version__ = "3.7.1"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 
@@ -108,6 +138,14 @@ _GRADE_ALIASES = {"y": 3, "yes": 3, "n": 1, "no": 1,
 DEFAULT_EASE = 2.5
 MIN_EASE = 1.3
 
+# v3.6.1 mistake book: each stats record keeps its last few graded
+# answers (``recent_results``, 1 = correct / 0 = wrong, oldest
+# first) so recently-missed cards can auto-collect into a practice
+# scope.  Older records without the field still work (see
+# mistake_score's legacy inference); the field is additive, so
+# stats/backup formats stay backward compatible.
+RECENT_RESULTS_MAX = 10
+
 
 @dataclass
 class Card:
@@ -118,13 +156,26 @@ class Card:
     line: int = 0
     cloze: bool = False
     hint: str = ""  # optional Hint: line, shown on demand
+    # v3.7.1 perf: id/search caches.  A 5000-card dashboard used to
+    # re-hash every card on every access (950k SHA-256 per render
+    # sweep); the cache key carries the source text so mutating
+    # question/answer/tags can never serve a stale value.
+    _id_cache: tuple | None = field(
+        default=None, compare=False, repr=False)
+    _search_cache: tuple | None = field(
+        default=None, compare=False, repr=False)
 
     @property
     def id(self) -> str:
+        cached = self._id_cache
+        if cached is not None and cached[0] == self.question \
+                and cached[1] == self.answer:
+            return cached[2]
         digest = hashlib.sha256(
             (self.question + "\x00" + self.answer).encode("utf-8")
-        ).hexdigest()
-        return digest[:16]
+        ).hexdigest()[:16]
+        self._id_cache = (self.question, self.answer, digest)
+        return digest
 
     def __getitem__(self, key: str):
         return {"q": self.question, "a": self.answer,
@@ -562,6 +613,11 @@ def load_decks(files: list[Path]) -> tuple[list[Card], list[Issue]]:
     return cards, issues
 
 
+_MD_LINK_RE = re.compile(r"\[([^\]]+)\]\([^)]*\)")
+_MD_MARK_RE = re.compile(r"[*_`~#>]+")
+_MD_MARK_CHARS = frozenset("*_`~#>")
+
+
 def normalize_question(text: str) -> str:
     """Canonical question key for duplicate detection.
 
@@ -569,9 +625,14 @@ def normalize_question(text: str) -> str:
     differences do not make two questions different cards.
     """
     text = strip_images(text or "")
-    text = re.sub(r"\{\{(.+?)\}\}", r"\1", text, flags=re.DOTALL)
-    text = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", text)
-    text = re.sub(r"[*_`~#>]+", " ", text)
+    # v3.7.1 perf: compiled patterns + skip markdown passes on
+    # plain questions (duplicate check over 5000 cards).
+    if "{{" in text:
+        text = _CLOZE_RE.sub(r"\1", text)
+    if "[" in text:
+        text = _MD_LINK_RE.sub(r"\1", text)
+    if _MD_MARK_CHARS.intersection(text):
+        text = _MD_MARK_RE.sub(" ", text)
     return normalize_answer(text)
 
 
@@ -648,7 +709,9 @@ def split_image_segments(text: str) -> list[tuple]:
 
 def strip_images(text: str) -> str:
     """Card text with Markdown images removed (for typed answers)."""
-    return _IMAGE_RE.sub("", text or "")
+    text = text or ""
+    # v3.7.1 perf fast path: most cards carry no image markup.
+    return _IMAGE_RE.sub("", text) if "![" in text else text
 
 
 def resolve_image_path(source: str, reference: str) -> Path | None:
@@ -811,9 +874,22 @@ def _clean_record(rec) -> dict | None:
             out["favorite"] = True
         else:
             out.pop("favorite", None)
-    for field in ("due", "last_reviewed", "last"):
+    for field in ("due", "last_reviewed", "last", "last_wrong"):
         if field in out and out[field] is not None:
             out[field] = str(out[field])
+    if "recent_results" in out:
+        # v3.6.1 mistake book: last answers, 1 = correct, 0 = wrong.
+        recent = out["recent_results"]
+        if isinstance(recent, list):
+            out["recent_results"] = [
+                1 if item else 0 for item in recent
+                if isinstance(item, (int, float, bool))
+                and item == item and abs(item) != float("inf")
+            ][-RECENT_RESULTS_MAX:]
+            if not out["recent_results"]:
+                out.pop("recent_results", None)
+        else:
+            out.pop("recent_results", None)
     return out
 
 
@@ -834,6 +910,27 @@ def _daily_entry(daily, day: str) -> dict:
         return {"reviewed": 0, "correct": 0}
     return {"reviewed": max(0, _safe_int(entry.get("reviewed", 0))),
             "correct": max(0, _safe_int(entry.get("correct", 0)))}
+
+
+def _clean_daily(raw) -> dict[str, dict]:
+    """Daily map with only real ISO dates and healed counts.
+
+    v3.6.1: backup merge used to keep junk keys ("bad", numbers)
+    forever, polluting streak/heatmap inputs; load_daily already
+    filtered them, now every entry point does.
+    """
+    clean: dict[str, dict] = {}
+    if not isinstance(raw, dict):
+        return clean
+    for day, entry in raw.items():
+        if not isinstance(entry, dict):
+            continue
+        try:
+            date.fromisoformat(str(day))
+        except ValueError:
+            continue
+        clean[str(day)] = _daily_entry(raw, day)
+    return clean
 
 
 def _blank_record(card: Card | None = None) -> dict:
@@ -957,6 +1054,31 @@ def study_streak_days(daily: dict[str, dict],
     return streak
 
 
+def longest_streak_days(daily: dict[str, dict]) -> int:
+    """Longest run of consecutive study days ever recorded.
+
+    Achievement badges key off this (not the current streak) so an
+    unlocked streak badge never re-locks when a streak breaks.
+    Junk dates/entries are ignored.
+    """
+    days = set()
+    for day in (daily or {}):
+        if _daily_entry(daily, day)["reviewed"] <= 0:
+            continue
+        try:
+            days.add(date.fromisoformat(str(day)).toordinal())
+        except ValueError:
+            continue
+    best = run = 0
+    previous = None
+    for ordinal in sorted(days):
+        run = run + 1 if previous is not None \
+            and ordinal == previous + 1 else 1
+        best = max(best, run)
+        previous = ordinal
+    return best
+
+
 def last_n_days(daily: dict[str, dict], n: int = 7,
                 today: date | None = None) -> list[dict]:
     """The last ``n`` days (oldest first) for the dashboard bars."""
@@ -999,7 +1121,10 @@ def set_favorite(stats: dict[str, dict], card: Card,
 # missed / favorites / leeches) is the single source of truth for
 # every practice mode, so "starred" is just one scope — these
 # helpers name it explicitly for the quick entry + counts.
-PRACTICE_SCOPES = ("all", "due", "missed", "favorites", "leeches")
+# v3.6.1 adds "mistakes" （錯題本）: recently-missed cards, weakest
+# first, beside the starred scope with its own one-tap entry.
+PRACTICE_SCOPES = ("all", "due", "missed", "favorites", "leeches",
+                   "mistakes")
 
 
 def starred_cards(cards: list[Card],
@@ -1037,6 +1162,9 @@ def practice_scope_cards(cards: list[Card],
     """
     if scope not in PRACTICE_SCOPES or scope == "all":
         return list(cards or [])
+    if scope == "mistakes":
+        # Weakest first, not deck order — the book is a drill queue.
+        return mistake_cards(list(cards or []), stats or {})
     return filter_cards(
         list(cards or []), stats or {},
         due_only=(scope == "due"),
@@ -1044,6 +1172,120 @@ def practice_scope_cards(cards: list[Card],
         favorites_only=(scope == "favorites"),
         leeches_only=(scope == "leeches"),
         today=today)
+
+
+# ---------------------------------------------------------------------------
+# v3.6.1: mistake book （錯題本） — an auto-collecting scope.
+#
+# A card enters when it is answered wrong.  One correct answer
+# demotes it (score halves-ish via the decay below); two correct
+# answers in a row graduate it out of the book entirely.  Ordering
+# is weakest first so a one-tap session drills the worst cards
+# before the nearly-fixed ones.  Records from before v3.6.1 have no
+# recent_results: those fall back to the lifetime counters (wrong
+# at least as often as right, or reps reset to 0 by a last Again),
+# so existing users open the book and find their misses already in
+# it — then real recent_results take over as they study.
+# ---------------------------------------------------------------------------
+
+MISTAKE_GRADUATE_STREAK = 2  # consecutive correct answers to leave
+
+
+def _recent_results(rec) -> list[int]:
+    recent = _as_rec(rec).get("recent_results")
+    if not isinstance(recent, list):
+        return []
+    return [1 if item else 0 for item in recent
+            if isinstance(item, (int, float, bool))
+            and item == item and abs(item) != float("inf")
+            ][-RECENT_RESULTS_MAX:]
+
+
+def mistake_score(rec: dict | None) -> float:
+    """How strongly a card belongs in the mistake book (0 = out).
+
+    Recent wrongs weigh most (newest = 1.0, decaying by age); each
+    correct answer since the last wrong cuts the score, and
+    MISTAKE_GRADUATE_STREAK correct in a row returns 0 (graduated).
+    Legacy records without recent_results score from lifetime
+    counters at a lower weight, so freshly-missed cards always
+    outrank historical ones.
+    """
+    rec = _as_rec(rec)
+    if not rec:
+        return 0.0
+    recent = _recent_results(rec)
+    if recent:
+        if 0 not in recent:
+            return 0.0
+        trailing_correct = 0
+        for item in reversed(recent):
+            if item:
+                trailing_correct += 1
+            else:
+                break
+        if trailing_correct >= MISTAKE_GRADUATE_STREAK:
+            return 0.0
+        score = 0.0
+        for age, item in enumerate(reversed(recent)):
+            if not item:
+                score += 0.75 ** age
+        # One correct answer demotes but does not graduate.
+        return score * (0.5 ** trailing_correct)
+    right = max(0, _safe_int(rec.get("right", 0)))
+    wrong = max(0, _safe_int(rec.get("wrong", 0)))
+    if not wrong:
+        return 0.0
+    reps = max(0, _safe_int(rec.get("reps", 0)))
+    if wrong >= right or reps == 0:
+        return 0.4 + 0.1 * min(wrong, 6)
+    return 0.0
+
+
+def in_mistake_book(rec: dict | None) -> bool:
+    return mistake_score(rec) > 0
+
+
+def mistake_cards(cards: list[Card],
+                  stats: dict[str, dict]) -> list[Card]:
+    """Mistake-book cards, weakest first, each card once.
+
+    Ties break by most recent miss, then deck order (stable).
+    """
+    seen: set[str] = set()
+    ranked: list[tuple] = []
+    for index, card in enumerate(cards or []):
+        if card.id in seen:
+            continue
+        seen.add(card.id)
+        rec = (stats or {}).get(card.id)
+        score = mistake_score(rec)
+        if score <= 0:
+            continue
+        last_wrong = str(_as_rec(rec).get("last_wrong") or "")
+        ranked.append((-score, _neg_date_key(last_wrong), index, card))
+    ranked.sort(key=lambda item: item[:3])
+    return [item[3] for item in ranked]
+
+
+def _neg_date_key(day: str) -> tuple:
+    """Sort key putting newer ISO dates first; junk dates last."""
+    try:
+        parsed = date.fromisoformat(day)
+    except (TypeError, ValueError):
+        return (1, 0)
+    return (0, -parsed.toordinal())
+
+
+def mistake_summary(cards: list[Card],
+                    stats: dict[str, dict]) -> dict:
+    """{total, mistakes, fraction} with duplicate ids counted once."""
+    unique = {card.id: card for card in cards or []}
+    mistakes = sum(1 for card in unique.values()
+                   if in_mistake_book((stats or {}).get(card.id)))
+    total = len(unique)
+    return {"total": total, "mistakes": mistakes,
+            "fraction": (mistakes / total) if total else 0.0}
 
 
 def search_cards(cards: list[Card], query: str) -> list[Card]:
@@ -1058,12 +1300,20 @@ def search_cards(cards: list[Card], query: str) -> list[Card]:
         return list(cards)
     result = []
     for card in cards:
-        haystack = " ".join([
-            strip_images(card.question),
-            strip_images(card.answer),
-            " ".join("#" + tag for tag in card.tags),
-            " ".join(card.tags),
-        ]).casefold()
+        cached = card._search_cache
+        if cached is not None and cached[0] == card.question \
+                and cached[1] == card.answer \
+                and cached[2] == tuple(card.tags):
+            haystack = cached[3]
+        else:
+            haystack = " ".join([
+                strip_images(card.question),
+                strip_images(card.answer),
+                " ".join("#" + tag for tag in card.tags),
+                " ".join(card.tags),
+            ]).casefold()
+            card._search_cache = (card.question, card.answer,
+                                  tuple(card.tags), haystack)
         if all(token in haystack for token in tokens):
             result.append(card)
     return result
@@ -1075,19 +1325,37 @@ def dashboard_stats(cards: list[Card], stats: dict[str, dict],
     """Home-screen summary: due today, totals, accuracy, streak."""
     today = today or date.today()
     daily = daily or {}
-    right = sum(max(0, _safe_int(_as_rec(stats.get(c.id)).get("right", 0)))
-                for c in cards)
-    wrong = sum(max(0, _safe_int(_as_rec(stats.get(c.id)).get("wrong", 0)))
-                for c in cards)
+    stats = stats or {}
+    # v3.6.1: duplicate ids count once.  v3.7.1: one pass over the
+    # unique cards (was six generator passes re-hashing/re-parsing
+    # per metric — the 5000-card dashboard hot spot).
+    seen: set[str] = set()
+    total = due = reviewed_cards = favorites = leeches = 0
+    right = wrong = 0
+    for card in cards or []:
+        cid = card.id
+        if cid in seen:
+            continue
+        seen.add(cid)
+        total += 1
+        rec = stats.get(cid)
+        record = _as_rec(rec)
+        right += max(0, _safe_int(record.get("right", 0)))
+        wrong += max(0, _safe_int(record.get("wrong", 0)))
+        if is_due(rec, today):
+            due += 1
+        if isinstance(rec, dict) and rec.get("last_reviewed"):
+            reviewed_cards += 1
+        if isinstance(rec, dict) and rec.get("favorite"):
+            favorites += 1
+        if is_leech(rec):
+            leeches += 1
     return {
-        "total": len(cards),
-        "due": sum(1 for c in cards if is_due(stats.get(c.id), today)),
-        "reviewed_cards": sum(
-            1 for c in cards
-            if isinstance(stats.get(c.id), dict)
-            and stats[c.id].get("last_reviewed")),
-        "favorites": sum(1 for c in cards if is_favorite(stats, c)),
-        "leeches": sum(1 for c in cards if is_leech(stats.get(c.id))),
+        "total": total,
+        "due": due,
+        "reviewed_cards": reviewed_cards,
+        "favorites": favorites,
+        "leeches": leeches,
         "right": right,
         "wrong": wrong,
         "accuracy": (right / (right + wrong)) if (right + wrong) else 0.0,
@@ -1097,12 +1365,18 @@ def dashboard_stats(cards: list[Card], stats: dict[str, dict],
         "week": last_n_days(daily, 7, today),
     }
 
-
 def sm2_update(rec: dict, grade: int, today: date | None = None) -> dict:
     """Apply one SM-2 review. Grade: 1 Again, 2 Hard, 3 Good, 4 Easy."""
     today = today or date.today()
     # Unknown grades heal to Good; junk numbers heal via _safe_*.
     _, quality = GRADES.get(_safe_int(grade), GRADES[3])
+    # v3.6.2 regression fix: a legacy record (no recent_results)
+    # that legacy inference puts in the mistake book must demote
+    # on its first correct answer, not graduate instantly — seed
+    # the window with the historical miss it represents.  Capture
+    # this before the counters below move.
+    _legacy_in_book = (not _recent_results(rec)
+                       and mistake_score(rec) > 0)
     ease = _safe_float(rec.get("ease", DEFAULT_EASE), DEFAULT_EASE)
     ease = min(10.0, max(MIN_EASE, ease + (0.1 - (5 - quality) * (0.08 + (5 - quality) * 0.02))))
     rec["ease"] = round(ease, 3)
@@ -1126,14 +1400,36 @@ def sm2_update(rec: dict, grade: int, today: date | None = None) -> dict:
 
     rec["due"] = (today + timedelta(days=rec["interval"])).isoformat()
     rec["last_reviewed"] = today.isoformat()
+    # v3.6.1: feed the mistake book.  Every graded review lands
+    # here exactly once (all modes record through sm2_update), so
+    # this one append keeps recent_results honest everywhere.
+    recent = _recent_results(rec)
+    if not recent and _legacy_in_book:
+        recent = [0]
+    recent.append(0 if quality < 3 else 1)
+    rec["recent_results"] = recent[-RECENT_RESULTS_MAX:]
+    if quality < 3:
+        rec["last_wrong"] = today.isoformat()
     return rec
+
+
+_ISO_DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
 def is_due(rec: dict | None, today: date | None = None) -> bool:
     if not isinstance(rec, dict) or not rec or not rec.get("due"):
         return True
+    due = str(rec["due"])
+    today = today or date.today()
+    # v3.7.1 perf: ISO days compare correctly as strings; only
+    # non-ISO junk needs the (failing) date parse.  A shaped but
+    # impossible day (2026-13-99) still heals to due via parse.
+    if _ISO_DAY_RE.match(due):
+        month, day = int(due[5:7]), int(due[8:10])
+        if 1 <= month <= 12 and 1 <= day <= 31:
+            return due <= today.isoformat()
     try:
-        return date.fromisoformat(str(rec["due"])) <= (today or date.today())
+        return date.fromisoformat(due) <= today
     except ValueError:
         return True
 
@@ -1191,7 +1487,9 @@ def heatmap_data(daily: dict[str, dict], weeks: int = 12,
     (1-4 / 5-9 / 10-19 / 20+), GitHub-contribution style.
     """
     today = today or date.today()
-    days = max(1, _safe_int(weeks) or 1) * 7
+    # Cap at a year of weeks: a junk/huge ``weeks`` must not build
+    # an unbounded list (the page asks for 12).
+    days = min(53, max(1, _safe_int(weeks) or 1)) * 7
     out = []
     for offset in range(days - 1, -1, -1):
         day = today - timedelta(days=offset)
@@ -1221,9 +1519,12 @@ def statistics_page_data(cards: list[Card], stats: dict[str, dict],
     daily = daily or {}
     dash = dashboard_stats(cards, stats, daily, today)
     goal_info = daily_goal_progress(daily, goal, today)
+    # v3.7.0 regression: junk daily keys (2026-13-99) used to
+    # inflate the lifetime total even after badges stopped
+    # counting them; only real ISO days count, healed.
     total_reviewed = sum(
-        max(0, _safe_int(entry.get("reviewed", 0)))
-        for entry in daily.values() if isinstance(entry, dict))
+        _daily_entry(daily, day)["reviewed"] for day in daily
+        if _is_iso_day(day))
     percent = (round(100 * goal_info["today"] / goal_info["goal"])
                if goal_info["goal"] else 100)
     return {
@@ -1287,7 +1588,7 @@ def sort_cards(cards: list[Card], stats: dict[str, dict],
 def filter_cards(cards: list[Card], stats: dict[str, dict],
                  tags: list[str] | None = None, missed_only: bool = False,
                  due_only: bool = False, favorites_only: bool = False,
-                 leeches_only: bool = False,
+                 leeches_only: bool = False, mistakes_only: bool = False,
                  mastery: str | None = None,
                  today: date | None = None) -> list[Card]:
     wanted = {t.lstrip("#").lower() for t in (tags or [])}
@@ -1309,6 +1610,8 @@ def filter_cards(cards: list[Card], stats: dict[str, dict],
             continue
         if leeches_only and not is_leech(rec):
             continue
+        if mistakes_only and not in_mistake_book(rec):
+            continue
         if mastery in MASTERY_BUCKETS and \
                 mastery_bucket(rec) != mastery:
             continue
@@ -1327,6 +1630,8 @@ def export_cards(cards: list[Card], fmt: str) -> str:
         return buf.getvalue()
     if fmt == "print":
         return printable_html(cards)
+    if fmt == "share":
+        return share_pack_json(make_share_pack(cards))
     if fmt == "anki":
         lines = []
         for card in cards:
@@ -1341,6 +1646,8 @@ def stats_report(cards: list[Card], stats: dict[str, dict],
                  today: date | None = None,
                  daily: dict[str, dict] | None = None) -> str:
     today = today or date.today()
+    cards = list({c.id: c for c in cards or []}.values())  # dedupe
+    stats = stats or {}
     total = len(cards)
     reviewed = sum(1 for c in cards
                 if isinstance(stats.get(c.id), dict)
@@ -1388,11 +1695,15 @@ def stats_report(cards: list[Card], stats: dict[str, dict],
     return "\n".join(lines)
 
 
+_NON_WORD_RE = re.compile(r"[^\w\s]", flags=re.UNICODE)
+_SPACE_RE = re.compile(r"\s+")
+
+
 def normalize_answer(text: str) -> str:
     # A photo in the expected answer is not something to type.
     text = strip_images(text).casefold().strip()
-    text = re.sub(r"[^\w\s]", " ", text, flags=re.UNICODE)
-    return re.sub(r"\s+", " ", text).strip()
+    text = _NON_WORD_RE.sub(" ", text)
+    return _SPACE_RE.sub(" ", text).strip()
 
 
 # ---------------------------------------------------------------------------
@@ -1404,14 +1715,26 @@ BACKUP_KIND = "cardmark-backup"
 BACKUP_VERSION = 1
 
 
+_SPEECH_FENCE_RE = re.compile(r"```[a-zA-Z0-9_-]*")
+_SPEECH_LINK_RE = re.compile(r"\[([^\]]+)\]\([^)]*\)")
+_SPEECH_MARK_RE = re.compile(r"[#>*_`~|]+")
+_SPEECH_SPACE_RE = re.compile(r"\s+")
+_SPEECH_CHARS = frozenset("#>*_`~|[]{}")
+
+
 def speech_text(text: str) -> str:
     """Plain text fit for text-to-speech: images/markdown removed."""
     text = strip_images(text or "")
-    text = re.sub(r"```[a-zA-Z0-9_-]*", " ", text)
+    # v3.7.1 perf: plain cards (the overwhelming majority) skip
+    # every markdown regex; whitespace still collapses.
+    if not _SPEECH_CHARS.intersection(text):
+        collapsed = " ".join(text.split())
+        return collapsed
+    text = _SPEECH_FENCE_RE.sub(" ", text)
     text = text.replace("```", " ").replace("{{", "").replace("}}", "")
-    text = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", text)
-    text = re.sub(r"[#>*_`~|]+", " ", text)
-    return re.sub(r"\s+", " ", text).strip()
+    text = _SPEECH_LINK_RE.sub(r"\1", text)
+    text = _SPEECH_MARK_RE.sub(" ", text)
+    return _SPEECH_SPACE_RE.sub(" ", text).strip()
 
 
 def detect_speech_language(text: str) -> str:
@@ -1488,7 +1811,12 @@ class ExamSession:
     def __init__(self, cards: list[Card], *, minutes: float = 10,
                  clock=None) -> None:
         self.cards = list(cards)
-        self.limit_seconds = max(1.0, float(minutes) * 60)
+        # v3.7.1: junk minutes (text/NaN/inf) heal to the 10-minute
+        # default instead of crashing or expiring instantly.
+        healed = _safe_float(minutes, 10.0)
+        if healed <= 0:
+            healed = 10.0
+        self.limit_seconds = max(1.0, min(healed, 24 * 60.0) * 60)
         self._clock = clock or time.monotonic
         self._started = self._clock()
         self._finished_at: float | None = None
@@ -1651,6 +1979,112 @@ def filter_by_mastery(cards: list[Card], stats: dict[str, dict],
             if mastery_bucket((stats or {}).get(c.id)) == bucket]
 
 
+# ---------------------------------------------------------------------------
+# v3.6.1: achievement badges （成就徽章） for the statistics page.
+#
+# Pure derivation from data the app already keeps — no new stored
+# state, so badges can never disagree with the numbers beside
+# them and old backups unlock retroactively.  Streak badges use
+# the longest streak ever (never re-lock); Match badges use the
+# best (fastest) finished game the UI passes in, lower is better.
+# Names live in the UIs (bilingual); core returns id/icon/kind plus
+# current/target/progress so both ends render identically.
+# ---------------------------------------------------------------------------
+
+def _is_iso_day(day) -> bool:
+    try:
+        date.fromisoformat(str(day))
+    except (TypeError, ValueError):
+        return False
+    return True
+
+
+# (id, icon, kind, target) — kind: answers | streak | mastered | match
+ACHIEVEMENT_BADGES = (
+    ("first_steps", "🌱", "answers", 10),
+    ("answers_100", "📚", "answers", 100),
+    ("answers_500", "🎯", "answers", 500),
+    ("answers_1000", "🏆", "answers", 1000),
+    ("streak_3", "🔥", "streak", 3),
+    ("streak_7", "⭐", "streak", 7),
+    ("streak_30", "👑", "streak", 30),
+    ("mastered_10", "🧠", "mastered", 10),
+    ("mastered_50", "💎", "mastered", 50),
+    ("mastered_100", "🎓", "mastered", 100),
+    ("match_60", "⚡", "match", 60),
+    ("match_30", "🚀", "match", 30),
+)
+
+
+def achievement_badges(cards: list[Card],
+                       stats: dict[str, dict],
+                       daily: dict[str, dict] | None = None,
+                       match_best_seconds=None,
+                       today: date | None = None) -> list[dict]:
+    """Every badge with {id, icon, kind, target, current, unlocked,
+    progress}.  ``current`` for match badges is the best time in
+    seconds (0 = no finished game yet); progress is 0..1.
+    Duplicate card ids count once; junk numbers heal via _safe_*.
+    """
+    stats = stats or {}
+    daily = daily or {}
+    unique = {card.id: card for card in cards or []}
+    card_answers = sum(
+        max(0, _safe_int(_as_rec(stats.get(cid)).get("right", 0)))
+        + max(0, _safe_int(_as_rec(stats.get(cid)).get("wrong", 0)))
+        for cid in unique)
+    # v3.6.2: only real ISO dates count — a junk daily key with a
+    # huge count must not unlock answer badges retroactively.
+    daily_answers = sum(
+        _daily_entry(daily, day)["reviewed"] for day in daily
+        if _is_iso_day(day))
+    # Daily history survives card deletion; card counters survive a
+    # stats file that lost its daily map.  Either proves the work.
+    answers = max(card_answers, daily_answers)
+    streak = max(longest_streak_days(daily),
+                 study_streak_days(daily, today))
+    mastered = sum(1 for cid in unique
+                   if mastery_bucket(stats.get(cid)) == "mastered")
+    best = 0.0 if isinstance(match_best_seconds, bool) else \
+        _safe_float(match_best_seconds, 0.0)
+    best = best if best > 0 else 0.0
+    current_by_kind = {"answers": answers, "streak": streak,
+                       "mastered": mastered,
+                       "match": round(best, 1) if best else 0}
+    badges = []
+    for badge_id, icon, kind, target in ACHIEVEMENT_BADGES:
+        current = current_by_kind[kind]
+        if kind == "match":
+            unlocked = bool(best) and best <= target
+            progress = min(1.0, target / best) if best else 0.0
+        else:
+            unlocked = current >= target
+            progress = min(1.0, current / target) if target else 1.0
+        badges.append({
+            "id": badge_id, "icon": icon, "kind": kind,
+            "target": target, "current": current,
+            "unlocked": unlocked, "progress": progress,
+        })
+    return badges
+
+
+def achievement_summary(badges: list[dict]) -> dict:
+    """{total, unlocked, fraction} for a badge list header."""
+    total = len(badges or [])
+    unlocked = sum(1 for b in badges or [] if b.get("unlocked"))
+    return {"total": total, "unlocked": unlocked,
+            "fraction": (unlocked / total) if total else 0.0}
+
+
+def _has_usable_text(text: str) -> bool:
+    """True when speech_text(text) would be non-empty (cheap)."""
+    text = text or ""
+    if "![" in text or "{{" in text:
+        return bool(speech_text(text))
+    return any(not ch.isspace() and ch not in "#>*_`~|"
+               for ch in text)
+
+
 def learn_queue(cards: list[Card], stats: dict[str, dict],
                 limit: int = LEARN_ROUND_SIZE,
                 today: date | None = None) -> list[Card]:
@@ -1665,15 +2099,22 @@ def learn_queue(cards: list[Card], stats: dict[str, dict],
         if card.id in seen:
             continue
         seen.add(card.id)
-        if not speech_text(card.question) or not speech_text(card.answer):
+        # v3.7.1 perf: usable-text check without full speech
+        # rendering per card; photo-only/markup-only cards (the
+        # ones speech_text would empty) still sit out.
+        if not _has_usable_text(card.question) \
+                or not _has_usable_text(card.answer):
             continue
         rec = (stats or {}).get(card.id)
-        accuracy = card_accuracy(rec)
+        record = _as_rec(rec)
+        right = max(0, _safe_int(record.get("right", 0)))
+        wrong = max(0, _safe_int(record.get("wrong", 0)))
+        accuracy = right / (right + wrong) if (right + wrong) else None
         ranked.append((
             mastery_level(rec),
             0 if is_due(rec, today) else 1,
             accuracy if accuracy is not None else -1.0,
-            -max(0, _safe_int(_as_rec(rec).get("wrong", 0))),
+            -wrong,
             index, card))
     ranked.sort(key=lambda item: item[:5])
     return [item[5] for item in ranked[:max(0, limit)]]
@@ -1936,6 +2377,79 @@ WRITE_ROUND_SIZE = 20   # weakest cards per Write round
 SPELL_ROUND_SIZE = 20   # weakest cards per Spell round
 WRITE_MAX_ANSWER = 100  # longer answers are not fair to type verbatim
 SPELL_MAX_ANSWER = 60   # spelling a whole sentence is not the game
+# v3.6.2 Dictation （聽寫）: hear it, type what you heard.  Sentences
+# are the point, so the cap is roomier than Spell's; the first
+# wrong try replays + reveals the first character, the second
+# shows the text for one correct copy (like Write).
+DICTATION_ROUND_SIZE = 20
+DICTATION_MAX_TEXT = 160
+DICTATION_NORMAL_RATE = 0.95
+DICTATION_SLOW_RATE = 0.65
+TYPED_MODES = ("write", "spell", "dictation")
+
+
+def clean_speech_rate(rate) -> float:
+    """TTS rate multiplier healed into [0.5, 1.5] (1.0 = normal)."""
+    if isinstance(rate, bool):
+        return 1.0
+    return min(1.5, max(0.5, _safe_float(rate, 1.0) or 1.0))
+
+
+def dictation_plan(card: Card) -> dict | None:
+    """What Dictation speaks / expects / shows for ``card``.
+
+    Card-type aware (v3.6.2):
+    * cloze cards: TTS reads the *full* sentence (blanks filled
+      with the cloze answers), you type the missing part, the
+      blanked sentence stays on screen as the clue;
+    * normal cards: TTS reads the answer, you type it, the
+      question is the meaning clue;
+    * long-answer cards whose question is a fair sentence: TTS
+      reads the question, you type it, the answer is the clue.
+    Photo-only / over-long / question==answer cards sit out
+    (``None``) instead of producing an unfair round.
+    """
+    question = speech_text(card.question)
+    answer = speech_text(card.answer)
+    if not question or not answer:
+        return None
+    if normalize_typed_answer(question) == \
+            normalize_typed_answer(answer):
+        return None
+    if getattr(card, "cloze", False) or "[...]" in card.question:
+        parts = [part.strip() for part in
+                 re.split(r"[;；]", answer) if part.strip()]
+        spoken = card.question
+        for part in parts:
+            spoken = spoken.replace("[...]", part, 1)
+        spoken = speech_text(spoken.replace("[...]", " "))
+        if (spoken and len(answer) <= DICTATION_MAX_TEXT
+                and any(ch.isalnum() for ch in answer)):
+            return {"kind": "cloze", "speak_text": spoken,
+                    "expected": answer, "prompt": card.question,
+                    "language": detect_speech_language(spoken)}
+    if (len(answer) <= DICTATION_MAX_TEXT
+            and any(ch.isalnum() for ch in answer)):
+        return {"kind": "answer", "speak_text": answer,
+                "expected": answer, "prompt": card.question,
+                "language": detect_speech_language(answer)}
+    if (len(question) <= DICTATION_MAX_TEXT
+            and any(ch.isalnum() for ch in question)):
+        return {"kind": "question", "speak_text": question,
+                "expected": question, "prompt": card.answer,
+                "language": detect_speech_language(question)}
+    return None
+
+
+def dictation_hint(expected: str) -> dict:
+    """First-character hint for Dictation: the first letter/digit
+    plus size, never the whole text."""
+    display = speech_text(expected) or (expected or "").strip()
+    first = next((ch for ch in display if ch.isalnum()), "")
+    return {"first": first,
+            "characters": len(normalize_typed_answer(display)
+                              .replace(" ", "")),
+            "words": len([w for w in display.split() if w])}
 
 
 def normalize_typed_answer(text: str) -> str:
@@ -1969,29 +2483,51 @@ def _typed_variants(expected: str) -> list[str]:
     return variants
 
 
-def edit_distance(a: str, b: str) -> int:
+def edit_distance(a: str, b: str, limit: int | None = None) -> int:
     """Levenshtein distance with adjacent transposition costing 1
-    (``appel`` vs ``apple`` is one slip, not two)."""
+    (``appel`` vs ``apple`` is one slip, not two).
+
+    With ``limit`` set the DP stays inside a diagonal band and
+    returns ``limit + 1`` as soon as the true distance is known to
+    exceed it (v3.6.1): checking a 100k-character paste against a
+    short answer used to run the full quadratic table and freeze
+    Write/Spell for seconds.  Callers that only care about
+    "close or not" pass their near threshold.
+    """
     if a == b:
         return 0
     la, lb = len(a), len(b)
+    if limit is not None:
+        limit = max(0, _safe_int(limit))
+        if abs(la - lb) > limit:
+            return limit + 1
     if not la:
-        return lb
+        return lb if limit is None else min(lb, limit + 1)
     if not lb:
-        return la
+        return la if limit is None else min(la, limit + 1)
+    band = lb if limit is None else limit
+    inf = la + lb + 1
     prev2: list[int] | None = None
     prev = list(range(lb + 1))
     for i in range(1, la + 1):
-        cur = [i] + [0] * lb
-        for j in range(1, lb + 1):
+        cur = [inf] * (lb + 1)
+        cur[0] = i
+        lo = max(1, i - band)
+        hi = min(lb, i + band)
+        row_min = cur[0] if lo == 1 else inf
+        for j in range(lo, hi + 1):
             cost = 0 if a[i - 1] == b[j - 1] else 1
             cur[j] = min(prev[j] + 1, cur[j - 1] + 1,
                          prev[j - 1] + cost)
             if (prev2 is not None and i > 1 and j > 1
                     and a[i - 1] == b[j - 2] and a[i - 2] == b[j - 1]):
                 cur[j] = min(cur[j], prev2[j - 2] + 1)
+            row_min = min(row_min, cur[j])
+        if limit is not None and row_min > limit:
+            return limit + 1
         prev2, prev = prev, cur
-    return prev[lb]
+    result = prev[lb]
+    return result if limit is None else min(result, limit + 1)
 
 
 def _near_threshold(length: int) -> int:
@@ -2023,12 +2559,55 @@ def check_typed_answer(typed: str, expected: str) -> dict:
     if guess in variants:
         return {"result": "correct", "correct": True, "near": False,
                 "distance": 0, "expected": display}
-    distance = min((edit_distance(guess, v) for v in variants),
-                   default=None)
-    nearest = min(variants, key=lambda v: edit_distance(guess, v),
-                  default="")
+    # One bounded pass per variant (was two full quadratic passes):
+    # anything beyond the near threshold is simply "wrong", and
+    # the reported distance caps at threshold + 1 in that case.
+    distance = None
+    nearest = ""
+    for variant in variants:
+        threshold = _near_threshold(len(variant))
+        found = edit_distance(guess, variant, limit=threshold)
+        if distance is None or found < distance:
+            distance, nearest = found, variant
     near = (distance is not None and distance > 0
             and distance <= _near_threshold(len(nearest)))
+    return {"result": "near" if near else "wrong",
+            "correct": False, "near": near,
+            "distance": distance, "expected": display}
+
+
+def check_typed_for_card(typed: str, expected: str,
+                         cloze: bool = False) -> dict:
+    """Typed check that knows about multi-blank cloze cards.
+
+    v3.7.0 regression: a two-blank cloze answer ("France;
+    Germany") went through the alternatives splitter, so typing
+    just "France" counted as correct in Write/Dictation.  Cloze
+    parts are all required, in order, any separator; near still
+    means the whole thing is a small slip away.
+    """
+    if not cloze:
+        return check_typed_answer(typed, expected)
+    parts = [normalize_typed_answer(part) for part in
+             re.split(r"[;；]", speech_text(expected) or "")
+             if normalize_typed_answer(part)]
+    if len(parts) < 2:
+        return check_typed_answer(typed, expected)
+    display = speech_text(expected) or (expected or "").strip()
+    guess = normalize_typed_answer(typed)
+    if not guess:
+        return {"result": "empty", "correct": False, "near": False,
+                "distance": None, "expected": display}
+    joined = " ".join(parts)
+    typed_parts = [normalize_typed_answer(part) for part in
+                   re.split(r"[;；,，、\n]+", typed or "")
+                   if normalize_typed_answer(part)]
+    if guess == joined or typed_parts == parts:
+        return {"result": "correct", "correct": True,
+                "near": False, "distance": 0, "expected": display}
+    threshold = _near_threshold(len(joined))
+    distance = edit_distance(guess, joined, limit=threshold)
+    near = 0 < distance <= threshold
     return {"result": "near" if near else "wrong",
             "correct": False, "near": near,
             "distance": distance, "expected": display}
@@ -2072,6 +2651,8 @@ def spell_hint(expected: str, typed: str = "",
 
 
 def _typed_eligible(card: Card, mode: str) -> bool:
+    if mode == "dictation":
+        return dictation_plan(card) is not None
     question = speech_text(card.question)
     answer = speech_text(card.answer)
     if not question or not answer:
@@ -2090,7 +2671,9 @@ def typed_queue(cards: list[Card], stats: dict[str, dict],
     """Weakest-first Write/Spell round (same ranking as Learn),
     keeping only cards fair to type/spell in ``mode``."""
     if limit is None:
-        limit = SPELL_ROUND_SIZE if mode == "spell" else WRITE_ROUND_SIZE
+        limit = {"spell": SPELL_ROUND_SIZE,
+                 "dictation": DICTATION_ROUND_SIZE}.get(
+                     mode, WRITE_ROUND_SIZE)
     ranked = learn_queue(cards, stats, limit=len(cards), today=today)
     return [c for c in ranked if _typed_eligible(c, mode)][:max(0, limit)]
 
@@ -2107,7 +2690,7 @@ class TypedSession:
 
     def __init__(self, cards: list[Card], *, mode: str = "write",
                  clock=None) -> None:
-        self.mode = "spell" if mode == "spell" else "write"
+        self.mode = mode if mode in TYPED_MODES else "write"
         self._clock = clock or time.monotonic
         self._started = self._clock()
         self._finished_at: float | None = None
@@ -2119,7 +2702,9 @@ class TypedSession:
             self._state[card.id] = {
                 "card": card, "attempts": 0, "wrong": 0, "near": 0,
                 "phase": "answering", "done": False, "grade": None,
-                "first_try": False}
+                "first_try": False, "hint_used": False,
+                "plan": dictation_plan(card)
+                        if self.mode == "dictation" else None}
             self._queue.append(card.id)
         self.attempts = 0
         self.first_try_correct = 0
@@ -2154,20 +2739,57 @@ class TypedSession:
     @property
     def expected(self) -> str:
         card = self.current
-        return speech_text(card.answer) if card else ""
+        if card is None:
+            return ""
+        plan = self._state[card.id].get("plan")
+        if plan:
+            return plan["expected"]
+        return speech_text(card.answer)
 
     @property
     def prompt(self) -> str:
-        """What the UI shows: the question (both modes — in Spell
-        it is the meaning clue while TTS reads the answer)."""
+        """What the UI shows: the question (Write/Spell — in Spell
+        it is the meaning clue while TTS reads the answer; in
+        Dictation the plan's clue side)."""
         card = self.current
-        return card.question if card else ""
+        if card is None:
+            return ""
+        plan = self._state[card.id].get("plan")
+        return plan["prompt"] if plan else card.question
+
+    @property
+    def plan(self) -> dict | None:
+        """Current Dictation plan (speak_text/expected/prompt)."""
+        card = self.current
+        if card is None:
+            return None
+        return self._state[card.id].get("plan")
+
+    @property
+    def speak_text(self) -> str:
+        """Text the UI should read aloud for the current card."""
+        plan = self.plan
+        return plan["speak_text"] if plan else self.expected
+
+    def request_hint(self) -> dict:
+        """Dictation first-character hint (marks the card helped,
+        so a clean finish grades Hard instead of Good)."""
+        if not self._queue:
+            return dictation_hint("")
+        state = self._state[self._queue[0]]
+        state["hint_used"] = True
+        return dictation_hint(self.expected)
 
     def hint(self, typed: str = "") -> dict:
         """Current Spell letter mask (reveals grow with misses)."""
         if not self._queue:
             return spell_hint("", typed)
         state = self._state[self._queue[0]]
+        if self.mode == "dictation":
+            # First character only, once helped or after a miss.
+            helped = state["hint_used"] or state["wrong"] > 0
+            return spell_hint(self.expected, typed,
+                              1 if helped else 0)
         reveals = state["wrong"] + state["near"]
         return spell_hint(state["card"].answer, typed, reveals)
 
@@ -2185,7 +2807,11 @@ class TypedSession:
         card_id = self._queue[0]
         state = self._state[card_id]
         card = state["card"]
-        checked = check_typed_answer(typed, card.answer)
+        checked = check_typed_for_card(
+            typed, state["plan"]["expected"]
+            if state.get("plan") else card.answer,
+            cloze=bool(getattr(card, "cloze", False)
+                       or "[...]" in card.question))
         result = checked["result"]
         grade = None
         finished_card = False
@@ -2203,7 +2829,7 @@ class TypedSession:
                 state["wrong"] += 1
         elif result == "correct":
             finished_card = True
-            if state["attempts"] == 1:
+            if state["attempts"] == 1 and not state["hint_used"]:
                 state["first_try"] = True
                 self.first_try_correct += 1
         elif result == "near":
@@ -2217,13 +2843,23 @@ class TypedSession:
                 letters = spell_hint(card.answer)["letters"]
                 if state["wrong"] + state["near"] >= letters:
                     state["phase"] = "copying"
+            elif self.mode == "dictation":
+                # Dictation: first miss replays + first-character
+                # hint and retries; second miss shows the text
+                # for one correct copy.
+                state["hint_used"] = True
+                if state["wrong"] >= 2:
+                    state["phase"] = "copying"
             else:
                 state["phase"] = "copying"
         if finished_card:
-            if state["wrong"]:
+            if state["wrong"] and (self.mode != "dictation"
+                                    or state["wrong"] >= 2
+                                    or state["phase"] == "copying"):
                 grade = 1       # needed the copy step: Again
-            elif state["near"]:
-                grade = 2       # almost, then right: Hard
+            elif state["near"] or state["hint_used"] \
+                    or state["wrong"]:
+                grade = 2       # almost / hinted, then right: Hard
             else:
                 grade = 3       # clean: Good
             state["done"] = True
@@ -2250,11 +2886,21 @@ class TypedSession:
             "done": self.done, "completed": self.completed,
             "total": self.total,
             "attempts": state["attempts"],
-            "replay": self.mode == "spell"
+            "replay": self.mode in ("spell", "dictation")
                       and result in ("near", "wrong", "copy_wrong"),
             "hint": spell_hint(card.answer, "",
                                state["wrong"] + state["near"])
-                    if self.mode == "spell" else None,
+                    if self.mode == "spell" else
+                    spell_hint(state["plan"]["expected"], "",
+                               1 if state["hint_used"] else 0)
+                    if self.mode == "dictation"
+                    and state.get("plan") else None,
+            "first_hint": dictation_hint(
+                state["plan"]["expected"])
+                if self.mode == "dictation"
+                and state.get("plan") else None,
+            "speak_text": state["plan"]["speak_text"]
+                if state.get("plan") else "",
         }
 
     def elapsed(self) -> float:
@@ -2280,6 +2926,102 @@ class TypedSession:
             "still_learning": [s["card"] for s in self._state.values()
                                if not s["done"]],
         }
+
+
+# ---------------------------------------------------------------------------
+# v3.6.2: keyboard shortcuts (pure, mirrored by mobile/app.js).
+# One mapping drives desktop + mobile (external keyboard): the
+# ``?`` sheet in both UIs renders KEYBOARD_SHORTCUTS, and every
+# key press is resolved through shortcut_action so the two ends
+# can never drift.  Plain-letter shortcuts never fire while
+# typing in an input (dictation answers may contain any letter);
+# Ctrl/Cmd combos and Escape still work there.
+# ---------------------------------------------------------------------------
+
+# (action, display keys) — labels live in the UIs (bilingual).
+KEYBOARD_SHORTCUTS = (
+    ("shortcuts", "?"),
+    ("reveal", "Space"),
+    ("grade", "1–4"),
+    ("option", "A–D"),
+    ("next", "N / →"),
+    ("hint", "H"),
+    ("favorite", "F"),
+    ("read_aloud", "R"),
+    ("read_slow", "Shift+R"),
+    ("scope_prev", "["),
+    ("scope_next", "]"),
+    ("mistakes", "K"),
+    ("starred", "*"),
+    ("learn", "L"),
+    ("write", "W"),
+    ("spell", "S"),
+    ("dictation", "D"),
+    ("choice", "C"),
+    ("test", "T"),
+    ("exam", "X"),
+    ("match", "G"),
+    ("blocks", "B"),
+    ("sprint", "V"),
+    ("today", "Y"),
+    ("stats", "I"),
+    ("search", "/"),
+    ("theme", "Shift+T"),
+    ("language", "Shift+L"),
+    ("undo", "Ctrl+Z"),
+    ("new_card", "Ctrl+N"),
+    ("close", "Esc"),
+)
+
+_SHORTCUT_PLAIN = {
+    "?": "shortcuts", " ": "reveal", "space": "reveal",
+    "spacebar": "reveal",  # legacy key name (v3.7.0 regression)
+    "n": "next", "arrowright": "next", "right": "next",
+    "h": "hint", "f": "favorite", "r": "read_aloud",
+    "[": "scope_prev", "]": "scope_next",
+    "k": "mistakes", "*": "starred",
+    "l": "learn", "w": "write", "s": "spell", "d": "dictation",
+    "c": "choice", "t": "test", "x": "exam", "g": "match",
+    "b": "blocks", "v": "sprint", "y": "today",
+    "i": "stats", "/": "search",
+    "escape": "close", "esc": "close",
+}
+_SHORTCUT_SHIFT = {"r": "read_slow", "t": "theme", "l": "language"}
+_SHORTCUT_CTRL = {"z": "undo", "f": "search", "n": "new_card",
+                  "/": "shortcuts"}
+
+
+def shortcut_action(key, *, ctrl: bool = False, meta: bool = False,
+                    shift: bool = False, alt: bool = False,
+                    typing: bool = False,
+                    options_visible: bool = False) -> str | None:
+    """Resolve one key press to a shortcut action (or None).
+
+    ``grade_1``..``grade_4`` / ``option_0``..``option_3`` carry
+    their index; everything else is a KEYBOARD_SHORTCUTS action.
+    While options are showing, 1–4 and A–D pick an option (the
+    grade row is disabled then anyway).
+    """
+    if alt:
+        return None
+    raw = str(key or "")
+    lowered = raw.lower()
+    if ctrl or meta:
+        return _SHORTCUT_CTRL.get(lowered)
+    if lowered in ("escape", "esc"):
+        return "close"
+    if typing:
+        return None
+    if shift and lowered in _SHORTCUT_SHIFT:
+        return _SHORTCUT_SHIFT[lowered]
+    if options_visible and lowered in ("a", "b", "c", "d"):
+        return f"option_{ord(lowered) - ord('a')}"
+    if lowered in ("1", "2", "3", "4"):
+        return (f"option_{int(lowered) - 1}" if options_visible
+                else f"grade_{lowered}")
+    if raw == "?" or lowered == "?":
+        return "shortcuts"
+    return _SHORTCUT_PLAIN.get(lowered)
 
 
 # ---------------------------------------------------------------------------
@@ -2745,6 +3487,940 @@ class BlocksGame:
         }
 
 
+# ---------------------------------------------------------------------------
+# v3.7.0: study plan scheduling （學習計畫排程）, share packs
+# （分享匯出包） and the typing sprint （打字競速）.  Pure logic,
+# mirrored by mobile/app.js; both UIs only render these dicts.
+#
+# Study plan: the user picks a target date (e.g. exam day) plus a
+# daily new-card / review budget.  The forecast spreads the unseen
+# cards and the SM-2 due distribution over the remaining study
+# days, derives today's quota (the larger of the user's budget and
+# what finishing on time requires), projects a finish date at the
+# user's pace, and calls the plan ahead / on track / behind.  The
+# plan lives in settings only (additive, old backups ignore it);
+# deck/stats formats are untouched.
+#
+# Share pack: one ``.cardmark.json`` file carrying a deck's cards
+# (question/answer/tags/hint/cloze) plus an explicit list of the
+# image references inside the card text — the pack explains that
+# image files themselves are not embedded, so a receiver knows why
+# a photo card may show a placeholder.  A compact share code
+# (``CM1.`` + base64url(UTF-8 json), zero dependencies) lets the
+# same pack travel as copied text when it is small enough; no QR
+# encoder / CDN / package is involved.
+#
+# Typing sprint: a timed game like Match/Blocks — type answers
+# against the clock for points and combo.  Pure game: it never
+# touches SM-2 stats or daily counts, UIs keep only the best score.
+# ---------------------------------------------------------------------------
+
+PLAN_DEFAULT_NEW = 10
+PLAN_DEFAULT_REVIEW = 50
+PLAN_MAX_NEW = 500
+PLAN_MAX_REVIEW = 1000
+PLAN_FORECAST_DAYS = 60
+
+
+def _plan_int(value, default: int, cap: int) -> int:
+    if isinstance(value, bool):
+        return default
+    try:
+        number = int(value)
+    except (TypeError, ValueError, OverflowError):
+        return default
+    return max(0, min(cap, number))
+
+
+def clean_study_plan(raw) -> dict | None:
+    """Normalize a stored study plan; ``None`` when there is none.
+
+    A plan is active when it carries a target date or explicit
+    daily quotas.  Junk dates heal to "" (quota-only plan), junk
+    numbers to the defaults, everything is clamped.
+    """
+    if not isinstance(raw, dict):
+        return None
+    target = str(raw.get("target_date") or "").strip()
+    if target:
+        try:
+            target = date.fromisoformat(target).isoformat()
+        except ValueError:
+            target = ""
+    has_quota = ("daily_new" in raw or "daily_review" in raw)
+    if not target and not has_quota:
+        return None
+    return {
+        "target_date": target,
+        "daily_new": _plan_int(raw.get("daily_new"),
+                               PLAN_DEFAULT_NEW, PLAN_MAX_NEW),
+        "daily_review": _plan_int(raw.get("daily_review"),
+                                  PLAN_DEFAULT_REVIEW,
+                                  PLAN_MAX_REVIEW),
+        "reminder": bool(raw.get("reminder", True)),
+    }
+
+
+def _ceil_div(total: int, per: int) -> int:
+    return -(-max(0, total) // per) if per > 0 else 0
+
+
+def study_plan_forecast(cards: list[Card], stats: dict[str, dict],
+                        daily: dict[str, dict] | None = None,
+                        plan=None,
+                        today: date | None = None) -> dict:
+    """Today's plan card + forecast for the dashboard.
+
+    ``status``: none | done | past | ahead | on_track | behind.
+    ``forecast`` buckets the existing SM-2 due dates per day
+    (overdue counts as today) and adds the planned new cards plus
+    their first SM-2 returns (+1 / +7 days) so the load curve is
+    honest about tomorrow, not just today.  Duplicate card ids
+    count once; junk records/dates heal like everywhere else.
+    """
+    today = today or date.today()
+    daily = daily or {}
+    stats = stats or {}
+    cleaned = clean_study_plan(plan)
+    unique = {c.id: c for c in cards or []}
+    unseen = learning = mastered = 0
+    due_today = overdue = 0
+    due_buckets: dict[date, int] = {}
+    seen_due_dates: list[date] = []
+    for cid in unique:
+        rec = _as_rec(stats.get(cid))
+        right = max(0, _safe_int(rec.get("right", 0)))
+        wrong = max(0, _safe_int(rec.get("wrong", 0)))
+        bucket = mastery_bucket(rec)
+        if right + wrong == 0:
+            unseen += 1
+            continue
+        if bucket == "mastered":
+            mastered += 1
+        else:
+            learning += 1
+        due_raw = str(rec.get("due") or "")
+        try:
+            due_day = date.fromisoformat(due_raw)
+        except ValueError:
+            due_day = today  # junk/missing due reads as due now
+        seen_due_dates.append(due_day)
+        if due_day <= today:
+            due_today += 1
+            if due_day < today:
+                overdue += 1
+            due_buckets[today] = due_buckets.get(today, 0) + 1
+        else:
+            due_buckets[due_day] = due_buckets.get(due_day, 0) + 1
+    total = len(unique)
+    streak = study_streak_days(daily, today)
+    today_done = _daily_entry(daily, today.isoformat())["reviewed"]
+    base = {
+        "active": cleaned is not None,
+        "plan": cleaned,
+        "target_date": cleaned["target_date"] if cleaned else "",
+        "days_left": None, "study_days": None,
+        "total": total, "unseen": unseen, "learning": learning,
+        "mastered": mastered, "due_today": due_today,
+        "overdue": overdue, "due_before_target": due_today,
+        "beyond_target": 0,
+        "daily_new": cleaned["daily_new"] if cleaned else 0,
+        "daily_review": cleaned["daily_review"] if cleaned else 0,
+        "required_new": 0, "required_review": 0,
+        "new_quota": 0, "review_quota": 0,
+        "today_target": 0, "today_done": today_done,
+        "today_remaining": 0, "today_ratio": 0.0,
+        "today_percent": 0,
+        "projected_finish": "", "slack_days": None,
+        "status": "none", "forecast": [],
+        "streak": streak,
+    }
+    if cleaned is None:
+        base["reminder"] = _study_reminder(base)
+        return base
+    target = None
+    if cleaned["target_date"]:
+        target = date.fromisoformat(cleaned["target_date"])
+        base["days_left"] = (target - today).days
+        base["study_days"] = max(0, (target - today).days + 1) \
+            if target >= today else 0
+        base["due_before_target"] = sum(
+            1 for d in seen_due_dates if d <= target)
+        base["beyond_target"] = sum(
+            1 for d in seen_due_dates if d > target)
+    study_days = base["study_days"]
+    if study_days:
+        required_new = _ceil_div(unseen, study_days)
+        required_review = _ceil_div(base["due_before_target"],
+                                    study_days)
+    elif target is not None:  # target already passed
+        required_new, required_review = unseen, due_today
+    else:  # quota-only plan: the budget is the requirement
+        required_new = min(unseen, cleaned["daily_new"])
+        required_review = min(due_today, cleaned["daily_review"])
+    base["required_new"] = required_new
+    base["required_review"] = required_review
+    # Today's quota never asks for less than finishing on time
+    # needs, and never more than actually exists today.
+    base["new_quota"] = min(
+        unseen, max(cleaned["daily_new"], required_new))
+    base["review_quota"] = min(
+        due_today, max(cleaned["daily_review"], required_review))
+    base["today_target"] = base["new_quota"] + base["review_quota"]
+    base["today_remaining"] = max(
+        0, base["today_target"] - today_done)
+    if base["today_target"]:
+        base["today_ratio"] = min(
+            1.0, today_done / base["today_target"])
+        base["today_percent"] = round(
+            100 * today_done / base["today_target"])
+    else:
+        base["today_ratio"] = 1.0
+        base["today_percent"] = 100
+    # Projected finish at the user's own pace (not the required
+    # pace): whichever of new-card intake / review clearing takes
+    # longer decides.  A zero budget with work left never finishes.
+    pace_days = 0
+    never = False
+    if unseen:
+        if cleaned["daily_new"] > 0:
+            pace_days = max(pace_days, _ceil_div(
+                unseen, cleaned["daily_new"]))
+        else:
+            never = True
+    review_load = base["due_before_target"] \
+        if target is not None else due_today
+    if review_load:
+        if cleaned["daily_review"] > 0:
+            pace_days = max(pace_days, _ceil_div(
+                review_load, cleaned["daily_review"]))
+        else:
+            never = True
+    finish = None
+    if not never:
+        finish = today + timedelta(days=max(0, pace_days - 1)) \
+            if pace_days else today
+        base["projected_finish"] = finish.isoformat()
+    if unseen == 0 and due_today == 0:
+        base["status"] = "done"
+    elif target is not None and target < today:
+        base["status"] = "past"
+    elif target is None:
+        base["status"] = "on_track"
+    elif never or (finish is not None and finish > target):
+        base["status"] = "behind"
+    else:
+        slack = (target - finish).days if finish else 0
+        base["slack_days"] = slack
+        base["status"] = "ahead" if slack >= max(
+            3, (study_days or 0) // 5) else "on_track"
+    if target is not None and finish is not None \
+            and base["slack_days"] is None:
+        base["slack_days"] = (target - finish).days
+    # Per-day load forecast (capped horizon; counts stay exact in
+    # the summary fields above even when the list is trimmed).
+    horizon = min(PLAN_FORECAST_DAYS,
+                  study_days if study_days else 14)
+    planned_per_day = max(cleaned["daily_new"], required_new)
+    remaining_new = unseen
+    new_by_day: list[int] = []
+    for _ in range(horizon):
+        take = min(remaining_new, planned_per_day)
+        new_by_day.append(take)
+        remaining_new -= take
+    forecast = []
+    for offset in range(horizon):
+        day = today + timedelta(days=offset)
+        existing = due_buckets.get(day, 0)
+        returns = 0
+        if offset >= 1:
+            returns += new_by_day[offset - 1]      # SM-2 +1 day
+        if offset >= 7:
+            returns += new_by_day[offset - 7]      # then +6 more
+        review_load_day = existing + returns
+        forecast.append({
+            "date": day.isoformat(), "due": existing,
+            "new": new_by_day[offset],
+            "review_load": review_load_day,
+            "total": new_by_day[offset] + review_load_day,
+        })
+    base["forecast"] = forecast
+    base["reminder"] = _study_reminder(base)
+    return base
+
+
+def _study_reminder(info: dict) -> dict:
+    """Local reminder copy selector (no push permission involved).
+
+    UIs translate ``code``; the numbers ride along so the sentence
+    can be specific ("streak of 6 at risk, 12 cards left today").
+    """
+    code = "rest"
+    if info.get("active"):
+        if info["status"] == "done":
+            code = "plan_done"
+        elif info["today_target"] and \
+                info["today_done"] >= info["today_target"]:
+            code = "today_done"
+        elif info["streak"] > 0 and info["today_done"] == 0:
+            code = "streak_risk"
+        elif info["status"] in ("behind", "past"):
+            code = "behind"
+        elif info["due_today"]:
+            code = "due_today"
+        elif info["unseen"]:
+            code = "start_new"
+    elif info["streak"] > 0 and info["today_done"] == 0:
+        code = "streak_risk"
+    elif info["due_today"]:
+        code = "due_today"
+    return {"code": code, "streak": info["streak"],
+            "remaining": info["today_remaining"],
+            "due_today": info["due_today"],
+            "days_left": info["days_left"]}
+
+
+# --- share packs -----------------------------------------------------------
+
+SHARE_KIND = "cardmark-share"
+SHARE_VERSION = 1
+SHARE_MAX_CARDS = 10000
+SHARE_MAX_FIELD = 100000
+SHARE_CODE_PREFIX = "CM1."
+SHARE_CODE_MAX_CHARS = 200000
+SHARE_IMAGE_NOTE = (
+    "Image files are not embedded in this pack; card text keeps "
+    "its Markdown image references (listed under \"images\"), so "
+    "photo cards show a placeholder until the image files are "
+    "placed next to the deck. / 圖片檔案未內嵌於分享包；卡片文字"
+    "保留 Markdown 圖片引用（見 images 清單），照片卡在圖片檔案"
+    "放到牌組旁邊之前會顯示預留位置。")
+
+
+def _share_card_fields(card) -> dict:
+    if isinstance(card, dict):
+        question = card.get("question", card.get("q", ""))
+        answer = card.get("answer", card.get("a", ""))
+        tags = card.get("tags") or []
+        hint = card.get("hint") or ""
+        cloze = bool(card.get("cloze")) or \
+            "[...]" in str(question or "")
+    else:
+        question = getattr(card, "question", "")
+        answer = getattr(card, "answer", "")
+        tags = getattr(card, "tags", []) or []
+        hint = getattr(card, "hint", "") or ""
+        cloze = bool(getattr(card, "cloze", False)) or \
+            "[...]" in str(question or "")
+    clean_tags = []
+    for tag in tags if isinstance(tags, (list, tuple)) else []:
+        tag = str(tag).strip().lstrip("#").lower()
+        if tag and tag not in clean_tags:
+            clean_tags.append(tag[:64])
+    return {
+        "question": str(question or "")[:SHARE_MAX_FIELD],
+        "answer": str(answer or "")[:SHARE_MAX_FIELD],
+        "tags": clean_tags[:32],
+        "hint": str(hint or "")[:SHARE_MAX_FIELD],
+        "cloze": cloze,
+    }
+
+
+def make_share_pack(cards, name: str = "",
+                    exported_at: str | None = None) -> dict:
+    """A deck as one portable ``.cardmark.json`` share pack.
+
+    Cards keep question/answer/tags/hint/cloze in deck order;
+    blank cards drop out.  Every Markdown image reference in the
+    card text is listed under ``images`` with the note above —
+    the pack never pretends the photo files travelled with it.
+    """
+    entries = []
+    images = []
+    for card in cards or []:
+        fields = _share_card_fields(card)
+        if not fields["question"].strip() \
+                and not fields["answer"].strip():
+            continue
+        if len(entries) >= SHARE_MAX_CARDS:
+            break
+        index = len(entries)
+        entries.append(fields)
+        for side in ("question", "answer"):
+            for alt, reference in extract_images(fields[side]):
+                images.append({"card_index": index, "side": side,
+                               "alt": alt, "reference": reference})
+    if exported_at is None:
+        from datetime import datetime, timezone
+        exported_at = datetime.now(timezone.utc).isoformat()
+    clean_name = str(name or "").strip()[:120] or "CardMark deck"
+    return {
+        "app": "cardmark", "kind": SHARE_KIND,
+        "share_version": SHARE_VERSION, "app_version": __version__,
+        "name": clean_name, "exported_at": exported_at,
+        "card_count": len(entries), "cards": entries,
+        "images": images, "image_note": SHARE_IMAGE_NOTE,
+    }
+
+
+def parse_share_pack(data) -> dict:
+    """Validate a share pack; raise ValueError with a reason.
+
+    Returns {name, cards: [Card], images, card_count,
+    exported_at, app_version}.  Junk fails the same clean way
+    backups do, so UIs only handle ValueError.
+    """
+    if isinstance(data, (str, bytes)):
+        if isinstance(data, str):
+            data = strip_bom(data)
+        try:
+            data = json.loads(data)
+        except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+            raise ValueError(
+                f"not a CardMark share pack (bad JSON: {exc})")
+    if not isinstance(data, dict) or data.get("kind") != SHARE_KIND:
+        raise ValueError("not a CardMark share pack file")
+    raw_version = data.get("share_version", 0)
+    try:
+        version = int(raw_version)
+    except (TypeError, ValueError, OverflowError):
+        raise ValueError("share pack is damaged (bad version)")
+    if version > SHARE_VERSION:
+        raise ValueError(
+            "share pack was made by a newer CardMark version")
+    raw_cards = data.get("cards")
+    if not isinstance(raw_cards, list):
+        raise ValueError("share pack cards are damaged")
+    cards: list[Card] = []
+    for entry in raw_cards[:SHARE_MAX_CARDS]:
+        if not isinstance(entry, dict):
+            continue
+        fields = _share_card_fields(entry)
+        if not fields["question"].strip() \
+                or not fields["answer"].strip():
+            continue
+        cards.append(Card(fields["question"], fields["answer"],
+                          tags=fields["tags"], hint=fields["hint"],
+                          cloze=fields["cloze"]))
+    if not cards:
+        raise ValueError("share pack contains no usable cards")
+    images = []
+    for entry in data.get("images") or []:
+        if isinstance(entry, dict) and entry.get("reference"):
+            images.append({
+                "card_index": _safe_int(entry.get("card_index", 0)),
+                "side": str(entry.get("side") or "question"),
+                "alt": str(entry.get("alt") or ""),
+                "reference": str(entry["reference"])[:2000],
+            })
+    if not images:  # older/hand-made packs: derive from card text
+        for index, card in enumerate(cards):
+            for side, text in (("question", card.question),
+                               ("answer", card.answer)):
+                for alt, reference in extract_images(text):
+                    images.append({"card_index": index,
+                                   "side": side, "alt": alt,
+                                   "reference": reference})
+    return {
+        "name": str(data.get("name") or "CardMark deck")[:120],
+        "cards": cards, "images": images,
+        "card_count": len(cards),
+        "exported_at": str(data.get("exported_at") or ""),
+        "app_version": str(data.get("app_version") or ""),
+        "image_note": str(data.get("image_note")
+                          or SHARE_IMAGE_NOTE),
+    }
+
+
+def share_pack_preview(data) -> dict:
+    """What the import-confirm sheet shows before anything lands."""
+    parsed = parse_share_pack(data)
+    tags = sorted({tag for card in parsed["cards"]
+                   for tag in card.tags})
+    samples = []
+    for card in parsed["cards"][:3]:
+        text = speech_text(card.question) or card.question.strip()
+        samples.append(text[:80] + ("…" if len(text) > 80 else ""))
+    return {"name": parsed["name"],
+            "card_count": parsed["card_count"],
+            "image_count": len(parsed["images"]),
+            "tags": tags[:12], "samples": samples,
+            "exported_at": parsed["exported_at"],
+            "app_version": parsed["app_version"]}
+
+
+def share_pack_json(pack: dict) -> str:
+    return json.dumps(pack, indent=2, ensure_ascii=False)
+
+
+def encode_share_code(pack: dict) -> str:
+    """``CM1.`` + base64url(UTF-8 json) — copyable pack text."""
+    raw = json.dumps(pack, ensure_ascii=False,
+                     separators=(",", ":")).encode("utf-8")
+    # Plain base64url UTF-8 JSON (not zlib): mobile has no zlib,
+    # and the code must mean the same thing on both ends.  Big
+    # decks travel as the .cardmark.json file instead.
+    token = base64.urlsafe_b64encode(raw).decode("ascii") \
+        .rstrip("=")
+    return SHARE_CODE_PREFIX + token
+
+
+def decode_share_code(text: str) -> dict:
+    """Parse a share code pasted anywhere inside ``text``.
+
+    Returns the same dict as :func:`parse_share_pack`.  Size is
+    capped before and after decompression so a hostile paste
+    cannot balloon in memory.
+    """
+    match = re.search(re.escape(SHARE_CODE_PREFIX)
+                      + r"[A-Za-z0-9_\-]+", str(text or ""))
+    if not match:
+        raise ValueError("no CardMark share code found in text")
+    token = match.group(0)[len(SHARE_CODE_PREFIX):]
+    if len(token) > SHARE_CODE_MAX_CHARS:
+        raise ValueError("share code is too large")
+    token += "=" * (-len(token) % 4)
+    try:
+        payload = base64.urlsafe_b64decode(token.encode("ascii"))
+        if payload[:1] == b"{":
+            raw = payload
+        else:  # tolerate a zlib payload from a dev build
+            raw = zlib.decompressobj().decompress(
+                payload, SHARE_MAX_FIELD * 64)
+    except Exception as exc:
+        raise ValueError(f"share code is damaged ({exc})")
+    if len(raw) >= SHARE_MAX_FIELD * 64:
+        raise ValueError("share code is too large")
+    return parse_share_pack(raw.decode("utf-8", errors="strict")
+                            if raw else "")
+
+
+def share_text(pack: dict, language: str = "zh",
+               include_code: bool = True) -> str:
+    """Human share message: what it is + how to import it.
+
+    The share code rides along only when it stays paste-friendly;
+    big decks point at the ``.cardmark.json`` file instead.
+    """
+    parsed_name = str(pack.get("name") or "CardMark deck")
+    count = _safe_int(pack.get("card_count", 0)) or \
+        len(pack.get("cards") or [])
+    image_count = len(pack.get("images") or [])
+    code = encode_share_code(pack) if include_code else ""
+    if len(code) > 8000:
+        code = ""
+    if language == "en":
+        lines = [
+            f"📚 CardMark deck: {parsed_name} ({count} cards)",
+            "Import: open CardMark → Share pack → Import, then "
+            "pick the .cardmark.json file"
+            + (" or paste the share code below." if code
+               else "."),
+        ]
+        if image_count:
+            lines.append(
+                f"Note: {image_count} image reference(s) are "
+                "listed in the pack; image files are not "
+                "embedded.")
+    else:
+        lines = [
+            f"📚 CardMark 牌組：{parsed_name}（{count} 張卡）",
+            "匯入方式：開啟 CardMark → 分享包 → 匯入，選擇 "
+            ".cardmark.json 檔案"
+            + ("，或貼上下方的分享碼。" if code else "。"),
+        ]
+        if image_count:
+            lines.append(
+                f"注意：分享包內列出 {image_count} 個圖片引用；"
+                "圖片檔案本身未內嵌。")
+    if code:
+        lines.append(code)
+    return "\n".join(lines)
+
+
+# --- typing sprint ---------------------------------------------------------
+
+SPRINT_DEFAULT_SECONDS = 60
+SPRINT_MIN_SECONDS = 15
+SPRINT_MAX_SECONDS = 300
+
+
+def clean_sprint_seconds(value) -> int:
+    if isinstance(value, bool):
+        return SPRINT_DEFAULT_SECONDS
+    try:
+        seconds = int(value)
+    except (TypeError, ValueError, OverflowError):
+        return SPRINT_DEFAULT_SECONDS
+    return max(SPRINT_MIN_SECONDS,
+               min(SPRINT_MAX_SECONDS, seconds))
+
+
+def sprint_pool(cards: list[Card]) -> list[Card]:
+    """Cards fair for a sprint: short typeable answers (the same
+    fairness bar as Blocks), duplicates counted once."""
+    return blocks_pool(cards)
+
+
+class SprintGame:
+    """Timed typing sprint (pure, clock-injected).
+
+    See a question, type the answer, move on — correct pays
+    100 + answer-length + combo bonus, near pays a quarter and
+    keeps half the combo, wrong pays nothing and breaks it.
+    Skipping is free but breaks the combo.  The pool reshuffles
+    endlessly until the clock runs out; answers after time-up
+    are rejected.  Pure game: no SM-2, no daily count.
+    """
+
+    def __init__(self, cards: list[Card], *,
+                 seconds: int = SPRINT_DEFAULT_SECONDS,
+                 rng: random.Random | None = None,
+                 clock=None) -> None:
+        self._rng = rng or random
+        self.pool = sprint_pool(cards)
+        self.seconds = clean_sprint_seconds(seconds)
+        self._clock = clock or time.monotonic
+        self._started = self._clock()
+        self._finished_at: float | None = None
+        self.score = 0
+        self.correct = 0
+        self.near = 0
+        self.wrong = 0
+        self.skipped = 0
+        self.attempts = 0
+        self.combo = 0
+        self.best_combo = 0
+        self.current: Card | None = None
+        self._queue: list[Card] = []
+        self._last_id: str | None = None
+        self._spawn()
+
+    @property
+    def elapsed(self) -> float:
+        end = self._finished_at if self._finished_at is not None \
+            else self._clock()
+        return max(0.0, end - self._started)
+
+    @property
+    def remaining(self) -> float:
+        return max(0.0, self.seconds - self.elapsed)
+
+    @property
+    def done(self) -> bool:
+        if not self.pool:
+            return True
+        if self.remaining <= 0:
+            if self._finished_at is None:
+                self._finished_at = self._started + self.seconds
+            return True
+        return False
+
+    @property
+    def prompt(self) -> str:
+        return self.current.question if self.current else ""
+
+    def _spawn(self) -> None:
+        if not self.pool:
+            self.current = None
+            return
+        if not self._queue:
+            self._queue = list(self.pool)
+            self._rng.shuffle(self._queue)
+            if len(self._queue) > 1 \
+                    and self._queue[-1].id == self._last_id:
+                self._queue[-1], self._queue[0] = \
+                    self._queue[0], self._queue[-1]
+        self.current = self._queue.pop()
+        self._last_id = self.current.id
+
+    def _event(self, result: str, card: Card | None,
+               points: int = 0) -> dict:
+        return {"result": result, "card": card, "points": points,
+                "score": self.score, "combo": self.combo,
+                "best_combo": self.best_combo,
+                "correct": self.correct, "near": self.near,
+                "wrong": self.wrong, "skipped": self.skipped,
+                "attempts": self.attempts,
+                "remaining": round(self.remaining, 1),
+                "done": self.done,
+                "expected": speech_text(card.answer) if card
+                else ""}
+
+    def submit(self, typed: str) -> dict:
+        if self.done or self.current is None:
+            return self._event("done", None)
+        card = self.current
+        checked = check_typed_answer(typed, card.answer)
+        if checked["result"] == "empty":
+            return self._event("empty", card)
+        self.attempts += 1
+        answer_len = len(normalize_typed_answer(card.answer)
+                         .replace(" ", ""))
+        if checked["result"] == "correct":
+            points = 100 + min(50, answer_len * 2) \
+                + min(self.combo, 20) * 5
+            self.score += points
+            self.correct += 1
+            self.combo += 1
+            self.best_combo = max(self.best_combo, self.combo)
+            result = "correct"
+        elif checked["result"] == "near":
+            points = 25 + min(self.combo, 20) * 2
+            self.score += points
+            self.near += 1
+            self.combo = self.combo // 2
+            result = "near"
+        else:
+            points = 0
+            self.wrong += 1
+            self.combo = 0
+            result = "wrong"
+        self._spawn()
+        return self._event(result, card, points)
+
+    def skip(self) -> dict:
+        if self.done or self.current is None:
+            return self._event("done", None)
+        card = self.current
+        self.skipped += 1
+        self.combo = 0
+        self._spawn()
+        return self._event("skipped", card)
+
+    def report(self) -> dict:
+        settled = self.correct + self.near + self.wrong
+        return {
+            "score": self.score, "correct": self.correct,
+            "near": self.near, "wrong": self.wrong,
+            "skipped": self.skipped, "attempts": self.attempts,
+            "best_combo": self.best_combo,
+            "accuracy": self.correct / settled if settled else 0.0,
+            "seconds": self.seconds,
+            "elapsed_seconds": round(self.elapsed, 1),
+            "done": self.done, "pool": len(self.pool),
+        }
+
+
+
+# ---------------------------------------------------------------------------
+# v3.7.1: deck covers + smart today recommendation.
+#
+# Covers are local cosmetics only: {deck_key: {"color": id,
+# "icon": id}} in settings/state (additive — old settings/backups
+# without "deck_covers" simply mean every deck uses its derived
+# default cover).  A deck key is whatever the host uses (desktop:
+# file path; mobile: deck id), mirroring folders.  Deck files,
+# stats and share packs are untouched.
+#
+# Today's recommendation composes one session from the mistake
+# book + due reviews + new cards under the study-plan quotas
+# (sensible defaults without a plan), smart-shuffled: buckets
+# interleave (mistake/due/due/new) and the order inside a bucket
+# is a stable per-day hash shuffle, so the dashboard count, the
+# one-tap session and a reopened app all agree for the day.
+# ---------------------------------------------------------------------------
+
+DECK_COVER_COLORS = (
+    ("ink", "#1C1C1E"), ("coral", "#FF6B5E"), ("amber", "#F5A623"),
+    ("mint", "#2FBF8F"), ("sky", "#3B82F6"), ("violet", "#8B5CF6"),
+    ("rose", "#EC4899"), ("teal", "#14B8A6"),
+)
+DECK_COVER_ICONS = ("book", "star", "flame", "globe",
+                    "target", "cards", "bulb", "moon")
+DECK_COVER_MAX = 200
+_COVER_HEX = dict(DECK_COVER_COLORS)
+
+
+def _cover_default(deck_key: str) -> dict:
+    """Deterministic cover for an uncustomised deck (stable colour
+    per deck, so the library reads at a glance before any setup)."""
+    digest = hashlib.sha256(
+        str(deck_key or "").encode("utf-8")).digest()
+    color = DECK_COVER_COLORS[digest[0] % len(DECK_COVER_COLORS)][0]
+    icon = DECK_COVER_ICONS[digest[1] % len(DECK_COVER_ICONS)]
+    return {"color": color, "icon": icon,
+            "color_hex": _COVER_HEX[color], "custom": False}
+
+
+def clean_deck_cover(raw, deck_key: str = "") -> dict:
+    """Resolve one stored cover; junk heals to the derived default."""
+    if isinstance(raw, dict):
+        color = str(raw.get("color") or "")
+        icon = str(raw.get("icon") or "")
+        if color in _COVER_HEX and icon in DECK_COVER_ICONS:
+            return {"color": color, "icon": icon,
+                    "color_hex": _COVER_HEX[color], "custom": True}
+    return _cover_default(deck_key)
+
+
+def clean_deck_covers(raw) -> dict[str, dict]:
+    """Normalize the stored cover map; junk in, safe map out.
+
+    Only valid colour/icon pairs survive (a half-junk entry drops
+    back to the derived default instead of storing a broken
+    cover); keys are capped so a corrupt settings file cannot
+    balloon local storage."""
+    covers: dict[str, dict] = {}
+    if not isinstance(raw, dict):
+        return covers
+    for key, value in raw.items():
+        if len(covers) >= DECK_COVER_MAX:
+            break
+        deck_key = str(key or "").strip()[:512]
+        if not deck_key or not isinstance(value, dict):
+            continue
+        color = str(value.get("color") or "")
+        icon = str(value.get("icon") or "")
+        if color in _COVER_HEX and icon in DECK_COVER_ICONS:
+            covers[deck_key] = {"color": color, "icon": icon}
+    return covers
+
+
+def deck_cover_for(covers, deck_key: str) -> dict:
+    """The cover to display for one deck (custom or derived)."""
+    cleaned = clean_deck_covers(covers)
+    return clean_deck_cover(cleaned.get(str(deck_key or "")),
+                            str(deck_key or ""))
+
+
+def set_deck_cover(covers, deck_key: str, color=None,
+                   icon=None) -> dict[str, dict]:
+    """Set/clear one deck's cover; returns the new stored map.
+
+    ``color=None`` (or an invalid pair) clears back to the derived
+    default.  The input map is not mutated."""
+    cleaned = clean_deck_covers(covers)
+    key = str(deck_key or "").strip()[:512]
+    if not key:
+        return cleaned
+    if color in _COVER_HEX and icon in DECK_COVER_ICONS:
+        cleaned[key] = {"color": color, "icon": icon}
+    else:
+        cleaned.pop(key, None)
+    return cleaned
+
+
+TODAY_DEFAULT_REVIEW = 40   # due + mistake cards without a plan
+TODAY_DEFAULT_NEW = 10      # new cards without a plan
+TODAY_MAX_SESSION = 200     # one sitting stays one sitting
+
+
+def smart_shuffle(cards: list[Card], seed: str = "") -> list[Card]:
+    """Stable shuffle: same seed + same cards = same order, on
+    every open that day; a new day reshuffles.  Hash-ordering
+    keeps it O(n log n) with no RNG state to persist."""
+    def key(card: Card) -> str:
+        return hashlib.sha256(
+            f"{seed}\x00{card.id}".encode("utf-8")).hexdigest()
+    return sorted(cards or [], key=key)
+
+
+def today_recommendation(cards: list[Card],
+                         stats: dict[str, dict],
+                         daily: dict[str, dict] | None = None,
+                         plan=None,
+                         today: date | None = None) -> dict:
+    """Compose today's one-tap session.
+
+    Buckets by precedence: mistake book first (weakest first,
+    capped at half the review quota so due cards still flow),
+    then due reviews, then new cards under the new-card quota.
+    With a study plan the quotas are the plan's today quotas;
+    without one they are TODAY_DEFAULT_REVIEW / TODAY_DEFAULT_NEW.
+    Unfilled quota backfills from leftover mistake/due cards
+    (new cards never exceed their quota).  Duplicate ids count once; junk records
+    heal like everywhere else.  ``status``: ready | empty (nothing
+    due/missed/new — a rest day, never a silent whole-deck drill).
+    """
+    today = today or date.today()
+    stats = stats or {}
+    info = study_plan_forecast(cards, stats, daily, plan, today=today)
+    if info["active"]:
+        review_quota = info["review_quota"]
+        new_quota = info["new_quota"]
+    else:
+        review_quota = TODAY_DEFAULT_REVIEW
+        new_quota = TODAY_DEFAULT_NEW
+    review_quota = max(0, min(TODAY_MAX_SESSION, review_quota))
+    new_quota = max(0, min(TODAY_MAX_SESSION - review_quota,
+                           new_quota))
+    unique: dict[str, Card] = {}
+    for card in cards or []:
+        unique.setdefault(card.id, card)
+    mistakes = mistake_cards(list(unique.values()), stats)
+    mistake_ids = {c.id for c in mistakes}
+    due: list[Card] = []
+    new: list[Card] = []
+    for card in unique.values():
+        if card.id in mistake_ids:
+            continue
+        rec = _as_rec(stats.get(card.id))
+        seen = (max(0, _safe_int(rec.get("right", 0)))
+                + max(0, _safe_int(rec.get("wrong", 0)))) > 0
+        if not seen:
+            new.append(card)
+        elif is_due(stats.get(card.id), today):
+            due.append(card)
+    seed = today.isoformat()
+    # Mistakes keep weakest-first (that order is the point of the
+    # book); due/new get the stable smart shuffle.
+    due = smart_shuffle(due, seed + ":due")
+    new = smart_shuffle(new, seed + ":new")
+    mistake_cap = max(1, (review_quota + 1) // 2) if review_quota else 0
+    picked_m = mistakes[:mistake_cap]
+    picked_d = due[:max(0, review_quota - len(picked_m))]
+    picked_n = new[:new_quota]
+    picked = picked_m + picked_d + picked_n
+    target = review_quota + new_quota
+    if len(picked) < target:  # backfill in precedence order
+        chosen = {c.id for c in picked}
+        # New cards never backfill past their quota: learning 50
+        # new cards because nothing is due defeats the quota.
+        for pool in (mistakes, due):
+            for card in pool:
+                if len(picked) >= target:
+                    break
+                if card.id not in chosen:
+                    chosen.add(card.id)
+                    picked.append(card)
+                    if pool is mistakes:
+                        picked_m.append(card)
+                    elif pool is due:
+                        picked_d.append(card)
+                    else:
+                        picked_n.append(card)
+    # Interleave mistake/due/due/new so the session mixes instead
+    # of front-loading every miss; leftovers append in order.
+    queues = [list(picked_m), list(picked_d), list(picked_n)]
+    session: list[Card] = []
+    pattern = (0, 1, 1, 2)
+    while any(queues):
+        progressed = False
+        for slot in pattern:
+            if queues[slot]:
+                session.append(queues[slot].pop(0))
+                progressed = True
+        if not progressed:  # pragma: no cover - any() guard above
+            break
+    return {
+        "cards": session,
+        "total": len(session),
+        "mistakes": len(picked_m),
+        "due": len(picked_d),
+        "new": len(picked_n),
+        "available_mistakes": len(mistakes),
+        "available_due": len(due),
+        "available_new": len(new),
+        "review_quota": review_quota,
+        "new_quota": new_quota,
+        "plan_active": info["active"],
+        "date": seed,
+        "status": "ready" if session else "empty",
+    }
+
+
+
 def deck_summaries(cards: list[Card], stats: dict[str, dict],
                    today: date | None = None) -> list[dict]:
     """Per-deck card/due counts grouped by card source file."""
@@ -2798,7 +4474,11 @@ def clean_folders(raw) -> list[dict]:
             folder_id = f"folder-{n}"
         used_ids.add(folder_id)
         decks: list[str] = []
-        for key in entry.get("decks") or []:
+        raw_decks = entry.get("decks")
+        # v3.7.1: a junk string must not split into one-letter deck
+        # keys ("abc" -> a/b/c) that could match real decks.
+        for key in raw_decks if isinstance(raw_decks, (list, tuple)) \
+                else []:
             key = str(key or "").strip()
             if key and key not in decks:
                 decks.append(key)
@@ -2894,7 +4574,8 @@ def folder_cards(folder: dict, decks) -> list[Card]:
     index = _deck_index(decks)
     merged: list[Card] = []
     seen: set[str] = set()
-    for key in (folder or {}).get("decks") or []:
+    raw_keys = (folder or {}).get("decks")
+    for key in raw_keys if isinstance(raw_keys, (list, tuple)) else []:
         deck = index.get(str(key))
         for card in (deck or {}).get("cards") or []:
             if card.id not in seen:
@@ -2981,14 +4662,26 @@ def parse_backup(data) -> dict:
             raise ValueError(f"not a CardMark backup (bad JSON: {exc})")
     if not isinstance(data, dict) or data.get("kind") != BACKUP_KIND:
         raise ValueError("not a CardMark backup file")
-    if int(data.get("backup_version", 0)) > BACKUP_VERSION:
+    # v3.6.1: a junk backup_version (list/None/text) used to raise
+    # TypeError past the UIs' ValueError handling and crash the
+    # restore flow; every damaged backup now fails the same way.
+    raw_version = data.get("backup_version", 0)
+    try:
+        version = int(raw_version)
+    except (TypeError, ValueError, OverflowError):
+        raise ValueError("backup file is damaged (bad version)")
+    if version > BACKUP_VERSION:
         raise ValueError("backup was made by a newer CardMark version")
     if not isinstance(data.get("stats", {}), dict):
         raise ValueError("backup stats are damaged")
     return {
         "stats": data.get("stats") or {},
-        "daily": data.get("daily") or {},
-        "settings": data.get("settings") or {},
+        # v3.7.1: junk daily/settings heal to {} — a string settings
+        # used to reach the UIs and crash key lookups on restore.
+        "daily": data.get("daily")
+        if isinstance(data.get("daily"), dict) else {},
+        "settings": data.get("settings")
+        if isinstance(data.get("settings"), dict) else {},
         "exported_at": data.get("exported_at", ""),
         "app_version": data.get("app_version", ""),
     }
@@ -3026,10 +4719,7 @@ def merge_backup(current_stats: dict, current_daily: dict,
         incoming[key] = entry
     if mode == "overwrite":
         stats = incoming
-        daily = {str(day): _daily_entry(backup.get("daily") or {}, day)
-                 for day in (backup.get("daily") or {})
-                 if isinstance((backup.get("daily") or {}).get(day),
-                               dict)}
+        daily = _clean_daily(backup.get("daily"))
     else:
         stats = _clean_stats(_copy.deepcopy(current_stats or {}))
         for key, entry in incoming.items():
@@ -3042,17 +4732,16 @@ def merge_backup(current_stats: dict, current_daily: dict,
                 stats[key] = merged
             elif entry.get("favorite"):
                 old["favorite"] = True
-        daily = _copy.deepcopy(current_daily or {})
-        for day, entry in (backup.get("daily") or {}).items():
-            if not isinstance(entry, dict):
-                continue
+        daily = _clean_daily(_copy.deepcopy(current_daily or {}))
+        for day, new in _clean_daily(backup.get("daily")).items():
             old = _daily_entry(daily, day)
-            new = _daily_entry(backup.get("daily") or {}, day)
             daily[day] = {
                 "reviewed": max(old["reviewed"], new["reviewed"]),
                 "correct": max(old["correct"], new["correct"]),
             }
-    settings = _copy.deepcopy(backup.get("settings") or {})
+    raw_settings = backup.get("settings")
+    settings = _copy.deepcopy(
+        raw_settings if isinstance(raw_settings, dict) else {})
     return stats, daily, settings
 
 
@@ -3127,10 +4816,21 @@ def parse_import_text(text: str, fmt: str | None = None,
         else:
             first = next((ln for ln in body_lines if ln.strip()), "")
             separator = "\t" if "\t" in first else ","
-    reader = csv.reader(io.StringIO("\n".join(body_lines)),
-                        delimiter=separator)
-    rows = [row for row in reader
-            if any(cell.strip() for cell in row)]
+    # v3.7.1: a field past csv's 128 KiB default used to raise
+    # _csv.Error past every UI handler and crash the import.
+    # Raise the cap for this parse, then restore it; a still-huge
+    # field degrades to a warning + no cards, never a crash.
+    old_limit = csv.field_size_limit()
+    try:
+        csv.field_size_limit(max(old_limit, 16 * 1024 * 1024))
+        reader = csv.reader(io.StringIO("\n".join(body_lines)),
+                            delimiter=separator)
+        rows = [row for row in reader
+                if any(cell.strip() for cell in row)]
+    except csv.Error as exc:
+        return [], [f"import failed: {exc}"]
+    finally:
+        csv.field_size_limit(old_limit)
     warnings: list[str] = []
     if rows and columns is None:
         header = [_IMPORT_HEADERS.get(c.strip().lower(), "")
@@ -3741,12 +5441,17 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--leeches-only", action="store_true",
                         help="Drill only leech cards (wrong >= 4 or "
                              "ease <= 1.6)")
+    parser.add_argument("--mistakes-only", action="store_true",
+                        help="Drill the mistake book: recently missed "
+                             "cards, weakest first (two correct in a "
+                             "row graduates a card out)")
     parser.add_argument("--import", dest="import_file", type=Path,
                         default=None, metavar="FILE",
                         help="Import a CSV/TSV/Anki txt file and write "
                              "a Markdown deck (to --output or stdout); "
                              "duplicate questions are skipped")
-    parser.add_argument("--export", choices=["csv", "anki", "print"],
+    parser.add_argument("--export",
+                        choices=["csv", "anki", "print", "share"],
                         default=None,
                         help="Export cards as CSV, Anki TSV or printable "
                              "HTML and exit")
@@ -3754,6 +5459,27 @@ def build_parser() -> argparse.ArgumentParser:
                         help="Write --export output to this file instead of stdout")
     parser.add_argument("--no-color", action="store_true",
                         help="Disable ANSI colors (also honors NO_COLOR)")
+    parser.add_argument("--import-share", type=Path, default=None,
+                        metavar="FILE",
+                        help="Import a .cardmark.json share pack "
+                             "(or a file containing a CM1. share "
+                             "code) and write a Markdown deck "
+                             "(to --output or stdout)")
+    parser.add_argument("--study-plan", type=str, default=None,
+                        metavar="YYYY-MM-DD",
+                        help="Print the study-plan forecast for "
+                             "this target date and exit")
+    parser.add_argument("--daily-new", type=int,
+                        default=PLAN_DEFAULT_NEW,
+                        help="Daily new-card quota for --study-plan")
+    parser.add_argument("--today", action="store_true",
+                        help="Drill today's recommended session "
+                             "(mistake book + due + new cards "
+                             "under the --daily-new/--daily-review "
+                             "quotas, smart-shuffled)")
+    parser.add_argument("--daily-review", type=int,
+                        default=PLAN_DEFAULT_REVIEW,
+                        help="Daily review quota for --study-plan")
     parser.add_argument("--stats-file", type=Path, default=STATS_FILE,
                         help=f"Stats file path (default: {STATS_FILE})")
     return parser
@@ -3761,6 +5487,31 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+
+    if args.import_share is not None:
+        if not args.import_share.is_file():
+            print(f"Error: file not found -> {args.import_share}",
+                  file=sys.stderr)
+            return 2
+        text = args.import_share.read_text(encoding="utf-8-sig")
+        try:
+            parsed = parse_share_pack(text)
+        except ValueError:
+            try:
+                parsed = decode_share_code(text)
+            except ValueError as exc:
+                print(f"Error: {exc}", file=sys.stderr)
+                return 2
+        deck_text = cards_to_deck_text(
+            parsed["cards"], title=parsed["name"])
+        if args.output:
+            args.output.write_text(deck_text, encoding="utf-8")
+            print(f"Imported {parsed['card_count']} card(s) "
+                  f"from share pack '{parsed['name']}' "
+                  f"to {args.output}.")
+        else:
+            sys.stdout.write(deck_text)
+        return 0
 
     if args.import_file is not None:
         if not args.import_file.is_file():
@@ -3839,16 +5590,62 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.search:
         cards = search_cards(cards, args.search)
-    selected = filter_cards(cards, stats, tags=args.tag,
-                            missed_only=args.missed_only,
-                            due_only=args.due_only,
-                            favorites_only=args.favorites_only,
-                            leeches_only=args.leeches_only)
+    if args.mistakes_only and not (args.tag or args.missed_only
+                                   or args.due_only
+                                   or args.favorites_only
+                                   or args.leeches_only):
+        # Weakest-first order is the point of the book.
+        selected = mistake_cards(cards, stats)
+    else:
+        selected = filter_cards(cards, stats, tags=args.tag,
+                                missed_only=args.missed_only,
+                                due_only=args.due_only,
+                                favorites_only=args.favorites_only,
+                                leeches_only=args.leeches_only,
+                                mistakes_only=args.mistakes_only)
+
+    if args.today:
+        # Quota-only plan from the same flags --study-plan uses.
+        rec = today_recommendation(
+            cards, stats, daily, {
+                "daily_new": args.daily_new,
+                "daily_review": args.daily_review})
+        print(f"Today's recommendation: {rec['total']} card(s) "
+              f"(mistakes {rec['mistakes']} · due {rec['due']} · "
+              f"new {rec['new']})")
+        selected = rec["cards"]
+        if not selected:
+            print("Nothing due, missed or new — rest day!")
+            return 0
+    elif args.study_plan:
+        info = study_plan_forecast(
+            cards, stats, daily, {
+                "target_date": args.study_plan,
+                "daily_new": args.daily_new,
+                "daily_review": args.daily_review})
+        print(f"Study plan -> {info['target_date']} "
+              f"({info['days_left']} days left, "
+              f"status: {info['status']})")
+        print(f"Unseen {info['unseen']} · due today "
+              f"{info['due_today']} · today quota "
+              f"{info['today_target']} "
+              f"(new {info['new_quota']} + "
+              f"review {info['review_quota']}), "
+              f"done {info['today_done']} "
+              f"({info['today_percent']}%)")
+        print(f"Projected finish: "
+              f"{info['projected_finish'] or 'never at this pace'}")
+        for day in info["forecast"][:7]:
+            print(f"  {day['date']}: new {day['new']} + "
+                  f"review {day['review_load']} "
+                  f"= {day['total']}")
+        return 0
 
     if args.stats:
         print(stats_report(selected if (args.tag or args.missed_only
                                         or args.due_only
                                         or args.favorites_only or args.leeches_only
+                                        or args.mistakes_only
                                         or args.search) else cards,
                            stats, daily=daily))
         return 0
@@ -3866,7 +5663,7 @@ def main(argv: list[str] | None = None) -> int:
         print("No cards match your filters. Nothing to review right now!")
         return 0
 
-    if args.shuffle or args.seed is not None:
+    if (args.shuffle or args.seed is not None) and not args.today:
         random.Random(args.seed).shuffle(selected)
     if args.limit is not None:
         selected = selected[:max(0, args.limit)]

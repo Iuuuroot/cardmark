@@ -29,7 +29,7 @@ Write questions and answers in plain Markdown, then drill them in your
 terminal, the desktop GUI, or the mobile app (PWA + Android APK). Every
 review is graded and scheduled with the SM-2 algorithm, so cards come
 back right before you would forget them. A full study suite sits on top
-of the same decks — adaptive Learn, Match, Write, Spell, a mixed Test
+of the same decks — adaptive Learn, Match, Write, Spell, Dictation, a mixed Test
 generator, the Blocks falling-word game, multiple choice and a timed
 exam — plus folders, a mastery overview, starred-only practice,
 Quizlet-format import and full offline support. Tags, cloze deletions,
@@ -85,6 +85,14 @@ no cloud, your decks stay plain files you own.
 | 📝 Test generator (v3.5.7) | Pick the question count and any mix of multiple choice / true-false / matching / written; one mixed paper, a report card with score, per-kind breakdown and per-question review, plus one-tap review of just the missed cards |
 | 🧱 Blocks game (v3.5.7) | A question block falls toward the ground — type its answer to clear it before it lands. Speed rises with level, 3 lives, best score kept locally. Pure game — never touches SM-2 |
 | ⭐ Starred-only practice (v3.5.9) | One scope selector （全部 / 到期 / 錯題 / ★收藏 / 困難卡 — all / due / missed / starred / leeches) drives *every* mode, with a one-tap starred entry showing the starred count. An empty scope is explained, never silently replaced by the whole deck; distractor pools still use the whole deck, so even one starred card can start Learn / MC / Test |
+| ✗ Mistake book (v3.6.1) | Cards you answer wrong auto-collect into a **Mistake book** scope beside starred-only, weakest first, with a one-tap entry on desktop + mobile. One correct answer demotes a card; two correct in a row graduate it out. Existing progress counts too — past misses are already in the book. CLI: `--mistakes-only` |
+| 🎧 Dictation (v3.6.2) | Hear the answer read aloud and type what you hear — cloze cards read the full sentence (type the missing part), long answers read the question instead. Replay, slow replay, first-letter hint, tolerant checking; no-TTS devices fall back to clues |
+| ⌨️ Keyboard shortcuts & accessibility (v3.6.2) | Press `?` for the in-app shortcut sheet (desktop + mobile external keyboards): reveal, grade, star, read aloud, modes, scope, theme/language. Aria labels/roles, visible focus and reduced-motion support |
+| 📅 Study plan (v3.7.0) | Set a target date (e.g. exam day) + daily new/review quotas; CardMark spreads unseen cards and the SM-2 due distribution over the remaining days, shows today's plan card with a completion ring on the dashboard, projects the finish date, and flags ahead/behind with a streak reminder (mobile Notification permission is only requested from your tap) |
+| 📦 Share packs (v3.7.0) | Export a deck as one `.cardmark.json` share pack (image references listed with a note — files are not embedded), preview name/card count before importing, or copy share text / a `CM1.` share code for a friend. Zero dependencies, no QR/CDN; the same pack and code work on desktop and mobile |
+| ⚡ Typing sprint (v3.7.0) | 60 seconds, type answers against the clock: correct scores with a combo bonus, near misses score partly, skipping breaks the combo. Best score kept locally. Pure game — never touches SM-2 |
+| 🎨 Deck covers + today's picks (v3.7.1) | Give every deck a cover colour + icon (custom picker sheet, shown on the dashboard and in the deck selector, stored locally only), and start one smart session with a single tap: mistake book + due reviews + new cards composed under your study-plan quotas and smart-shuffled (shortcut `Y`, CLI `--today`) |
+| 🏅 Achievement badges (v3.6.1) | The Statistics page shows 12 badges — cumulative answers, longest study streak, mastered cards and Match best time — unlocked in colour, locked ones dimmed with a progress bar. Derived from your existing progress, so they unlock retroactively |
 | 📁 Folders (v3.5.8) | Group decks into a folder, see its overview (decks / cards / due / mastery bar), and practise the whole folder in one merged session — progress writes back to each deck. Membership lives in local settings only; deck files are untouched |
 | 🌱 Mastery overview (v3.5.8) | Every deck and folder shows unseen / learning / mastered counts with a segmented progress bar; the card browser filters by mastery bucket |
 | 📥 Quizlet-format import (v3.5.8) | Paste or pick a Quizlet export, choose the term/definition separator (tab, comma, or custom) and card separator (newline or custom), preview the first cards, then import as a new deck — with feedback either way |
@@ -96,7 +104,8 @@ One deck, many ways to practise it. On desktop the modes live in the
 practice row; on mobile the scope chips stay on the home screen and one
 **Practice modes** button opens a frosted-glass sheet of equal mode
 tiles, with the starred-only entry on top. Every mode draws from the
-current scope — all cards, due, missed, ★ starred, or leeches — so
+current scope — all cards, due, missed, ★ starred, leeches, or the
+✗ mistake book — so
 "starred-only Learn" or "missed-only Test" is one tap, and an empty
 scope says so instead of quietly using the whole deck.
 
@@ -107,8 +116,10 @@ scope says so instead of quietly using the whole deck.
 | 🧩 Match | 6 question/answer tile pairs against the clock, best time kept | No — pure game |
 | ✍️ Write | Type the answer; tolerant checking, near-miss spelling hint, wrong answers retyped once | Once per finished card |
 | 🔤 Spell | Hear the answer read aloud (TTS), type its spelling; misses replay audio and reveal a letter | Once per finished card |
+| 🎧 Dictation | Hear the answer (full sentence for cloze, question for long answers), type what you hear; replay / slow / first-letter hint | Once per finished card |
 | 📝 Test | Mixed paper you configure: multiple choice / true-false / matching / written, report card + missed-card review | Once per answered item |
 | 🧱 Blocks | Type the falling block's answer before it lands; rising speed, lives, score, best score kept | No — pure game |
+| ⚡ Sprint | 60-second timed typing: correct + combo bonus, near = partial points, skip breaks the combo | No — pure game |
 | 🎯 Multiple choice | Options auto-built from other cards' answers (same-tag, similar-length first) | Yes — Good / Again |
 | ⏱️ Timed exam | Question count + minutes, live countdown, auto hand-in, report card, retry-missed | Yes, per answer |
 
@@ -553,7 +564,7 @@ both via the official Google Fonts repository, plus **jf open
 用純 Markdown 寫下問題與答案，就能在終端機、桌面 GUI 或手機版
 （PWA + Android APK）裡練習。每次複習都會評分，並由 SM-2 演算法
 排程，讓字卡在你快要忘記之前剛好回來。同一套牌組之上有一整套
-學習模式 — 適應性學習 Learn、配對 Match、書寫 Write、拼字 Spell、
+學習模式 — 適應性學習 Learn、配對 Match、書寫 Write、拼字 Spell、聽寫 Dictation、
 多題型測驗產生器 Test、掉落方塊 Blocks、選擇題與計時考試 — 還有
 資料夾、掌握度總覽、星號專練、匯入 Quizlet 格式與完整離線支援。
 標籤、填空題、程式碼區塊答案、打字作答、牌組檢查、統計報告，
@@ -608,6 +619,14 @@ both via the official Google Fonts repository, plus **jf open
 | 📝 測驗產生器 Test（v3.5.7） | 自訂題數與題型組合（選擇／是非／配對／書寫）混合出卷，成績單含分數、題型分項、每題回顧，錯題一鍵複習 |
 | 🧱 方塊遊戲 Blocks（v3.5.7） | 題目方塊往下掉，落地前打出答案消除。速度隨等級上升、3 條生命、最佳成績本地保存。純遊戲，不影響 SM-2 |
 | ⭐ 星號專練（v3.5.9） | 一個範圍選擇（全部／到期／錯題／★收藏／困難卡）驅動*所有*模式，一鍵星號入口附星號張數。空範圍會明確提示，絕不偷偷改用全牌組；干擾選項仍用全牌組，一張星號卡也能開始 Learn／選擇題／測驗 |
+| ✗ 錯題本（v3.6.1） | 答錯的卡自動收集成「錯題本」範圍，與星號專練並列、最弱的先練，桌面＋手機都有一鍵入口。答對一次降權，連對兩次從錯題本畢業。舊進度也算 — 以前答錯的卡已經在錯題本裡。CLI：`--mistakes-only` |
+| 🎧 聽寫模式（v3.6.2） | 聽語音朗讀答案並打字聽寫 — 克漏字朗讀完整句（只打缺字）、長答案改朗讀題目。可重播、慢速重播、首字提示、容錯比對；無語音裝置看線索繼續 |
+| ⌨️ 鍵盤快捷鍵與無障礙（v3.6.2） | 按 `?` 開自製快捷鍵一覽（桌面＋手機外接鍵盤）：顯示答案、評分、星號、朗讀、模式、範圍、主題／語言。aria 標籤、focus 可見、尊重 reduced-motion |
+| 📅 學習計畫排程（v3.7.0） | 設定目標日期（如考試日）＋每日新卡／複習配額；CardMark 依未學卡與 SM-2 到期分布自動算每日配額，儀表板顯示今日計畫卡＋完成率環，預測完成日期並提示超前／落後與連續天數提醒（手機通知權限只在你點按鈕時請求） |
+| 📦 分享包（v3.7.0） | 把牌組匯出成單一 `.cardmark.json` 分享包（圖片引用附清單說明，檔案未內嵌），匯入前先預覽名稱／張數確認，或複製分享文字／`CM1.` 分享碼傳給朋友。零依賴、不用 QR／CDN，桌面與手機互通 |
+| ⚡ 打字競速（v3.7.0） | 60 秒限時打答案計分：答對得分＋連擊加成，差一點得部分分，跳過斷連擊，最佳成績本地保存。純遊戲，不影響 SM-2 |
+| 🎨 牌組封面＋今日推薦（v3.7.1） | 每個牌組可自訂封面色＋圖示（自製選色 sheet、儀表板與牌組選擇器顯示、只存本地）；儀表板主按鈕一鍵開始智慧場次：錯題本＋到期複習＋新卡依學習計畫配額組場並智慧洗牌（快捷鍵 `Y`、CLI `--today`） |
+| 🏅 成就徽章（v3.6.1） | 統計頁新增 12 枚徽章 — 累計答題、最長連續學習、掌握卡數、Match 最佳成績 — 已解鎖彩色顯示，未解鎖淡化附進度條。依既有進度計算，舊進度直接追溯解鎖 |
 | 📁 資料夾（v3.5.8） | 把多個牌組歸入資料夾，看總覽（牌組／卡片／到期／掌握度進度條），一鍵合併整個資料夾練習，進度回寫各牌組。歸屬只存本地設定，不動牌組檔案 |
 | 🌱 掌握度總覽（v3.5.8） | 每個牌組與資料夾顯示未學／學習中／已掌握張數與分段進度條；卡片瀏覽器可依掌握度篩選 |
 | 📥 匯入 Quizlet 格式（v3.5.8） | 貼上或選檔匯入 Quizlet 匯出內容，自選詞彙／定義分隔（Tab、逗號、自訂）與卡片分隔（換行、自訂），預覽前幾張再確認匯入，成功失敗都有回饋 |
@@ -617,8 +636,8 @@ both via the official Google Fonts repository, plus **jf open
 
 同一套牌組，多種練法。桌面版模式在練習列；手機版範圍 chips 留在
 首頁，按一顆**練習模式**鈕開啟毛玻璃 sheet，裡面是等寬的模式磚，
-最上方是星號專練入口。每個模式都只出目前範圍（全部／到期／錯題／
-★收藏／困難卡）的卡 — 「只練星號卡的 Learn」「只練錯題的測驗」
+最上方是星號專練與錯題本入口。每個模式都只出目前範圍（全部／到期／
+錯題／★收藏／困難卡／✗錯題本）的卡 — 「只練星號卡的 Learn」「只練錯題的測驗」
 都是一鍵，空範圍會明確提示，不會偷偷改用全牌組。
 
 | 模式 | 玩法 | 記錄 SM-2？ |
@@ -628,8 +647,10 @@ both via the official Google Fonts repository, plus **jf open
 | 🧩 配對 Match | 6 對題目／答案磚計時配對，保留最佳成績 | 否，純遊戲 |
 | ✍️ 書寫 Write | 打字作答；容錯比對、拼字差一點提示、答錯須打對一次 | 每卡完成記一次 |
 | 🔤 拼字 Spell | 語音朗讀答案，聽音拼寫；答錯重播並逐字提示 | 每卡完成記一次 |
+| 🎧 聽寫 Dictation | 聽答案打字（克漏字聽完整句、長答案聽題目）；重播／慢速／首字提示 | 每卡完成記一次 |
 | 📝 測驗 Test | 自訂混合卷：選擇／是非／配對／書寫，成績單＋錯題複習 | 每題記一次 |
 | 🧱 方塊 Blocks | 方塊落地前打出答案消除；速度漸增、生命值、計分、最佳成績 | 否，純遊戲 |
+| ⚡ 打字競速 Sprint | 60 秒限時打字：答對＋連擊加成，差一點得部分分，跳過斷連擊 | 否，純遊戲 |
 | 🎯 選擇題 | 干擾選項自動取自其他卡答案（同標籤、長度相近優先） | 是，良好／再來一次 |
 | ⏱️ 計時考試 | 自訂題數與分鐘、倒數、時間到自動交卷、成績單、重練錯題 | 是，每題 |
 
