@@ -299,14 +299,29 @@ function parseDeck(text) {
 }
 
 
+// v3.7.1 perf: cardId/search haystacks cached per card object
+// (WeakMap, verified against current q/a/tags so edits never
+// serve stale values).  A 5000-card render used to re-hash every
+// card in every summary pass.
+const _cardIdCache = new WeakMap();
+const _searchCache = new WeakMap();
 function cardId(card) {
+  if (card && typeof card === "object") {
+    const hit = _cardIdCache.get(card);
+    if (hit && hit.q === card.q && hit.a === card.a) return hit.id;
+  }
   let h1 = 0x811c9dc5, h2 = 0x01000193;
   const s = card.q + "\0" + card.a;
   for (let i = 0; i < s.length; i++) {
     h1 = Math.imul(h1 ^ s.charCodeAt(i), 0x01000193) >>> 0;
     h2 = Math.imul(h2 + s.charCodeAt(i), 31) >>> 0;
   }
-  return h1.toString(16).padStart(8, "0") + h2.toString(16).padStart(8, "0");
+  const id = h1.toString(16).padStart(8, "0") +
+    h2.toString(16).padStart(8, "0");
+  if (card && typeof card === "object") {
+    _cardIdCache.set(card, { q: card.q, a: card.a, id });
+  }
+  return id;
 }
 
 /* v3.6.0: corrupt stored numbers heal instead of poisoning sums
@@ -333,10 +348,23 @@ function cleanRecord(rec) {
     if (out.favorite) out.favorite = true;
     else delete out.favorite;
   }
-  for (const field of ["due", "last_reviewed", "last"]) {
+  for (const field of ["due", "last_reviewed", "last",
+                       "last_wrong"]) {
     if (field in out && out[field] != null) {
       out[field] = String(out[field]);
     }
+  }
+  if ("recent_results" in out) {
+    // v3.6.1 mistake book: last answers, 1 = correct, 0 = wrong.
+    const recent = Array.isArray(out.recent_results)
+      ? out.recent_results
+          .filter((x) => typeof x === "boolean" ||
+                         (typeof x === "number" &&
+                          Number.isFinite(x)))
+          .map((x) => (x ? 1 : 0)).slice(-RECENT_RESULTS_MAX)
+      : [];
+    if (recent.length) out.recent_results = recent;
+    else delete out.recent_results;
   }
   return out;
 }
@@ -354,6 +382,11 @@ function cleanDaily(raw) {
   if (!raw || typeof raw !== "object") return out;
   for (const [day, entry] of Object.entries(raw)) {
     if (!entry || typeof entry !== "object") continue;
+    // v3.6.1: junk date keys no longer pollute streak/heatmap.
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(day)) ||
+        Number.isNaN(Date.parse(day + "T00:00:00Z")) ||
+        new Date(day + "T00:00:00Z").toISOString()
+          .slice(0, 10) !== String(day)) continue;
     out[String(day)] = { reviewed: safeNum(entry.reviewed),
                          correct: safeNum(entry.correct) };
   }
@@ -368,9 +401,14 @@ function dailyEntry(daily, day) {
            correct: safeNum(entry.correct) };
 }
 
+const RECENT_RESULTS_MAX = 10;  // v3.6.1 mistake-book window
 const GRADES = { 1: 0, 2: 3, 3: 4, 4: 5 };
 function sm2Update(rec, grade, today = new Date()) {
   const quality = GRADES[grade] ?? GRADES[3];  // unknown -> Good
+  // v3.6.2: legacy mistake-book cards demote on first correct,
+  // not graduate instantly (seed the historical miss below).
+  const legacyInBook = !recentResults(rec).length &&
+    mistakeScore(rec) > 0;
   let ease = Math.min(10, Math.max(1.3,
     safeEase(rec.ease ?? 2.5) +
     (0.1 - (5 - quality) * (0.08 + (5 - quality) * 0.02))));
@@ -386,24 +424,45 @@ function sm2Update(rec, grade, today = new Date()) {
     rec.right = safeNum(rec.right) + 1;
   }
   const due = new Date(today); due.setDate(due.getDate() + rec.interval);
-  rec.due = due.toISOString().slice(0, 10);
-  rec.last = today.toISOString().slice(0, 10);
+  rec.due = localDayKey(due);
+  rec.last = localDayKey(today);
+  // v3.6.1: feed the mistake book (mirrors flashdrill.sm2_update).
+  const recent = recentResults(rec);
+  if (!recent.length && legacyInBook) recent.push(0);
+  recent.push(quality < 3 ? 0 : 1);
+  rec.recent_results = recent.slice(-RECENT_RESULTS_MAX);
+  if (quality < 3) rec.last_wrong = rec.last;
   return rec;
 }
 
 function isDue(rec, today = new Date()) {
   if (!rec || !rec.due) return true;
-  return rec.due <= today.toISOString().slice(0, 10);
+  // v3.7.1: junk due values heal to due (mirrors desktop is_due);
+  // a shaped-but-impossible day (2026-13-99) is junk too.
+  const due = String(rec.due);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(due)) return true;
+  const month = Number(due.slice(5, 7)), day = Number(due.slice(8, 10));
+  if (month < 1 || month > 12 || day < 1 || day > 31) return true;
+  return due <= localDayKey(today);
 }
 
 function searchCards(cards, query) {
   const tokens = String(query || "").toLowerCase().split(/\s+/).filter(Boolean);
   if (!tokens.length) return cards.slice();
   return cards.filter((c) => {
-    const hay = (c.q + " " + c.a + " " + (c.hint || "") + " " +
-      c.tags.map((t) => "#" + t).join(" ") + " " + c.tags.join(" "))
-      .replace(/!\[[^\]]*\]\([^)]*\)/g, "").toLowerCase();
-    return tokens.every((t) => hay.includes(t));
+    const tagsKey = (c.tags || []).join("\0");
+    let hit = _searchCache.get(c);
+    if (!hit || hit.q !== c.q || hit.a !== c.a ||
+        hit.hint !== (c.hint || "") || hit.tags !== tagsKey) {
+      const hay = (c.q + " " + c.a + " " + (c.hint || "") + " " +
+        (c.tags || []).map((t) => "#" + t).join(" ") + " " +
+        (c.tags || []).join(" "))
+        .replace(/!\[[^\]]*\]\([^)]*\)/g, "").toLowerCase();
+      hit = { q: c.q, a: c.a, hint: c.hint || "",
+              tags: tagsKey, hay };
+      _searchCache.set(c, hit);
+    }
+    return tokens.every((t) => hit.hay.includes(t));
   });
 }
 
@@ -412,10 +471,13 @@ function filterCards(cards, stats, mode) {
     const rec = stats[cardId(c)];
     if (mode === "due") return isDue(rec);
     if (mode === "missed") {
-      return rec && rec.wrong > 0 && rec.wrong >= (rec.right || 0);
+      // safeNum: junk string counters must not string-compare.
+      return !!rec && safeNum(rec.wrong) > 0 &&
+        safeNum(rec.wrong) >= safeNum(rec.right);
     }
     if (mode === "favorites") return !!(rec && rec.favorite);
     if (mode === "leeches") return isLeech(rec);
+    if (mode === "mistakes") return inMistakeBook(rec);
     return true;
   });
 }
@@ -426,7 +488,7 @@ function filterCards(cards, stats, mode) {
    entry.  An empty scope stays empty: modes say so instead of
    silently practising the whole deck. */
 const PRACTICE_SCOPES = ["all", "due", "missed", "favorites",
-                         "leeches"];
+                         "leeches", "mistakes"];
 function cleanScope(scope) {
   return PRACTICE_SCOPES.includes(scope) ? scope : "all";
 }
@@ -454,7 +516,85 @@ function starredSummary(cards, stats) {
            fraction: total ? starred / total : 0 };
 }
 function practiceScopeCards(cards, stats, scope) {
+  // Mistake book drills weakest-first, not deck order.
+  if (cleanScope(scope) === "mistakes") {
+    return mistakeCards(cards || [], stats || {});
+  }
   return filterCards(cards || [], stats || {}, cleanScope(scope));
+}
+
+/* ---- v3.6.1: mistake book (mirrors flashdrill.py) ----
+   Wrong answers auto-collect; one correct demotes, two correct
+   in a row graduates the card out.  Legacy records without
+   recent_results score from lifetime counters at lower weight. */
+const MISTAKE_GRADUATE_STREAK = 2;
+function recentResults(rec) {
+  if (!rec || !Array.isArray(rec.recent_results)) return [];
+  return rec.recent_results
+    .filter((x) => typeof x === "boolean" ||
+                   (typeof x === "number" && Number.isFinite(x)))
+    .map((x) => (x ? 1 : 0)).slice(-RECENT_RESULTS_MAX);
+}
+function mistakeScore(rec) {
+  if (!rec || typeof rec !== "object") return 0;
+  const recent = recentResults(rec);
+  if (recent.length) {
+    if (!recent.includes(0)) return 0;
+    let trailing = 0;
+    for (let i = recent.length - 1; i >= 0 && recent[i]; i--) {
+      trailing++;
+    }
+    if (trailing >= MISTAKE_GRADUATE_STREAK) return 0;
+    let score = 0;
+    for (let age = 0; age < recent.length; age++) {
+      if (!recent[recent.length - 1 - age]) {
+        score += Math.pow(0.75, age);
+      }
+    }
+    return score * Math.pow(0.5, trailing);
+  }
+  const right = safeNum(rec.right), wrong = safeNum(rec.wrong);
+  if (!wrong) return 0;
+  if (wrong >= right || !safeNum(rec.reps)) {
+    return 0.4 + 0.1 * Math.min(wrong, 6);
+  }
+  return 0;
+}
+function inMistakeBook(rec) { return mistakeScore(rec) > 0; }
+function mistakeCards(cards, stats) {
+  const seen = new Set(), ranked = [];
+  (cards || []).forEach((card, index) => {
+    const id = cardId(card);
+    if (seen.has(id)) return;
+    seen.add(id);
+    const rec = (stats || {})[id];
+    const score = mistakeScore(rec);
+    if (score <= 0) return;
+    ranked.push({ card, index, score,
+                  lastWrong: String((rec || {}).last_wrong || "") });
+  });
+  const validDay = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d) &&
+    !Number.isNaN(Date.parse(d + "T00:00:00Z")) &&
+    new Date(d + "T00:00:00Z").toISOString().slice(0, 10) === d;
+  ranked.sort((a, b) => b.score - a.score ||
+    // Junk last_wrong dates sort last, never first (v3.6.2).
+    ((validDay(b.lastWrong) ? b.lastWrong : "") <
+     (validDay(a.lastWrong) ? a.lastWrong : "") ? -1 :
+     (validDay(b.lastWrong) ? b.lastWrong : "") >
+     (validDay(a.lastWrong) ? a.lastWrong : "") ? 1 : 0) ||
+    a.index - b.index);
+  return ranked.map((r) => r.card);
+}
+function mistakeSummary(cards, stats) {
+  const unique = new Map();
+  for (const card of cards || []) unique.set(cardId(card), card);
+  let mistakes = 0;
+  for (const card of unique.values()) {
+    if (inMistakeBook((stats || {})[cardId(card)])) mistakes++;
+  }
+  const total = unique.size;
+  return { total, mistakes,
+           fraction: total ? mistakes / total : 0 };
 }
 // Static shell the service worker must precache for full offline
 // use; tests cross-check this list against mobile/ on disk and
@@ -501,8 +641,26 @@ function formatDeck(cards) {
   }).join("\n");
 }
 
+function longestStreakDays(daily) {
+  // Longest run of study days ever; streak badges key off this so
+  // they never re-lock when a current streak breaks (v3.6.1).
+  const days = new Set();
+  for (const day of Object.keys(daily || {})) {
+    if (dailyEntry(daily, day).reviewed <= 0) continue;
+    const parsed = Date.parse(day + "T00:00:00Z");
+    if (!Number.isNaN(parsed)) days.add(parsed / 86400000);
+  }
+  let best = 0, run = 0, previous = null;
+  for (const ordinal of [...days].sort((a, b) => a - b)) {
+    run = previous !== null && ordinal === previous + 1 ? run + 1 : 1;
+    best = Math.max(best, run);
+    previous = ordinal;
+  }
+  return best;
+}
+
 function streakDays(daily, today = new Date()) {
-  const key = (d) => d.toISOString().slice(0, 10);
+  const key = (d) => localDayKey(d);
   const studied = (d) => dailyEntry(daily, key(d)).reviewed > 0;
   const cursor = new Date(today);
   if (!studied(cursor)) cursor.setDate(cursor.getDate() - 1);
@@ -839,6 +997,63 @@ const WRITE_ROUND_SIZE = 20;
 const SPELL_ROUND_SIZE = 20;
 const WRITE_MAX_ANSWER = 100;
 const SPELL_MAX_ANSWER = 60;
+/* v3.6.2 Dictation: hear it, type what you heard (mirrors
+   flashdrill.py dictation_plan).  Cloze cards read the full
+   sentence and expect the missing part; normal cards read the
+   answer; long-answer cards read the question instead. */
+const DICTATION_ROUND_SIZE = 20;
+const DICTATION_MAX_TEXT = 160;
+const DICTATION_NORMAL_RATE = 0.95;
+const DICTATION_SLOW_RATE = 0.65;
+const TYPED_MODES = ["write", "spell", "dictation"];
+function cleanSpeechRate(rate) {
+  if (typeof rate === "boolean") return 1;
+  const n = Number(rate);
+  return Number.isFinite(n) && n > 0
+    ? Math.min(1.5, Math.max(0.5, n)) : 1;
+}
+function dictationPlan(card) {
+  const question = speechText(card.q);
+  const answer = speechText(card.a);
+  if (!question || !answer) return null;
+  if (normalizeTypedAnswer(question) ===
+      normalizeTypedAnswer(answer)) return null;
+  if (String(card.q).includes("[...]")) {
+    const parts = answer.split(/[;；]/).map((x) => x.trim())
+      .filter(Boolean);
+    let spoken = String(card.q);
+    for (const part of parts) spoken = spoken.replace("[...]", part);
+    spoken = speechText(spoken.replaceAll("[...]", " "));
+    if (spoken && answer.length <= DICTATION_MAX_TEXT &&
+        /[\p{L}\p{N}]/u.test(answer)) {
+      return { kind: "cloze", speakText: spoken, expected: answer,
+               prompt: card.q,
+               language: detectSpeechLanguage(spoken) };
+    }
+  }
+  if (answer.length <= DICTATION_MAX_TEXT &&
+      /[\p{L}\p{N}]/u.test(answer)) {
+    return { kind: "answer", speakText: answer, expected: answer,
+             prompt: card.q, language: detectSpeechLanguage(answer) };
+  }
+  if (question.length <= DICTATION_MAX_TEXT &&
+      /[\p{L}\p{N}]/u.test(question)) {
+    return { kind: "question", speakText: question,
+             expected: question, prompt: card.a,
+             language: detectSpeechLanguage(question) };
+  }
+  return null;
+}
+function dictationHint(expected) {
+  const display = speechText(expected) ||
+    String(expected || "").trim();
+  const first = [...display].find(
+    (ch) => /[\p{L}\p{N}]/u.test(ch)) || "";
+  return { first,
+           characters: normalizeTypedAnswer(display)
+             .replace(/ /g, "").length,
+           words: display.split(/\s+/).filter(Boolean).length };
+}
 
 function normalizeTypedAnswer(text) {
   return speechText(stripBom(text).normalize("NFKC")).toLowerCase()
@@ -861,26 +1076,40 @@ function typedVariants(expected) {
   }
   return variants;
 }
-function editDistance(a, b) {
+function editDistance(a, b, limit = null) {
   // Levenshtein; adjacent transposition costs 1 (appel ~ apple).
+  // With a limit the DP stays in a diagonal band and returns
+  // limit + 1 once the distance is known to exceed it (v3.6.1:
+  // a huge paste must not freeze Write/Spell).
   if (a === b) return 0;
   const la = a.length, lb = b.length;
-  if (!la) return lb;
-  if (!lb) return la;
+  if (limit !== null) {
+    limit = Math.max(0, Math.floor(limit) || 0);
+    if (Math.abs(la - lb) > limit) return limit + 1;
+  }
+  if (!la) return limit === null ? lb : Math.min(lb, limit + 1);
+  if (!lb) return limit === null ? la : Math.min(la, limit + 1);
+  const band = limit === null ? lb : limit;
+  const inf = la + lb + 1;
   let prev2 = null, prev = Array.from({ length: lb + 1 }, (_, j) => j);
   for (let i = 1; i <= la; i++) {
-    const cur = [i];
-    for (let j = 1; j <= lb; j++) {
+    const cur = new Array(lb + 1).fill(inf);
+    cur[0] = i;
+    const lo = Math.max(1, i - band), hi = Math.min(lb, i + band);
+    let rowMin = lo === 1 ? cur[0] : inf;
+    for (let j = lo; j <= hi; j++) {
       const cost = a[i - 1] === b[j - 1] ? 0 : 1;
       cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost);
       if (prev2 && i > 1 && j > 1 &&
           a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) {
         cur[j] = Math.min(cur[j], prev2[j - 2] + 1);
       }
+      rowMin = Math.min(rowMin, cur[j]);
     }
+    if (limit !== null && rowMin > limit) return limit + 1;
     prev2 = prev; prev = cur;
   }
-  return prev[lb];
+  return limit === null ? prev[lb] : Math.min(prev[lb], limit + 1);
 }
 function nearThreshold(length) {
   if (length < 3) return 0;
@@ -902,7 +1131,7 @@ function checkTypedAnswer(typed, expected) {
   }
   let distance = null, nearest = "";
   for (const v of variants) {
-    const d = editDistance(guess, v);
+    const d = editDistance(guess, v, nearThreshold(v.length));
     if (distance === null || d < distance) { distance = d; nearest = v; }
   }
   const near = distance !== null && distance > 0 &&
@@ -933,6 +1162,7 @@ function spellHint(expected, typed = "", reveals = 0) {
            reveals: Math.max(0, Math.min(reveals, letters)), firstDiff };
 }
 function typedEligible(card, mode) {
+  if (mode === "dictation") return dictationPlan(card) !== null;
   const question = speechText(card.q);
   const answer = speechText(card.a);
   if (!question || !answer) return false;
@@ -946,7 +1176,9 @@ function typedEligible(card, mode) {
 function typedQueue(cards, stats, mode = "write", limit = null,
                     today = new Date()) {
   if (limit === null) {
-    limit = mode === "spell" ? SPELL_ROUND_SIZE : WRITE_ROUND_SIZE;
+    limit = mode === "spell" ? SPELL_ROUND_SIZE
+      : mode === "dictation" ? DICTATION_ROUND_SIZE
+      : WRITE_ROUND_SIZE;
   }
   const ranked = learnQueue(cards, stats, (cards || []).length, today);
   return ranked.filter((c) => typedEligible(c, mode))
@@ -954,7 +1186,7 @@ function typedQueue(cards, stats, mode = "write", limit = null,
 }
 function createTypedSession(cards, mode = "write",
                             clock = () => Date.now() / 1000) {
-  mode = mode === "spell" ? "spell" : "write";
+  mode = TYPED_MODES.includes(mode) ? mode : "write";
   const state = new Map();
   const queue = [];
   for (const card of cards || []) {
@@ -962,7 +1194,9 @@ function createTypedSession(cards, mode = "write",
     if (state.has(id) || !typedEligible(card, mode)) continue;
     state.set(id, { card, attempts: 0, wrong: 0, near: 0,
                     phase: "answering", done: false, grade: null,
-                    firstTry: false });
+                    firstTry: false, hintUsed: false,
+                    plan: mode === "dictation"
+                      ? dictationPlan(card) : null });
     queue.push(id);
   }
   const started = clock();
@@ -985,22 +1219,44 @@ function createTypedSession(cards, mode = "write",
     },
     get expected() {
       const card = session.current;
-      return card ? speechText(card.a) : "";
+      if (!card) return "";
+      const plan = state.get(queue[0]).plan;
+      return plan ? plan.expected : speechText(card.a);
     },
     get prompt() {
       const card = session.current;
-      return card ? card.q : "";
+      if (!card) return "";
+      const plan = state.get(queue[0]).plan;
+      return plan ? plan.prompt : card.q;
+    },
+    get plan() {
+      return queue.length ? state.get(queue[0]).plan : null;
+    },
+    get speakText() {
+      const plan = session.plan;
+      return plan ? plan.speakText : session.expected;
+    },
+    requestHint() {
+      if (!queue.length) return dictationHint("");
+      state.get(queue[0]).hintUsed = true;
+      return dictationHint(session.expected);
     },
     hint(typed = "") {
       if (!queue.length) return spellHint("", typed);
       const s = state.get(queue[0]);
+      if (mode === "dictation") {
+        return spellHint(session.expected, typed,
+                         s.hintUsed || s.wrong > 0 ? 1 : 0);
+      }
       return spellHint(s.card.a, typed, s.wrong + s.near);
     },
     answer(typed) {
       if (!queue.length) return null;
       const s = state.get(queue[0]);
       const card = s.card;
-      const checked = checkTypedAnswer(typed, card.a);
+      const checked = checkTypedForCard(
+        typed, s.plan ? s.plan.expected : card.a,
+        !!card.cloze || String(card.q).includes("[...]"));
       let result = checked.result, grade = null, finishedCard = false;
       const event = () => ({
         card, mode, result,
@@ -1014,10 +1270,16 @@ function createTypedSession(cards, mode = "write",
         distance: checked.distance, grade, finishedCard,
         done: session.done, completed: session.completed,
         total: state.size, attempts: s.attempts,
-        replay: mode === "spell" &&
+        replay: (mode === "spell" || mode === "dictation") &&
           ["near", "wrong", "copy_wrong"].includes(result),
         hint: mode === "spell"
-          ? spellHint(card.a, "", s.wrong + s.near) : null,
+          ? spellHint(card.a, "", s.wrong + s.near)
+          : mode === "dictation" && s.plan
+            ? spellHint(s.plan.expected, "", s.hintUsed ? 1 : 0)
+            : null,
+        firstHint: mode === "dictation" && s.plan
+          ? dictationHint(s.plan.expected) : null,
+        speakText: s.plan ? s.plan.speakText : "",
       });
       if (result === "empty") return event();
       s.attempts++; attempts++;
@@ -1027,7 +1289,9 @@ function createTypedSession(cards, mode = "write",
         } else { result = "copy_wrong"; s.wrong++; }
       } else if (result === "correct") {
         finishedCard = true;
-        if (s.attempts === 1) { s.firstTry = true; firstTryCorrect++; }
+        if (s.attempts === 1 && !s.hintUsed) {
+          s.firstTry = true; firstTryCorrect++;
+        }
       } else if (result === "near") {
         s.near++;
       } else {
@@ -1035,10 +1299,15 @@ function createTypedSession(cards, mode = "write",
         if (mode === "spell") {
           const letters = spellHint(card.a).letters;
           if (s.wrong + s.near >= letters) s.phase = "copying";
+        } else if (mode === "dictation") {
+          s.hintUsed = true;
+          if (s.wrong >= 2) s.phase = "copying";
         } else s.phase = "copying";
       }
       if (finishedCard) {
-        grade = s.wrong ? 1 : s.near ? 2 : 3;
+        grade = s.wrong && (mode !== "dictation" || s.wrong >= 2 ||
+                            s.phase === "copying") ? 1
+          : (s.near || s.hintUsed || s.wrong) ? 2 : 3;
         s.done = true; s.grade = grade;
         queue.shift();
         if (session.done && finishedAt === null) finishedAt = clock();
@@ -1065,6 +1334,62 @@ function createTypedSession(cards, mode = "write",
     },
   };
   return session;
+}
+
+/* ---- v3.6.2: keyboard shortcuts (mirrors flashdrill.py) ----
+   One mapping for desktop + mobile external keyboards; the ?
+   sheet renders KEYBOARD_SHORTCUTS.  Plain keys pause while
+   typing; Ctrl/Cmd combos and Escape still work. */
+const KEYBOARD_SHORTCUTS = [
+  ["shortcuts", "?"], ["reveal", "Space"], ["grade", "1–4"],
+  ["option", "A–D"], ["next", "N / →"], ["hint", "H"],
+  ["favorite", "F"], ["read_aloud", "R"],
+  ["read_slow", "Shift+R"], ["scope_prev", "["],
+  ["scope_next", "]"], ["mistakes", "K"], ["starred", "*"],
+  ["learn", "L"], ["write", "W"], ["spell", "S"],
+  ["dictation", "D"], ["choice", "C"], ["test", "T"],
+  ["exam", "X"], ["match", "G"], ["blocks", "B"],
+  ["sprint", "V"], ["today", "Y"],
+  ["stats", "I"], ["search", "/"], ["theme", "Shift+T"],
+  ["language", "Shift+L"], ["undo", "Ctrl+Z"],
+  ["new_card", "Ctrl+N"], ["close", "Esc"],
+];
+function shortcutAction(key, opts = {}) {
+  const { ctrl = false, meta = false, shift = false, alt = false,
+          typing = false, optionsVisible = false } = opts;
+  if (alt) return null;
+  const raw = String(key || "");
+  const lowered = raw.toLowerCase();
+  if (ctrl || meta) {
+    return { z: "undo", f: "search", n: "new_card",
+             "/": "shortcuts" }[lowered] || null;
+  }
+  if (lowered === "escape" || lowered === "esc") return "close";
+  if (typing) return null;
+  if (shift && { r: 1, t: 1, l: 1 }[lowered]) {
+    return { r: "read_slow", t: "theme",
+             l: "language" }[lowered];
+  }
+  if (optionsVisible && "abcd".includes(lowered) &&
+      lowered.length === 1) {
+    return "option_" + (lowered.charCodeAt(0) - 97);
+  }
+  if (["1", "2", "3", "4"].includes(lowered)) {
+    return optionsVisible ? "option_" + (Number(lowered) - 1)
+                          : "grade_" + lowered;
+  }
+  if (raw === "?") return "shortcuts";
+  return { "?": "shortcuts", " ": "reveal", space: "reveal",
+           spacebar: "reveal",
+           n: "next", arrowright: "next", right: "next",
+           h: "hint", f: "favorite", r: "read_aloud",
+           "[": "scope_prev", "]": "scope_next",
+           k: "mistakes", "*": "starred", l: "learn",
+           w: "write", s: "spell", d: "dictation",
+           c: "choice", t: "test", x: "exam", g: "match",
+           b: "blocks", v: "sprint", y: "today", i: "stats",
+           "/": "search" }[lowered] ||
+    null;
 }
 
 /* ---- v3.5.7: Test generator + Blocks falling-word game ----
@@ -1448,13 +1773,17 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.6.0",
+    app_version: "3.7.1",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
                 mode: state.mode, shuffle: !!state.shuffle,
                 daily_goal: cleanDailyGoal(state.dailyGoal),
-                folders: cleanFolders(state.folders) },
+                folders: cleanFolders(state.folders),
+                study_plan: cleanStudyPlan(state.studyPlan),
+                deck_covers: cleanDeckCovers(state.deckCovers),
+                sprint_best: typeof state.sprintBest === "number"
+                  ? state.sprintBest : 0 },
     decks: (state.decks || []).map((d) => ({
       id: d.id || null, name: d.name, favorite: !!d.favorite,
       cards: d.cards })),
@@ -1470,11 +1799,27 @@ function parseBackup(data) {
   if (!data || data.kind !== BACKUP_KIND) {
     throw new Error("not a CardMark backup file");
   }
-  if ((data.backup_version || 0) > 1) {
+  // v3.6.1: junk backup_version (list/text) is a damaged backup,
+  // not silently version 0 (mirrors desktop parse_backup).
+  const rawVersion = data.backup_version ?? 0;
+  const version = typeof rawVersion === "number" ||
+      typeof rawVersion === "string"
+    ? Number(rawVersion) : NaN;
+  if (!Number.isFinite(version)) {
+    throw new Error("backup file is damaged (bad version)");
+  }
+  if (version > 1) {
     throw new Error("backup was made by a newer CardMark version");
   }
-  return { stats: data.stats || {}, daily: data.daily || {},
-           settings: data.settings || {}, decks: data.decks || null,
+  return { stats: data.stats || {},
+           // v3.7.1: junk daily/settings heal to {} on restore.
+           daily: (data.daily && typeof data.daily === "object" &&
+                   !Array.isArray(data.daily)) ? data.daily : {},
+           settings: (data.settings &&
+                      typeof data.settings === "object" &&
+                      !Array.isArray(data.settings))
+             ? data.settings : {},
+           decks: data.decks || null,
            active_deck: data.active_deck || 0,
            exported_at: data.exported_at || "",
            app_version: data.app_version || "" };
@@ -1529,7 +1874,11 @@ function mergeBackupData(current, backup, mode = "merge") {
         correct: Math.max(old.correct, fresh.correct) };
     }
   }
-  return { stats, daily, settings: backup.settings || {},
+  return { stats, daily,
+           settings: (backup.settings &&
+                      typeof backup.settings === "object" &&
+                      !Array.isArray(backup.settings))
+             ? backup.settings : {},
            decks: backup.decks || null,
            active_deck: backup.active_deck || 0 };
 }
@@ -1589,6 +1938,66 @@ function masterySummary(cards, stats) {
              ? (counts.mastered + 0.5 * counts.learning) / total
              : 0 };
 }
+/* ---- v3.6.1: achievement badges (mirrors flashdrill.py) ----
+   Pure derivation from existing data; names live in STR. */
+const ACHIEVEMENT_BADGES = [
+  ["first_steps", "\u{1F331}", "answers", 10],
+  ["answers_100", "\u{1F4DA}", "answers", 100],
+  ["answers_500", "\u{1F3AF}", "answers", 500],
+  ["answers_1000", "\u{1F3C6}", "answers", 1000],
+  ["streak_3", "\u{1F525}", "streak", 3],
+  ["streak_7", "\u2B50", "streak", 7],
+  ["streak_30", "\u{1F451}", "streak", 30],
+  ["mastered_10", "\u{1F9E0}", "mastered", 10],
+  ["mastered_50", "\u{1F48E}", "mastered", 50],
+  ["mastered_100", "\u{1F393}", "mastered", 100],
+  ["match_60", "\u26A1", "match", 60],
+  ["match_30", "\u{1F680}", "match", 30],
+];
+function achievementBadges(cards, stats, daily, matchBestSeconds,
+                           today = new Date()) {
+  stats = stats || {}; daily = daily || {};
+  const unique = new Map();
+  for (const card of cards || []) unique.set(cardId(card), card);
+  let cardAnswers = 0, mastered = 0;
+  for (const id of unique.keys()) {
+    const rec = stats[id] || {};
+    cardAnswers += safeNum(rec.right) + safeNum(rec.wrong);
+    if (masteryBucket(stats[id]) === "mastered") mastered++;
+  }
+  let dailyAnswers = 0;
+  for (const day of Object.keys(daily)) {
+    // v3.6.2: junk date keys cannot unlock answer badges.
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day) ||
+        Number.isNaN(Date.parse(day + "T00:00:00Z")) ||
+        new Date(day + "T00:00:00Z").toISOString()
+          .slice(0, 10) !== day) continue;
+    dailyAnswers += dailyEntry(daily, day).reviewed;
+  }
+  const answers = Math.max(cardAnswers, dailyAnswers);
+  const streak = Math.max(longestStreakDays(daily),
+                          streakDays(daily, today));
+  const bestNum = typeof matchBestSeconds === "boolean"
+    ? NaN : Number(matchBestSeconds);
+  const best = Number.isFinite(bestNum) && bestNum > 0 ? bestNum : 0;
+  const currentByKind = { answers, streak, mastered,
+    match: best ? Math.round(best * 10) / 10 : 0 };
+  return ACHIEVEMENT_BADGES.map(([id, icon, kind, target]) => {
+    const current = currentByKind[kind];
+    const unlocked = kind === "match"
+      ? !!best && best <= target : current >= target;
+    const progress = kind === "match"
+      ? (best ? Math.min(1, target / best) : 0)
+      : Math.min(1, current / target);
+    return { id, icon, kind, target, current, unlocked, progress };
+  });
+}
+function achievementSummary(badges) {
+  const total = (badges || []).length;
+  const unlocked = (badges || []).filter((b) => b.unlocked).length;
+  return { total, unlocked,
+           fraction: total ? unlocked / total : 0 };
+}
 function filterByMastery(cards, stats, bucket) {
   if (!MASTERY_BUCKETS.includes(bucket)) return (cards || []).slice();
   return (cards || []).filter(
@@ -1610,7 +2019,9 @@ function cleanFolders(raw) {
     }
     used.add(id);
     const decks = [];
-    for (const key of entry.decks || []) {
+    // v3.7.1: junk string decks must not split into 1-letter keys.
+    for (const key of Array.isArray(entry.decks)
+           ? entry.decks : []) {
       const k = String(key || "").trim();
       if (k && !decks.includes(k)) decks.push(k);
       if (decks.length >= MAX_FOLDER_DECKS) break;
@@ -1685,7 +2096,8 @@ function folderCards(folder, decks) {
     }
   }
   const merged = [], seen = new Set();
-  for (const key of (folder && folder.decks) || []) {
+  for (const key of Array.isArray(folder && folder.decks)
+         ? folder.decks : []) {
     const deck = index.get(String(key));
     for (const card of (deck && deck.cards) || []) {
       const id = cardId(card);
@@ -1695,7 +2107,8 @@ function folderCards(folder, decks) {
   return merged;
 }
 function folderSummary(folder, decks, stats) {
-  const keys = ((folder && folder.decks) || []).map(String);
+  const keys = (Array.isArray(folder && folder.decks)
+    ? folder.decks : []).map(String);
   const present = new Set((decks || [])
     .filter((d) => d && d.key != null).map((d) => String(d.key)));
   const cards = folderCards(folder, decks);
@@ -1820,16 +2233,17 @@ function cleanDailyGoal(value) {
 function dailyGoalProgress(daily, goal, today = new Date()) {
   goal = cleanDailyGoal(goal);
   const done = dailyEntry(
-    daily, today.toISOString().slice(0, 10)).reviewed;
+    daily, localDayKey(today)).reviewed;
   return { goal, today: done, remaining: Math.max(0, goal - done),
            ratio: Math.min(1, done / goal), reached: done >= goal };
 }
 function heatmapData(daily, weeks = 12, today = new Date()) {
-  const out = [], days = Math.max(1, weeks) * 7;
+  const out = [],
+    days = Math.min(53, Math.max(1, Math.floor(weeks) || 1)) * 7;
   for (let offset = days - 1; offset >= 0; offset--) {
     const day = new Date(today);
     day.setDate(day.getDate() - offset);
-    const key = day.toISOString().slice(0, 10);
+    const key = localDayKey(day);
     const entry = dailyEntry(daily, key);
     const reviewed = entry.reviewed;
     out.push({ date: key, reviewed, correct: entry.correct,
@@ -1842,7 +2256,11 @@ function heatmapData(daily, weeks = 12, today = new Date()) {
 function statsSummary(cards, stats, daily, goal, today = new Date()) {
   // Dedicated Statistics page numbers (v3.5.1), mirrors desktop
   // flashdrill.statistics_page_data.
-  cards = cards || []; stats = stats || {}; daily = daily || {};
+  stats = stats || {}; daily = daily || {};
+  // v3.6.1: duplicate card ids count once (folder decks).
+  const unique = new Map();
+  for (const c of cards || []) unique.set(cardId(c), c);
+  cards = [...unique.values()];
   const right = cards.reduce(
     (n, c) => n + safeNum((stats[cardId(c)] || {}).right), 0);
   const wrong = cards.reduce(
@@ -1852,7 +2270,7 @@ function statsSummary(cards, stats, daily, goal, today = new Date()) {
   for (let offset = 6; offset >= 0; offset--) {
     const day = new Date(today);
     day.setDate(day.getDate() - offset);
-    const key = day.toISOString().slice(0, 10);
+    const key = localDayKey(day);
     const entry = dailyEntry(daily, key);
     week.push({ date: key, weekday: (day.getDay() + 6) % 7,
                 reviewed: entry.reviewed,
@@ -1867,8 +2285,11 @@ function statsSummary(cards, stats, daily, goal, today = new Date()) {
       ? Math.round(100 * goalInfo.today / goalInfo.goal) : 100,
     goalReached: goalInfo.reached,
     streakDays: streakDays(daily, today),
-    totalReviewed: Object.values(daily).reduce(
-      (n, e) => n + ((e && e.reviewed) || 0), 0),
+    // v3.7.0 regression: junk date keys / string counts used
+    // to inflate (or string-concatenate) the lifetime total.
+    totalReviewed: Object.keys(daily).reduce(
+      (n, day) => n + (isIsoDay(day)
+        ? dailyEntry(daily, day).reviewed : 0), 0),
     totalCards: cards.length,
     accuracy: (right + wrong) ? right / (right + wrong) : 0,
     right, wrong,
@@ -2123,6 +2544,757 @@ function printableHtml(cards, title = "CardMark", lang = "zh") {
 }
 
 
+
+/* ---- v3.7.0: study plan, share packs, typing sprint ----
+   Mirrors flashdrill.py.  Study plan = target date + daily
+   new/review quotas -> today's quota, SM-2 due-distribution
+   forecast, ahead/behind projection, streak reminder copy.
+   Share pack = one .cardmark.json (image references listed,
+   files not embedded) + CM1. copyable share code.  Sprint =
+   timed typing game, no SM-2/daily side effects. */
+function localDayKey(date = new Date()) {
+  // v3.7.0 regression: day keys used toISOString() (UTC), so in
+  // Taiwan (UTC+8) the daily goal / streak / due date rolled
+  // over at 08:00 local instead of midnight.  Local components
+  // only, everywhere a calendar day is meant.
+  const d = date instanceof Date ? date : new Date(date);
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-` +
+    pad(d.getDate());
+}
+function parseDayKey(key) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(key || ""));
+  if (!m) return null;
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  return localDayKey(d) === String(key) ? d : null;
+}
+function isIsoDay(key) { return parseDayKey(key) !== null; }
+function addDays(date, n) {
+  const d = new Date(date.getFullYear(), date.getMonth(),
+                     date.getDate());
+  d.setDate(d.getDate() + n);
+  return d;
+}
+const PLAN_DEFAULT_NEW = 10, PLAN_DEFAULT_REVIEW = 50;
+const PLAN_MAX_NEW = 500, PLAN_MAX_REVIEW = 1000;
+const PLAN_FORECAST_DAYS = 60;
+function planInt(value, fallback, cap) {
+  if (typeof value === "boolean") return fallback;
+  const n = parseInt(value, 10);
+  return Number.isFinite(n) ? Math.max(0, Math.min(cap, n))
+                            : fallback;
+}
+function cleanStudyPlan(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  let target = String(raw.target_date || raw.targetDate || "")
+    .trim();
+  if (target && !isIsoDay(target)) target = "";
+  const hasQuota = "daily_new" in raw || "daily_review" in raw ||
+    "dailyNew" in raw || "dailyReview" in raw;
+  if (!target && !hasQuota) return null;
+  return {
+    target_date: target,
+    daily_new: planInt(raw.daily_new ?? raw.dailyNew,
+                       PLAN_DEFAULT_NEW, PLAN_MAX_NEW),
+    daily_review: planInt(raw.daily_review ?? raw.dailyReview,
+                          PLAN_DEFAULT_REVIEW, PLAN_MAX_REVIEW),
+    reminder: raw.reminder !== false,
+  };
+}
+function ceilDiv(total, per) {
+  return per > 0 ? Math.ceil(Math.max(0, total) / per) : 0;
+}
+function studyReminder(info) {
+  let code = "rest";
+  if (info.active) {
+    if (info.status === "done") code = "plan_done";
+    else if (info.todayTarget &&
+             info.todayDone >= info.todayTarget) {
+      code = "today_done";
+    } else if (info.streak > 0 && info.todayDone === 0) {
+      code = "streak_risk";
+    } else if (info.status === "behind" ||
+               info.status === "past") code = "behind";
+    else if (info.dueToday) code = "due_today";
+    else if (info.unseen) code = "start_new";
+  } else if (info.streak > 0 && info.todayDone === 0) {
+    code = "streak_risk";
+  } else if (info.dueToday) code = "due_today";
+  return { code, streak: info.streak,
+           remaining: info.todayRemaining,
+           dueToday: info.dueToday, daysLeft: info.daysLeft };
+}
+function studyPlanForecast(cards, stats, daily, plan,
+                           today = new Date()) {
+  daily = daily || {}; stats = stats || {};
+  const cleaned = cleanStudyPlan(plan);
+  const todayDate = addDays(today, 0);
+  const unique = new Map();
+  for (const c of cards || []) unique.set(cardId(c), c);
+  let unseen = 0, learning = 0, mastered = 0;
+  let dueToday = 0, overdue = 0;
+  const dueBuckets = new Map(), seenDue = [];
+  for (const cid of unique.keys()) {
+    const rec = (stats[cid] &&
+                 typeof stats[cid] === "object")
+      ? stats[cid] : {};
+    const right = safeNum(rec.right), wrong = safeNum(rec.wrong);
+    if (right + wrong === 0) { unseen++; continue; }
+    if (masteryBucket(rec) === "mastered") mastered++;
+    else learning++;
+    const dueDay = parseDayKey(rec.due) || todayDate;
+    seenDue.push(dueDay);
+    if (dueDay <= todayDate) {
+      dueToday++;
+      if (dueDay < todayDate) overdue++;
+      const key = localDayKey(todayDate);
+      dueBuckets.set(key, (dueBuckets.get(key) || 0) + 1);
+    } else {
+      const key = localDayKey(dueDay);
+      dueBuckets.set(key, (dueBuckets.get(key) || 0) + 1);
+    }
+  }
+  const info = {
+    active: cleaned !== null, plan: cleaned,
+    targetDate: cleaned ? cleaned.target_date : "",
+    daysLeft: null, studyDays: null,
+    total: unique.size, unseen, learning, mastered,
+    dueToday, overdue, dueBeforeTarget: dueToday,
+    beyondTarget: 0,
+    dailyNew: cleaned ? cleaned.daily_new : 0,
+    dailyReview: cleaned ? cleaned.daily_review : 0,
+    requiredNew: 0, requiredReview: 0,
+    newQuota: 0, reviewQuota: 0, todayTarget: 0,
+    todayDone: dailyEntry(daily, localDayKey(todayDate)).reviewed,
+    todayRemaining: 0, todayRatio: 0, todayPercent: 0,
+    projectedFinish: "", slackDays: null,
+    status: "none", forecast: [],
+    streak: streakDays(daily, todayDate),
+  };
+  if (!cleaned) { info.reminder = studyReminder(info); return info; }
+  let target = null;
+  if (cleaned.target_date) {
+    target = parseDayKey(cleaned.target_date);
+    info.daysLeft = Math.round((target - todayDate) / 86400000);
+    info.studyDays = target >= todayDate
+      ? info.daysLeft + 1 : 0;
+    info.dueBeforeTarget =
+      seenDue.filter((d) => d <= target).length;
+    info.beyondTarget =
+      seenDue.filter((d) => d > target).length;
+  }
+  if (info.studyDays) {
+    info.requiredNew = ceilDiv(unseen, info.studyDays);
+    info.requiredReview =
+      ceilDiv(info.dueBeforeTarget, info.studyDays);
+  } else if (target) {
+    info.requiredNew = unseen;
+    info.requiredReview = dueToday;
+  } else {
+    info.requiredNew = Math.min(unseen, cleaned.daily_new);
+    info.requiredReview =
+      Math.min(dueToday, cleaned.daily_review);
+  }
+  info.newQuota = Math.min(unseen, Math.max(
+    cleaned.daily_new, info.requiredNew));
+  info.reviewQuota = Math.min(dueToday, Math.max(
+    cleaned.daily_review, info.requiredReview));
+  info.todayTarget = info.newQuota + info.reviewQuota;
+  info.todayRemaining =
+    Math.max(0, info.todayTarget - info.todayDone);
+  if (info.todayTarget) {
+    info.todayRatio =
+      Math.min(1, info.todayDone / info.todayTarget);
+    info.todayPercent =
+      Math.round(100 * info.todayDone / info.todayTarget);
+  } else { info.todayRatio = 1; info.todayPercent = 100; }
+  let paceDays = 0, never = false;
+  if (unseen) {
+    if (cleaned.daily_new > 0) {
+      paceDays = Math.max(paceDays,
+        ceilDiv(unseen, cleaned.daily_new));
+    } else never = true;
+  }
+  const reviewLoad = target ? info.dueBeforeTarget : dueToday;
+  if (reviewLoad) {
+    if (cleaned.daily_review > 0) {
+      paceDays = Math.max(paceDays,
+        ceilDiv(reviewLoad, cleaned.daily_review));
+    } else never = true;
+  }
+  let finish = null;
+  if (!never) {
+    finish = paceDays ? addDays(todayDate, paceDays - 1)
+                      : todayDate;
+    info.projectedFinish = localDayKey(finish);
+  }
+  if (unseen === 0 && dueToday === 0) info.status = "done";
+  else if (target && target < todayDate) info.status = "past";
+  else if (!target) info.status = "on_track";
+  else if (never || (finish && finish > target)) {
+    info.status = "behind";
+  } else {
+    const slack = Math.round((target - finish) / 86400000);
+    info.slackDays = slack;
+    info.status = slack >= Math.max(
+      3, Math.floor((info.studyDays || 0) / 5))
+      ? "ahead" : "on_track";
+  }
+  if (target && finish && info.slackDays === null) {
+    info.slackDays = Math.round((target - finish) / 86400000);
+  }
+  const horizon = Math.min(PLAN_FORECAST_DAYS,
+    info.studyDays ? info.studyDays : 14);
+  const plannedPerDay = Math.max(
+    cleaned.daily_new, info.requiredNew);
+  let remainingNew = unseen;
+  const newByDay = [];
+  for (let i = 0; i < horizon; i++) {
+    const take = Math.min(remainingNew, plannedPerDay);
+    newByDay.push(take); remainingNew -= take;
+  }
+  for (let offset = 0; offset < horizon; offset++) {
+    const day = addDays(todayDate, offset);
+    const existing = dueBuckets.get(localDayKey(day)) || 0;
+    let returns = 0;
+    if (offset >= 1) returns += newByDay[offset - 1];
+    if (offset >= 7) returns += newByDay[offset - 7];
+    const load = existing + returns;
+    info.forecast.push({
+      date: localDayKey(day), due: existing,
+      new: newByDay[offset], reviewLoad: load,
+      total: newByDay[offset] + load,
+    });
+  }
+  info.reminder = studyReminder(info);
+  return info;
+}
+
+const SHARE_KIND = "cardmark-share", SHARE_VERSION = 1;
+const SHARE_MAX_CARDS = 10000, SHARE_MAX_FIELD = 100000;
+const SHARE_CODE_PREFIX = "CM1.";
+const SHARE_CODE_MAX_CHARS = 200000;
+const SHARE_IMAGE_NOTE =
+  "Image files are not embedded in this pack; card text keeps " +
+  "its Markdown image references (listed under \"images\"), so " +
+  "photo cards show a placeholder until the image files are " +
+  "placed next to the deck. / 圖片檔案未內嵌於分享包；卡片文字" +
+  "保留 Markdown 圖片引用（見 images 清單），照片卡在圖片檔案" +
+  "放到牌組旁邊之前會顯示預留位置。";
+function shareCardFields(card) {
+  const src = card || {};
+  const question = src.question ?? src.q ?? "";
+  const answer = src.answer ?? src.a ?? "";
+  const tags = [];
+  for (const raw of Array.isArray(src.tags) ? src.tags : []) {
+    const tag = String(raw).trim().replace(/^#/, "")
+      .toLowerCase().slice(0, 64);
+    if (tag && !tags.includes(tag)) tags.push(tag);
+  }
+  return {
+    question: String(question || "").slice(0, SHARE_MAX_FIELD),
+    answer: String(answer || "").slice(0, SHARE_MAX_FIELD),
+    tags: tags.slice(0, 32),
+    hint: String(src.hint || "").slice(0, SHARE_MAX_FIELD),
+    cloze: !!src.cloze || String(question).includes("[...]"),
+  };
+}
+function extractImageRefs(text) {
+  const out = [];
+  const re = /!\[([^\]]*)\]\(\s*(?:<([^>]+)>|([^\s)]+))\)/g;
+  let m;
+  while ((m = re.exec(String(text || ""))) !== null) {
+    out.push({ alt: m[1], reference: m[2] || m[3] });
+  }
+  return out;
+}
+function makeSharePack(cards, name = "", exportedAt = null) {
+  const entries = [], images = [];
+  for (const card of cards || []) {
+    const fields = shareCardFields(card);
+    if (!fields.question.trim() && !fields.answer.trim()) {
+      continue;
+    }
+    if (entries.length >= SHARE_MAX_CARDS) break;
+    const index = entries.length;
+    entries.push(fields);
+    for (const side of ["question", "answer"]) {
+      for (const img of extractImageRefs(fields[side])) {
+        images.push({ card_index: index, side,
+                      alt: img.alt,
+                      reference: img.reference });
+      }
+    }
+  }
+  return {
+    app: "cardmark", kind: SHARE_KIND,
+    share_version: SHARE_VERSION, app_version: "3.7.1",
+    name: String(name || "").trim().slice(0, 120) ||
+      "CardMark deck",
+    exported_at: exportedAt || new Date().toISOString(),
+    card_count: entries.length, cards: entries,
+    images, image_note: SHARE_IMAGE_NOTE,
+  };
+}
+function parseSharePack(data) {
+  if (typeof data === "string") {
+    try { data = JSON.parse(stripBom(data)); }
+    catch (e) {
+      throw new Error(
+        "not a CardMark share pack (bad JSON: " + e.message + ")");
+    }
+  }
+  if (!data || typeof data !== "object" ||
+      data.kind !== SHARE_KIND) {
+    throw new Error("not a CardMark share pack file");
+  }
+  const version = parseInt(data.share_version, 10);
+  if (!Number.isFinite(version)) {
+    throw new Error("share pack is damaged (bad version)");
+  }
+  if (version > SHARE_VERSION) {
+    throw new Error(
+      "share pack was made by a newer CardMark version");
+  }
+  if (!Array.isArray(data.cards)) {
+    throw new Error("share pack cards are damaged");
+  }
+  const cards = [];
+  for (const entry of data.cards.slice(0, SHARE_MAX_CARDS)) {
+    if (!entry || typeof entry !== "object") continue;
+    const f = shareCardFields(entry);
+    if (!f.question.trim() || !f.answer.trim()) continue;
+    cards.push({ q: f.question, a: f.answer, tags: f.tags,
+                 hint: f.hint, cloze: f.cloze });
+  }
+  if (!cards.length) {
+    throw new Error("share pack contains no usable cards");
+  }
+  let images = [];
+  for (const entry of data.images || []) {
+    if (entry && entry.reference) {
+      images.push({
+        card_index: safeNum(entry.card_index),
+        side: String(entry.side || "question"),
+        alt: String(entry.alt || ""),
+        reference: String(entry.reference).slice(0, 2000),
+      });
+    }
+  }
+  if (!images.length) {
+    cards.forEach((card, index) => {
+      for (const [side, text] of
+           [["question", card.q], ["answer", card.a]]) {
+        for (const img of extractImageRefs(text)) {
+          images.push({ card_index: index, side,
+                        alt: img.alt,
+                        reference: img.reference });
+        }
+      }
+    });
+  }
+  return {
+    name: String(data.name || "CardMark deck").slice(0, 120),
+    cards, images, cardCount: cards.length,
+    exportedAt: String(data.exported_at || ""),
+    appVersion: String(data.app_version || ""),
+    imageNote: String(data.image_note || SHARE_IMAGE_NOTE),
+  };
+}
+function sharePackPreview(data) {
+  const parsed = parseSharePack(data);
+  const tags = [...new Set(
+    parsed.cards.flatMap((c) => c.tags))].sort();
+  const samples = parsed.cards.slice(0, 3).map((card) => {
+    const text = speechText(card.q) || card.q.trim();
+    return text.slice(0, 80) + (text.length > 80 ? "…" : "");
+  });
+  return { name: parsed.name, cardCount: parsed.cardCount,
+           imageCount: parsed.images.length,
+           tags: tags.slice(0, 12), samples,
+           exportedAt: parsed.exportedAt,
+           appVersion: parsed.appVersion };
+}
+function utf8ToBase64Url(text) {
+  const bytes = new TextEncoder().encode(text);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 8192) {
+    binary += String.fromCharCode(
+      ...bytes.subarray(i, i + 8192));
+  }
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_")
+    .replace(/=+$/, "");
+}
+function base64UrlToUtf8(token) {
+  const padded = token.replace(/-/g, "+").replace(/_/g, "/") +
+    "=".repeat((4 - token.length % 4) % 4);
+  const binary = atob(padded);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new TextDecoder().decode(bytes);
+}
+function encodeShareCode(pack) {
+  return SHARE_CODE_PREFIX + utf8ToBase64Url(JSON.stringify(pack));
+}
+function decodeShareCode(text) {
+  const match = new RegExp(
+    SHARE_CODE_PREFIX.replace(".", "\\.") +
+    "[A-Za-z0-9_\\-]+").exec(String(text || ""));
+  if (!match) {
+    throw new Error("no CardMark share code found in text");
+  }
+  const token = match[0].slice(SHARE_CODE_PREFIX.length);
+  if (token.length > SHARE_CODE_MAX_CHARS) {
+    throw new Error("share code is too large");
+  }
+  let raw;
+  try { raw = base64UrlToUtf8(token); }
+  catch (e) {
+    throw new Error("share code is damaged (" + e.message + ")");
+  }
+  return parseSharePack(raw);
+}
+function shareText(pack, language = "zh", includeCode = true) {
+  const name = String(pack.name || "CardMark deck");
+  const count = safeNum(pack.card_count) ||
+    (pack.cards || []).length;
+  const imageCount = (pack.images || []).length;
+  let code = includeCode ? encodeShareCode(pack) : "";
+  if (code.length > 8000) code = "";
+  const lines = language === "en" ? [
+    `📚 CardMark deck: ${name} (${count} cards)`,
+    "Import: open CardMark → Share pack → Import, then pick " +
+      "the .cardmark.json file" +
+      (code ? " or paste the share code below." : "."),
+  ] : [
+    `📚 CardMark 牌組：${name}（${count} 張卡）`,
+    "匯入方式：開啟 CardMark → 分享包 → 匯入，選擇 " +
+      ".cardmark.json 檔案" +
+      (code ? "，或貼上下方的分享碼。" : "。"),
+  ];
+  if (imageCount) {
+    lines.push(language === "en"
+      ? `Note: ${imageCount} image reference(s) are listed in ` +
+        "the pack; image files are not embedded."
+      : `注意：分享包內列出 ${imageCount} 個圖片引用；` +
+        "圖片檔案本身未內嵌。");
+  }
+  if (code) lines.push(code);
+  return lines.join("\n");
+}
+
+const SPRINT_DEFAULT_SECONDS = 60;
+const SPRINT_MIN_SECONDS = 15, SPRINT_MAX_SECONDS = 300;
+function cleanSprintSeconds(value) {
+  if (typeof value === "boolean") return SPRINT_DEFAULT_SECONDS;
+  const n = parseInt(value, 10);
+  return Number.isFinite(n)
+    ? Math.max(SPRINT_MIN_SECONDS,
+               Math.min(SPRINT_MAX_SECONDS, n))
+    : SPRINT_DEFAULT_SECONDS;
+}
+function sprintPool(cards) { return blocksPool(cards); }
+function createSprintGame(cards, seconds = SPRINT_DEFAULT_SECONDS,
+                          rng = Math.random,
+                          clock = () => Date.now() / 1000) {
+  const pool = sprintPool(cards);
+  const totalSeconds = cleanSprintSeconds(seconds);
+  const started = clock();
+  let finishedAt = null, queue = [], lastId = null;
+  const game = {
+    pool, seconds: totalSeconds, score: 0, correct: 0,
+    near: 0, wrong: 0, skipped: 0, attempts: 0, combo: 0,
+    bestCombo: 0, current: null,
+    get elapsed() {
+      return Math.max(0,
+        (finishedAt === null ? clock() : finishedAt) - started);
+    },
+    get remaining() {
+      return Math.max(0, totalSeconds - game.elapsed);
+    },
+    get done() {
+      if (!pool.length) return true;
+      if (game.remaining <= 0) {
+        if (finishedAt === null) {
+          finishedAt = started + totalSeconds;
+        }
+        return true;
+      }
+      return false;
+    },
+    get prompt() { return game.current ? game.current.q : ""; },
+    submit(typed) {
+      if (game.done || !game.current) return event("done", null);
+      const card = game.current;
+      const checked = checkTypedAnswer(typed, card.a);
+      if (checked.result === "empty") return event("empty", card);
+      game.attempts++;
+      const answerLen = normalizeTypedAnswer(card.a)
+        .replace(/ /g, "").length;
+      let points = 0, result;
+      if (checked.result === "correct") {
+        points = 100 + Math.min(50, answerLen * 2) +
+          Math.min(game.combo, 20) * 5;
+        game.score += points; game.correct++;
+        game.combo++;
+        game.bestCombo = Math.max(game.bestCombo, game.combo);
+        result = "correct";
+      } else if (checked.result === "near") {
+        points = 25 + Math.min(game.combo, 20) * 2;
+        game.score += points; game.near++;
+        game.combo = Math.floor(game.combo / 2);
+        result = "near";
+      } else {
+        game.wrong++; game.combo = 0; result = "wrong";
+      }
+      spawn();
+      return event(result, card, points);
+    },
+    skip() {
+      if (game.done || !game.current) return event("done", null);
+      const card = game.current;
+      game.skipped++; game.combo = 0;
+      spawn();
+      return event("skipped", card);
+    },
+    report() {
+      const settled = game.correct + game.near + game.wrong;
+      return { score: game.score, correct: game.correct,
+               near: game.near, wrong: game.wrong,
+               skipped: game.skipped, attempts: game.attempts,
+               bestCombo: game.bestCombo,
+               accuracy: settled ? game.correct / settled : 0,
+               seconds: totalSeconds,
+               elapsedSeconds: Math.round(game.elapsed * 10) / 10,
+               done: game.done, pool: pool.length };
+    },
+  };
+  function spawn() {
+    if (!pool.length) { game.current = null; return; }
+    if (!queue.length) {
+      queue = pool.slice();
+      for (let i = queue.length - 1; i > 0; i--) {
+        const j = Math.floor(rng() * (i + 1));
+        [queue[i], queue[j]] = [queue[j], queue[i]];
+      }
+      if (queue.length > 1 &&
+          cardId(queue[queue.length - 1]) === lastId) {
+        [queue[queue.length - 1], queue[0]] =
+          [queue[0], queue[queue.length - 1]];
+      }
+    }
+    game.current = queue.pop();
+    lastId = cardId(game.current);
+  }
+  function event(result, card, points = 0) {
+    return { result, card, points, score: game.score,
+             combo: game.combo, bestCombo: game.bestCombo,
+             correct: game.correct, near: game.near,
+             wrong: game.wrong, skipped: game.skipped,
+             attempts: game.attempts,
+             remaining: Math.round(game.remaining * 10) / 10,
+             done: game.done,
+             expected: card ? speechText(card.a) : "" };
+  }
+  spawn();
+  return game;
+}
+function checkTypedForCard(typed, expected, cloze = false) {
+  // v3.7.0 regression: multi-blank cloze ("France; Germany")
+  // accepted just one part via the alternatives splitter.
+  if (!cloze) return checkTypedAnswer(typed, expected);
+  const parts = String(speechText(expected) || "")
+    .split(/[;；]/).map(normalizeTypedAnswer).filter(Boolean);
+  if (parts.length < 2) return checkTypedAnswer(typed, expected);
+  const display = speechText(expected) ||
+    String(expected || "").trim();
+  const guess = normalizeTypedAnswer(typed);
+  if (!guess) {
+    return { result: "empty", correct: false, near: false,
+             distance: null, expected: display };
+  }
+  const joined = parts.join(" ");
+  const typedParts = String(typed || "").split(/[;；,，、\n]+/)
+    .map(normalizeTypedAnswer).filter(Boolean);
+  if (guess === joined ||
+      (typedParts.length === parts.length &&
+       typedParts.every((p, i) => p === parts[i]))) {
+    return { result: "correct", correct: true, near: false,
+             distance: 0, expected: display };
+  }
+  const threshold = nearThreshold(joined.length);
+  const distance = editDistance(guess, joined, threshold);
+  const near = distance > 0 && distance <= threshold;
+  return { result: near ? "near" : "wrong", correct: false,
+           near, distance, expected: display };
+}
+
+
+
+/* ---- v3.7.1: deck covers + smart today recommendation ----
+   Mirrors flashdrill.py.  Covers live in state.deckCovers
+   ({deckId: {color, icon}}, additive — old state/backups mean
+   derived defaults).  Today's picks compose mistakes + due +
+   new under the plan quotas, smart-shuffled with a stable
+   per-day hash order so dashboard and session agree. */
+const DECK_COVER_COLORS = [
+  ["ink", "#1C1C1E"], ["coral", "#FF6B5E"], ["amber", "#F5A623"],
+  ["mint", "#2FBF8F"], ["sky", "#3B82F6"], ["violet", "#8B5CF6"],
+  ["rose", "#EC4899"], ["teal", "#14B8A6"],
+];
+const DECK_COVER_ICONS = ["book", "star", "flame", "globe",
+                          "target", "cards", "bulb", "moon"];
+const DECK_COVER_GLYPHS = { book: "📖", star: "⭐", flame: "🔥",
+  globe: "🌐", target: "🎯", cards: "🃏", bulb: "💡", moon: "🌙" };
+const DECK_COVER_MAX = 200;
+function coverHash(text) {
+  let h = 0x811c9dc5;
+  const s = String(text || "");
+  for (let i = 0; i < s.length; i++) {
+    h = Math.imul(h ^ s.charCodeAt(i), 0x01000193) >>> 0;
+  }
+  return h;
+}
+function coverDefault(deckKey) {
+  const h = coverHash(deckKey);
+  const color = DECK_COVER_COLORS[h % DECK_COVER_COLORS.length];
+  const icon = DECK_COVER_ICONS[
+    Math.floor(h / 256) % DECK_COVER_ICONS.length];
+  return { color: color[0], icon, colorHex: color[1],
+           glyph: DECK_COVER_GLYPHS[icon], custom: false };
+}
+function cleanDeckCover(raw, deckKey = "") {
+  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+    const color = DECK_COVER_COLORS.find(
+      ([name]) => name === String(raw.color || ""));
+    const icon = String(raw.icon || "");
+    if (color && DECK_COVER_ICONS.includes(icon)) {
+      return { color: color[0], icon, colorHex: color[1],
+               glyph: DECK_COVER_GLYPHS[icon], custom: true };
+    }
+  }
+  return coverDefault(deckKey);
+}
+function cleanDeckCovers(raw) {
+  const covers = {};
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return covers;
+  }
+  for (const [key, value] of Object.entries(raw)) {
+    if (Object.keys(covers).length >= DECK_COVER_MAX) break;
+    const deckKey = String(key || "").trim().slice(0, 512);
+    if (!deckKey || !value || typeof value !== "object") continue;
+    const color = String(value.color || "");
+    const icon = String(value.icon || "");
+    if (DECK_COVER_COLORS.some(([name]) => name === color) &&
+        DECK_COVER_ICONS.includes(icon)) {
+      covers[deckKey] = { color, icon };
+    }
+  }
+  return covers;
+}
+function deckCoverFor(covers, deckKey) {
+  const cleaned = cleanDeckCovers(covers);
+  return cleanDeckCover(cleaned[String(deckKey || "")],
+                        String(deckKey || ""));
+}
+function setDeckCover(covers, deckKey, color, icon) {
+  const cleaned = cleanDeckCovers(covers);
+  const key = String(deckKey || "").trim().slice(0, 512);
+  if (!key) return cleaned;
+  if (DECK_COVER_COLORS.some(([name]) => name === color) &&
+      DECK_COVER_ICONS.includes(icon)) {
+    cleaned[key] = { color, icon };
+  } else {
+    delete cleaned[key];
+  }
+  return cleaned;
+}
+const TODAY_DEFAULT_REVIEW = 40, TODAY_DEFAULT_NEW = 10;
+const TODAY_MAX_SESSION = 200;
+function smartShuffle(cards, seed = "") {
+  // Precompute hash keys once (a comparator re-hashing per
+  // comparison made 5000-card shuffles crawl).
+  return (cards || [])
+    .map((card) => ({ card, id: cardId(card),
+                      key: coverHash(seed + "\0" + cardId(card)) }))
+    .sort((a, b) => a.key - b.key ||
+      (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    .map((entry) => entry.card);
+}
+function todayRecommendation(cards, stats, daily, plan,
+                             today = new Date()) {
+  stats = stats || {};
+  const info = studyPlanForecast(cards, stats, daily, plan, today);
+  let reviewQuota = info.active ? info.reviewQuota
+    : TODAY_DEFAULT_REVIEW;
+  let newQuota = info.active ? info.newQuota : TODAY_DEFAULT_NEW;
+  reviewQuota = Math.max(0, Math.min(TODAY_MAX_SESSION,
+                                     reviewQuota));
+  newQuota = Math.max(0, Math.min(TODAY_MAX_SESSION - reviewQuota,
+                                  newQuota));
+  const unique = new Map();
+  for (const card of cards || []) {
+    const id = cardId(card);
+    if (!unique.has(id)) unique.set(id, card);
+  }
+  const mistakes = mistakeCards([...unique.values()], stats);
+  const mistakeIds = new Set(mistakes.map((c) => cardId(c)));
+  const due = [], fresh = [];
+  for (const card of unique.values()) {
+    if (mistakeIds.has(cardId(card))) continue;
+    const rec = stats[cardId(card)] || {};
+    const seen = safeNum(rec.right) + safeNum(rec.wrong) > 0;
+    if (!seen) fresh.push(card);
+    else if (isDue(rec, today)) due.push(card);
+  }
+  const seed = localDayKey(today);
+  const dueShuffled = smartShuffle(due, seed + ":due");
+  const newShuffled = smartShuffle(fresh, seed + ":new");
+  const mistakeCap = reviewQuota
+    ? Math.max(1, Math.ceil(reviewQuota / 2)) : 0;
+  const pickedM = mistakes.slice(0, mistakeCap);
+  const pickedD = dueShuffled.slice(
+    0, Math.max(0, reviewQuota - pickedM.length));
+  const pickedN = newShuffled.slice(0, newQuota);
+  const picked = [...pickedM, ...pickedD, ...pickedN];
+  const target = reviewQuota + newQuota;
+  if (picked.length < target) {
+    const chosen = new Set(picked.map((c) => cardId(c)));
+    // New cards never backfill past their quota (mirrors desktop).
+    for (const [pool, bucket] of [[mistakes, pickedM],
+                                  [dueShuffled, pickedD]]) {
+      for (const card of pool) {
+        if (picked.length >= target) break;
+        if (!chosen.has(cardId(card))) {
+          chosen.add(cardId(card));
+          picked.push(card);
+          bucket.push(card);
+        }
+      }
+    }
+  }
+  const queues = [pickedM.slice(), pickedD.slice(),
+                  pickedN.slice()];
+  const session = [];
+  while (queues.some((q) => q.length)) {
+    for (const slot of [0, 1, 1, 2]) {
+      if (queues[slot].length) session.push(queues[slot].shift());
+    }
+  }
+  return { cards: session, total: session.length,
+           mistakes: pickedM.length, due: pickedD.length,
+           new: pickedN.length,
+           availableMistakes: mistakes.length,
+           availableDue: due.length,
+           availableNew: fresh.length,
+           reviewQuota, newQuota, planActive: info.active,
+           date: seed,
+           status: session.length ? "ready" : "empty" };
+}
+
 if (typeof module !== "undefined" && module.exports) {
   module.exports = { SAMPLE_DECK, parseDeck, cardId, sm2Update, isDue,
                      searchCards, filterCards, formatDeck, streakDays, hintFor,
@@ -2138,7 +3310,11 @@ if (typeof module !== "undefined" && module.exports) {
                      stripBom, normalizeTypedAnswer, editDistance,
                      checkTypedAnswer, spellHint, typedQueue,
                      createTypedSession, WRITE_ROUND_SIZE,
-                     SPELL_ROUND_SIZE, BACKUP_KIND,
+                     SPELL_ROUND_SIZE, DICTATION_ROUND_SIZE,
+                     DICTATION_NORMAL_RATE, DICTATION_SLOW_RATE,
+                     cleanSpeechRate, dictationPlan, dictationHint,
+                     KEYBOARD_SHORTCUTS, shortcutAction,
+                     BACKUP_KIND,
                      cleanTestKinds, cleanTestCount, testKindCounts,
                      buildTestPaper, createTestSession, blocksPool,
                      createBlocksGame, TEST_KINDS, BLOCKS_LIVES,
@@ -2151,8 +3327,24 @@ if (typeof module !== "undefined" && module.exports) {
                      detectQuizletSeparators,
                      PRACTICE_SCOPES, cleanScope, starredCards,
                      starredSummary, practiceScopeCards,
+                     RECENT_RESULTS_MAX, mistakeScore, inMistakeBook,
+                     mistakeCards, mistakeSummary, longestStreakDays,
+                     ACHIEVEMENT_BADGES, achievementBadges,
+                     achievementSummary,
                      OFFLINE_SHELL, safeNum, cleanStats, cleanDaily,
-                     dailyEntry };
+                     dailyEntry, localDayKey, parseDayKey,
+                     isIsoDay, cleanStudyPlan,
+                     studyPlanForecast, SHARE_KIND,
+                     makeSharePack, parseSharePack,
+                     sharePackPreview, encodeShareCode,
+                     decodeShareCode, shareText,
+                     cleanSprintSeconds, sprintPool,
+                     createSprintGame, checkTypedForCard,
+                     DECK_COVER_COLORS, DECK_COVER_ICONS,
+                     DECK_COVER_GLYPHS, cleanDeckCover,
+                     cleanDeckCovers, deckCoverFor, setDeckCover,
+                     smartShuffle, todayRecommendation,
+                     TODAY_DEFAULT_REVIEW, TODAY_DEFAULT_NEW };
 }
 
 /* ---------------- browser UI ---------------- */
@@ -2211,6 +3403,19 @@ if (typeof document !== "undefined") {
       spellDone: "拼字完成！完成 {m}/{n} · 一次答對率 {acc} · 用時 {time}",
       writeAgain: "再寫一輪", spellAgain: "再拼一輪",
       spellReplay: "🔊 重播",
+      dictationMode: "聽寫模式",
+      dictationBar: "聽寫模式 · 已完成 {m}/{n} · 聽語音寫下來",
+      dictationChip: "🎧 聽語音，寫下聽到的內容",
+      dictationPh: "寫下聽到的內容…",
+      dictationWrong: "✗ 再聽一次（已給首字提示），或按慢速重播",
+      dictationCopy: "✗ 正確內容：{a}\n請照著打對一次",
+      dictationNo: "沒有適合聽寫的卡片（太長或只有圖片）",
+      dictationDone: "聽寫完成！完成 {m}/{n} · 一次答對率 {acc} · 用時 {time}",
+      dictationAgain: "再聽一輪",
+      dictationReplay: "🔊 重播", dictationSlow: "🐢 慢速",
+      dictationHintBtn: "首字提示",
+      dictationHintText: "首字提示：「{first}」· 共 {characters} 字",
+      dictationNoTts: "這台裝置不支援語音朗讀；可看題目線索＋首字提示繼續，或換裝置練習聽寫",
       testMode: "測驗", blocksMode: "方塊遊戲",
       testTitle: "測驗產生器", testCount: "題數",
       testKinds: "題型（可複選）",
@@ -2319,6 +3524,133 @@ if (typeof document !== "undefined") {
       starredEmpty: "還沒有星號卡，先點 ☆ 收藏幾張再來專練。",
       starredStarted: "★ 星號專練 · {n} 張（所有模式都只出星號卡）",
       scopeEmpty: "這個範圍沒有卡片，換個範圍試試。",
+      mistakes: "錯題本",
+      mistakesPractice: "錯題本專練",
+      mistakesCount: "答錯自動收集 · {n} 張（連對兩次畢業）",
+      mistakesEmpty: "錯題本是空的，答錯的卡會自動收集到這裡。",
+      mistakesStarted: "\u2717 錯題本 · {n} 張（最弱的先練，所有模式都只出錯題）",
+      badgesTitle: "成就徽章",
+      badgesCount: "已解鎖 {unlocked} / {total}",
+      badgeProgress: "{current} / {target}",
+      badgeMatchBest: "最佳 {seconds} 秒",
+      badgeMatchNone: "尚未完成配對遊戲",
+      badge_first_steps: "初試身手", badge_answers_100: "累積百題",
+      badge_answers_500: "五百題挑戰", badge_answers_1000: "千題大師",
+      badge_streak_3: "三日連續", badge_streak_7: "七日連續",
+      badge_streak_30: "三十日連續", badge_mastered_10: "掌握十張",
+      badge_mastered_50: "掌握五十張", badge_mastered_100: "掌握百張",
+      badge_match_60: "配對一分鐘", badge_match_30: "配對三十秒",
+      plan: "學習計畫", planTitle: "學習計畫排程",
+      planHint: "設定目標日期（如考試日）與每日新卡／複習量，CardMark 會依 SM-2 到期分布自動算今日配額與完成預測。",
+      planTarget: "目標日期（可留空）",
+      planDailyNew: "每日新卡（張）",
+      planDailyReview: "每日複習（張）",
+      planReminder: "本地提醒（開啟 App 時提示）",
+      planNotify: "開啟通知提醒",
+      planNotifyOn: "✓ 通知提醒已開啟",
+      planNotifyOff: "通知未授權或不支援，改用 App 內提醒",
+      planSave: "儲存計畫", planClear: "清除計畫",
+      planSaved: "✓ 學習計畫已儲存", planCleared: "學習計畫已清除",
+      planBadDate: "日期格式不對，請選一個日期或留空只用每日配額。",
+      planToday: "今日計畫 {done}/{target} 張 · 新卡 {new} · 複習 {review}",
+      planNone: "尚未設定學習計畫 — 點這裡設定目標日期與每日配額",
+      planStatusAhead: "超前進度", planStatusOnTrack: "進度正常",
+      planStatusBehind: "落後進度，建議提高每日配額",
+      planStatusDone: "計畫完成 🎉",
+      planStatusPast: "目標日期已過，重新設定一個吧",
+      planForecast: "目標 {target}（剩 {days} 天）· 預計 {finish} 完成 · 未學 {unseen} · 今日到期 {due}",
+      planForecastNoTarget: "未學 {unseen} · 今日到期 {due} · 預計 {finish} 完成",
+      reminderStreakRisk: "🔥 連續學習 {streak} 天 — 今天還沒開始，今日計畫還差 {remaining} 張，別讓連續紀錄中斷！",
+      reminderBehind: "📅 學習計畫落後了 — 今日還差 {remaining} 張，目標剩 {days} 天。",
+      reminderDueToday: "⏰ 今天有 {due} 張到期卡，今日計畫還差 {remaining} 張。",
+      reminderTodayDone: "🎉 今日計畫完成！連續學習 {streak} 天。",
+      reminderPlanDone: "🎓 學習計畫全部完成，太強了！",
+      reminderStartNew: "🌱 今天來學新卡吧，今日計畫還差 {remaining} 張。",
+      reminderRest: "☕ 今天沒有到期卡，可以休息或預習新卡。",
+      share: "分享包", shareTitle: "分享包（.cardmark.json）",
+      shareHint: "把目前牌組匯出成單一分享包檔案，或複製分享文字／分享碼傳給朋友；匯入時會先預覽張數與名稱，確認後才加入。",
+      shareCurrent: "目前牌組：{name} · {count} 張卡 · {images} 個圖片引用",
+      shareExportFile: "匯出分享包檔案",
+      shareCopyText: "複製分享文字", shareCopyCode: "複製分享碼",
+      shareImportFile: "匯入分享包檔案",
+      sharePasteHint: "或貼上分享碼（CM1.…）",
+      sharePasteImport: "用分享碼匯入",
+      shareExported: "✓ 分享包已匯出",
+      shareCopiedText: "✓ 分享文字已複製，貼給朋友即可",
+      shareCopiedCode: "✓ 分享碼已複製",
+      shareCopyFailed: "複製失敗，請長按選取文字手動複製",
+      shareCodeTooBig: "牌組太大，分享碼不適合複製 — 請改用分享包檔案匯出。",
+      shareBad: "分享包無法匯入：{e}",
+      sharePreviewTitle: "匯入分享包預覽",
+      sharePreview: "「{name}」· {count} 張卡 · {images} 個圖片引用",
+      sharePreviewSamples: "預覽：{samples}",
+      sharePreviewImages: "注意：圖片檔案未內嵌，照片卡會先顯示預留位置（引用清單在分享包內）。",
+      shareConfirm: "確認匯入 {count} 張",
+      shareDone: "✓ 已匯入分享包「{name}」{count} 張卡",
+      shareEmpty: "目前沒有卡片可分享，先開啟或新增牌組。",
+      sprintMode: "打字競速", sprintTitle: "打字競速（60 秒）",
+      sprintHint: "限時打答案計分：答對得分＋連擊加成，差一點得部分分，跳過斷連擊。不影響 SM-2 進度。",
+      sprintStatus: "⏱ {seconds} 秒 · 分數 {score} · 連擊 ×{combo} · 答對 {correct}",
+      sprintBest: "最佳 {score} 分", sprintPh: "打出答案…",
+      sprintSubmit: "送出", sprintSkip: "跳過",
+      sprintRestart: "再來一局",
+      sprintCorrect: "✓ +{points} 分",
+      sprintNear: "差一點 +{points} 分（正確：{a}）",
+      sprintWrong: "✗ 正確答案：{a}",
+      sprintSkipped: "已跳過（正確：{a}）",
+      sprintDone: "🏁 時間到！分數 {score} · 答對 {correct} · 最高連擊 ×{combo}",
+      sprintRecord: "🏆 新紀錄！",
+      sprintNo: "沒有適合打字競速的卡片（答案太長或只有圖片），換個範圍試試。",
+      ariaPlan: "今日學習計畫", ariaShare: "分享包",
+      todayTitle: "今日推薦",
+      todayMix: "錯題 {mistakes} · 到期 {due} · 新卡 {new}",
+      todayStart: "▶ 一鍵開始 {count} 張",
+      todayEmpty: "今天沒有到期／錯題／新卡，休息一下 🎉",
+      todayStarted: "今日推薦 {count} 張 · 錯題 {mistakes} · 到期 {due} · 新卡 {new}",
+      todayNone: "今日推薦是空的 — 沒有到期、錯題或新卡",
+      coverTitle: "牌組封面",
+      coverHint: "為「{name}」選封面色與圖示（只存在本機，不改牌組檔）。",
+      coverColor: "封面色", coverIcon: "圖示",
+      coverReset: "恢復預設", coverDone: "完成",
+      coverSaved: "✓ 封面已更新",
+      ariaToday: "今日推薦", ariaCover: "自訂牌組封面",
+      shortcut_today: "今日推薦一鍵開始",
+      ariaSprint: "打字競速答案",
+      shortcutsTitle: "鍵盤快捷鍵",
+      shortcutsHint: "打字輸入時單鍵快捷鍵不會觸發；Ctrl 組合與 Esc 仍可用。",
+      shortcut_shortcuts: "開啟快捷鍵一覽",
+      shortcut_reveal: "顯示答案（只有此按鈕／空白鍵）",
+      shortcut_grade: "評分：再來一次／困難／良好／簡單",
+      shortcut_option: "選擇題選項 A–D",
+      shortcut_next: "下一題（不評分）",
+      shortcut_hint: "提示（聽寫：首字提示）",
+      shortcut_favorite: "收藏／取消星號",
+      shortcut_read_aloud: "朗讀／重播",
+      shortcut_read_slow: "慢速重播（聽寫）",
+      shortcut_scope_prev: "上一個練習範圍",
+      shortcut_scope_next: "下一個練習範圍",
+      shortcut_mistakes: "錯題本專練",
+      shortcut_starred: "星號專練",
+      shortcut_learn: "學習模式", shortcut_write: "書寫模式",
+      shortcut_spell: "拼字模式", shortcut_dictation: "聽寫模式",
+      shortcut_choice: "選擇題模式", shortcut_test: "測驗產生器",
+      shortcut_exam: "計時考試", shortcut_match: "配對遊戲",
+      shortcut_blocks: "方塊遊戲",
+      shortcut_sprint: "打字競速", shortcut_stats: "統計頁",
+      shortcut_search: "搜尋卡片",
+      shortcut_theme: "切換淺色／夜晚",
+      shortcut_language: "切換繁中／English",
+      shortcut_undo: "復原上一次評分",
+      shortcut_new_card: "新增卡片",
+      shortcut_close: "關閉彈窗／返回",
+      ariaCard: "字卡", ariaProgress: "練習進度",
+      ariaScope: "練習範圍", ariaDashboard: "學習總覽",
+      ariaStar: "收藏這張卡", ariaStarDeck: "收藏這個牌組",
+      ariaTheme: "切換淺色／夜晚主題",
+      ariaLanguage: "切換語言", ariaSearch: "搜尋卡片",
+      ariaTyped: "輸入你的答案", ariaHeatmap: "近 12 週學習熱力圖",
+      ariaBadges: "成就徽章列表", badgeUnlocked: "已解鎖",
+      badgeLocked: "未解鎖",
       offlineReady: "✓ 已可離線使用",
       offlineNow: "目前離線 — 已快取的內容照常可用",
       onlineBack: "✓ 已回到線上",
@@ -2382,6 +3714,19 @@ if (typeof document !== "undefined") {
       spellDone: "Spell complete! {m}/{n} done · first-try {acc} · {time}",
       writeAgain: "Write again", spellAgain: "Spell again",
       spellReplay: "🔊 Replay",
+      dictationMode: "Dictation",
+      dictationBar: "Dictation · done {m}/{n} · type what you hear",
+      dictationChip: "🎧 Listen, then type what you hear",
+      dictationPh: "Type what you hear…",
+      dictationWrong: "✗ Listen again (first letter shown), or use slow replay",
+      dictationCopy: "✗ It was: {a}\nType it correctly once",
+      dictationNo: "No cards suit Dictation (too long or photo-only)",
+      dictationDone: "Dictation complete! {m}/{n} done · first-try {acc} · {time}",
+      dictationAgain: "Dictate again",
+      dictationReplay: "🔊 Replay", dictationSlow: "🐢 Slow",
+      dictationHintBtn: "First-letter hint",
+      dictationHintText: "Starts with \u201c{first}\u201d · {characters} characters",
+      dictationNoTts: "Speech is not supported here; use the clue + first-letter hint, or try Dictation on another device",
       testMode: "Test", blocksMode: "Blocks",
       testTitle: "Test generator", testCount: "Questions",
       testKinds: "Question types (pick any)",
@@ -2499,6 +3844,137 @@ if (typeof document !== "undefined") {
       starredEmpty: "No starred cards yet \u2014 tap \u2606 to star a few first.",
       starredStarted: "\u2605 Starred only \u00b7 {n} cards (every mode uses starred cards)",
       scopeEmpty: "No cards in this scope \u2014 try another scope.",
+      mistakes: "Mistakes",
+      mistakesPractice: "Mistake book",
+      mistakesCount: "Auto-collected misses \u00b7 {n} cards (two correct in a row graduates)",
+      mistakesEmpty: "The mistake book is empty \u2014 missed cards collect here automatically.",
+      mistakesStarted: "\u2717 Mistake book \u00b7 {n} cards (weakest first, every mode uses them)",
+      badgesTitle: "Achievements",
+      badgesCount: "{unlocked} of {total} unlocked",
+      badgeProgress: "{current} / {target}",
+      badgeMatchBest: "Best {seconds}s",
+      badgeMatchNone: "No finished Match game yet",
+      badge_first_steps: "First steps", badge_answers_100: "100 answers",
+      badge_answers_500: "500 answers", badge_answers_1000: "1,000 answers",
+      badge_streak_3: "3-day streak", badge_streak_7: "7-day streak",
+      badge_streak_30: "30-day streak", badge_mastered_10: "10 mastered",
+      badge_mastered_50: "50 mastered", badge_mastered_100: "100 mastered",
+      badge_match_60: "Match under 1:00", badge_match_30: "Match under 0:30",
+      plan: "Study plan", planTitle: "Study plan",
+      planHint: "Set a target date (e.g. exam day) and daily new/review budgets; CardMark derives today's quota and a finish forecast from the SM-2 due distribution.",
+      planTarget: "Target date (optional)",
+      planDailyNew: "New cards per day",
+      planDailyReview: "Reviews per day",
+      planReminder: "Local reminder (on app open)",
+      planNotify: "Enable notification reminder",
+      planNotifyOn: "✓ Notification reminder on",
+      planNotifyOff: "Notifications not granted or unsupported; in-app reminder instead",
+      planSave: "Save plan", planClear: "Clear plan",
+      planSaved: "✓ Study plan saved", planCleared: "Study plan cleared",
+      planBadDate: "Pick a valid date, or leave it empty for quota-only.",
+      planToday: "Today's plan {done}/{target} · new {new} · review {review}",
+      planNone: "No study plan yet — tap to set a target date and daily quotas",
+      planStatusAhead: "Ahead of schedule", planStatusOnTrack: "On track",
+      planStatusBehind: "Behind — consider raising the daily quota",
+      planStatusDone: "Plan complete 🎉",
+      planStatusPast: "Target date passed — set a new one",
+      planForecast: "Target {target} ({days} days left) · projected finish {finish} · unseen {unseen} · due today {due}",
+      planForecastNoTarget: "Unseen {unseen} · due today {due} · projected finish {finish}",
+      reminderStreakRisk: "🔥 {streak}-day streak — not started today, {remaining} cards left in today's plan. Keep it alive!",
+      reminderBehind: "📅 The study plan is behind — {remaining} cards left today, {days} days to the target.",
+      reminderDueToday: "⏰ {due} cards due today, {remaining} left in today's plan.",
+      reminderTodayDone: "🎉 Today's plan complete! {streak}-day streak.",
+      reminderPlanDone: "🎓 Study plan fully complete. Amazing!",
+      reminderStartNew: "🌱 Learn some new cards today — {remaining} left in today's plan.",
+      reminderRest: "☕ Nothing due today. Rest, or preview new cards.",
+      share: "Share pack", shareTitle: "Share pack (.cardmark.json)",
+      shareHint: "Export the current deck as one share-pack file, or copy share text / a share code for a friend; imports preview name and card count before anything is added.",
+      shareCurrent: "Current deck: {name} · {count} cards · {images} image reference(s)",
+      shareExportFile: "Export pack file",
+      shareCopyText: "Copy share text", shareCopyCode: "Copy share code",
+      shareImportFile: "Import pack file",
+      sharePasteHint: "Or paste a share code (CM1.…)",
+      sharePasteImport: "Import from code",
+      shareExported: "✓ Share pack exported",
+      shareCopiedText: "✓ Share text copied — paste it to a friend",
+      shareCopiedCode: "✓ Share code copied",
+      shareCopyFailed: "Copy failed — long-press to copy manually",
+      shareCodeTooBig: "Deck too big for a copyable code — export the pack file instead.",
+      shareBad: "Share pack cannot be imported: {e}",
+      sharePreviewTitle: "Import share pack preview",
+      sharePreview: "“{name}” · {count} cards · {images} image reference(s)",
+      sharePreviewSamples: "Preview: {samples}",
+      sharePreviewImages: "Note: image files are not embedded; photo cards show a placeholder first (references are listed in the pack).",
+      shareConfirm: "Import {count} cards",
+      shareDone: "✓ Imported share pack “{name}” ({count} cards)",
+      shareEmpty: "No cards to share yet — open or add a deck first.",
+      sprintMode: "Typing sprint", sprintTitle: "Typing sprint (60s)",
+      sprintHint: "Type answers against the clock: correct scores with combo bonus, near misses score partly, skipping breaks the combo. SM-2 progress is untouched.",
+      sprintStatus: "⏱ {seconds}s · score {score} · combo ×{combo} · correct {correct}",
+      sprintBest: "Best {score}", sprintPh: "Type the answer…",
+      sprintSubmit: "Submit", sprintSkip: "Skip",
+      sprintRestart: "Play again",
+      sprintCorrect: "✓ +{points}",
+      sprintNear: "Near +{points} (answer: {a})",
+      sprintWrong: "✗ Answer: {a}",
+      sprintSkipped: "Skipped (answer: {a})",
+      sprintDone: "🏁 Time! Score {score} · correct {correct} · best combo ×{combo}",
+      sprintRecord: "🏆 New record!",
+      sprintNo: "No cards suit the typing sprint (too long or photo-only) — try another scope.",
+      ariaPlan: "Today's study plan", ariaShare: "Share pack",
+      todayTitle: "Today's picks",
+      todayMix: "Mistakes {mistakes} · due {due} · new {new}",
+      todayStart: "▶ Start {count} cards",
+      todayEmpty: "Nothing due, missed or new today — rest day 🎉",
+      todayStarted: "Today's picks: {count} cards · mistakes {mistakes} · due {due} · new {new}",
+      todayNone: "Today's picks are empty — nothing due, missed or new",
+      coverTitle: "Deck cover",
+      coverHint: "Pick a cover colour and icon for \u201c{name}\u201d (stored locally; the deck file is untouched).",
+      coverColor: "Colour", coverIcon: "Icon",
+      coverReset: "Reset to default", coverDone: "Done",
+      coverSaved: "\u2713 Cover updated",
+      ariaToday: "Today's picks", ariaCover: "Customise deck cover",
+      shortcut_today: "Start today's picks",
+      ariaSprint: "Typing sprint answer",
+      shortcutsTitle: "Keyboard shortcuts",
+      shortcutsHint: "Single-key shortcuts pause while you type; Ctrl combos and Esc still work.",
+      shortcut_shortcuts: "Open this shortcut sheet",
+      shortcut_reveal: "Show answer (button / Space only)",
+      shortcut_grade: "Grade Again / Hard / Good / Easy",
+      shortcut_option: "Pick multiple-choice option A–D",
+      shortcut_next: "Next card (no grade)",
+      shortcut_hint: "Hint (Dictation: first letter)",
+      shortcut_favorite: "Star / unstar card",
+      shortcut_read_aloud: "Read aloud / replay",
+      shortcut_read_slow: "Slow replay (Dictation)",
+      shortcut_scope_prev: "Previous practice scope",
+      shortcut_scope_next: "Next practice scope",
+      shortcut_mistakes: "Mistake-book practice",
+      shortcut_starred: "Starred-only practice",
+      shortcut_learn: "Learn mode", shortcut_write: "Write mode",
+      shortcut_spell: "Spell mode",
+      shortcut_dictation: "Dictation mode",
+      shortcut_choice: "Multiple-choice mode",
+      shortcut_test: "Test generator",
+      shortcut_exam: "Timed exam", shortcut_match: "Match game",
+      shortcut_blocks: "Blocks game",
+      shortcut_sprint: "Typing sprint",
+      shortcut_stats: "Statistics page",
+      shortcut_search: "Search cards",
+      shortcut_theme: "Toggle light / night",
+      shortcut_language: "Toggle 繁中 / English",
+      shortcut_undo: "Undo last grade",
+      shortcut_new_card: "New card",
+      shortcut_close: "Close sheet / go back",
+      ariaCard: "Flashcard", ariaProgress: "Practice progress",
+      ariaScope: "Practice scope", ariaDashboard: "Study overview",
+      ariaStar: "Star this card", ariaStarDeck: "Star this deck",
+      ariaTheme: "Toggle light / night theme",
+      ariaLanguage: "Switch language", ariaSearch: "Search cards",
+      ariaTyped: "Type your answer",
+      ariaHeatmap: "Study heatmap, last 12 weeks",
+      ariaBadges: "Achievement badges",
+      badgeUnlocked: "unlocked", badgeLocked: "locked",
       offlineReady: "\u2713 Ready to use offline",
       offlineNow: "You are offline \u2014 cached content still works",
       onlineBack: "\u2713 Back online",
@@ -2561,6 +4037,10 @@ if (typeof document !== "undefined") {
   state.stats = cleanStats(state.stats);  // v3.6.0 heal junk
   state.dailyGoal = cleanDailyGoal(state.dailyGoal);
   state.daily = cleanDaily(state.daily);
+  state.studyPlan = cleanStudyPlan(state.studyPlan);
+  state.deckCovers = cleanDeckCovers(state.deckCovers);
+  if (typeof state.sprintBest !== "number" ||
+      !Number.isFinite(state.sprintBest)) state.sprintBest = 0;
   function applyTheme() {
     document.documentElement.dataset.theme = state.theme;
     const meta = document.querySelector('meta[name="theme-color"]');
@@ -2568,6 +4048,7 @@ if (typeof document !== "undefined") {
   }
   applyTheme();
   let queue = [], index = 0, revealed = false, reviewed = 0, correct = 0;
+  let lastGradeUndo = null;  // v3.6.2 Ctrl+Z
   let hintShown = false;
   let pendingPhoto = null;
   let editingCard = null;
@@ -2603,6 +4084,7 @@ if (typeof document !== "undefined") {
   function save() {
     ensureDeckIds(state);
     state.folders = cleanFolders(state.folders);
+    state.deckCovers = cleanDeckCovers(state.deckCovers);
     // During merged folder practice state.cards is the union of
     // several decks — never write it back into a single deck.
     // Progress still persists: stats are keyed by card id.
@@ -2642,17 +4124,23 @@ if (typeof document !== "undefined") {
     // v3.6.0 perf: one pass, cardId hashed once per card
     // (was three passes / three hashes per render).
     let right = 0, wrong = 0, due = 0;
+    const seen = new Set();  // v3.6.1: duplicate ids count once
     for (const c of state.cards) {
-      const rec = state.stats[cardId(c)] || {};
+      const id = cardId(c);
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const rec = state.stats[id] || {};
       right += safeNum(rec.right);
       wrong += safeNum(rec.wrong);
       if (isDue(rec)) due++;
     }
     $("m-due").textContent = due;
-    $("m-total").textContent = state.cards.length;
+    $("m-total").textContent = seen.size;
     $("m-acc").textContent =
       (right + wrong) ? Math.round(100 * right / (right + wrong)) + "%" : "—";
     $("m-streak").textContent = streakDays(state.daily) + " " + t("days");
+    renderPlanCard();
+    renderTodayCard();
   }
   // v3.5.9: one scope for every mode.  practiceCards() is the
   // starred/due/missed/... subset; distractor pools still use the
@@ -2661,8 +4149,8 @@ if (typeof document !== "undefined") {
     return practiceScopeCards(state.cards, state.stats, state.mode);
   }
   function scopeEmptyToast() {
-    toast(t(state.mode === "favorites"
-      ? "starredEmpty" : "scopeEmpty"));
+    toast(t(state.mode === "favorites" ? "starredEmpty"
+      : state.mode === "mistakes" ? "mistakesEmpty" : "scopeEmpty"));
   }
   function resetAgain() {
     // finish*() installs a mode-specific "again" handler; leaving
@@ -2671,16 +4159,38 @@ if (typeof document !== "undefined") {
     again.onclick = null;
     again.textContent = t("again");
   }
+  // v3.6.2: sheet show/hide race guard — rapid close→reopen
+  // must not let the close timer hide the reopened sheet.
+  function showSheet(id) {
+    const sheet = $(id);
+    sheet.dataset.sheetToken =
+      String(Number(sheet.dataset.sheetToken || 0) + 1);
+    const token = sheet.dataset.sheetToken;
+    sheet.hidden = false;
+    requestAnimationFrame(() => {
+      if (sheet.dataset.sheetToken === token) {
+        sheet.classList.add("show");
+      }
+    });
+  }
+  function hideSheet(id) {
+    const sheet = $(id);
+    sheet.dataset.sheetToken =
+      String(Number(sheet.dataset.sheetToken || 0) + 1);
+    const token = sheet.dataset.sheetToken;
+    sheet.classList.remove("show");
+    setTimeout(() => {
+      if (sheet.dataset.sheetToken === token) sheet.hidden = true;
+    }, 220);
+  }
   function openModeSheet() {
     refreshModeSheet();
-    $("mode-sheet").hidden = false;
-    requestAnimationFrame(() =>
-      $("mode-sheet").classList.add("show"));
+    showSheet("mode-sheet");
+    $("modes-open").setAttribute("aria-expanded", "true");
   }
   function closeModeSheet() {
-    const sheet = $("mode-sheet");
-    sheet.classList.remove("show");
-    setTimeout(() => { sheet.hidden = true; }, 220);
+    hideSheet("mode-sheet");
+    $("modes-open").setAttribute("aria-expanded", "false");
   }
   function refreshModeSheet() {
     const summary = starredSummary(state.cards, state.stats);
@@ -2688,17 +4198,23 @@ if (typeof document !== "undefined") {
       t("starredCount", { n: summary.starred });
     $("starred-practice").classList.toggle(
       "on", state.mode === "favorites");
+    const book = mistakeSummary(state.cards, state.stats);
+    $("mistakes-count").textContent =
+      t("mistakesCount", { n: book.mistakes });
+    $("mistakes-practice").classList.toggle(
+      "on", state.mode === "mistakes");
     const kindKeys = { mc: "mcMode", exam: "examMode",
       learn: "learnMode", write: "writeMode", spell: "spellMode",
-      test: "testMode" };
+      dictation: "dictationMode", test: "testMode" };
     const scopeKeys = { all: "all", due: "dueM",
-      missed: "missed", favorites: "fav", leeches: "leeches" };
+      missed: "missed", favorites: "fav", leeches: "leeches",
+      mistakes: "mistakes" };
     const label = t(kindKeys[practiceKind] ||
                     scopeKeys[cleanScope(state.mode)]);
     $("modes-open-current").textContent =
       t("modesCurrent", { mode: label });
   }
-  function start(jumpTo, keepKind) {
+  function start(jumpTo, keepKind, cardsOverride) {
     resetAgain();
     if (!keepKind) {
       practiceKind = "normal";
@@ -2713,8 +4229,8 @@ if (typeof document !== "undefined") {
       if (examTimer) { clearInterval(examTimer); examTimer = null; }
     }
     mcCurrent = null; mcAnswered = false; mcFeedback = "";
-    queue = practiceCards();
-    if (state.shuffle) {
+    queue = cardsOverride ? cardsOverride.slice() : practiceCards();
+    if (state.shuffle && !cardsOverride) {
       for (let i = queue.length - 1; i > 0; i--) {
         const j = Math.floor(Math.random() * (i + 1));
         [queue[i], queue[j]] = [queue[j], queue[i]];
@@ -2739,11 +4255,21 @@ if (typeof document !== "undefined") {
     I18N_NODES.forEach((el) => {
       el.textContent = t(el.dataset.i18n);
     });
+    document.querySelectorAll("[data-i18n-aria]").forEach((el) =>
+      el.setAttribute("aria-label", t(el.dataset.i18nAria)));
+    document.documentElement.lang =
+      state.lang === "en" ? "en" : "zh-Hant";
     $("search").placeholder = t("search");
-    SCOPE_NODES.forEach((b) =>
-      b.classList.toggle("on", b.dataset.mode === state.mode));
+    SCOPE_NODES.forEach((b) => {
+      const on = b.dataset.mode === state.mode;
+      b.classList.toggle("on", on);
+      if (on) b.setAttribute("aria-current", "true");
+      else b.removeAttribute("aria-current");
+    });
     refreshModeSheet();
     $("shuffle").classList.toggle("on", !!state.shuffle);
+    $("shuffle").setAttribute("aria-checked",
+                              String(!!state.shuffle));
     $("lang").textContent = state.lang === "zh" ? "English" : "繁體中文";
     $("theme").textContent =
       t(state.theme === "night" ? "themeNight" : "themeLight");
@@ -2751,7 +4277,8 @@ if (typeof document !== "undefined") {
     const finished = !card && queue.length > 0;
     $("empty").hidden = !!card || finished;
     $("empty").textContent = t(state.mode === "favorites"
-      ? "starredEmpty" : "empty");
+      ? "starredEmpty" : state.mode === "mistakes"
+      ? "mistakesEmpty" : "empty");
     $("done").hidden = !finished;
     $("card-wrap").hidden = !card;
     $("grades").hidden = !card;
@@ -2767,6 +4294,8 @@ if (typeof document !== "undefined") {
       const rec = state.stats[cardId(card)] || {};
       $("star").textContent = rec.favorite ? "★" : "☆";
       $("star").classList.toggle("on", !!rec.favorite);
+      $("star").setAttribute("aria-checked",
+                             String(!!rec.favorite));
       const learnQ = practiceKind === "learn" && learnQuestion &&
         cardId(learnQuestion.card) === cardId(card) ? learnQuestion : null;
       const pips = learnQ
@@ -2776,11 +4305,16 @@ if (typeof document !== "undefined") {
           Array.from({ length: LEARN_TARGET }, (_, i) =>
             `<span class="learn-pip${i < learnQ.level ? " on" : ""}"></span>`
           ).join("") + `</span></span></div>` : "";
-      const typedChip = typed &&
-        (practiceKind === "write" || practiceKind === "spell")
+      const typedChip = typed && TYPED_MODES.includes(practiceKind)
         ? `<div><span class="typed-chip">${t(
-            practiceKind === "spell" ? "spellChip" : "writeChip")}` +
+            practiceKind === "spell" ? "spellChip"
+            : practiceKind === "dictation" ? "dictationChip"
+            : "writeChip")}` +
           `</span></div>` : "";
+      const dictationFirst = typed &&
+        practiceKind === "dictation" && typed.hint().reveals
+        ? `<div class="hint-text">${esc(t("dictationHintText",
+            dictationHint(typed.expected)))}</div>` : "";
       const testItem = test && practiceKind === "test"
         ? (testBusy && testDisplayItem ? testDisplayItem
            : test.current) : null;
@@ -2794,8 +4328,10 @@ if (typeof document !== "undefined") {
       $("card").innerHTML =
         `<div class="label">${learnQ && learnQ.reverse
           ? t("learnReverse") : t("question")}</div>` +
-        `<div class="q">${renderRich(learnQ ? learnQ.prompt : card.q)}</div>` +
-        pips + typedChip + testChip +
+        `<div class="q">${renderRich(learnQ ? learnQ.prompt
+          : typed && practiceKind === "dictation"
+            ? typed.prompt : card.q)}</div>` +
+        pips + typedChip + dictationFirst + testChip +
         (card.tags.length
           ? `<div class="tags">${card.tags.map((x) => "#" + esc(x.toUpperCase())).join("  ")}</div>` : "") +
         (isLeech(rec) ? `<div><span class="leech">${t("leechBadge")}</span></div>` : "") +
@@ -2833,8 +4369,7 @@ if (typeof document !== "undefined") {
       $("test-bar").hidden = false;
       $("test-bar").textContent = t("testBar", {
         i: Math.max(1, at), n: test.total, c: test.correctCount });
-    } else if (typed && (practiceKind === "write" ||
-                         practiceKind === "spell")) {
+    } else if (typed && TYPED_MODES.includes(practiceKind)) {
       $("bar-fill").style.width = (100 * typed.progress) + "%";
       $("progress").textContent = typed.completed + " / " + typed.total;
       const rep2 = typed.report();
@@ -2842,7 +4377,9 @@ if (typeof document !== "undefined") {
         ? Math.round(100 * rep2.accuracy) + "%" : "";
       $("typed-bar").hidden = false;
       $("typed-bar").textContent = t(
-        practiceKind === "spell" ? "spellBar" : "writeBar",
+        practiceKind === "spell" ? "spellBar"
+        : practiceKind === "dictation" ? "dictationBar"
+        : "writeBar",
         { m: typed.completed, n: typed.total });
     } else {
       $("bar-fill").style.width =
@@ -2859,7 +4396,18 @@ if (typeof document !== "undefined") {
     $("learn-mode").classList.toggle("on", practiceKind === "learn");
     $("write-mode").classList.toggle("on", practiceKind === "write");
     $("spell-mode").classList.toggle("on", practiceKind === "spell");
+    $("dictation-mode").classList.toggle(
+      "on", practiceKind === "dictation");
     $("test-mode").classList.toggle("on", practiceKind === "test");
+    document.querySelectorAll(".mode-tile").forEach((b) => {
+      if (b.classList.contains("on")) {
+        b.setAttribute("aria-current", "true");
+      } else b.removeAttribute("aria-current");
+    });
+    const barPct = parseFloat($("bar-fill").style.width) || 0;
+    document.querySelector(".bar").setAttribute(
+      "aria-valuenow", String(Math.round(
+        Math.min(100, Math.max(0, barPct)))));
     renderTyped();
     if (practiceKind === "learn" || practiceKind === "test") {
       // Options/typing are the answer path: no hint/skip bypass.
@@ -2875,8 +4423,7 @@ if (typeof document !== "undefined") {
       $("reveal").hidden = true;
       GRADE_NODES.forEach((b) => b.disabled = true);
     }
-    if (typed && (practiceKind === "write" ||
-                  practiceKind === "spell")) {
+    if (typed && TYPED_MODES.includes(practiceKind)) {
       // Typing is the answer path: no reveal/grade/hint/skip bypass.
       $("reveal").hidden = true;
       $("grades").hidden = true;
@@ -2893,6 +4440,18 @@ if (typeof document !== "undefined") {
     const card = current();
     if (practiceKind === "test") return;  // test grades itself
     if (!card || !revealed) return;
+    const undoDay = localDayKey();
+    lastGradeUndo = {
+      id: cardId(card),
+      rec: state.stats[cardId(card)]
+        ? JSON.parse(JSON.stringify(state.stats[cardId(card)]))
+        : null,
+      day: undoDay,
+      daily: state.daily[undoDay]
+        ? { ...state.daily[undoDay] } : null,
+      index, reviewed, correct,
+      examResult: exam ? exam.results[cardId(card)] : undefined,
+    };
     if (exam) exam.results[cardId(card)] = g >= 3;
     const id = cardId(card);
     let rec = state.stats[id];
@@ -2901,7 +4460,7 @@ if (typeof document !== "undefined") {
     }
     if (rec.favorite) { /* keep star across reviews */ }
     sm2Update(rec, g);
-    const day = new Date().toISOString().slice(0, 10);
+    const day = localDayKey();
     const entry = dailyEntry(state.daily, day);
     state.daily[day] = entry;
     entry.reviewed++; if (g >= 2) entry.correct++;
@@ -2914,6 +4473,24 @@ if (typeof document !== "undefined") {
     index++; revealed = false; hintShown = false;
     mcCurrent = null; mcAnswered = false;
     if (exam && index >= queue.length) { finishExam(false); return; }
+    render();
+  }
+  function undoGrade() {
+    if (!lastGradeUndo) return;
+    const snap = lastGradeUndo;
+    lastGradeUndo = null;
+    if (snap.rec) state.stats[snap.id] = snap.rec;
+    else delete state.stats[snap.id];
+    if (snap.daily) state.daily[snap.day] = snap.daily;
+    else delete state.daily[snap.day];
+    index = snap.index; reviewed = snap.reviewed;
+    correct = snap.correct;
+    revealed = true; hintShown = false;
+    if (exam) {
+      if (snap.examResult === undefined) {
+        delete exam.results[snap.id];
+      } else exam.results[snap.id] = snap.examResult;
+    }
     render();
   }
   function renderStats() {
@@ -2965,6 +4542,51 @@ if (typeof document !== "undefined") {
         `<span class="week-day">${esc(weekdays[day.weekday] || "")}</span>`;
       weekEl.appendChild(col);
     }
+    renderBadges();
+  }
+  function matchBestSeconds() {
+    let best = null;
+    for (const [key, value] of Object.entries(state)) {
+      if (!key.startsWith("matchBest")) continue;
+      if (typeof value === "number" && value > 0) {
+        best = best === null ? value : Math.min(best, value);
+      }
+    }
+    return best;
+  }
+  function renderBadges() {
+    // v3.6.1 achievement badges: unlocked in colour, locked dim
+    // with a progress bar toward the target.
+    const badges = achievementBadges(state.cards, state.stats,
+      state.daily, matchBestSeconds());
+    const summary = achievementSummary(badges);
+    $("badges-count").textContent = t("badgesCount",
+      { unlocked: summary.unlocked, total: summary.total });
+    const grid = $("badges-grid");
+    grid.innerHTML = "";
+    for (const badge of badges) {
+      const cell = document.createElement("div");
+      cell.className = "badge-cell" +
+        (badge.unlocked ? " unlocked" : " locked");
+      cell.setAttribute("role", "listitem");
+      const detail = badge.kind === "match"
+        ? (badge.current
+            ? t("badgeMatchBest",
+                { seconds: Math.round(badge.current) })
+            : t("badgeMatchNone"))
+        : t("badgeProgress", { current: badge.current,
+                               target: badge.target });
+      cell.setAttribute("aria-label",
+        t("badge_" + badge.id) + " · " + detail + " · " +
+        t(badge.unlocked ? "badgeUnlocked" : "badgeLocked"));
+      cell.innerHTML =
+        `<span class="badge-icon" aria-hidden="true">${badge.icon}</span>` +
+        `<span class="badge-name">${esc(t("badge_" + badge.id))}</span>` +
+        `<span class="badge-detail">${esc(detail)}</span>` +
+        `<span class="badge-bar"><i style="width:` +
+        `${Math.round(100 * badge.progress)}%"></i></span>`;
+      grid.appendChild(cell);
+    }
   }
   function openStats() {
     renderStats();
@@ -3009,6 +4631,11 @@ if (typeof document !== "undefined") {
       $("deck-meta").textContent =
         t("deckMeta", { cards: sum.cards, due: sum.due });
     }
+    ensureDeckIds(state);
+    const activeCover = deckCoverFor(state.deckCovers, active.id);
+    const coverEl = $("deck-cover");
+    coverEl.textContent = activeCover.glyph;
+    coverEl.style.background = activeCover.colorHex;
     $("deck-star").textContent = active.favorite ? "★" : "☆";
     $("deck-star").classList.toggle("on", !!active.favorite);
     const list = $("deck-list");
@@ -3037,6 +4664,16 @@ if (typeof document !== "undefined") {
         closeDeckSheet();
         if (i !== state.activeDeck) switchDeck(i);
       });
+      const cover = deckCoverFor(state.deckCovers, d.id);
+      const coverBtn = document.createElement("button");
+      coverBtn.className = "deck-item-cover";
+      coverBtn.textContent = cover.glyph;
+      coverBtn.style.background = cover.colorHex;
+      coverBtn.setAttribute("aria-label", t("ariaCover"));
+      coverBtn.addEventListener("click", () => {
+        closeDeckSheet();
+        openCoverSheet(d.id, d.name);
+      });
       const star = document.createElement("button");
       star.className = "star deck-item-star" +
         (d.favorite ? " on" : "");
@@ -3050,20 +4687,18 @@ if (typeof document !== "undefined") {
       const check = document.createElement("span");
       check.className = "deck-check";
       check.textContent = i === state.activeDeck ? "✓" : "";
-      row.append(main, star, check);
+      row.append(coverBtn, main, star, check);
       list.appendChild(row);
     }
   }
   function openDeckSheet() {
     renderDecks();
-    $("deck-sheet").hidden = false;
-    requestAnimationFrame(() =>
-      $("deck-sheet").classList.add("show"));
+    showSheet("deck-sheet");
+    $("deck-open").setAttribute("aria-expanded", "true");
   }
   function closeDeckSheet() {
-    const sheet = $("deck-sheet");
-    sheet.classList.remove("show");
-    setTimeout(() => { sheet.hidden = true; }, 220);
+    hideSheet("deck-sheet");
+    $("deck-open").setAttribute("aria-expanded", "false");
   }
   function switchDeck(i) {
     if (!state.decks[i]) return;
@@ -3137,14 +4772,10 @@ if (typeof document !== "undefined") {
   }
   function openFolders() {
     renderFolders();
-    $("folder-sheet").hidden = false;
-    requestAnimationFrame(() =>
-      $("folder-sheet").classList.add("show"));
+    showSheet("folder-sheet");
   }
   function closeFolders() {
-    const sheet = $("folder-sheet");
-    sheet.classList.remove("show");
-    setTimeout(() => { sheet.hidden = true; }, 220);
+    hideSheet("folder-sheet");
   }
   function practiceFolder(folder) {
     // One tap: merged practice over the whole folder.  Stats are
@@ -3193,14 +4824,10 @@ if (typeof document !== "undefined") {
       });
       list.appendChild(row);
     }
-    $("folder-edit-sheet").hidden = false;
-    requestAnimationFrame(() =>
-      $("folder-edit-sheet").classList.add("show"));
+    showSheet("folder-edit-sheet");
   }
   function closeFolderEdit() {
-    const sheet = $("folder-edit-sheet");
-    sheet.classList.remove("show");
-    setTimeout(() => { sheet.hidden = true; }, 220);
+    hideSheet("folder-edit-sheet");
     editingFolderId = null;
   }
   // ---- v3.5.8 Quizlet import ----
@@ -3252,15 +4879,11 @@ if (typeof document !== "undefined") {
     $("quizlet-name").placeholder = t("quizletNamePh");
     $("quizlet-term-custom").placeholder = t("sepCustomPh");
     $("quizlet-card-custom").placeholder = t("sepCustomPh");
-    $("quizlet-sheet").hidden = false;
-    requestAnimationFrame(() =>
-      $("quizlet-sheet").classList.add("show"));
+    showSheet("quizlet-sheet");
     refreshQuizletPreview();
   }
   function closeQuizletImport() {
-    const sheet = $("quizlet-sheet");
-    sheet.classList.remove("show");
-    setTimeout(() => { sheet.hidden = true; }, 220);
+    hideSheet("quizlet-sheet");
   }
   let quizletBusy = false;
   function confirmQuizletImport() {
@@ -3294,14 +4917,16 @@ if (typeof document !== "undefined") {
         : which === "question" ? card.q : card.a);
     speakRaw(text);
   }
-  function speakRaw(text) {
-    if (!text) { toast(t("ttsEmpty")); return; }
+  function speakRaw(text, rate = 1, noTtsKey = "ttsNo") {
+    if (!text) { toast(t("ttsEmpty")); return false; }
     if (!("speechSynthesis" in window) ||
         typeof SpeechSynthesisUtterance === "undefined") {
-      toast(t("ttsNo"));
-      return;
+      // Graceful degradation: the round continues on clues.
+      toast(t(noTtsKey));
+      return false;
     }
     const utter = new SpeechSynthesisUtterance(text);
+    utter.rate = cleanSpeechRate(rate);
     utter.lang = detectSpeechLanguage(text);
     const voice = speechSynthesis.getVoices()
       .find((v) => v.lang === utter.lang) ||
@@ -3310,12 +4935,17 @@ if (typeof document !== "undefined") {
     if (voice) utter.voice = voice;
     speechSynthesis.cancel();
     speechSynthesis.speak(utter);
+    return true;
+  }
+  function speakDictation(rate = DICTATION_NORMAL_RATE) {
+    if (!typed) return false;
+    return speakRaw(typed.speakText, rate, "dictationNoTts");
   }
   function renderMc() {
     const box = $("mc-options");
     const card = current();
-    if (practiceKind === "normal" || practiceKind === "write" ||
-        practiceKind === "spell" || !card) {
+    if (practiceKind === "normal" ||
+        TYPED_MODES.includes(practiceKind) || !card) {
       box.hidden = true;
       $("mc-feedback").hidden = true;
       if (!card) mcCurrent = null;
@@ -3407,7 +5037,7 @@ if (typeof document !== "undefined") {
     const id = cardId(card);
     const rec = state.stats[id] || (state.stats[id] = {});
     sm2Update(rec, g);
-    const day = new Date().toISOString().slice(0, 10);
+    const day = localDayKey();
     const entry = state.daily[day] ||
       (state.daily[day] = { reviewed: 0, correct: 0 });
     entry.reviewed++; if (g >= 2) entry.correct++;
@@ -3582,23 +5212,31 @@ if (typeof document !== "undefined") {
         testDisplayItem.kind === "written") ||
        (test.current && test.current.kind === "written"));
     const active = current() && ((typed &&
-      (practiceKind === "write" || practiceKind === "spell")) ||
-      testWritten);
+      TYPED_MODES.includes(practiceKind)) || testWritten);
     panel.hidden = !active;
     if (!active) return;
     const spell = practiceKind === "spell";
+    const dictation = practiceKind === "dictation";
     const mask = $("typed-mask");
     mask.hidden = !spell;
     if (spell) mask.textContent = typed.hint().masked;
-    $("typed-input").placeholder = t(spell ? "spellPh" : "typedPh");
+    $("typed-input").placeholder = t(
+      spell ? "spellPh" : dictation ? "dictationPh" : "typedPh");
     $("typed-input").disabled = typedBusy || testBusy;
     $("typed-check").disabled = typedBusy || testBusy;
     $("typed-check").textContent = t(
       typed && typed.phase === "copying"
         ? "typedCopyCheck" : "typedCheck");
     const replay = $("typed-replay");
-    replay.hidden = !spell;
-    replay.textContent = t("spellReplay");
+    replay.hidden = !(spell || dictation);
+    replay.textContent = t(dictation ? "dictationReplay"
+                                     : "spellReplay");
+    const slow = $("typed-slow");
+    slow.hidden = !dictation;
+    slow.textContent = t("dictationSlow");
+    const hintBtn = $("typed-hint");
+    hintBtn.hidden = !dictation;
+    hintBtn.textContent = t("dictationHintBtn");
     const fb = $("typed-feedback");
     const feedback = testWritten ? testFeedback : typedFeedback;
     fb.hidden = !feedback;
@@ -3612,7 +5250,8 @@ if (typeof document !== "undefined") {
     const round = typedQueue(practiceCards(), state.stats, mode);
     const session = createTypedSession(round, mode);
     if (!session.total) {
-      toast(t(mode === "spell" ? "spellNo" : "writeNo"));
+      toast(t(mode === "spell" ? "spellNo"
+              : mode === "dictation" ? "dictationNo" : "writeNo"));
       return;
     }
     typed = session;
@@ -3631,6 +5270,7 @@ if (typeof document !== "undefined") {
     render();
     $("typed-input").focus();
     if (mode === "spell") speakRaw(typed.expected);
+    if (mode === "dictation") speakDictation();
   }
   function submitTyped() {
     if (!typed || typedBusy) return;
@@ -3661,6 +5301,7 @@ if (typeof document !== "undefined") {
         render();
         input.focus();
         if (spell) speakRaw(typed.expected);
+        if (practiceKind === "dictation") speakDictation();
       }, 700);
       return;
     }
@@ -3682,6 +5323,14 @@ if (typeof document !== "undefined") {
       typedFeedback = t("spellCopy", { a: event.expected });
       typedFeedbackKind = "bad";
       input.value = "";
+    } else if (practiceKind === "dictation" &&
+               typed.phase !== "copying") {
+      typedFeedback = t("dictationWrong"); typedFeedbackKind = "bad";
+      input.value = "";
+    } else if (practiceKind === "dictation") {
+      typedFeedback = t("dictationCopy", { a: event.expected });
+      typedFeedbackKind = "bad";
+      input.value = "";
     } else {
       typedFeedback = t("typedWrong", { a: event.expected });
       typedFeedbackKind = "bad";
@@ -3689,7 +5338,9 @@ if (typeof document !== "undefined") {
     }
     render();
     input.focus();
-    if (event.replay) speakRaw(typed.expected);
+    if (event.replay && practiceKind === "dictation") {
+      speakDictation();
+    } else if (event.replay) speakRaw(typed.expected);
   }
   function finishTyped() {
     const mode = practiceKind;
@@ -3710,7 +5361,8 @@ if (typeof document !== "undefined") {
     $("mc-feedback").hidden = true;
     if (report) {
       $("done-text").textContent = t(
-        mode === "spell" ? "spellDone" : "writeDone", {
+        mode === "spell" ? "spellDone"
+        : mode === "dictation" ? "dictationDone" : "writeDone", {
           m: report.completed, n: report.total,
           acc: Math.round(100 * report.accuracy) + "%",
           time: report.elapsedText }) +
@@ -3722,7 +5374,8 @@ if (typeof document !== "undefined") {
       $("bar-fill").style.width = "100%";
     }
     const again = $("again");
-    again.textContent = t(mode === "spell" ? "spellAgain" : "writeAgain");
+    again.textContent = t(mode === "spell" ? "spellAgain"
+      : mode === "dictation" ? "dictationAgain" : "writeAgain");
     again.onclick = () => {
       again.onclick = null;
       again.textContent = t("again");
@@ -3753,14 +5406,10 @@ if (typeof document !== "undefined") {
     $("test-count").value = testConfig.count;
     $("test-start").textContent = t("testStart");
     $("test-hint").hidden = true;
-    $("test-sheet").hidden = false;
-    requestAnimationFrame(() =>
-      $("test-sheet").classList.add("show"));
+    showSheet("test-sheet");
   }
   function closeTestSheet() {
-    const sheet = $("test-sheet");
-    sheet.classList.remove("show");
-    setTimeout(() => { sheet.hidden = true; }, 220);
+    hideSheet("test-sheet");
   }
   function startTest(count, kinds) {
     const paper = buildTestPaper(
@@ -3898,9 +5547,7 @@ if (typeof document !== "undefined") {
       $("test-report-sheet").hidden = true;
       startTest(config.count, config.kinds.slice());
     };
-    $("test-report-sheet").hidden = false;
-    requestAnimationFrame(() =>
-      $("test-report-sheet").classList.add("show"));
+    showSheet("test-report-sheet");
   }
   // ---- v3.5.7: Blocks falling-word game (pure game, no SM-2) ----
   function blocksBest() {
@@ -4037,6 +5684,304 @@ if (typeof document !== "undefined") {
     drawBlocks();
     renderBlocksStatus();
   }
+  // ---- v3.7.0: study plan card + local reminder ----
+  function planInfo() {
+    return studyPlanForecast(state.cards, state.stats,
+                             state.daily, state.studyPlan);
+  }
+  function reminderText(info) {
+    const r = info.reminder || {};
+    const key = { streak_risk: "reminderStreakRisk",
+      behind: "reminderBehind", due_today: "reminderDueToday",
+      today_done: "reminderTodayDone",
+      plan_done: "reminderPlanDone",
+      start_new: "reminderStartNew",
+      rest: "reminderRest" }[r.code] || "reminderRest";
+    return t(key, { streak: r.streak || 0,
+      remaining: r.remaining || 0, due: r.dueToday || 0,
+      days: r.daysLeft == null ? "—" : r.daysLeft });
+  }
+  function planStatusText(info) {
+    const key = { ahead: "planStatusAhead",
+      on_track: "planStatusOnTrack",
+      behind: "planStatusBehind", done: "planStatusDone",
+      past: "planStatusPast" }[info.status];
+    return key ? t(key) : "";
+  }
+  function renderPlanCard() {
+    const info = planInfo();
+    const ring = $("plan-ring-fill");
+    const circumference = 2 * Math.PI * 26;
+    ring.style.strokeDasharray = String(circumference);
+    ring.style.strokeDashoffset = String(
+      circumference * (1 - (info.active ? info.todayRatio : 0)));
+    ring.classList.toggle("reached",
+      info.active && info.todayRemaining === 0 &&
+      info.todayTarget > 0);
+    $("plan-percent").textContent =
+      (info.active ? info.todayPercent : 0) + "%";
+    if (info.active) {
+      $("plan-today").textContent = t("planToday", {
+        done: info.todayDone, target: info.todayTarget,
+        new: info.newQuota, review: info.reviewQuota });
+      $("plan-sub").textContent = [planStatusText(info),
+        reminderText(info)].filter(Boolean).join(" · ");
+    } else {
+      $("plan-today").textContent = t("plan");
+      $("plan-sub").textContent = t("planNone");
+    }
+    maybePlanReminder(info);
+  }
+  function maybePlanReminder(info) {
+    // Local reminder only: toast on open, plus a Notification
+    // when the user already granted permission via the plan
+    // sheet button.  Permission is never requested here.
+    const plan = state.studyPlan;
+    if (!plan || plan.reminder === false) return;
+    const code = (info.reminder || {}).code;
+    if (!["streak_risk", "behind", "due_today"].includes(code)) {
+      return;
+    }
+    const today = localDayKey();
+    if (state.planRemindedDate === today) return;
+    state.planRemindedDate = today;
+    save();
+    const text = reminderText(info);
+    toast(text);
+    if (state.planNotify && "Notification" in window &&
+        Notification.permission === "granted") {
+      try { new Notification("CardMark", { body: text }); }
+      catch (e) { /* in-app toast already shown */ }
+    }
+  }
+  let planReminderOn = true;
+  function draftPlan() {
+    return cleanStudyPlan({
+      target_date: $("plan-target").value.trim(),
+      daily_new: $("plan-daily-new").value,
+      daily_review: $("plan-daily-review").value,
+      reminder: planReminderOn,
+    });
+  }
+  function refreshPlanPreview() {
+    const info = studyPlanForecast(
+      state.cards, state.stats, state.daily, draftPlan());
+    const forecast = info.targetDate
+      ? t("planForecast", { target: info.targetDate,
+          days: info.daysLeft,
+          finish: info.projectedFinish || "—",
+          unseen: info.unseen, due: info.dueToday })
+      : t("planForecastNoTarget", { unseen: info.unseen,
+          due: info.dueToday,
+          finish: info.projectedFinish || "—" });
+    $("plan-preview").textContent = [
+      t("planToday", { done: info.todayDone,
+        target: info.todayTarget, new: info.newQuota,
+        review: info.reviewQuota }),
+      forecast, planStatusText(info),
+    ].filter(Boolean).join("\n");
+    const sw = $("plan-reminder-switch");
+    sw.classList.toggle("on", planReminderOn);
+    sw.setAttribute("aria-checked", String(planReminderOn));
+    sw.textContent = t("planReminder") +
+      (planReminderOn ? " ✓" : "");
+  }
+  function openPlanSheet() {
+    const plan = state.studyPlan || {};
+    $("plan-target").value = plan.target_date || "";
+    $("plan-target").placeholder = "YYYY-MM-DD";
+    $("plan-daily-new").value =
+      plan.daily_new ?? PLAN_DEFAULT_NEW;
+    $("plan-daily-review").value =
+      plan.daily_review ?? PLAN_DEFAULT_REVIEW;
+    planReminderOn = plan.reminder !== false;
+    refreshPlanPreview();
+    showSheet("plan-sheet");
+  }
+  function closePlanSheet() { hideSheet("plan-sheet"); }
+  // ---- v3.7.0: share pack ----
+  let pendingShare = null;
+  function currentSharePack() {
+    const deck = state.decks[state.activeDeck] || {};
+    return makeSharePack(state.cards, deck.name || "CardMark");
+  }
+  function openShareSheet() {
+    const pack = currentSharePack();
+    $("share-current").textContent = t("shareCurrent", {
+      name: pack.name, count: pack.card_count,
+      images: pack.images.length });
+    $("share-paste").value = "";
+    showSheet("share-sheet");
+  }
+  function closeShareSheet() { hideSheet("share-sheet"); }
+  async function copyShareText(text, doneKey) {
+    // navigator.share first when available (user gesture),
+    // clipboard next, honest toast when both are unavailable.
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: "CardMark", text });
+        closeShareSheet();
+        return;
+      }
+      throw new Error("no share");
+    } catch (e) {
+      if (e && e.name === "AbortError") return;
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      closeShareSheet();
+      toast(t(doneKey));
+    } catch (e) {
+      toast(t("shareCopyFailed"));
+    }
+  }
+  function openSharePreview(parsed) {
+    pendingShare = parsed;
+    const preview = sharePackPreview(
+      makeSharePack(parsed.cards.map((c) => ({
+        question: c.q, answer: c.a, tags: c.tags,
+        hint: c.hint, cloze: c.cloze })), parsed.name,
+        parsed.exportedAt || null));
+    const lines = [t("sharePreview", { name: parsed.name,
+      count: parsed.cardCount,
+      images: parsed.images.length })];
+    if (preview.samples.length) {
+      lines.push(t("sharePreviewSamples",
+                   { samples: preview.samples.join(" · ") }));
+    }
+    if (parsed.images.length) {
+      lines.push(t("sharePreviewImages"));
+    }
+    $("share-preview-text").textContent = lines.join("\n\n");
+    $("share-confirm").textContent =
+      t("shareConfirm", { count: parsed.cardCount });
+    showSheet("share-preview-sheet");
+  }
+  function closeSharePreview() {
+    pendingShare = null;
+    hideSheet("share-preview-sheet");
+  }
+  function confirmShareImport() {
+    if (!pendingShare) return;
+    const parsed = pendingShare;
+    pendingShare = null;
+    hideSheet("share-preview-sheet");
+    state.decks.push({ name: parsed.name, favorite: false,
+                       cards: parsed.cards });
+    ensureDeckIds(state);
+    switchDeck(state.decks.length - 1);
+    toast(t("shareDone", { name: parsed.name,
+                           count: parsed.cardCount }));
+  }
+  // ---- v3.7.0: typing sprint (pure game, no SM-2) ----
+  let sprint = null, sprintTimer = null;
+  function sprintBest() {
+    return typeof state.sprintBest === "number" &&
+      Number.isFinite(state.sprintBest) ? state.sprintBest : 0;
+  }
+  function recordSprintBest() {
+    if (!sprint || sprint.score <= sprintBest()) return false;
+    state.sprintBest = sprint.score;
+    save();
+    return true;
+  }
+  function renderSprint(feedback, kind) {
+    if (!sprint) return;
+    $("sprint-status").textContent = t("sprintStatus", {
+      seconds: Math.max(0, Math.ceil(sprint.remaining)),
+      score: sprint.score, combo: sprint.combo,
+      correct: sprint.correct }) + " · " +
+      t("sprintBest",
+        { score: Math.max(sprintBest(), sprint.score) });
+    $("sprint-prompt").textContent =
+      speechText(sprint.prompt) || sprint.prompt;
+    $("sprint-submit").textContent = t("sprintSubmit");
+    $("sprint-skip").textContent = t("sprintSkip");
+    $("sprint-restart").textContent = t("sprintRestart");
+    $("sprint-input").placeholder = t("sprintPh");
+    if (feedback != null) {
+      const fb = $("sprint-feedback");
+      fb.textContent = feedback;
+      fb.className = "blocks-feedback " + (kind || "");
+    }
+  }
+  function sprintTick() {
+    if (!sprint) return;
+    if (sprint.done) { finishSprint(); return; }
+    renderSprint();
+  }
+  function openSprint() {
+    recordSprintBest();
+    if (!practiceCards().length) { scopeEmptyToast(); return; }
+    sprint = createSprintGame(practiceCards());
+    if (!sprint.pool.length) {
+      sprint = null;
+      toast(t("sprintNo"));
+      return;
+    }
+    $("sprint-input").value = "";
+    $("sprint-input").disabled = false;
+    $("sprint-submit").disabled = false;
+    $("sprint-skip").disabled = false;
+    $("sprint-page").hidden = false;
+    document.body.classList.add("stats-open");
+    renderSprint(t("sprintHint"), "");
+    if (sprintTimer) clearInterval(sprintTimer);
+    sprintTimer = setInterval(sprintTick, 100);
+    $("sprint-input").focus();
+  }
+  function closeSprint() {
+    recordSprintBest();
+    $("sprint-page").hidden = true;
+    document.body.classList.remove("stats-open");
+    if (sprintTimer) {
+      clearInterval(sprintTimer); sprintTimer = null;
+    }
+    sprint = null;
+  }
+  function submitSprint() {
+    if (!sprint || sprint.done) return;
+    const input = $("sprint-input");
+    const event = sprint.submit(input.value);
+    if (event.result === "empty") {
+      renderSprint(t("typedEmpty"), "near");
+      return;
+    }
+    input.value = "";
+    if (event.result === "correct") {
+      renderSprint(t("sprintCorrect",
+                     { points: event.points }), "good");
+    } else if (event.result === "near") {
+      renderSprint(t("sprintNear", { points: event.points,
+                                     a: event.expected }),
+                   "near");
+    } else {
+      renderSprint(t("sprintWrong", { a: event.expected }),
+                   "bad");
+    }
+    input.focus();
+  }
+  function skipSprint() {
+    if (!sprint || sprint.done) return;
+    const event = sprint.skip();
+    $("sprint-input").value = "";
+    renderSprint(t("sprintSkipped", { a: event.expected }), "");
+    $("sprint-input").focus();
+  }
+  function finishSprint() {
+    if (sprintTimer) {
+      clearInterval(sprintTimer); sprintTimer = null;
+    }
+    const report = sprint.report();
+    const isRecord = recordSprintBest();
+    renderSprint(t("sprintDone", { score: report.score,
+      correct: report.correct, combo: report.bestCombo }) +
+      "\n" + (isRecord ? t("sprintRecord") + " " : "") +
+      t("sprintBest", { score: sprintBest() }), "good");
+    $("sprint-input").disabled = true;
+    $("sprint-submit").disabled = true;
+    $("sprint-skip").disabled = true;
+  }
   function startExam(count, minutes) {
     resetAgain();
     let cards = practiceCards();
@@ -4141,6 +6086,14 @@ if (typeof document !== "undefined") {
     start();
     toast(t("starredStarted", { n: summary.starred }));
   });
+  $("mistakes-practice").addEventListener("click", () => {
+    const summary = mistakeSummary(state.cards, state.stats);
+    if (!summary.mistakes) { toast(t("mistakesEmpty")); return; }
+    state.mode = "mistakes";
+    closeModeSheet();
+    start();
+    toast(t("mistakesStarted", { n: summary.mistakes }));
+  });
   $("shuffle").addEventListener("click", () => {
     state.shuffle = !state.shuffle; start();
   });
@@ -4156,7 +6109,7 @@ if (typeof document !== "undefined") {
   function revealAnswer() {
     if (!current() || revealed) return;
     if (practiceKind !== "normal" && mcCurrent) return;
-    if (practiceKind === "write" || practiceKind === "spell" ||
+    if (TYPED_MODES.includes(practiceKind) ||
         practiceKind === "test") return;
     revealed = true;
     render();
@@ -4228,6 +6181,10 @@ if (typeof document !== "undefined") {
     if (practiceKind === "spell") { start(); return; }
     startTyped("spell");
   });
+  $("dictation-mode").addEventListener("click", () => {
+    if (practiceKind === "dictation") { start(); return; }
+    startTyped("dictation");
+  });
   $("test-mode").addEventListener("click", openTestSheet);
   document.querySelectorAll(".test-kind").forEach((btn) =>
     btn.addEventListener("click", () => {
@@ -4262,6 +6219,249 @@ if (typeof document !== "undefined") {
   $("blocks-input").addEventListener("keydown", (e) => {
     if (e.key === "Enter") submitBlocks();
   });
+  // v3.7.0 plan / share / sprint controls
+  $("sprint-mode").addEventListener("click", openSprint);
+  $("sprint-close").addEventListener("click", closeSprint);
+  $("sprint-restart").addEventListener("click", openSprint);
+  $("sprint-submit").addEventListener("click", submitSprint);
+  $("sprint-skip").addEventListener("click", skipSprint);
+  $("sprint-input").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") submitSprint();
+  });
+  // ---- v3.7.1: today's picks + deck cover sheet ----
+  function todayInfo() {
+    return todayRecommendation(state.cards, state.stats,
+                               state.daily, state.studyPlan);
+  }
+  function renderTodayCard() {
+    const rec = todayInfo();
+    const deck = state.decks[state.activeDeck] || {};
+    ensureDeckIds(state);
+    const cover = deckCoverFor(state.deckCovers, deck.id);
+    const coverBtn = $("today-cover");
+    coverBtn.textContent = cover.glyph;
+    coverBtn.style.background = cover.colorHex;
+    $("today-title").textContent =
+      t("todayTitle") + (deck.name ? " · " + deck.name : "");
+    $("today-mix").textContent = rec.total
+      ? t("todayMix", { mistakes: rec.mistakes, due: rec.due,
+                        new: rec.new })
+      : t("todayEmpty");
+    const startBtn = $("today-start");
+    startBtn.textContent = t("todayStart", { count: rec.total });
+    startBtn.disabled = !rec.total;
+  }
+  function startToday() {
+    const rec = todayInfo();
+    if (!rec.total) { toast(t("todayNone")); return; }
+    closeModeSheet();
+    start(null, false, rec.cards);
+    toast(t("todayStarted", { count: rec.total,
+      mistakes: rec.mistakes, due: rec.due, new: rec.new }));
+  }
+  let coverEditing = null;  // {deckId, name, color, icon}
+  function paintCoverSheet() {
+    if (!coverEditing) return;
+    const hex = (DECK_COVER_COLORS.find(
+      ([name]) => name === coverEditing.color) || [])[1];
+    const preview = $("cover-preview");
+    preview.textContent = DECK_COVER_GLYPHS[coverEditing.icon];
+    preview.style.background = hex;
+    $("cover-hint").textContent =
+      t("coverHint", { name: coverEditing.name });
+    document.querySelectorAll(".cover-swatch").forEach((btn) => {
+      btn.textContent =
+        btn.dataset.color === coverEditing.color ? "✓" : "";
+      btn.setAttribute("aria-checked",
+        String(btn.dataset.color === coverEditing.color));
+    });
+    document.querySelectorAll(".cover-icon-btn").forEach((btn) => {
+      btn.classList.toggle("on",
+        btn.dataset.icon === coverEditing.icon);
+      btn.setAttribute("aria-checked",
+        String(btn.dataset.icon === coverEditing.icon));
+    });
+  }
+  function openCoverSheet(deckId, deckName) {
+    ensureDeckIds(state);
+    const cover = deckCoverFor(state.deckCovers, deckId);
+    coverEditing = { deckId, name: deckName || "",
+                     color: cover.color, icon: cover.icon };
+    const colors = $("cover-colors");
+    colors.innerHTML = "";
+    for (const [name, hex] of DECK_COVER_COLORS) {
+      const btn = document.createElement("button");
+      btn.className = "cover-swatch";
+      btn.dataset.color = name;
+      btn.style.background = hex;
+      btn.setAttribute("role", "radio");
+      btn.setAttribute("aria-label", name);
+      btn.addEventListener("click", () => {
+        coverEditing.color = name;
+        paintCoverSheet();
+      });
+      colors.appendChild(btn);
+    }
+    const icons = $("cover-icons");
+    icons.innerHTML = "";
+    for (const name of DECK_COVER_ICONS) {
+      const btn = document.createElement("button");
+      btn.className = "cover-icon-btn";
+      btn.dataset.icon = name;
+      btn.textContent = DECK_COVER_GLYPHS[name];
+      btn.setAttribute("role", "radio");
+      btn.setAttribute("aria-label", name);
+      btn.addEventListener("click", () => {
+        coverEditing.icon = name;
+        paintCoverSheet();
+      });
+      icons.appendChild(btn);
+    }
+    paintCoverSheet();
+    showSheet("cover-sheet");
+  }
+  function closeCoverSheet() { hideSheet("cover-sheet"); }
+  $("today-start").addEventListener("click", startToday);
+  $("today-cover").addEventListener("click", () => {
+    const deck = state.decks[state.activeDeck] || {};
+    ensureDeckIds(state);
+    openCoverSheet(deck.id, deck.name);
+  });
+  $("cover-cancel").addEventListener("click", closeCoverSheet);
+  $("cover-sheet").addEventListener("click", (e) => {
+    if (e.target === $("cover-sheet")) closeCoverSheet();
+  });
+  $("cover-save").addEventListener("click", () => {
+    if (!coverEditing) return;
+    state.deckCovers = setDeckCover(state.deckCovers,
+      coverEditing.deckId, coverEditing.color, coverEditing.icon);
+    save(); closeCoverSheet(); render();
+    toast(t("coverSaved"));
+  });
+  $("cover-reset").addEventListener("click", () => {
+    if (!coverEditing) return;
+    state.deckCovers = setDeckCover(state.deckCovers,
+      coverEditing.deckId, null, null);
+    save(); closeCoverSheet(); render();
+    toast(t("coverSaved"));
+  });
+  $("plan-card").addEventListener("click", openPlanSheet);
+  $("plan-open").addEventListener("click", openPlanSheet);
+  $("plan-cancel").addEventListener("click", closePlanSheet);
+  $("plan-sheet").addEventListener("click", (e) => {
+    if (e.target === $("plan-sheet")) closePlanSheet();
+  });
+  for (const id of ["plan-target", "plan-daily-new",
+                    "plan-daily-review"]) {
+    $(id).addEventListener("input", refreshPlanPreview);
+  }
+  $("plan-reminder-switch").addEventListener("click", () => {
+    planReminderOn = !planReminderOn;
+    refreshPlanPreview();
+  });
+  $("plan-notify").addEventListener("click", async () => {
+    // Permission is requested only from this user gesture;
+    // without it (or without Notification support) the plan
+    // reminder stays an in-app toast.
+    if (!("Notification" in window)) {
+      toast(t("planNotifyOff"));
+      return;
+    }
+    try {
+      const permission = await Notification.requestPermission();
+      state.planNotify = permission === "granted";
+      save();
+      toast(t(state.planNotify ? "planNotifyOn"
+                               : "planNotifyOff"));
+      if (state.planNotify) {
+        new Notification("CardMark",
+                         { body: reminderText(planInfo()) });
+      }
+    } catch (e) {
+      toast(t("planNotifyOff"));
+    }
+  });
+  $("plan-save").addEventListener("click", () => {
+    const target = $("plan-target").value.trim();
+    if (target && !isIsoDay(target)) {
+      toast(t("planBadDate"));
+      return;
+    }
+    state.studyPlan = draftPlan();
+    closePlanSheet();
+    toast(t("planSaved"));
+    render();
+  });
+  $("plan-clear").addEventListener("click", () => {
+    state.studyPlan = null;
+    closePlanSheet();
+    toast(t("planCleared"));
+    render();
+  });
+  $("share-open").addEventListener("click", openShareSheet);
+  $("share-cancel").addEventListener("click", closeShareSheet);
+  $("share-sheet").addEventListener("click", (e) => {
+    if (e.target === $("share-sheet")) closeShareSheet();
+  });
+  $("share-export").addEventListener("click", () => {
+    const pack = currentSharePack();
+    if (!pack.card_count) { toast(t("shareEmpty")); return; }
+    const blob = new Blob([JSON.stringify(pack, null, 2)],
+      { type: "application/json;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = pack.name + ".cardmark.json";
+    a.click();
+    URL.revokeObjectURL(a.href);
+    closeShareSheet();
+    toast(t("shareExported"));
+  });
+  $("share-copy-text").addEventListener("click", () => {
+    const pack = currentSharePack();
+    if (!pack.card_count) { toast(t("shareEmpty")); return; }
+    copyShareText(shareText(pack, state.lang),
+                  "shareCopiedText");
+  });
+  $("share-copy-code").addEventListener("click", () => {
+    const pack = currentSharePack();
+    if (!pack.card_count) { toast(t("shareEmpty")); return; }
+    const code = encodeShareCode(pack);
+    if (code.length > 8000) {
+      toast(t("shareCodeTooBig"));
+      return;
+    }
+    copyShareText(code, "shareCopiedCode");
+  });
+  $("share-file").addEventListener("change", async (e) => {
+    const file = e.target.files[0];
+    e.target.value = "";
+    if (!file) return;
+    try {
+      const parsed = parseSharePack(await file.text());
+      closeShareSheet();
+      openSharePreview(parsed);
+    } catch (err) {
+      toast(t("shareBad", { e: err.message || String(err) }));
+    }
+  });
+  $("share-paste-import").addEventListener("click", () => {
+    try {
+      const parsed = decodeShareCode($("share-paste").value);
+      closeShareSheet();
+      openSharePreview(parsed);
+    } catch (err) {
+      toast(t("shareBad", { e: err.message || String(err) }));
+    }
+  });
+  $("share-confirm").addEventListener("click",
+    confirmShareImport);
+  $("share-preview-cancel").addEventListener("click",
+    closeSharePreview);
+  $("share-preview-sheet").addEventListener("click", (e) => {
+    if (e.target === $("share-preview-sheet")) {
+      closeSharePreview();
+    }
+  });
   $("typed-check").addEventListener("click", () => {
     if (practiceKind === "test") submitTestWritten();
     else submitTyped();
@@ -4272,7 +6472,20 @@ if (typeof document !== "undefined") {
     else submitTyped();
   });
   $("typed-replay").addEventListener("click", () => {
-    if (typed && practiceKind === "spell") speakRaw(typed.expected);
+    if (!typed) return;
+    if (practiceKind === "spell") speakRaw(typed.expected);
+    if (practiceKind === "dictation") speakDictation();
+  });
+  $("typed-slow").addEventListener("click", () => {
+    if (typed && practiceKind === "dictation") {
+      speakDictation(DICTATION_SLOW_RATE);
+    }
+  });
+  $("typed-hint").addEventListener("click", () => {
+    if (!typed || practiceKind !== "dictation" || typedBusy) return;
+    typed.requestHint();
+    render();
+    $("typed-input").focus();
   });
   $("match-close").addEventListener("click", closeMatch);
   $("match-restart").addEventListener("click", openMatch);
@@ -4395,13 +6608,23 @@ if (typeof document !== "undefined") {
     press = null;
     if (!gesture) return;               // tap/scroll/drag: inert
     if (mcCurrent && practiceKind !== "normal") return;
-    if (practiceKind === "write" || practiceKind === "spell" ||
+    if (TYPED_MODES.includes(practiceKind) ||
         practiceKind === "test") return;
     if (!revealed) return;              // swipe never reveals
     grade(gesture === "swipe-right" ? 3 : 1);
   };
   cardEl.addEventListener("pointerup", (e) => endPress(e, false));
   cardEl.addEventListener("pointercancel", (e) => endPress(e, true));
+  // File-picker labels are keyboard reachable (v3.6.2 a11y).
+  document.querySelectorAll('label[for][tabindex="0"]')
+    .forEach((label) => {
+      label.addEventListener("keydown", (e) => {
+        if (e.key !== "Enter" && e.key !== " ") return;
+        e.preventDefault();
+        const input = $(label.getAttribute("for"));
+        if (input) input.click();
+      });
+    });
   // search
   $("search").addEventListener("input", (e) => {
     const results = searchCards(state.cards, e.target.value);
@@ -4474,7 +6697,7 @@ if (typeof document !== "undefined") {
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
     a.download = "cardmark-backup-" +
-      new Date().toISOString().slice(0, 10).replace(/-/g, "") + ".json";
+      localDayKey().replace(/-/g, "") + ".json";
     a.click();
     URL.revokeObjectURL(a.href);
     toast(t("backupExported"));
@@ -4539,6 +6762,17 @@ if (typeof document !== "undefined") {
     // Old backups have no folders field: keep local folders.
     if (Array.isArray(settings.folders)) {
       state.folders = cleanFolders(settings.folders);
+    }
+    if ("study_plan" in settings) {
+      state.studyPlan = cleanStudyPlan(settings.study_plan);
+    }
+    if ("deck_covers" in settings) {
+      state.deckCovers = cleanDeckCovers(settings.deck_covers);
+    }
+    if (typeof settings.sprint_best === "number" &&
+        Number.isFinite(settings.sprint_best)) {
+      state.sprintBest = Math.max(state.sprintBest || 0,
+                                   settings.sprint_best);
     }
     ensureDeckIds(state);
     folderPractice = null;
@@ -4689,14 +6923,10 @@ if (typeof document !== "undefined") {
     $("confirm-text").textContent = message;
     $("confirm-ok").textContent = t("deleteAction");
     confirmAction = action;
-    const sheet = $("confirm-sheet");
-    sheet.hidden = false;
-    requestAnimationFrame(() => sheet.classList.add("show"));
+    showSheet("confirm-sheet");
   }
   function closeConfirm() {
-    const sheet = $("confirm-sheet");
-    sheet.classList.remove("show");
-    setTimeout(() => { sheet.hidden = true; }, 220);
+    hideSheet("confirm-sheet");
     confirmAction = null;
   }
   $("confirm-cancel").addEventListener("click", closeConfirm);
@@ -4864,6 +7094,144 @@ if (typeof document !== "undefined") {
       renderBrowser();
       start();
     });
+  });
+  // ---- v3.6.2: keyboard shortcuts sheet + dispatch ----
+  let shortcutsReturnFocus = null;
+  function renderShortcuts() {
+    const list = $("shortcuts-list");
+    list.innerHTML = "";
+    for (const [action, keys] of KEYBOARD_SHORTCUTS) {
+      const row = document.createElement("div");
+      row.className = "shortcut-row";
+      const kbd = document.createElement("kbd");
+      kbd.className = "shortcut-key";
+      kbd.textContent = keys;
+      const label = document.createElement("span");
+      label.textContent = t("shortcut_" + action);
+      row.append(kbd, label);
+      list.appendChild(row);
+    }
+  }
+  function openShortcuts() {
+    if (!$("shortcuts-sheet").hidden) return;
+    shortcutsReturnFocus = document.activeElement;
+    renderShortcuts();
+    showSheet("shortcuts-sheet");
+    $("shortcuts-close").focus();
+  }
+  function closeShortcuts() {
+    hideSheet("shortcuts-sheet");
+    if (shortcutsReturnFocus &&
+        document.contains(shortcutsReturnFocus)) {
+      shortcutsReturnFocus.focus();
+    }
+    shortcutsReturnFocus = null;
+  }
+  $("shortcuts-close").addEventListener("click", closeShortcuts);
+  $("shortcuts-sheet").addEventListener("click", (e) => {
+    if (e.target === $("shortcuts-sheet")) closeShortcuts();
+  });
+  function anySheetOpen() {
+    return [...document.querySelectorAll(
+      '[id$="-sheet"], #sheet, #stats-page, #browser-page,' +
+      ' #match-page, #blocks-page, #sprint-page')]
+      .some((el) => !el.hidden);
+  }
+  function cycleScope(delta) {
+    const modes = PRACTICE_SCOPES;
+    const at = Math.max(0, modes.indexOf(state.mode));
+    state.mode = modes[(at + delta + modes.length) % modes.length];
+    start();
+  }
+  function dispatchShortcut(action) {
+    if (!action) return false;
+    if (action === "close") {
+      if (!$("shortcuts-sheet").hidden) { closeShortcuts(); return true; }
+      if (!$("stats-page").hidden) { closeStats(); return true; }
+      for (const [id, close] of [
+          ["mode-sheet", closeModeSheet],
+          ["deck-sheet", closeDeckSheet],
+          ["test-sheet", closeTestSheet],
+          ["folder-sheet", closeFolders],
+          ["quizlet-sheet", closeQuizletImport],
+          ["plan-sheet", closePlanSheet],
+          ["cover-sheet", closeCoverSheet],
+          ["share-sheet", closeShareSheet],
+          ["share-preview-sheet", closeSharePreview],
+          ["confirm-sheet", closeConfirm]]) {
+        if (!$(id).hidden) { close(); return true; }
+      }
+      if (!$("sprint-page").hidden) { closeSprint(); return true; }
+      if (!$("blocks-page").hidden) { closeBlocks(); return true; }
+      if (!$("sheet").hidden) { closeSheet(); return true; }
+      if (document.activeElement) document.activeElement.blur();
+      return true;
+    }
+    if (action === "shortcuts") { openShortcuts(); return true; }
+    if (anySheetOpen()) return false;
+    if (action.startsWith("grade_")) {
+      if (revealed) grade(Number(action.slice(-1)));
+      return true;
+    }
+    if (action.startsWith("option_")) {
+      const btn = $("mc-options").querySelectorAll(
+        ".mc-option")[Number(action.slice(-1))];
+      if (btn && !btn.disabled) btn.click();
+      return true;
+    }
+    const click = (id) => { const el = $(id);
+      if (el && !el.disabled) el.click(); };
+    const actions = {
+      reveal: () => revealAnswer(),
+      next: () => click("next"),
+      hint: () => practiceKind === "dictation"
+        ? click("typed-hint") : click("hint"),
+      favorite: () => click("star"),
+      read_aloud: () => practiceKind === "dictation"
+        ? speakDictation() : speak(revealed ? "answer" : "question"),
+      read_slow: () => practiceKind === "dictation"
+        ? speakDictation(DICTATION_SLOW_RATE)
+        : speakRaw(speechText(current()
+            ? (revealed ? current().a : current().q) : ""),
+            DICTATION_SLOW_RATE),
+      scope_prev: () => cycleScope(-1),
+      scope_next: () => cycleScope(1),
+      mistakes: () => click("mistakes-practice"),
+      starred: () => click("starred-practice"),
+      learn: () => click("learn-mode"),
+      write: () => click("write-mode"),
+      spell: () => click("spell-mode"),
+      dictation: () => click("dictation-mode"),
+      choice: () => click("mc-mode"),
+      test: () => click("test-mode"),
+      exam: () => click("exam-mode"),
+      match: () => click("match-mode"),
+      blocks: () => click("blocks-mode"),
+      sprint: () => click("sprint-mode"),
+      today: () => startToday(),
+      stats: () => openStats(),
+      search: () => $("search").focus(),
+      theme: () => click("theme"),
+      language: () => click("lang"),
+      undo: () => undoGrade(),
+      new_card: () => click("add"),
+    };
+    if (actions[action]) { actions[action](); return true; }
+    return false;
+  }
+  document.addEventListener("keydown", (e) => {
+    const el = e.target;
+    const typing = !!el && (el.tagName === "INPUT" ||
+      el.tagName === "TEXTAREA" || el.tagName === "SELECT" ||
+      el.isContentEditable);
+    const action = shortcutAction(e.key, {
+      ctrl: e.ctrlKey, meta: e.metaKey, shift: e.shiftKey,
+      alt: e.altKey, typing,
+      optionsVisible: !$("mc-options").hidden && !!mcCurrent });
+    if (!action) return;
+    // Space/Enter on a focused button keeps native activation.
+    if (action === "reveal" && el && el.tagName === "BUTTON") return;
+    if (dispatchShortcut(action)) e.preventDefault();
   });
   // v3.5.9 offline/PWA: precached shell (see sw.js OFFLINE_SHELL)
   // + honest status — offline banner, back-online toast, and an

@@ -816,3 +816,198 @@ button:focus-visible,input:focus-visible{
 .pill.danger:active{transform:scale(.955)}
 @media (prefers-reduced-motion:reduce){
   .confirm-card{transition:none;transform:none}}
+
+/* v3.6.1: mistake-book banner spacing + achievement badges.
+   Locked badges dim with a progress bar; unlocked sit on the
+   badge surface.  Colours ride the theme variables so night
+   mode matches without extra rules. */
+.mistakes-banner{margin-top:10px}
+.badges-head{display:flex;align-items:baseline;
+  justify-content:space-between;gap:12px}
+.badges-count{font-size:13px;color:var(--muted);line-height:1.5}
+.badges-grid{margin-top:14px;display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.badge-cell{display:flex;flex-direction:column;align-items:center;
+  gap:3px;text-align:center;padding:14px 8px 12px;
+  border:1px solid var(--hair);border-radius:22px;
+  background:var(--bg);transition:transform .25s}
+.badge-cell.unlocked{background:var(--mode)}
+.badge-cell.locked{opacity:.62}
+.badge-icon{font-size:26px;line-height:1.3}
+.badge-cell.locked .badge-icon{filter:grayscale(1)}
+.badge-name{font-size:13px;font-weight:700;line-height:1.45;
+  color:var(--fg)}
+.badge-detail{font-size:12px;line-height:1.5;color:var(--faint)}
+.badge-cell.unlocked .badge-detail{color:var(--green)}
+.badge-bar{display:block;width:100%;height:5px;margin-top:6px;
+  border-radius:999px;background:var(--track);overflow:hidden}
+.badge-bar i{display:block;height:100%;border-radius:999px;
+  background:var(--muted);transition:width .4s}
+.badge-cell.unlocked .badge-bar i{background:var(--green)}
+@media (prefers-reduced-motion:reduce){
+  .badge-cell,.badge-bar i{transition:none}}
+
+/* v3.6.2: Dictation controls, shortcuts sheet, a11y focus.
+   Same frosted sheet / pill language; theme variables carry
+   pure-white light and night without extra rules. */
+.typed-row{flex-wrap:wrap}
+.typed-row #typed-input{flex:1 1 180px}
+#typed-slow:active,#typed-hint:active{transform:scale(.955)}
+#shortcuts-sheet{position:fixed;inset:0;background:var(--scrim);
+  display:flex;align-items:flex-end;justify-content:center;
+  z-index:30;backdrop-filter:blur(14px) saturate(1.4);
+  -webkit-backdrop-filter:blur(14px) saturate(1.4);
+  opacity:0;transition:opacity .24s}
+#shortcuts-sheet[hidden]{display:none}
+#shortcuts-sheet.show{opacity:1}
+.shortcuts-card{background:var(--glass);
+  border-top:1px solid var(--glass-hair);
+  border-radius:28px 28px 0 0;align-items:stretch;
+  max-height:86dvh;overflow-y:auto;
+  transform:translateY(18px);
+  transition:transform .34s var(--spring)}
+#shortcuts-sheet.show .shortcuts-card{transform:none}
+.shortcuts-list{display:flex;flex-direction:column;gap:2px}
+.shortcut-row{display:flex;align-items:center;gap:14px;
+  padding:9px 4px;border-bottom:1px solid var(--hair);
+  font-size:14px;line-height:1.5;color:var(--fg)}
+.shortcut-row:last-child{border-bottom:none}
+.shortcut-key{flex:0 0 92px;text-align:center;
+  font-family:inherit;font-size:13px;font-weight:700;
+  padding:5px 8px;border-radius:12px;background:var(--mode);
+  border:1px solid var(--hair);color:var(--fg)}
+button:focus-visible,input:focus-visible,textarea:focus-visible,
+select:focus-visible,a:focus-visible,[tabindex]:focus-visible{
+  outline:3px solid var(--accent);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{
+    animation-duration:.01ms !important;
+    animation-iteration-count:1 !important;
+    transition-duration:.01ms !important;
+    scroll-behavior:auto !important}
+  #shortcuts-sheet,.shortcuts-card{transition:none}
+  .shortcuts-card{transform:none}
+}
+
+/* v3.7.0: today plan card, plan/share sheets, typing sprint.
+   Theme variables carry pure-white light + night; spring
+   transitions match the other sheets, reduced-motion safe. */
+.plan-card{margin-top:12px;width:100%;display:flex;align-items:center;
+  gap:14px;text-align:left;border:1px solid var(--hair);
+  border-radius:26px;padding:12px 16px;background:var(--panel);
+  color:var(--fg);cursor:pointer;box-shadow:0 10px 24px var(--shadow);
+  transition:transform .25s var(--spring, ease)}
+.plan-card:active{transform:scale(.98)}
+.plan-ring-wrap{position:relative;flex:0 0 auto;width:56px;height:56px}
+.plan-ring{width:56px;height:56px;transform:rotate(-90deg)}
+.plan-ring .ring-track{fill:none;stroke:var(--track);stroke-width:7}
+.plan-ring .ring-fill{fill:none;stroke:var(--accent);stroke-width:7;
+  stroke-linecap:round;transition:stroke-dashoffset .5s var(--spring, ease)}
+.plan-ring .ring-fill.reached{stroke:var(--green)}
+#plan-percent{position:absolute;inset:0;display:flex;align-items:center;
+  justify-content:center;font-size:12px;font-weight:700;color:var(--fg)}
+.plan-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.plan-main strong{font-size:15px;line-height:1.45;color:var(--fg)}
+.plan-main small{font-size:12px;line-height:1.5;color:var(--muted);
+  overflow:hidden;text-overflow:ellipsis;display:-webkit-box;
+  -webkit-line-clamp:2;-webkit-box-orient:vertical}
+#plan-sheet,#share-sheet,#share-preview-sheet{position:fixed;inset:0;
+  background:var(--scrim);display:flex;align-items:flex-end;
+  justify-content:center;z-index:30;
+  backdrop-filter:blur(14px) saturate(1.4);
+  -webkit-backdrop-filter:blur(14px) saturate(1.4);
+  opacity:0;transition:opacity .24s}
+#plan-sheet[hidden],#share-sheet[hidden],
+#share-preview-sheet[hidden]{display:none}
+#plan-sheet.show,#share-sheet.show,#share-preview-sheet.show{opacity:1}
+.plan-card-sheet,.share-card-sheet{background:var(--glass, var(--panel));
+  border-top:1px solid var(--glass-hair, var(--hair));
+  border-radius:28px 28px 0 0;align-items:stretch;
+  max-height:88dvh;overflow-y:auto;
+  transform:translateY(18px);transition:transform .34s var(--spring, ease)}
+#plan-sheet.show .plan-card-sheet,#share-sheet.show .share-card-sheet,
+#share-preview-sheet.show .sheet-card{transform:none}
+.plan-preview,.share-current,.share-preview-text{white-space:pre-line;
+  color:var(--muted);line-height:1.6;font-size:13px;margin:4px 0}
+.plan-switch{align-self:flex-start}
+.plan-switch.on{background:var(--accent);color:var(--accent-fg)}
+.share-action{display:block;width:100%;padding:14px;margin:0 0 10px}
+#share-paste{border:1px solid var(--hair);border-radius:18px;
+  padding:14px 16px;background:var(--card);color:var(--fg);
+  font-size:13px;line-height:1.5;resize:vertical}
+#sprint-page{position:fixed;inset:0;background:var(--bg);z-index:25;
+  padding:20px 18px calc(24px + env(safe-area-inset-bottom));
+  overflow-y:auto}
+#sprint-page[hidden]{display:none}
+.sprint-prompt{margin-top:14px;background:var(--card);
+  border:1px solid var(--hair);border-radius:28px;padding:34px 24px;
+  text-align:center;font-size:24px;line-height:1.4;color:var(--fg);
+  min-height:120px;display:flex;align-items:center;justify-content:center;
+  overflow-wrap:anywhere}
+@media (prefers-reduced-motion:reduce){
+  .plan-card,.plan-ring .ring-fill,.plan-card-sheet,
+  .share-card-sheet{transition:none}
+  .plan-card-sheet,.share-card-sheet{transform:none}}
+
+/* v3.7.1: today's picks card + deck covers.  Pure-white/night via
+   theme variables; cover colours are the only saturated accents;
+   spring press feedback, reduced-motion safe. */
+.today-card{margin-top:12px;width:100%;display:flex;align-items:center;
+  gap:14px;border:1px solid var(--hair);border-radius:26px;
+  padding:12px 16px;background:var(--panel);color:var(--fg);
+  box-shadow:0 10px 24px var(--shadow)}
+.today-cover{flex:0 0 auto;width:52px;height:52px;border:0;
+  border-radius:16px;font-size:26px;line-height:1;cursor:pointer;
+  display:flex;align-items:center;justify-content:center;
+  transition:transform .25s var(--spring, ease)}
+.today-cover:active{transform:scale(.94)}
+.today-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.today-main strong{font-size:15px;line-height:1.45;color:var(--fg);
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.today-main small{font-size:12px;line-height:1.5;color:var(--muted)}
+.today-start{flex:0 0 auto;border:0;border-radius:999px;
+  padding:12px 18px;background:var(--accent);color:var(--accent-fg);
+  font-size:14px;font-weight:700;cursor:pointer;
+  transition:transform .25s var(--spring, ease)}
+.today-start:active{transform:scale(.96)}
+.today-start:disabled{background:var(--badge);color:var(--muted);
+  cursor:default}
+.deck-cover{display:inline-flex;align-items:center;justify-content:center;
+  width:30px;height:30px;border-radius:10px;font-size:16px;
+  margin-right:8px;vertical-align:middle}
+.deck-item-cover{flex:0 0 auto;width:48px;height:48px;border:0;
+  border-radius:15px;font-size:23px;cursor:pointer;display:flex;
+  align-items:center;justify-content:center;
+  transition:transform .25s var(--spring, ease)}
+.deck-item-cover:active{transform:scale(.93)}
+#cover-sheet{position:fixed;inset:0;background:var(--scrim);
+  display:flex;align-items:flex-end;justify-content:center;z-index:31;
+  backdrop-filter:blur(14px) saturate(1.4);
+  -webkit-backdrop-filter:blur(14px) saturate(1.4);
+  opacity:0;transition:opacity .24s}
+#cover-sheet[hidden]{display:none}
+#cover-sheet.show{opacity:1}
+.cover-card-sheet{background:var(--glass, var(--panel));
+  border-top:1px solid var(--glass-hair, var(--hair));
+  border-radius:28px 28px 0 0;align-items:stretch;
+  max-height:88dvh;overflow-y:auto;
+  transform:translateY(18px);
+  transition:transform .34s var(--spring, ease)}
+#cover-sheet.show .cover-card-sheet{transform:none}
+.cover-preview{width:84px;height:84px;border-radius:24px;
+  display:flex;align-items:center;justify-content:center;
+  font-size:42px;margin:4px auto}
+.cover-row{display:flex;gap:8px;flex-wrap:wrap}
+.cover-swatch{width:52px;height:52px;border:0;border-radius:16px;
+  font-size:20px;font-weight:800;color:#fff;cursor:pointer;
+  transition:transform .25s var(--spring, ease)}
+.cover-swatch:active{transform:scale(.92)}
+.cover-icon-btn{width:52px;height:52px;border:0;border-radius:16px;
+  background:var(--badge);font-size:24px;cursor:pointer;
+  transition:transform .25s var(--spring, ease)}
+.cover-icon-btn:active{transform:scale(.92)}
+.cover-icon-btn.on{background:var(--accent)}
+@media (prefers-reduced-motion:reduce){
+  .today-cover,.today-start,.deck-item-cover,.cover-swatch,
+  .cover-icon-btn,.cover-card-sheet{transition:none}
+  .cover-card-sheet{transform:none}}
