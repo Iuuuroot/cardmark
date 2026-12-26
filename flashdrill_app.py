@@ -194,6 +194,227 @@ def _clean_best(value):
     return value
 
 
+# ---------------------------------------------------------------------------
+# Session resume (additive settings field ``session_resume``)
+#
+# Only the plain normal drill session is ever persisted — never
+# exam / multiple-choice / Learn / Write / Spell / Dictation /
+# Test / games, whose rounds must not silently resume.  The
+# stored form is the exact queue (card ids), position and
+# counters plus scope/tag/options, so a reopen lands on the same
+# card in the same order.  Anything corrupt, expired, from
+# different deck files, or naming a card that no longer exists
+# is discarded whole and the app starts its usual fresh
+# session.  ``revealed`` is never stored: a resumed card always
+# starts unrevealed, so the answer still appears only via the
+# Show-answer button.  Queues over the cap are not persisted
+# (rewriting tens of thousands of ids into settings on every
+# grade would cost more than the resume is worth).
+# ---------------------------------------------------------------------------
+
+SESSION_RESUME_KEY = "session_resume"
+SESSION_RESUME_VERSION = 1
+SESSION_RESUME_MAX_AGE = 7 * 24 * 3600  # seconds
+SESSION_RESUME_MAX_CARDS = 2000
+_HEX_DIGITS = frozenset("0123456789abcdef")
+
+
+def _resume_count(value, cap: int) -> Optional[int]:
+    """A stored counter: int (never bool) within [0, cap]."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value if 0 <= value <= cap else None
+
+
+def clean_session_resume(raw, now: Optional[float] = None
+                         ) -> Optional[dict]:
+    """Validate a stored session-resume dict; ``None`` = discard.
+
+    Strict on structure (any junk field discards the whole
+    resume rather than guessing), lenient only where the value
+    cannot mislead: unknown extra fields are dropped and
+    ``correct`` is clamped to ``reviewed``.
+    """
+    if not isinstance(raw, dict):
+        return None
+    if raw.get("v") != SESSION_RESUME_VERSION \
+            or isinstance(raw.get("v"), bool):
+        return None
+    now = time.time() if now is None else now
+    saved_at = raw.get("saved_at")
+    if isinstance(saved_at, bool) \
+            or not isinstance(saved_at, (int, float)) \
+            or not math.isfinite(saved_at) \
+            or saved_at <= 0 \
+            or saved_at > now + 86400 \
+            or now - saved_at > SESSION_RESUME_MAX_AGE:
+        return None
+    deck_paths = raw.get("deck_paths")
+    if not isinstance(deck_paths, list) or len(deck_paths) > 50 \
+            or any(not isinstance(p, str) or not p
+                   or len(p) > 4096 for p in deck_paths):
+        return None
+    scope = raw.get("scope")
+    if scope not in flashdrill.PRACTICE_SCOPES:
+        return None
+    tag = raw.get("tag")
+    if tag == "":
+        tag = None
+    if tag is not None and (not isinstance(tag, str)
+                            or len(tag) > 200):
+        return None
+    for key in ("shuffle", "reverse", "type_mode"):
+        if not isinstance(raw.get(key), bool):
+            return None
+    card_ids = raw.get("card_ids")
+    if not isinstance(card_ids, list) \
+            or not 1 <= len(card_ids) <= SESSION_RESUME_MAX_CARDS \
+            or any(not isinstance(cid, str) or len(cid) != 16
+                   or not _HEX_DIGITS.issuperset(cid)
+                   for cid in card_ids):
+        return None
+    total = len(card_ids)
+    index = _resume_count(raw.get("index"), total - 1)
+    if index is None:  # finished sessions do not resume
+        return None
+    counters = {}
+    for key in ("reviewed", "correct", "skipped", "streak",
+                "best_streak"):
+        value = _resume_count(raw.get(key), total)
+        if value is None:
+            return None
+        counters[key] = value
+    counters["correct"] = min(counters["correct"],
+                              counters["reviewed"])
+    grade_counts_raw = raw.get("grade_counts")
+    if not isinstance(grade_counts_raw, dict):
+        return None
+    grade_counts = {}
+    for grade in (1, 2, 3, 4):
+        value = _resume_count(
+            grade_counts_raw.get(str(grade), 0), total)
+        if value is None:
+            return None
+        grade_counts[str(grade)] = value
+    if any(key not in ("1", "2", "3", "4")
+           for key in grade_counts_raw):
+        return None
+    graded_raw = raw.get("graded")
+    if not isinstance(graded_raw, list) \
+            or len(graded_raw) > total:
+        return None
+    known_ids = set(card_ids)
+    graded = []
+    for entry in graded_raw:
+        if not isinstance(entry, (list, tuple)) \
+                or len(entry) != 2 \
+                or not isinstance(entry[0], str) \
+                or entry[0] not in known_ids \
+                or isinstance(entry[1], bool) \
+                or not isinstance(entry[1], int) \
+                or entry[1] not in (1, 2, 3, 4):
+            return None
+        graded.append([entry[0], entry[1]])
+    return {
+        "v": SESSION_RESUME_VERSION,
+        "saved_at": int(saved_at),
+        "deck_paths": list(deck_paths),
+        "scope": scope,
+        "tag": tag,
+        "shuffle": raw["shuffle"],
+        "reverse": raw["reverse"],
+        "type_mode": raw["type_mode"],
+        "card_ids": list(card_ids),
+        "index": index,
+        **counters,
+        "grade_counts": grade_counts,
+        "graded": graded,
+    }
+
+
+def make_session_resume(session, deck_paths, scope: str,
+                        tag: Optional[str], shuffle: bool,
+                        now: Optional[float] = None
+                        ) -> Optional[dict]:
+    """Snapshot a normal SessionController for settings.
+
+    ``None`` when there is nothing worth resuming (no session,
+    finished, empty, or over the queue cap).
+    """
+    if session is None or session.finished \
+            or not 1 <= session.total <= SESSION_RESUME_MAX_CARDS \
+            or scope not in flashdrill.PRACTICE_SCOPES:
+        return None
+    return {
+        "v": SESSION_RESUME_VERSION,
+        "saved_at": int(time.time() if now is None else now),
+        "deck_paths": [str(p) for p in deck_paths or []],
+        "scope": scope,
+        "tag": tag or None,
+        "shuffle": bool(shuffle),
+        "reverse": bool(session.reverse),
+        "type_mode": bool(session.type_mode),
+        "card_ids": [card.id for card in session.cards],
+        "index": session.index,
+        # Clamped to the queue size: jump-to-card + re-grading
+        # can push live counters past it, and the stored form
+        # must always pass clean_session_resume.
+        "reviewed": min(session.reviewed, session.total),
+        "correct": min(session.correct, session.reviewed,
+                       session.total),
+        "skipped": min(session.skipped, session.total),
+        "streak": min(session.streak, session.total),
+        "best_streak": min(session.best_streak, session.total),
+        "grade_counts": {
+            str(g): min(session.grade_counts.get(g, 0),
+                        session.total)
+            for g in (1, 2, 3, 4)},
+        "graded": [[card.id, grade]
+                   for card, grade in
+                   session.graded[-session.total:]],
+    }
+
+
+def restore_session_resume(resume, cards, deck_paths, stats,
+                           daily=None, on_grade=None,
+                           now: Optional[float] = None):
+    """Rebuild the persisted session, or ``None`` to discard it.
+
+    Discards when the resume is corrupt/expired, the open deck
+    files differ from the stored ones, or any queued card no
+    longer exists (edited/deleted since).  The restored card is
+    always unrevealed with no hint shown.
+    """
+    cleaned = clean_session_resume(resume, now=now)
+    if cleaned is None:
+        return None
+    if cleaned["deck_paths"] != [str(p) for p in deck_paths or []]:
+        return None
+    by_id: dict = {}
+    for card in cards or []:
+        by_id.setdefault(card.id, card)
+    if any(cid not in by_id for cid in cleaned["card_ids"]):
+        return None
+    session = SessionController(
+        [by_id[cid] for cid in cleaned["card_ids"]], stats,
+        reverse=cleaned["reverse"],
+        type_mode=cleaned["type_mode"],
+        on_grade=on_grade, daily=daily)
+    session.index = cleaned["index"]
+    session.reviewed = cleaned["reviewed"]
+    session.correct = cleaned["correct"]
+    session.skipped = cleaned["skipped"]
+    session.streak = cleaned["streak"]
+    session.best_streak = cleaned["best_streak"]
+    session.grade_counts = {
+        int(g): n for g, n in cleaned["grade_counts"].items()}
+    session.graded = [(by_id[cid], grade)
+                      for cid, grade in cleaned["graded"]]
+    session.revealed = False
+    session.hint_shown = False
+    return session
+
+
 def clean_settings(data) -> dict:
     """Heal a hand-edited / corrupt settings dict at the boundary.
 
@@ -225,6 +446,12 @@ def clean_settings(data) -> dict:
                 del cleaned[key]
             else:
                 cleaned[key] = best
+    if SESSION_RESUME_KEY in cleaned:
+        resume = clean_session_resume(cleaned[SESSION_RESUME_KEY])
+        if resume is None:
+            del cleaned[SESSION_RESUME_KEY]
+        else:
+            cleaned[SESSION_RESUME_KEY] = resume
     return cleaned
 
 
@@ -1733,9 +1960,9 @@ class AppState:
         return count
 
     def save_stats(self) -> None:
-        # Same v3 payload core writes, but atomically (temp +
-        # os.replace) from the desktop layer; core save_stats
-        # itself is untouched for the CLI/other platforms.
+        # Same v3 payload core writes, atomically (temp +
+        # os.replace); core save_stats is atomic too now, but
+        # the desktop writes its in-memory records as-is.
         payload = {"version": 3, "cards": self.stats,
                    "daily": self.daily}
         atomic_write_text(
@@ -4782,6 +5009,12 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         # v3.7.1: deck covers (additive settings, local only).
         self.deck_covers = flashdrill.clean_deck_covers(
             self.settings.get("deck_covers"))
+        # Session resume: capture before the startup load starts
+        # its fresh session (which must not overwrite the stored
+        # one before it has had a chance to restore).
+        self._pending_resume = clean_session_resume(
+            self.settings.get(SESSION_RESUME_KEY))
+        self._suppress_resume_persist = True
         self._cover_dialog = None
         self._today_rects: dict = {}
         self.animator = Animator(
@@ -4881,6 +5114,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self.bind_all("<Control-V>", self._on_paste_key)
         self._apply_language()
         self._restore_recent_or_examples()
+        self._try_restore_session_resume()
         if not self._reduce_motion:
             # Restrained entrance: the card fades in, rising 14 px.
             # Render first so the entrance fade cannot cancel the
@@ -4956,6 +5190,87 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         except Exception:
             self._flash_summary(self._t("save_failed"))
             return False
+
+    # -- session resume ------------------------------------------------
+    def _update_session_resume(self) -> None:
+        """Refresh settings[SESSION_RESUME_KEY] from live state.
+
+        Only a plain normal session persists; exam/MC/learn/
+        typed/test (and a finished session) clear it, so those
+        rounds can never resume after a reopen or a crash.
+        """
+        if getattr(self, "_suppress_resume_persist", False):
+            return
+        resume = None
+        if getattr(self, "practice_kind", "normal") == "normal" \
+                and getattr(self, "exam", None) is None \
+                and hasattr(self, "var_shuffle") \
+                and hasattr(self, "cmb_tag"):
+            resume = make_session_resume(
+                self.session, self.state.deck_paths,
+                self._selected_mode(), self._selected_tag(),
+                bool(self.var_shuffle.get()))
+        if resume is None:
+            self.settings.pop(SESSION_RESUME_KEY, None)
+        else:
+            self.settings[SESSION_RESUME_KEY] = resume
+
+    def _persist_session_resume(self) -> None:
+        if getattr(self, "_suppress_resume_persist", False):
+            return
+        self._update_session_resume()
+        self._save_settings_quiet(flash=False)
+
+    def _clear_session_resume(self) -> None:
+        if getattr(self, "_suppress_resume_persist", False):
+            return
+        if self.settings.pop(SESSION_RESUME_KEY, None) is not None:
+            self._save_settings_quiet(flash=False)
+
+    def _try_restore_session_resume(self) -> None:
+        """Resume the stored normal session after startup load.
+
+        Any mismatch (deck files changed, card gone, tag gone,
+        expired/corrupt) keeps the fresh session the load just
+        started; either way the stored resume is then refreshed
+        from live state so a stale one cannot resurrect later.
+        """
+        resume = getattr(self, "_pending_resume", None)
+        self._pending_resume = None
+        self._suppress_resume_persist = False
+        restored = None
+        if resume is not None and (
+                resume["tag"] is None
+                or resume["tag"] in self._tag_values):
+            restored = restore_session_resume(
+                resume, self.state.cards, self.state.deck_paths,
+                self.state.stats, daily=self.state.daily,
+                on_grade=lambda *_: self.state.save_stats())
+        if restored is None:
+            self._persist_session_resume()
+            return
+        self.practice_kind = "normal"
+        self.exam = None
+        self.learn = None
+        self.typed = None
+        self.test = None
+        self._mode_index = MODES.index(resume["scope"])
+        self.seg_mode.select(self._mode_index, animate=False)
+        self.badge_mode.set_icon(
+            CONTROL_ICONS[f"mode_{resume['scope']}"])
+        if resume["tag"] is not None:
+            self.cmb_tag.current(
+                self._tag_values.index(resume["tag"]))
+        self.var_shuffle.set(resume["shuffle"])
+        self.var_reverse.set(resume["reverse"])
+        self.var_type.set(resume["type_mode"])
+        self.session = restored
+        self.ent_typed.delete(0, "end")
+        self._set_typed_frame(resume["type_mode"])
+        self._hide_summary()
+        self._show_current("fade", 1)
+        self._refresh_summary()
+        self._persist_session_resume()
 
     # -- construction --------------------------------------------------
     def _build_ui(self) -> None:
@@ -6404,6 +6719,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             self.session.reverse = bool(self.var_reverse.get())
             self.session.revealed = False
             self._show_current("flip")
+            self._persist_session_resume()
 
     def _on_reduce_motion(self) -> None:
         self._reduce_motion = bool(self.var_reduce.get())
@@ -6990,6 +7306,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                     self.session.revealed = False
                     break
             self._show_current("slide", 1)
+            self._persist_session_resume()
         self._refresh_summary()
         if len(queue.saved) == 1:
             saved_text = f"{self._t('photo_saved')} · {deck.name}"
@@ -7125,6 +7442,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             )
         self.ent_typed.delete(0, "end")
         self._show_current(transition, direction)
+        self._persist_session_resume()
 
     def _set_typed_frame(self, want_open: bool) -> None:
         if want_open == self._typed_open:
@@ -7669,6 +7987,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             self.ent_typed.delete(0, "end")
             self._hide_summary()
             self._show_current("slide", 1)
+            self._persist_session_resume()
             if self.session.finished:
                 if self.exam is not None:
                     self._finish_exam()
@@ -7968,6 +8287,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             self.exam.answer(card, grade >= 3)
         self.ent_typed.delete(0, "end")
         self._show_current("slide", 1)
+        self._persist_session_resume()
         goal = flashdrill.daily_goal_progress(
             self.state.daily, self.daily_goal)
         if goal["reached"] and goal["today"] == goal["goal"]:
@@ -8326,6 +8646,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self._mc_answered = False
         self._mc_feedback = ""
         self._hide_summary()
+        self._clear_session_resume()
         self._show_learn_card("fade")
 
     def _show_learn_card(self, transition: str = "slide") -> None:
@@ -8471,6 +8792,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self._mc_answered = False
         self._mc_feedback = ""
         self._hide_summary()
+        self._clear_session_resume()
         self._set_typed_frame(True)
         self._refresh_typed_labels()
         self._show_typed_card("fade")
@@ -8814,6 +9136,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self._mc_answered = False
         self._mc_feedback = ""
         self._hide_summary()
+        self._clear_session_resume()
         self._show_test_item("fade")
         return True
 
@@ -9005,6 +9328,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                     on_grade=lambda *_: self.state.save_stats(),
                     daily=self.state.daily)
                 self._show_current("slide", 1)
+                self._persist_session_resume()
 
         def again():
             window.destroy()
@@ -9561,6 +9885,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             reverse=bool(self.var_reverse.get()),
             on_grade=lambda *_: self.state.save_stats(),
             daily=self.state.daily)
+        self._clear_session_resume()
         self._show_current("slide", 1)
         self._exam_tick()
 
@@ -9647,6 +9972,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                     on_grade=lambda *_: self.state.save_stats(),
                     daily=self.state.daily)
                 self._show_current("slide", 1)
+                self._persist_session_resume()
 
         retry_btn = AnimatedButton(
             actions, self.animator, text=self._t("exam_retry_missed"),
@@ -10244,6 +10570,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         if undone is not None:
             self.ent_typed.delete(0, "end")
             self._show_current("slide", -1)
+            self._persist_session_resume()
             self._flash_summary(self._t("undo_done"))
 
     def _on_undo_key(self, event):
@@ -10279,6 +10606,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                     self.session.revealed = False
                     break
             self._show_current("slide", 1)
+            self._persist_session_resume()
         self._refresh_summary()
 
     def _sheet_dialog(self, title_key: str, geometry: str):
@@ -10593,6 +10921,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             daily=self.state.daily)
         self.ent_typed.delete(0, "end")
         self._show_current("slide", 1)
+        self._persist_session_resume()
 
     # -- panels / export -------------------------------------------------
     # -- v3.5 card library dialogs --------------------------------------
@@ -12565,6 +12894,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
     def _on_close(self) -> None:
         try:
             self.animator.finish_all()
+            self._update_session_resume()
             self.state.save_stats()
             save_settings(self.settings, self.settings_file)
         finally:

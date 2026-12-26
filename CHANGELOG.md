@@ -2,6 +2,34 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.7.3] - 2026-12-27
+
+Final polish round （最終打磨輪）: session resume, accessibility
+focus trap, exam lock, atomic CLI stats and 20k-card performance.
+Formats backwards compatible （格式向後相容）; only the
+Show-answer button reveals （只有「顯示答案」按鈕顯示答案）.
+
+### Added
+
+- **Session resume （進度恢復）**: reload/restart resumes mode +
+  queue + position (mobile normal/MC within 24h, desktop normal
+  within 7 days). Card ids only — never answer text, never the
+  revealed state; exams are never resumed. Corrupt/expired/
+  missing-card records are silently discarded.
+- **Focus trap （焦點管理）**: sheets take focus on open, Tab cycles
+  inside, Esc closes and focus returns to the opener (mobile).
+- **Exam lock （考試鎖定）**: during a timed exam, search and the
+  card browser show a lock notice instead of answers; handing in
+  unlocks automatically (mobile).
+
+### Fixed
+
+- **Atomic CLI stats**: `save_stats` writes via temp file +
+  `os.replace`; a crash never leaves a half-written stats file.
+- **20k-card performance**: typed queue 841→~100ms, test-kind
+  counts 3.9s→126ms warm, deck summaries 156→58ms, dashboard
+  86→44ms (20,000-card synthetic deck, behaviour equivalent).
+
 ## [3.7.2] - 2026-12-27
 
 Deep QA + polish round: a full-mode bug sweep (empty/1-card/

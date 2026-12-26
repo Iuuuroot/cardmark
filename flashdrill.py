@@ -107,6 +107,7 @@ import os
 import random
 import re
 import sys
+import tempfile
 import time
 import unicodedata
 import zlib
@@ -114,7 +115,7 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from pathlib import Path
 
-__version__ = "3.7.2"
+__version__ = "3.7.3"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 
@@ -343,6 +344,12 @@ class Card:
         default=None, compare=False, repr=False)
     _search_cache: tuple | None = field(
         default=None, compare=False, repr=False)
+    # Derived-text caches (speech / normalized forms), keyed by
+    # (question, answer) exactly like _id_cache: a 20,000-card
+    # deck used to re-run speech+normalize for every card on
+    # every test/MC/typed eligibility sweep.
+    _derived_cache: tuple | None = field(
+        default=None, compare=False, repr=False)
 
     @property
     def id(self) -> str:
@@ -362,6 +369,70 @@ class Card:
                 "tags": self.tags, "hint": self.hint}[key]
 
 
+def _card_cache(card: Card) -> dict:
+    """Per-card derived-text cache, invalidated by any edit to
+    question/answer (the cache key carries both source texts)."""
+    cached = card._derived_cache
+    if cached is not None and cached[0] == card.question \
+            and cached[1] == card.answer:
+        return cached[2]
+    cache: dict = {}
+    card._derived_cache = (card.question, card.answer, cache)
+    return cache
+
+
+def _card_speech(card: Card, answer: bool = True) -> str:
+    cache = _card_cache(card)
+    key = "speech_a" if answer else "speech_q"
+    if key not in cache:
+        cache[key] = speech_text(card.answer if answer
+                                 else card.question)
+    return cache[key]
+
+
+def _card_normalized(card: Card, answer: bool = True) -> str:
+    cache = _card_cache(card)
+    key = "norm_a" if answer else "norm_q"
+    if key not in cache:
+        cache[key] = normalize_answer(card.answer if answer
+                                      else card.question)
+    return cache[key]
+
+
+def _card_speech_norm(card: Card,
+                      answer: bool = True) -> tuple[str, str]:
+    """(speech_text, normalize_answer) with one cache lookup —
+    the pair every pool scan (MC / answer index) needs."""
+    cache = _card_cache(card)
+    speech_key = "speech_a" if answer else "speech_q"
+    norm_key = "norm_a" if answer else "norm_q"
+    if speech_key not in cache:
+        cache[speech_key] = speech_text(
+            card.answer if answer else card.question)
+    if norm_key not in cache:
+        cache[norm_key] = normalize_answer(
+            card.answer if answer else card.question)
+    return cache[speech_key], cache[norm_key]
+
+
+def _card_typed_norm(card: Card, answer: bool = True) -> str:
+    """normalize_typed_answer of the card's speech text (the
+    exact form the typed/test eligibility checks compare)."""
+    cache = _card_cache(card)
+    key = "typed_a" if answer else "typed_q"
+    if key not in cache:
+        cache[key] = normalize_typed_answer(
+            _card_speech(card, answer))
+    return cache[key]
+
+
+def _card_norm_question(card: Card) -> str:
+    cache = _card_cache(card)
+    if "norm_question" not in cache:
+        cache["norm_question"] = normalize_question(card.question)
+    return cache["norm_question"]
+
+
 @dataclass
 class Issue:
     source: str
@@ -372,10 +443,32 @@ class Issue:
         return f"{self.source}:{self.line}: {self.message}"
 
 
+_MULTI_SPACE_RE = re.compile(r"[ \t]{2,}")
+_SEPARATOR_FULL_RE = re.compile(r"-{3,}|\*{3,}|_{3,}")
+_TITLE_LINE_RE = re.compile(r"#\s+")
+_INDENTED_RE = re.compile(r"\s{2,}\S")
+_HEADING_Q_RE = re.compile(
+    r"q|question|front|題目|問題|正面", re.IGNORECASE)
+_HEADING_A_RE = re.compile(
+    r"a|answer|back|答案|背面", re.IGNORECASE)
+
+
 def _extract_tags(text: str) -> tuple[str, list[str]]:
-    tags = [m.group(1).lower() for m in _TAG_RE.finditer(text)]
-    cleaned = _TAG_RE.sub("", text)
-    cleaned = re.sub(r"[ \t]{2,}", " ", cleaned).strip()
+    if "#" not in text:
+        return _MULTI_SPACE_RE.sub(" ", text).strip(), []
+    matches = list(_TAG_RE.finditer(text))
+    if not matches:
+        return _MULTI_SPACE_RE.sub(" ", text).strip(), []
+    tags = [m.group(1).lower() for m in matches]
+    # Rebuild without the tags from the match spans instead of
+    # a second regex pass over the line.
+    parts: list[str] = []
+    pos = 0
+    for match in matches:
+        parts.append(text[pos:match.start()])
+        pos = match.end()
+    parts.append(text[pos:])
+    cleaned = _MULTI_SPACE_RE.sub(" ", "".join(parts)).strip()
     return cleaned, tags
 
 
@@ -395,11 +488,17 @@ def strip_bom(text: str) -> str:
     return (text or "").lstrip("\ufeff")
 
 
+_LIST_PAIR_RES = tuple(re.compile(sep) for sep in (
+    r"\s*::\s*", r"\s+[—–]\s+", r"\s+=\s+", r"\s*[:：]\s*",
+    r"\s+-\s+"))
+
+
 def _split_list_pair(content: str) -> tuple[str, str] | None:
     """``- front: back`` split (also ``::`` / ``—`` / ``=`` / ``-``)."""
-    for sep in (r"\s*::\s*", r"\s+[—–]\s+", r"\s+=\s+",
-                r"\s*[:：]\s*", r"\s+-\s+"):
-        match = re.search(sep, content)
+    if not any(sep in content for sep in ":：—–=-"):
+        return None
+    for sep_re in _LIST_PAIR_RES:
+        match = sep_re.search(content)
         if not match:
             continue
         left = content[:match.start()].strip()
@@ -514,7 +613,8 @@ def parse_text(text: str, source: str = "<text>") -> tuple[list[Card], list[Issu
             return
         question = "\n".join(q_lines).strip()
         answer = "\n".join(a_lines).strip()
-        cloze_answers = [c for _s, _e, c in _cloze_spans(question)]
+        cloze_answers = [c for _s, _e, c in _cloze_spans(question)] \
+            if "{{" in question else []
         is_cloze = bool(cloze_answers)
         if is_cloze:
             question = _sub_cloze(question, "[...]")
@@ -540,9 +640,9 @@ def parse_text(text: str, source: str = "<text>") -> tuple[list[Card], list[Issu
         # is a section label, not a broken card, when a real card
         # marker follows it.
         return (state is not None
+                and kind in ("heading", "separator", "list")
                 and not "\n".join(a_lines).strip()
-                and not _has_cloze("\n".join(q_lines))
-                and kind in ("heading", "separator", "list"))
+                and not _has_cloze("\n".join(q_lines)))
 
     def start_question(first: str, card_kind: str, lineno: int) -> None:
         nonlocal q_lines, a_lines, hint_lines, tags, state, kind
@@ -561,7 +661,8 @@ def parse_text(text: str, source: str = "<text>") -> tuple[list[Card], list[Issu
     def start_answer(first: str) -> None:
         nonlocal a_lines, state
         state = "a"
-        a_lines = [first.strip()] if first.strip() else []
+        first = first.strip()
+        a_lines = [first] if first else []
 
     def split_pair(content: str) -> tuple[str, str] | None:
         return _split_list_pair(content)
@@ -596,7 +697,8 @@ def parse_text(text: str, source: str = "<text>") -> tuple[list[Card], list[Issu
     all_lines = text.split("\n")
     for lineno, raw in enumerate(all_lines, start=1):
         stripped = raw.strip()
-        is_fence = bool(_FENCE_RE.match(raw))
+        # _FENCE_RE is ^\s*(```|~~~): the stripped line decides.
+        is_fence = stripped.startswith(("```", "~~~"))
 
         if in_fence:
             if state is not None:
@@ -638,7 +740,8 @@ def parse_text(text: str, source: str = "<text>") -> tuple[list[Card], list[Issu
 
         # Front --- back separator (also a card separator after an
         # answer, and YAML front matter is skipped naturally).
-        if re.fullmatch(r"-{3,}|\*{3,}|_{3,}", stripped):
+        if stripped[:1] in ("-", "*", "_") \
+                and _SEPARATOR_FULL_RE.fullmatch(stripped):
             if state is not None:
                 if state in ("a", "hint"):
                     finalize()
@@ -659,19 +762,21 @@ def parse_text(text: str, source: str = "<text>") -> tuple[list[Card], list[Issu
                 q_lines, a_lines, hint_lines, tags = [], [], [], []
             continue
 
-        heading = heading_re.match(stripped)
+        heading = heading_re.match(stripped) \
+            if stripped.startswith("##") else None
         if heading:
             title = heading.group(1).strip()
-            if re.fullmatch(r"a|answer|back|答案|背面", title,
-                            re.IGNORECASE) and state is not None:
+            if _HEADING_A_RE.fullmatch(title) \
+                    and state is not None:
                 start_answer("")
-            elif re.fullmatch(r"q|question|front|題目|問題|正面", title,
-                              re.IGNORECASE):
+            elif _HEADING_Q_RE.fullmatch(title):
                 start_question("", "heading", lineno)
             else:
                 start_question(title, "heading", lineno)
             continue
-        if re.match(r"#\s+", stripped):  # deck / section title
+        if stripped.startswith("#") \
+                and _TITLE_LINE_RE.match(stripped):
+            # deck / section title
             if discardable():
                 reset()
             else:
@@ -679,34 +784,73 @@ def parse_text(text: str, source: str = "<text>") -> tuple[list[Card], list[Issu
             pending = []
             continue
 
-        list_item = list_re.match(raw)
+        list_item = list_re.match(raw) if stripped and (
+            stripped[0] in "-*+" or stripped[0].isdigit()) else None
         marker_text = list_item.group(2) if list_item else stripped
 
-        match = q_marker.match(marker_text)
-        if match:
-            start_question(match.group(1), "explicit", lineno)
-            continue
-        match = a_marker.match(marker_text)
-        if match and (state is not None
-                      and not "\n".join(a_lines).strip()
-                      or state is None
-                      and "\n".join(l for _n, l in pending).strip()):
-            if state is None:  # prose front, then 答案：/Answer:
-                adopt_pending_front("explicit")
-            start_answer(match.group(1))
-            continue
-        match = hint_marker.match(marker_text)
-        if match and state is not None:
-            state = "hint"
-            if match.group(1).strip():
-                hint_lines.append(match.group(1).strip())
-            continue
-        match = tags_marker.match(marker_text)
-        if match and state is not None:
-            tags.extend(_parse_tags_line(match.group(1)))
-            if state == "q":
-                state = "tags"
-            continue
+        # Marker dispatch by first character: the marker words
+        # (q/question/front/題目/問題/正面, a/answer/back/答案/
+        # 背面, hint/提示, tag(s)/標籤) have disjoint initials, so
+        # only the one regex that could match runs per line.
+        # Bold markers (**Q** / __A__) try all four, in order.
+        first = marker_text[:1] or " "
+        if first in "qQfF題問正":
+            match = q_marker.match(marker_text)
+            if match:
+                start_question(match.group(1), "explicit", lineno)
+                continue
+        elif first in "aAbB答背":
+            match = a_marker.match(marker_text)
+            if match and (state is not None
+                          and not "\n".join(a_lines).strip()
+                          or state is None
+                          and "\n".join(
+                              l for _n, l in pending).strip()):
+                if state is None:  # prose front, then 答案：
+                    adopt_pending_front("explicit")
+                start_answer(match.group(1))
+                continue
+        elif first in "hH提":
+            match = hint_marker.match(marker_text)
+            if match and state is not None:
+                state = "hint"
+                if match.group(1).strip():
+                    hint_lines.append(match.group(1).strip())
+                continue
+        elif first in "tT標":
+            match = tags_marker.match(marker_text)
+            if match and state is not None:
+                tags.extend(_parse_tags_line(match.group(1)))
+                if state == "q":
+                    state = "tags"
+                continue
+        elif first in "*_":
+            match = q_marker.match(marker_text)
+            if match:
+                start_question(match.group(1), "explicit", lineno)
+                continue
+            match = a_marker.match(marker_text)
+            if match and (state is not None
+                          and not "\n".join(a_lines).strip()
+                          or state is None
+                          and "\n".join(
+                              l for _n, l in pending).strip()):
+                if state is None:
+                    adopt_pending_front("explicit")
+                start_answer(match.group(1))
+                continue
+            match = hint_marker.match(marker_text)
+            if match and state is not None:
+                state = "hint"
+                if match.group(1).strip():
+                    hint_lines.append(match.group(1).strip())
+                continue
+            match = tags_marker.match(marker_text)
+            if match and state is not None:
+                tags.extend(_parse_tags_line(match.group(1)))
+                if state == "q":
+                    state = "tags"
+                continue
 
         if not stripped:
             if state is not None:
@@ -724,11 +868,22 @@ def parse_text(text: str, source: str = "<text>") -> tuple[list[Card], list[Issu
             indent = len(list_item.group(1).replace("\t", "  "))
             content = list_item.group(2)
             # Bullet Q&A after a blank line under a heading/separator
-            # card starts list cards (see mobile parseDeck).
-            next_line = next((l for l in all_lines[lineno:]
-                              if l.strip()), "")
-            list_qa = indent < 2 and saw_blank and (
-                split_pair(content) or re.match(r"\s{2,}\S", next_line))
+            # card starts list cards (see mobile parseDeck).  Only
+            # computed where it can apply, and scanned by index:
+            # slicing all_lines[lineno:] per bullet was quadratic
+            # on a 20,000-card bullet deck.
+            list_qa = False
+            if indent < 2 and saw_blank and (
+                    (kind == "heading" and state == "q")
+                    or (kind in ("heading", "separator")
+                        and state == "a")):
+                next_line = ""
+                for later in range(lineno, len(all_lines)):
+                    if all_lines[later].strip():
+                        next_line = all_lines[later]
+                        break
+                list_qa = bool(split_pair(content)
+                               or _INDENTED_RE.match(next_line))
             if list_qa and kind == "heading" and state == "q":
                 reset()
                 start_list_item(content, lineno)
@@ -764,7 +919,8 @@ def parse_text(text: str, source: str = "<text>") -> tuple[list[Card], list[Issu
             continue
 
         saw_blank = False
-        if kind == "list" and state == "q" and re.match(r"\s{2,}\S", raw):
+        if kind == "list" and state == "q" \
+                and _INDENTED_RE.match(raw):
             start_answer(stripped)  # indented plain answer
         elif state == "hint":
             hint_lines.append(raw.rstrip())
@@ -872,7 +1028,7 @@ def normalize_question(text: str) -> str:
         text = _sub_cloze(text, lambda content: content)
     if "[" in text:
         text = _sub_md_links(text)
-    if _MD_MARK_CHARS.intersection(text):
+    if _MD_MARK_RE.search(text):
         text = _MD_MARK_RE.sub(" ", text)
     return normalize_answer(text)
 
@@ -881,9 +1037,13 @@ def duplicate_questions(cards: list[Card]) -> list[list[Card]]:
     """Groups of cards sharing a normalized question (size >= 2)."""
     groups: dict[str, list[Card]] = {}
     for card in cards:
-        key = normalize_question(card.question)
+        key = _card_norm_question(card)
         if key:
-            groups.setdefault(key, []).append(card)
+            group = groups.get(key)
+            if group is None:
+                groups[key] = [card]
+            else:
+                group.append(card)
     return [g for g in groups.values() if len(g) > 1]
 
 
@@ -900,7 +1060,7 @@ def check_cards(cards: list[Card], issues: list[Issue]) -> list[Issue]:
                 f"{card.question.splitlines()[0][:60]!r}"))
         else:
             seen[card.id] = card
-            key = normalize_question(card.question)
+            key = _card_norm_question(card)
             qfirst = seen_q.get(key) if key else None
             if qfirst is not None:
                 result.append(Issue(
@@ -1105,6 +1265,12 @@ def _safe_int(value) -> int:
     corrupt huge count (10**400 in a hand-edited daily map) can
     never OverflowError a later float division / percent.
     """
+    if type(value) is int:  # the overwhelmingly common case
+        if value > MAX_SAFE_COUNT:
+            return MAX_SAFE_COUNT
+        if value < -MAX_SAFE_COUNT:
+            return -MAX_SAFE_COUNT
+        return value
     try:
         number = int(value)
     except (TypeError, ValueError, OverflowError):
@@ -1181,6 +1347,9 @@ def _loads_json_healed(data):
 
 
 def _safe_float(value, default: float = 0.0) -> float:
+    if type(value) is float:
+        return value if value == value and value not in (
+            float("inf"), float("-inf")) else default
     try:
         out = float(value)
     except (TypeError, ValueError, OverflowError):
@@ -1360,18 +1529,47 @@ def load_daily(path: Path = STATS_FILE) -> dict[str, dict]:
     return clean
 
 
+def _atomic_write_text(path: Path, text: str) -> None:
+    """Write via a temp file in the same folder + os.replace, so
+    a crash / full disk never leaves a half-written file behind
+    (mirrors the desktop layer's atomic_write_text; the core
+    cannot import the app).  The temp file lives beside the
+    target — same filesystem, so os.replace is atomic on POSIX
+    and Windows alike — and is removed on any failure, which
+    then propagates unchanged to the caller.  A missing parent
+    folder still raises, exactly as Path.write_text did."""
+    path = Path(path)
+    fd, tmp_name = tempfile.mkstemp(
+        dir=str(path.parent), prefix=path.name + ".", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp_name, path)
+    except BaseException:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+
 def save_stats(stats: dict[str, dict], path: Path = STATS_FILE,
                daily: dict[str, dict] | None = None) -> None:
-    """Write v3 stats.  ``daily=None`` preserves any daily counts
-    already in the file, so older callers never erase the streak."""
+    """Write v3 stats atomically.  ``daily=None`` preserves any
+    daily counts already in the file, so older callers never
+    erase the streak."""
     if daily is None:
         daily = load_daily(path)
     # Heal on the way out too: a corrupt in-memory record (huge
     # int, deep nesting) must not make the save itself crash.
+    # Serialise before touching disk: a failure here leaves the
+    # previous stats file exactly as it was.
     payload = {"version": 3, "cards": _clean_stats(stats),
                "daily": _clean_daily(daily)}
-    Path(path).write_text(
-        json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+    text = json.dumps(payload, indent=2, ensure_ascii=False)
+    _atomic_write_text(Path(path), text)
 
 
 def record_review_day(daily: dict[str, dict], grade: int,
@@ -1690,6 +1888,7 @@ def dashboard_stats(cards: list[Card], stats: dict[str, dict],
     seen: set[str] = set()
     total = due = reviewed_cards = favorites = leeches = 0
     right = wrong = 0
+    today_iso = today.isoformat()
     for card in cards or []:
         cid = card.id
         if cid in seen:
@@ -1698,16 +1897,26 @@ def dashboard_stats(cards: list[Card], stats: dict[str, dict],
         total += 1
         rec = stats.get(cid)
         record = _as_rec(rec)
-        right += max(0, _safe_int(record.get("right", 0)))
-        wrong += max(0, _safe_int(record.get("wrong", 0)))
-        if is_due(rec, today):
+        raw_right = _safe_int(record.get("right", 0))
+        raw_wrong = _safe_int(record.get("wrong", 0))
+        right += raw_right if raw_right > 0 else 0
+        wrong += raw_wrong if raw_wrong > 0 else 0
+        if _is_due(rec, today, today_iso):
             due += 1
-        if isinstance(rec, dict) and rec.get("last_reviewed"):
-            reviewed_cards += 1
-        if isinstance(rec, dict) and _clean_bool(rec.get("favorite")):
-            favorites += 1
-        if is_leech(rec):
-            leeches += 1
+        if isinstance(rec, dict):
+            if rec.get("last_reviewed"):
+                reviewed_cards += 1
+            if _clean_bool(rec.get("favorite")):
+                favorites += 1
+            # is_leech(rec), reusing the counters above (raw,
+            # unclamped, exactly as is_leech reads them).
+            if rec and (raw_wrong >= LEECH_WRONG_THRESHOLD
+                        or (raw_right + raw_wrong >= 3
+                            and _safe_float(
+                                rec.get("ease", DEFAULT_EASE),
+                                DEFAULT_EASE)
+                            <= LEECH_EASE_THRESHOLD)):
+                leeches += 1
     return {
         "total": total,
         "due": due,
@@ -1775,10 +1984,16 @@ _ISO_DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
 def is_due(rec: dict | None, today: date | None = None) -> bool:
+    today = today or date.today()
+    return _is_due(rec, today, today.isoformat())
+
+
+def _is_due(rec: dict | None, today: date, today_iso: str) -> bool:
+    """is_due with today's ISO string precomputed (hot loops
+    over a whole deck used to re-format it per card)."""
     if not isinstance(rec, dict) or not rec or not rec.get("due"):
         return True
     due = _scalar_text(rec["due"])
-    today = today or date.today()
     # v3.7.2 perf: ISO days compare correctly as strings; only
     # non-ISO junk needs the (failing) date parse.  A shaped but
     # impossible day (2027-04-31, 2027-02-30) heals to due —
@@ -1791,7 +2006,7 @@ def is_due(rec: dict | None, today: date | None = None) -> bool:
             31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
         if year >= 1 and 1 <= month <= 12 \
                 and 1 <= day <= month_days[month - 1]:
-            return due <= today.isoformat()
+            return due <= today_iso
         return True
     try:
         return date.fromisoformat(due) <= today
@@ -1933,7 +2148,7 @@ def sort_cards(cards: list[Card], stats: dict[str, dict],
     today = today or date.today()
     indexed = list(enumerate(cards))
     if sort == "question":
-        indexed.sort(key=lambda kv: normalize_question(kv[1].question))
+        indexed.sort(key=lambda kv: _card_norm_question(kv[1]))
     elif sort == "accuracy":
         def acc_key(kv):
             acc = card_accuracy(stats.get(kv[1].id))
@@ -1957,19 +2172,23 @@ def filter_cards(cards: list[Card], stats: dict[str, dict],
                  mastery: str | None = None,
                  today: date | None = None) -> list[Card]:
     wanted = {t.lstrip("#").lower() for t in (tags or [])}
+    stats = stats or {}
+    if due_only:
+        today = today or date.today()
+        today_iso = today.isoformat()
     result = []
     for card in cards:
-        if wanted and not (wanted & set(card.tags)):
+        if wanted and wanted.isdisjoint(card.tags):
             continue
         rec = stats.get(card.id)
         if not isinstance(rec, dict):
             rec = None
         if missed_only:
-            if not rec or not (_safe_int(rec.get("wrong", 0)) > 0
-                               and _safe_int(rec.get("wrong", 0))
+            wrong = _safe_int(rec.get("wrong", 0)) if rec else 0
+            if not rec or not (wrong > 0 and wrong
                                >= _safe_int(rec.get("right", 0))):
                 continue
-        if due_only and not is_due(rec, today):
+        if due_only and not _is_due(rec, today, today_iso):
             continue
         if favorites_only and not (rec and _clean_bool(rec.get("favorite"))):
             continue
@@ -2066,9 +2285,13 @@ _SPACE_RE = re.compile(r"\s+")
 
 def normalize_answer(text: str) -> str:
     # A photo in the expected answer is not something to type.
-    text = strip_images(text).casefold().strip()
-    text = _NON_WORD_RE.sub(" ", text)
-    return _SPACE_RE.sub(" ", text).strip()
+    # split()/join() collapses exactly the whitespace re \s
+    # matches (both are Py_UNICODE_ISSPACE), without a second
+    # regex pass over every card in a 20,000-card sweep.
+    text = strip_images(text).casefold()
+    if _NON_WORD_RE.search(text):
+        text = _NON_WORD_RE.sub(" ", text)
+    return " ".join(text.split())
 
 
 # ---------------------------------------------------------------------------
@@ -2085,21 +2308,23 @@ _SPEECH_LINK_RE = re.compile(r"\[([^\]]+)\]\([^)]*\)")
 _SPEECH_MARK_RE = re.compile(r"[#>*_`~|]+")
 _SPEECH_SPACE_RE = re.compile(r"\s+")
 _SPEECH_CHARS = frozenset("#>*_`~|[]{}")
+_SPEECH_CHAR_RE = re.compile(r"[#>*_`~|\[\]{}]")
 
 
 def speech_text(text: str) -> str:
     """Plain text fit for text-to-speech: images/markdown removed."""
     text = strip_images(text or "")
-    # v3.7.2 perf: plain cards (the overwhelming majority) skip
-    # every markdown regex; whitespace still collapses.
-    if not _SPEECH_CHARS.intersection(text):
-        collapsed = " ".join(text.split())
-        return collapsed
+    # Plain cards (the overwhelming majority) skip every markdown
+    # regex; whitespace still collapses.  A compiled search scans
+    # in C — frozenset.intersection(text) iterated every char in
+    # Python and dominated 20,000-card eligibility sweeps.
+    if not _SPEECH_CHAR_RE.search(text):
+        return " ".join(text.split())
     text = _SPEECH_FENCE_RE.sub(" ", text)
     text = text.replace("```", " ").replace("{{", "").replace("}}", "")
     text = _sub_md_links(text)
     text = _SPEECH_MARK_RE.sub(" ", text)
-    return _SPEECH_SPACE_RE.sub(" ", text).strip()
+    return " ".join(text.split())
 
 
 def detect_speech_language(text: str) -> str:
@@ -2133,19 +2358,27 @@ def make_multiple_choice(card: Card, pool: list[Card], *,
     """
     rng = rng or random
     correct = card.question if reverse else card.answer
-    correct_clean = speech_text(correct) or correct.strip()
-    seen = {normalize_answer(correct)}
+    correct_clean = _card_speech(card, not reverse) \
+        or correct.strip()
+    seen = {_card_normalized(card, not reverse)}
+    card_tags = set(card.tags)
     same_tag, other = [], []
     for other_card in pool:
         if other_card.id == card.id:
             continue
-        text = other_card.question if reverse else other_card.answer
-        clean = speech_text(text) or text.strip()
-        key = normalize_answer(text)
+        # Speech/normalized forms are cached per card: building
+        # options for a whole exam/test paper rescans the pool
+        # per question, and recomputing them was ~180 ms a scan
+        # at 20,000 cards.
+        clean, key = _card_speech_norm(other_card, not reverse)
+        if not clean:
+            clean = (other_card.question if reverse
+                     else other_card.answer).strip()
         if not clean or not key or key in seen:
             continue
         seen.add(key)
-        bucket = same_tag if set(other_card.tags) & set(card.tags) else other
+        bucket = same_tag if card_tags and not card_tags.isdisjoint(
+            other_card.tags) else other
         bucket.append(clean)
     if not same_tag and not other:
         return None
@@ -2157,7 +2390,13 @@ def make_multiple_choice(card: Card, pool: list[Card], *,
         rng.shuffle(items)
         items.sort(key=lambda s: abs(len(s) - len(correct_clean)))
         return items
-    distractors = (ranked(same_tag) + ranked(other))[:want]
+    # Same-tag distractors fill the slots first; ranking the
+    # (possibly 20,000-long) other bucket when it cannot be
+    # reached only burned shuffle/sort time per question.
+    if len(same_tag) >= want:
+        distractors = ranked(same_tag)[:want]
+    else:
+        distractors = (ranked(same_tag) + ranked(other))[:want]
     choices = distractors + [correct_clean]
     rng.shuffle(choices)
     return {"options": choices,
@@ -2464,26 +2703,41 @@ def learn_queue(cards: list[Card], stats: dict[str, dict],
     question/answer text (e.g. photo-only) sit out; duplicates by
     card id keep the first copy.  Stable for equal keys."""
     today = today or date.today()
+    today_iso = today.isoformat()
+    stats = stats or {}
     seen: set[str] = set()
     ranked: list[tuple] = []
     for index, card in enumerate(cards):
-        if card.id in seen:
+        cid = card.id
+        if cid in seen:
             continue
-        seen.add(card.id)
-        # v3.7.2 perf: usable-text check without full speech
-        # rendering per card; photo-only/markup-only cards (the
-        # ones speech_text would empty) still sit out.
+        seen.add(cid)
+        # Usable-text check without full speech rendering per
+        # card; photo-only/markup-only cards (the ones
+        # speech_text would empty) still sit out.
         if not _has_usable_text(card.question) \
                 or not _has_usable_text(card.answer):
             continue
-        rec = (stats or {}).get(card.id)
+        rec = stats.get(cid)
         record = _as_rec(rec)
         right = max(0, _safe_int(record.get("right", 0)))
         wrong = max(0, _safe_int(record.get("wrong", 0)))
         accuracy = right / (right + wrong) if (right + wrong) else None
+        # mastery_level(rec) from the counters already read
+        # (it clamped right/wrong the same way).
+        if accuracy is None:
+            level = 0
+        else:
+            reps = max(0, _safe_int(record.get("reps", 0)))
+            if reps >= 3 and accuracy >= 0.8:
+                level = 3
+            elif reps >= 1 and accuracy >= 0.6:
+                level = 2
+            else:
+                level = 1
         ranked.append((
-            mastery_level(rec),
-            0 if is_due(rec, today) else 1,
+            level,
+            0 if _is_due(rec, today, today_iso) else 1,
             accuracy if accuracy is not None else -1.0,
             -wrong,
             index, card))
@@ -2796,12 +3050,11 @@ def dictation_plan(card: Card) -> dict | None:
     Photo-only / over-long / question==answer cards sit out
     (``None``) instead of producing an unfair round.
     """
-    question = speech_text(card.question)
-    answer = speech_text(card.answer)
+    question = _card_speech(card, False)
+    answer = _card_speech(card, True)
     if not question or not answer:
         return None
-    if normalize_typed_answer(question) == \
-            normalize_typed_answer(answer):
+    if _card_typed_norm(card, False) == _card_typed_norm(card, True):
         return None
     if getattr(card, "cloze", False) or "[...]" in card.question \
             or _has_cloze(card.question):
@@ -2859,11 +3112,15 @@ def normalize_typed_answer(text: str) -> str:
     """Canonical form for typed answers: NFKC (full-width folds to
     half-width), case-folded, images/markdown dropped, punctuation
     becomes space, whitespace collapsed."""
-    text = unicodedata.normalize("NFKC", strip_bom(text or ""))
+    text = strip_bom(text or "")
+    if not text.isascii():  # NFKC is the identity on ASCII
+        text = unicodedata.normalize("NFKC", text)
     text = speech_text(text).casefold()
-    text = text.replace("'", "").replace("\u2019", "")
-    text = re.sub(r"[^\w\s]", " ", text, flags=re.UNICODE)
-    return re.sub(r"\s+", " ", text).strip()
+    if "'" in text or "\u2019" in text:
+        text = text.replace("'", "").replace("\u2019", "")
+    if _NON_WORD_RE.search(text):
+        text = _NON_WORD_RE.sub(" ", text)
+    return " ".join(text.split())
 
 
 def _strip_parentheticals(text: str) -> str:
@@ -3121,11 +3378,11 @@ def spell_hint(expected: str, typed: str = "",
 def _typed_eligible(card: Card, mode: str) -> bool:
     if mode == "dictation":
         return dictation_plan(card) is not None
-    question = speech_text(card.question)
-    answer = speech_text(card.answer)
+    question = _card_speech(card, False)
+    answer = _card_speech(card, True)
     if not question or not answer:
         return False
-    if normalize_typed_answer(question) == normalize_typed_answer(answer):
+    if _card_typed_norm(card, False) == _card_typed_norm(card, True):
         return False
     limit = SPELL_MAX_ANSWER if mode == "spell" else WRITE_MAX_ANSWER
     if len(answer) > limit:
@@ -3143,7 +3400,18 @@ def typed_queue(cards: list[Card], stats: dict[str, dict],
                  "dictation": DICTATION_ROUND_SIZE}.get(
                      mode, WRITE_ROUND_SIZE)
     ranked = learn_queue(cards, stats, limit=len(cards), today=today)
-    return [c for c in ranked if _typed_eligible(c, mode)][:max(0, limit)]
+    # Stop once the round is full: eligibility (speech + typed
+    # normalization per card) over all 20,000 ranked cards to
+    # keep 20 was the Write/Spell freeze.  Same cards, same
+    # order — ineligible cards are still scanned past.
+    want = max(0, limit)
+    queue: list[Card] = []
+    for card in ranked:
+        if len(queue) >= want:
+            break
+        if _typed_eligible(card, mode):
+            queue.append(card)
+    return queue
 
 
 class TypedSession:
@@ -3539,13 +3807,14 @@ def clean_test_count(count) -> int:
 
 def _distinct_answers(card: Card, pool: list[Card]) -> list[str]:
     """Other cards' answers, de-duplicated against the correct one."""
-    seen = {normalize_answer(card.answer)}
+    seen = {_card_normalized(card, True)}
     answers: list[str] = []
     for other in pool or []:
         if other.id == card.id:
             continue
-        clean = speech_text(other.answer) or other.answer.strip()
-        key = normalize_answer(other.answer)
+        clean, key = _card_speech_norm(other, True)
+        if not clean:
+            clean = other.answer.strip()
         if clean and key and key not in seen:
             seen.add(key)
             answers.append(clean)
@@ -3562,37 +3831,45 @@ def _answer_pool_index(pool: list[Card]) -> dict:
     display text, so "is there a distinct answer from another
     card?" is O(1) and listing distinct answers is O(distinct).
     """
-    owners: dict[str, set[str]] = {}
+    # owners: key -> first owner id; multi: keys with a second
+    # distinct owner.  (setdefault(key, set()) built a throwaway
+    # set + list for every one of 20,000 pool cards.)
+    owners: dict[str, str] = {}
+    multi: set[str] = set()
     entries: dict[str, list[tuple[str, str]]] = {}
     for other in pool or []:
-        clean = speech_text(other.answer) or other.answer.strip()
-        key = normalize_answer(other.answer)
+        clean, key = _card_speech_norm(other, True)
+        if not clean:
+            clean = other.answer.strip()
         if not clean or not key:
             continue
-        key_owners = owners.setdefault(key, set())
-        if other.id in key_owners or len(key_owners) >= 2:
-            continue
-        key_owners.add(other.id)
-        entries.setdefault(key, []).append((other.id, clean))
+        existing = entries.get(key)
+        if existing is None:
+            entries[key] = [(other.id, clean)]
+            owners[key] = other.id
+        elif len(existing) < 2 and existing[0][0] != other.id:
+            existing.append((other.id, clean))
+            multi.add(key)
     sole: dict[str, int] = {}
-    for key_owners in owners.values():
-        if len(key_owners) == 1:
-            owner = next(iter(key_owners))
+    for key, owner in owners.items():
+        if key not in multi:
             sole[owner] = sole.get(owner, 0) + 1
-    return {"owners": owners, "entries": list(entries.items()),
+    return {"owners": owners, "multi": multi,
+            "entries": list(entries.items()),
             "sole": sole, "total": len(owners)}
 
 
 def _has_distinct_answer(card: Card, index: dict) -> bool:
-    key = normalize_answer(card.answer)
+    key = _card_normalized(card, True)
     unavailable = 1 if key in index["owners"] else 0
     unavailable += index["sole"].get(card.id, 0) - (
-        1 if index["owners"].get(key) == {card.id} else 0)
+        1 if index["owners"].get(key) == card.id
+        and key not in index["multi"] else 0)
     return index["total"] - unavailable > 0
 
 
 def _distinct_answers_from_index(card: Card, index: dict) -> list[str]:
-    correct_key = normalize_answer(card.answer)
+    correct_key = _card_normalized(card, True)
     answers: list[str] = []
     for key, entries in index["entries"]:
         if key == correct_key:
@@ -3606,11 +3883,11 @@ def _distinct_answers_from_index(card: Card, index: dict) -> list[str]:
 
 def _test_eligible(card: Card, kind: str, pool: list[Card],
                    index: dict | None = None) -> bool:
-    question = speech_text(card.question)
-    answer = speech_text(card.answer)
+    question = _card_speech(card, False)
+    answer = _card_speech(card, True)
     if not question or not answer:
         return False
-    if normalize_typed_answer(question) == normalize_typed_answer(answer):
+    if _card_typed_norm(card, False) == _card_typed_norm(card, True):
         return False
     if kind == "choice":
         return (_has_distinct_answer(card, index) if index is not None
@@ -3631,14 +3908,35 @@ def test_kind_counts(cards: list[Card],
     """How many unique cards can serve each kind (setup-screen hint)."""
     pool = list(pool) if pool is not None else list(cards or [])
     index = _answer_pool_index(pool)
-    unique, seen = [], set()
+    # One pass for all four kinds: _test_eligible per kind used
+    # to redo speech + typed normalization 4x per card (~3.9 s
+    # at 20,000 cards).  The flags below are exactly
+    # _test_eligible's branches sharing the base checks;
+    # "written" is _typed_eligible(card, "write") expressed on
+    # the speech texts already computed.
+    counts = {kind: 0 for kind in TEST_KINDS}
+    seen: set[str] = set()
     for card in cards or []:
-        if card.id not in seen:
-            seen.add(card.id)
-            unique.append(card)
-    return {kind: sum(1 for c in unique
-                      if _test_eligible(c, kind, pool, index))
-            for kind in TEST_KINDS}
+        if card.id in seen:
+            continue
+        seen.add(card.id)
+        question = _card_speech(card, False)
+        answer = _card_speech(card, True)
+        if not question or not answer:
+            continue
+        if _card_typed_norm(card, False) \
+                == _card_typed_norm(card, True):
+            continue
+        counts["truefalse"] += 1
+        if _has_distinct_answer(card, index):
+            counts["choice"] += 1
+            if len(question) <= MATCH_MAX_TEXT \
+                    and len(answer) <= MATCH_MAX_TEXT:
+                counts["matching"] += 1
+        if len(answer) <= WRITE_MAX_ANSWER and any(
+                ch.isalnum() for ch in answer):
+            counts["written"] += 1
+    return counts
 
 
 def build_test_paper(cards: list[Card], count: int = TEST_DEFAULT_COUNT,
@@ -3668,8 +3966,9 @@ def build_test_paper(cards: list[Card], count: int = TEST_DEFAULT_COUNT,
     rng.shuffle(cycle)
     selected: list[tuple[Card, str]] = []
     cursor = 0
+    want = clean_test_count(count)
     for card in unique:
-        if len(selected) >= clean_test_count(count):
+        if len(selected) >= want:
             break
         for offset in range(len(cycle)):
             kind = cycle[(cursor + offset) % len(cycle)]
@@ -3677,11 +3976,21 @@ def build_test_paper(cards: list[Card], count: int = TEST_DEFAULT_COUNT,
                 selected.append((card, kind))
                 cursor += offset + 1
                 break
-    matching_answers = [speech_text(c.answer) for c, k in selected
+    matching_answers = [_card_speech(c, True) for c, k in selected
                         if k == "matching"]
+    # normalize_answer of clean display texts, shared across
+    # matching items (the top-up scan touches every distinct
+    # answer in the pool).
+    clean_keys: dict[str, str] = {}
+
+    def clean_key(text: str) -> str:
+        if text not in clean_keys:
+            clean_keys[text] = normalize_answer(text)
+        return clean_keys[text]
+
     items: list[dict] = []
     for card, kind in selected:
-        correct = speech_text(card.answer) or card.answer.strip()
+        correct = _card_speech(card, True) or card.answer.strip()
         item = {"kind": kind, "card": card, "prompt": card.question,
                 "correct": correct, "options": [],
                 "correct_index": None, "statement": "", "is_true": None}
@@ -3696,10 +4005,10 @@ def build_test_paper(cards: list[Card], count: int = TEST_DEFAULT_COUNT,
             # Options come from the paper's own matching set first
             # (that is what makes it matching, not plain choice),
             # topped up from the deck when the set is small.
-            seen_keys = {normalize_answer(correct)}
+            seen_keys = {clean_key(correct)}
             distractors: list[str] = []
             for answer in matching_answers:
-                key = normalize_answer(answer)
+                key = clean_key(answer)
                 if key and key not in seen_keys:
                     seen_keys.add(key)
                     distractors.append(answer)
@@ -3708,7 +4017,7 @@ def build_test_paper(cards: list[Card], count: int = TEST_DEFAULT_COUNT,
             if len(distractors) < 3:
                 extra = [a for a in
                          _distinct_answers_from_index(card, index)
-                         if normalize_answer(a) not in seen_keys]
+                         if clean_key(a) not in seen_keys]
                 rng.shuffle(extra)
                 distractors += extra[:3 - len(distractors)]
             options = distractors + [correct]
@@ -4128,11 +4437,12 @@ def study_plan_forecast(cards: list[Card], stats: dict[str, dict],
         rec = _as_rec(stats.get(cid))
         right = max(0, _safe_int(rec.get("right", 0)))
         wrong = max(0, _safe_int(rec.get("wrong", 0)))
-        bucket = mastery_bucket(rec)
         if right + wrong == 0:
             unseen += 1
             continue
-        if bucket == "mastered":
+        # mastery_bucket(rec) == "mastered" from counters read.
+        if max(0, _safe_int(rec.get("reps", 0))) >= 3 \
+                and right / (right + wrong) >= 0.8:
             mastered += 1
         else:
             learning += 1
@@ -4910,9 +5220,12 @@ def smart_shuffle(cards: list[Card], seed: str = "") -> list[Card]:
     """Stable shuffle: same seed + same cards = same order, on
     every open that day; a new day reshuffles.  Hash-ordering
     keeps it O(n log n) with no RNG state to persist."""
-    def key(card: Card) -> str:
+    # digest() bytes order exactly like their hexdigest strings.
+    prefix = f"{seed}\x00".encode("utf-8")
+
+    def key(card: Card) -> bytes:
         return hashlib.sha256(
-            f"{seed}\x00{card.id}".encode("utf-8")).hexdigest()
+            prefix + card.id.encode("utf-8")).digest()
     return sorted(cards or [], key=key)
 
 
@@ -4962,15 +5275,17 @@ def today_recommendation(cards: list[Card],
     mistake_ids = {c.id for c in mistakes}
     due: list[Card] = []
     new: list[Card] = []
+    today_iso = today.isoformat()
     for card in unique.values():
         if card.id in mistake_ids:
             continue
-        rec = _as_rec(stats.get(card.id))
+        raw_rec = stats.get(card.id)
+        rec = _as_rec(raw_rec)
         seen = (max(0, _safe_int(rec.get("right", 0)))
                 + max(0, _safe_int(rec.get("wrong", 0)))) > 0
         if not seen:
             new.append(card)
-        elif is_due(stats.get(card.id), today):
+        elif _is_due(raw_rec, today, today_iso):
             due.append(card)
     seed = today.isoformat()
     # Mistakes keep weakest-first (that order is the point of the
@@ -5035,18 +5350,27 @@ def deck_summaries(cards: list[Card], stats: dict[str, dict],
                    today: date | None = None) -> list[dict]:
     """Per-deck card/due counts grouped by card source file."""
     today = today or date.today()
+    today_iso = today.isoformat()
+    stats = stats or {}
     groups: dict[str, dict] = {}
     for card in cards:
         source = card.source or ""
-        entry = groups.setdefault(source, {
-            "source": source,
-            "name": Path(source).name if source else "—",
-            "cards": 0, "due": 0, "favorites": 0, "_cards": []})
+        entry = groups.get(source)
+        if entry is None:
+            # Path(source).name per card (via setdefault's eager
+            # default dict) was half this function's cost at
+            # 20,000 cards; a deck name is computed once.
+            entry = groups[source] = {
+                "source": source,
+                "name": Path(source).name if source else "—",
+                "cards": 0, "due": 0, "favorites": 0, "_cards": []}
         entry["cards"] += 1
         entry["_cards"].append(card)
-        if is_due(stats.get(card.id), today):
+        rec = stats.get(card.id)
+        if _is_due(rec, today, today_iso):
             entry["due"] += 1
-        if is_favorite(stats, card):
+        if isinstance(rec, dict) and _clean_bool(
+                rec.get("favorite")):
             entry["favorites"] += 1
     for entry in groups.values():
         # v3.5.8: per-deck mastery overview (additive fields).
