@@ -86,7 +86,7 @@ const state = { cards: pool, stats: {}, daily: {}, lang: "zh",
 state.stats[m.cardId(pool[0])] = { right: 3, wrong: 1, favorite: true };
 const backup = m.makeBackup(state, "2026-12-25T00:00:00Z");
 assert.equal(backup.kind, "cardmark-backup");
-assert.equal(backup.app_version, "3.5.3");
+assert.equal(backup.app_version, "3.6.0");
 assert.equal(Object.values(backup.stats)[0].question, pool[0].q);
 // Desktop-shaped backup (foreign key + q/a) re-keys to mobile id.
 const desktopBackup = { kind: "cardmark-backup", backup_version: 1,
@@ -182,7 +182,7 @@ assert.equal(summary.week.length, 7);
 assert.equal(summary.week[6].reviewed, 14);
 console.log("mobile v3.5.1 stats tests OK");
 
-// v3.5.3: more deck formats (mirrors desktop parse_text).
+// v3.5.4: more deck formats (mirrors desktop parse_text).
 assert.deepEqual(
   m.parseDeck("## 台灣最高的山？ #geo\n玉山\n\n## 水的化學式？\nH2O\n")
     .map((c) => [c.q, c.a]),
@@ -207,4 +207,582 @@ assert.equal(m.parseDeck(
   "## Heading Q\nHeading A\n\n- List Q\n  - List A\n\nFront\n---\nBack\n"
 ).length, 3);
 assert.equal(m.parseDeck("just prose\nno cards\n").length, 0);
-console.log("mobile v3.5.3 import-format tests OK");
+console.log("mobile v3.5.4 import-format tests OK");
+
+// v3.5.5: adaptive Learn mode + timed Match game (mirror desktop).
+{
+  const deck = Array.from({ length: 8 }, (_, i) =>
+    ({ q: "q" + i, a: "a" + i, tags: [], hint: "" }));
+  assert.equal(m.masteryLevel(null), 0);
+  assert.equal(m.masteryLevel({ right: 9, wrong: 1, reps: 4 }), 3);
+  assert.equal(m.masteryLevel({ right: 9, wrong: 1, reps: 0 }), 1);
+  const stats = {};
+  stats[m.cardId(deck[0])] =
+    { right: 9, wrong: 1, reps: 4, due: "2999-01-01" };
+  assert.deepEqual(m.learnQueue(deck, stats).map((c) => c.q),
+    ["q1", "q2", "q3", "q4", "q5", "q6", "q7", "q0"]);
+
+  const learn = m.createLearnSession(
+    m.learnQueue(deck, stats, 3), deck);
+  const q0 = learn.question(() => 0.5);
+  assert.equal(q0.reverse, false);
+  assert.equal(q0.options[q0.correctIndex], q0.card.a);
+  let n = 0;
+  const grades = {};
+  while (!learn.done && n < 30) {
+    n++;
+    const event = learn.answer(!(learn.current.q === "q1" && n === 1));
+    if (event.masteredNow) grades[event.card.q] = event.grade;
+  }
+  assert.deepEqual(grades, { q1: 2, q2: 3, q3: 3 });
+  assert.equal(learn.report().attempts, 7);
+  assert.equal(learn.answer(true), null);
+
+  // Level 1 asks reversed: prompt is the answer, options questions.
+  const learn2 = m.createLearnSession(deck.slice(0, 2), deck);
+  learn2.answer(true); learn2.answer(true);
+  const qr = learn2.question(() => 0.5);
+  assert.equal(qr.reverse, true);
+  assert.equal(qr.prompt, qr.card.a);
+  assert.equal(qr.options[qr.correctIndex], qr.card.q);
+
+  const board = m.matchBoard(deck, 6, () => 0.42);
+  assert.equal(board.pairs, 6);
+  assert.equal(board.tiles.length, 12);
+  let tick = 0;
+  const game = m.createMatchGame(deck, 3, () => 0.42,
+                                 () => (tick += 10));
+  const [c0, c1] = game.cards;
+  assert.equal(game.pick(m.cardId(c0) + ":q").result, "selected");
+  assert.equal(game.pick(m.cardId(c0) + ":q").result, "deselected");
+  game.pick(m.cardId(c0) + ":q");
+  assert.equal(game.pick(m.cardId(c1) + ":a").result, "wrong");
+  assert.equal(game.mistakes, 1);
+  for (const card of game.cards) {
+    game.pick(m.cardId(card) + ":q");
+    assert.equal(game.pick(m.cardId(card) + ":a").result, "matched");
+  }
+  assert.equal(game.done, true);
+  assert.equal(game.report().matched, 3);
+  assert.equal(m.createMatchGame(deck.slice(0, 1)).pairs, 1);
+}
+console.log("mobile v3.5.5 learn/match tests OK");
+
+// v3.5.6: Write + Spell typed modes, BOM import fix (mirror desktop).
+{
+  const BOM = "\uFEFF";
+  // BOM decks: Q:/A: and ## heading first cards survive.
+  assert.deepEqual(m.parseDeck(BOM + "Q: hi\nA: yo\n")
+    .map((c) => [c.q, c.a]), [["hi", "yo"]]);
+  assert.deepEqual(
+    m.parseDeck(BOM + "## 台灣最高的山？\n玉山\n\n## 水？\nH2O\n")
+      .map((c) => [c.q, c.a]),
+    [["台灣最高的山？", "玉山"], ["水？", "H2O"]]);
+  assert.equal(m.stripBom(BOM + BOM + "x"), "x");
+  assert.equal(m.stripBom("a" + BOM + "b"), "a" + BOM + "b");
+  // BOM CSV header / first row / Anki separator / quoted field.
+  assert.deepEqual(
+    m.parseImportText(BOM + "question,answer\nhi,yo\n", "csv")
+      .cards.map((c) => [c.q, c.a]), [["hi", "yo"]]);
+  assert.deepEqual(
+    m.parseImportText(BOM + "hi,yo\nbye,see\n", "csv")
+      .cards.map((c) => c.q), ["hi", "bye"]);
+  const anki = m.parseImportText(BOM + "#separator:tab\nhi\tyo\n", "txt");
+  assert.deepEqual(anki.cards.map((c) => [c.q, c.a]), [["hi", "yo"]]);
+  assert.equal(anki.warnings.length, 0);
+  assert.equal(
+    m.parseImportText('"' + BOM + 'hi",yo\n', "csv").cards[0].q, "hi");
+  assert.deepEqual(m.parseBackup(BOM + JSON.stringify(
+    { kind: "cardmark-backup", backup_version: 1,
+      stats: { a: { right: 1 } } })).stats, { a: { right: 1 } });
+  // Tolerant checking: case/punctuation/space/width/parenthetical.
+  for (const [typed, expected] of [
+      [" paris. ", "Paris"], ["NEW   york", "New York"],
+      ["Ｈ２Ｏ", "H2O"], ["玉山", "玉山（3,952 公尺）"],
+      ["apple", "apple / 蘋果"]]) {
+    assert.equal(m.checkTypedAnswer(typed, expected).result,
+                 "correct", typed);
+  }
+  for (const [typed, expected] of [["appel", "apple"],
+      ["aple", "apple"], ["cafe", "café"], ["bananna", "banana"]]) {
+    assert.equal(m.checkTypedAnswer(typed, expected).result,
+                 "near", typed);
+  }
+  assert.equal(m.checkTypedAnswer("xyz", "apple").result, "wrong");
+  assert.equal(m.checkTypedAnswer(" ", "apple").result, "empty");
+  assert.equal(m.checkTypedAnswer("to", "go").result, "wrong");
+  assert.equal(m.editDistance("appel", "apple"), 1);
+  assert.equal(m.editDistance("kitten", "sitting"), 3);
+  const hint = m.spellHint("ice cream", "ise", 2);
+  assert.equal(hint.masked, "ic_ _____");
+  assert.equal(hint.letters, 8);
+  assert.equal(hint.firstDiff, 1);
+
+  const deck = [
+    { q: "蘋果", a: "apple", tags: [], hint: "" },
+    { q: "香蕉", a: "banana", tags: [], hint: "" },
+    { q: "法國首都", a: "Paris", tags: [], hint: "" },
+    { q: "long", a: "x".repeat(70), tags: [], hint: "" },
+    { q: "photo", a: "![x](assets/x.png)", tags: [], hint: "" },
+  ];
+  assert.ok(m.typedQueue(deck, {}, "write")
+    .some((c) => c.q === "long"));
+  assert.ok(!m.typedQueue(deck, {}, "spell")
+    .some((c) => c.q === "long" || c.q === "photo"));
+
+  // Write flow: near -> Hard, wrong+copy -> Again, clean -> Good,
+  // grade offered exactly once per finished card.
+  const write = m.createTypedSession(deck.slice(0, 3), "write");
+  const grades = [];
+  let ev = write.answer("appel");
+  assert.equal(ev.result, "near");
+  assert.equal(ev.expected, "");
+  assert.equal(ev.grade, null);
+  ev = write.answer("Apple"); grades.push(ev.grade);
+  ev = write.answer("orange");
+  assert.equal(ev.result, "wrong");
+  assert.equal(ev.expected, "banana");
+  assert.equal(write.phase, "copying");
+  assert.equal(write.answer("banan").result, "copy_wrong");
+  ev = write.answer("banana"); grades.push(ev.grade);
+  assert.equal(write.answer(" ").result, "empty");
+  ev = write.answer("paris"); grades.push(ev.grade);
+  assert.deepEqual(grades, [2, 1, 3]);
+  assert.equal(write.done, true);
+  assert.equal(write.answer("paris"), null);
+  assert.equal(write.report().firstTryCorrect, 1);
+  assert.equal(write.report().attempts, 6);
+
+  // Spell flow: wrong replays + reveals a letter, answer hidden
+  // until every letter is showing, then copying.
+  const spell = m.createTypedSession(deck.slice(0, 1), "spell");
+  assert.equal(spell.hint().masked, "_____");
+  ev = spell.answer("xyz");
+  assert.equal(ev.result, "wrong");
+  assert.equal(ev.replay, true);
+  assert.equal(ev.expected, "");
+  assert.equal(ev.hint.masked, "a____");
+  ev = spell.answer("appel");
+  assert.equal(ev.result, "near");
+  assert.equal(ev.hint.masked, "ap___");
+  assert.equal(spell.answer("apple").grade, 1);
+  const spell2 = m.createTypedSession(
+    [{ q: "貓", a: "cat", tags: [], hint: "" }], "spell");
+  spell2.answer("zzz"); spell2.answer("zzz");
+  ev = spell2.answer("zzz");
+  assert.equal(spell2.phase, "copying");
+  assert.equal(ev.expected, "cat");
+  assert.equal(spell2.answer("cat").result, "copy_correct");
+}
+console.log("mobile v3.5.6 write/spell/bom tests OK");
+
+// v3.5.7: Test generator + Blocks game (mirror desktop).
+{
+  const deck = Array.from({ length: 12 }, (_, i) =>
+    ({ q: "題目" + i, a: "answer" + i, tags: [], hint: "" }));
+  assert.deepEqual(m.cleanTestKinds(null), m.TEST_KINDS);
+  assert.deepEqual(
+    m.cleanTestKinds(["written", "choice", "choice", "bogus"]),
+    ["choice", "written"]);
+  assert.deepEqual(m.cleanTestKinds([]), []);
+  assert.equal(m.cleanTestCount(0), 1);
+  assert.equal(m.cleanTestCount(999), 100);
+  assert.equal(m.cleanTestCount("junk"), 20);
+
+  // Deterministic rng cycling for balanced kinds.
+  let seed = 7;
+  const rng = () => {
+    seed = (seed * 1103515245 + 12345) % 2147483648;
+    return seed / 2147483648;
+  };
+  const paper = m.buildTestPaper(deck, 8, null, null, rng);
+  assert.equal(paper.length, 8);
+  const kinds = {};
+  for (const item of paper) kinds[item.kind] = (kinds[item.kind] || 0) + 1;
+  assert.deepEqual(kinds,
+    { choice: 2, truefalse: 2, matching: 2, written: 2 });
+  assert.equal(new Set(paper.map((i) => m.cardId(i.card))).size, 8);
+  for (const item of paper) {
+    if (item.kind === "choice" || item.kind === "matching") {
+      assert.equal(item.options[item.correctIndex], item.correct);
+      assert.ok(item.options.length >= 2 &&
+                item.options.length <= 4);
+    }
+    if (item.kind === "truefalse") {
+      assert.deepEqual(item.options, [true, false]);
+      if (item.isTrue) assert.equal(item.statement, item.correct);
+      else assert.notEqual(item.statement, item.correct);
+    }
+  }
+  assert.deepEqual(m.buildTestPaper([], 8), []);
+  assert.deepEqual(m.buildTestPaper(deck, 8, []), []);
+  // One card: choice/matching need a distractor, written/TF work.
+  assert.deepEqual(m.buildTestPaper(deck.slice(0, 1), 5, ["choice"]), []);
+  assert.deepEqual(
+    m.buildTestPaper(deck.slice(0, 1), 5, ["matching"]), []);
+  const one = m.buildTestPaper(deck.slice(0, 1), 5, null, null, rng);
+  assert.equal(one.length, 1);
+  assert.ok(["written", "truefalse"].includes(one[0].kind));
+  assert.deepEqual(m.testKindCounts(deck.slice(0, 1)),
+    { choice: 0, truefalse: 1, matching: 0, written: 1 });
+  // Long/photo cards sit out of written/matching.
+  const mixed = m.buildTestPaper(
+    deck.slice(0, 6).concat([
+      { q: "photo", a: "![x](assets/x.png)", tags: [], hint: "" },
+      { q: "huge", a: "y".repeat(120), tags: [], hint: "" }]),
+    20, null, null, rng);
+  assert.ok(!mixed.some((i) => i.card.q === "photo"));
+  for (const item of mixed) {
+    if (item.card.q === "huge") {
+      assert.ok(["choice", "truefalse"].includes(item.kind));
+    }
+  }
+
+  // Session flow: alternating right/wrong, report card, grades.
+  const session = m.createTestSession(paper);
+  const grades = [];
+  for (let step = 0; step < 8; step++) {
+    const item = session.current;
+    let event;
+    if (step % 2 === 0) {
+      event = session.answer(item.kind === "written" ? item.correct
+        : item.kind === "truefalse" ? item.isTrue
+        : item.correctIndex);
+    } else {
+      event = session.answer(item.kind === "written"
+        ? "definitely wrong"
+        : item.kind === "truefalse" ? !item.isTrue
+        : item.options.findIndex((_, i) => i !== item.correctIndex));
+    }
+    grades.push(event.grade);
+  }
+  assert.deepEqual(grades, [3, 1, 3, 1, 3, 1, 3, 1]);
+  assert.equal(session.done, true);
+  assert.equal(session.answer(0), null);
+  const report = session.report();
+  assert.equal(report.score, 50);
+  assert.equal(report.correct, 4);
+  assert.equal(report.items.length, 8);
+  assert.equal(report.missedCards.length, 4);
+  assert.equal(Object.values(report.byKind)
+    .reduce((n, d) => n + d.total, 0), 8);
+  // Written: empty ignored, tolerant correct, near is wrong.
+  const written = m.createTestSession(m.buildTestPaper(
+    [{ q: "法國首都", a: "Paris", tags: [], hint: "" },
+     { q: "蘋果", a: "apple", tags: [], hint: "" }],
+    2, ["written"], null, rng));
+  assert.equal(written.answer("  ").result, "empty");
+  assert.equal(written.answered, 0);
+  const first = written.current.correct;
+  assert.equal(written.answer(" " + first.toUpperCase() + ". ")
+    .correct, true);
+  const second = written.current.correct;
+  const near = second.slice(0, -1) +
+    (second.endsWith("x") ? "y" : "x");
+  assert.equal(written.answer(near).correct, false);
+
+  // Blocks: pool, clear/near/wrong, landing, level/speed, reshuffle.
+  assert.equal(m.blocksPool(deck.concat([
+    { q: "photo", a: "![x](a.png)", tags: [], hint: "" },
+    { q: "long", a: "x".repeat(41), tags: [], hint: "" },
+    { q: "same", a: "same", tags: [], hint: "" }])).length, 12);
+  const game = m.createBlocksGame(deck, rng);
+  const firstCard = game.current;
+  const cleared = game.submit(firstCard.a.toUpperCase() + "!");
+  assert.equal(cleared.result, "cleared");
+  assert.equal(cleared.points, 150);
+  assert.equal(game.streak, 1);
+  assert.notEqual(game.current, firstCard);
+  assert.equal(game.submit("").result, "empty");
+  assert.equal(game.submit("zzzzzz").result, "wrong");
+  assert.equal(game.streak, 0);
+  assert.equal(game.lives, m.BLOCKS_LIVES);
+  const landed = game.tick(100);
+  assert.equal(landed.result, "landed");
+  assert.equal(game.lives, m.BLOCKS_LIVES - 1);
+  assert.ok(landed.expected);
+  const speedBefore = game.speed;
+  for (let i = 0; i < 5; i++) game.submit(game.current.a);
+  assert.ok(game.level >= 2);
+  assert.ok(game.speed > speedBefore);
+  assert.ok(game.speed <= 0.24);
+  // No immediate repeat; one-card pool reshuffles; empty is done.
+  const trio = m.createBlocksGame(deck.slice(0, 3), rng);
+  let last = null;
+  for (let i = 0; i < 30; i++) {
+    assert.notEqual(m.cardId(trio.current), last);
+    last = m.cardId(trio.current);
+    trio.submit(trio.current.a);
+  }
+  const solo = m.createBlocksGame(deck.slice(0, 1), rng);
+  assert.equal(solo.submit(solo.current.a).result, "cleared");
+  assert.equal(solo.current.q, "題目0");
+  const empty = m.createBlocksGame([]);
+  assert.equal(empty.done, true);
+  assert.equal(empty.tick(1).result, "done");
+  assert.equal(empty.submit("x").result, "done");
+  const over = m.createBlocksGame(deck, rng, undefined, 1);
+  assert.equal(over.tick(100).result, "game_over");
+  assert.equal(over.done, true);
+  assert.equal(over.report().missed, 1);
+}
+console.log("mobile v3.5.7 test/blocks tests OK");
+
+// v3.5.8: folders, mastery overview, Quizlet import.
+{
+  const cards = [
+    { q: "題目0", a: "answer0", tags: [], hint: "" },
+    { q: "題目1", a: "answer1", tags: [], hint: "" },
+    { q: "題目2", a: "answer2", tags: [], hint: "" },
+    { q: "題目3", a: "answer3", tags: [], hint: "" },
+  ];
+  const stats = {};
+  stats[m.cardId(cards[1])] = { right: 1, wrong: 2, reps: 0 };
+  stats[m.cardId(cards[2])] = { right: 3, wrong: 1, reps: 1 };
+  stats[m.cardId(cards[3])] = { right: 9, wrong: 1, reps: 4 };
+  assert.deepEqual(cards.map((c) => m.masteryBucket(stats[m.cardId(c)])),
+    ["unseen", "learning", "learning", "mastered"]);
+  const summary = m.masterySummary(cards.concat([cards[3]]), stats);
+  assert.equal(summary.total, 4);  // duplicate id counts once
+  assert.deepEqual([summary.unseen, summary.learning, summary.mastered],
+    [1, 2, 1]);
+  assert.equal(summary.progress, 0.5);
+  assert.equal(m.masterySummary([], {}).progress, 0);
+  assert.equal(m.filterByMastery(cards, stats, "learning").length, 2);
+  assert.equal(m.filterByMastery(cards, stats, null).length, 4);
+  assert.equal(m.filterByMastery(cards, stats, "bogus").length, 4);
+  assert.equal(m.deckSummary({ name: "d", cards }, stats)
+    .mastery.mastered, 1);
+
+  // Folders: clean/create/rename/toggle/set/delete + merge.
+  assert.deepEqual(m.cleanFolders(null), []);
+  assert.equal(m.cleanFolders([{ name: "" }, "junk"])[0].name, "Folder");
+  const made = m.createFolder([], "英文", ["deck-1", "deck-2", "deck-1"]);
+  assert.deepEqual(made.folder.decks, ["deck-1", "deck-2"]);
+  let folders = m.renameFolder(made.folders, made.folder.id, "英文單字");
+  assert.equal(folders[0].name, "英文單字");
+  const toggled = m.toggleDeckInFolder(folders, made.folder.id, "deck-3");
+  assert.equal(toggled.member, true);
+  folders = m.setFolderDecks(toggled.folders, made.folder.id,
+                             ["deck-1", "deck-2", "gone"]);
+  const decks = [
+    { key: "deck-1", cards: cards.slice(0, 2) },
+    { key: "deck-2", cards: [cards[1], cards[2], cards[3]] },
+  ];
+  const merged = m.folderCards(folders[0], decks);
+  assert.equal(merged.length, 4);  // shared card once
+  const fsum = m.folderSummary(folders[0], decks, stats);
+  assert.equal(fsum.deckCount, 2);
+  assert.equal(fsum.missing, 1);
+  assert.equal(fsum.cards, 4);
+  assert.equal(fsum.mastery.mastered, 1);
+  assert.equal(m.folderSummaries(folders, decks, stats).length, 1);
+  assert.deepEqual(m.deleteFolder(folders, made.folder.id), []);
+
+  // Quizlet import: tab/comma/custom, preview, detect, dupes.
+  const tabbed = m.parseQuizletText(
+    "apple\t蘋果\nbanana\t香蕉, 黃色的\nbad line\napple\t重複");
+  assert.equal(tabbed.cards.length, 2);
+  assert.equal(tabbed.cards[1].a, "香蕉, 黃色的");
+  assert.equal(tabbed.warnings.length, 2);
+  assert.equal(m.parseQuizletText("apple,蘋果;banana,香蕉",
+    "comma", ";").cards.length, 2);
+  assert.deepEqual(m.parseQuizletText("apple::蘋果||banana::香蕉",
+    "::", "||").cards.map((c) => c.a), ["蘋果", "香蕉"]);
+  assert.equal(m.parseQuizletText("apple\t蘋果", "\\t").cards[0].a, "蘋果");
+  assert.equal(m.decodeSeparator("\\n", "card"), "\n");
+  assert.equal(m.parseQuizletText("a\tb", "tab", "\\t").cards.length, 0);
+  assert.equal(m.parseQuizletText("", "tab").cards.length, 0);
+  assert.equal(m.parseQuizletText("apple\t蘋果", "tab", "newline",
+    [{ q: "apple", a: "x", tags: [] }]).cards.length, 0);
+  const preview = m.quizletPreview(
+    Array.from({ length: 9 }, (_, i) => `t${i}\td${i}`).join("\n"));
+  assert.equal(preview.total, 9);
+  assert.equal(preview.cards.length, 5);
+  assert.deepEqual(m.detectQuizletSeparators("a,1\nb,2\nc,3"),
+    { term: "comma", card: "newline" });
+  assert.deepEqual(m.detectQuizletSeparators("a\t1\nb\t2"),
+    { term: "tab", card: "newline" });
+
+  // Backup carries folders + deck ids; old backups still parse.
+  const backup = m.makeBackup({
+    decks: [{ id: "deck-1", name: "d", favorite: false, cards }],
+    activeDeck: 0, cards, stats, daily: {}, lang: "zh",
+    theme: "light", mode: "all", shuffle: false, dailyGoal: 20,
+    folders: [{ id: "folder-1", name: "英文", decks: ["deck-1"] }],
+  });
+  assert.equal(backup.app_version, "3.6.0");
+  assert.equal(backup.settings.folders[0].name, "英文");
+  assert.equal(backup.decks[0].id, "deck-1");
+  const old = m.parseBackup(JSON.stringify({
+    kind: "cardmark-backup", backup_version: 1,
+    app_version: "3.5.7", stats: {}, daily: {},
+    settings: { language: "zh" } }));
+  assert.equal(old.settings.folders, undefined);
+}
+console.log("mobile v3.5.8 folders/mastery/quizlet tests OK");
+
+// v3.6.0: starred-only scope, offline shell, boundary sweep.
+{
+  const cards = Array.from({ length: 6 }, (_, i) => ({
+    q: `題目${i}`, a: `answer${i}`, tags: [] }));
+  const stats = {};
+  stats[m.cardId(cards[1])] = { favorite: true };
+  stats[m.cardId(cards[4])] = { favorite: true, right: 3 };
+  stats[m.cardId(cards[0])] = { right: 0, wrong: 5 };
+  assert.deepEqual(
+    m.starredCards(cards.concat(cards[1]), stats).map((c) => c.q),
+    ["題目1", "題目4"]);  // order kept, duplicates once
+  assert.deepEqual(m.starredCards([], {}), []);
+  assert.deepEqual(m.starredCards(cards, {}), []);
+  const summary = m.starredSummary(cards, stats);
+  assert.equal(summary.total, 6);
+  assert.equal(summary.starred, 2);
+  assert.ok(Math.abs(summary.fraction - 2 / 6) < 1e-9);
+  assert.deepEqual(m.starredSummary([], {}),
+                   { total: 0, starred: 0, fraction: 0 });
+  // Every scope; unknown heals to all; empty stays empty.
+  assert.equal(m.practiceScopeCards(cards, stats, "all").length, 6);
+  assert.deepEqual(
+    m.practiceScopeCards(cards, stats, "favorites")
+      .map((c) => c.q), ["題目1", "題目4"]);
+  assert.deepEqual(
+    m.practiceScopeCards(cards, stats, "missed").map((c) => c.q),
+    ["題目0"]);
+  for (const bad of [undefined, null, "", "bogus", 42]) {
+    assert.equal(m.cleanScope(bad), "all");
+    assert.equal(
+      m.practiceScopeCards(cards, stats, bad).length, 6);
+  }
+  assert.deepEqual(m.practiceScopeCards(cards, {}, "favorites"),
+                   []);  // no whole-deck fallback
+  // One starred card starts Learn/Write/Test/Blocks (pool = deck).
+  const one = m.starredCards(cards, stats).slice(0, 1);
+  assert.equal(m.learnQueue(one, stats).length, 1);
+  assert.ok(m.createLearnSession(
+    m.learnQueue(one, stats), cards).question());
+  assert.equal(m.typedQueue(one, stats, "write").length, 1);
+  const paper = m.buildTestPaper(
+    one, 5, m.TEST_KINDS, cards);
+  assert.ok(paper.length >= 1);
+  assert.ok(paper.every(
+    (item) => m.cardId(item.card) === m.cardId(one[0])));
+  assert.equal(m.blocksPool(one).length, 1);
+  assert.ok(m.matchBoard(one).pairs < 2);  // honestly needs 2+
+  // Long / image starred cards: listed, excluded where unfit.
+  const odd = [{ q: "長".repeat(200), a: "答".repeat(200),
+                 tags: [] },
+               { q: "![x](a.png)", a: "![y](b.png)", tags: [] },
+               cards[2], cards[3]];
+  const oddStats = {};
+  odd.forEach((c) => { oddStats[m.cardId(c)] = { favorite: true }; });
+  assert.equal(m.starredCards(odd, oddStats).length, 4);
+  assert.equal(m.typedQueue(odd, oddStats, "write").length, 2);
+  assert.equal(m.blocksPool(odd).length, 2);
+  assert.equal(m.matchBoard(odd).pairs, 2);
+  // Empty boundaries never throw.
+  assert.deepEqual(m.learnQueue([], {}), []);
+  assert.deepEqual(m.typedQueue([], {}, "spell"), []);
+  assert.deepEqual(m.blocksPool([]), []);
+  assert.equal(m.matchBoard([]).pairs, 0);
+  assert.deepEqual(m.buildTestPaper([], 5, m.TEST_KINDS, []), []);
+  // Offline shell: complete, and every entry exists on disk.
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+  const mobileDir = path.join(
+    path.dirname(new URL(import.meta.url).pathname), "..",
+    "mobile");
+  for (const entry of m.OFFLINE_SHELL) {
+    if (entry === "./") continue;
+    assert.ok(fs.existsSync(path.join(mobileDir, entry)),
+              `precache entry missing on disk: ${entry}`);
+  }
+  for (const needed of ["index.html", "style.css", "app.js",
+                        "manifest.json", "icon-192.png",
+                        "icon-512.png", "icon.svg",
+                        "fonts/jf-openhuninn-2.1.woff2",
+                        "fonts/OFL-openhuninn.txt"]) {
+    assert.ok(m.OFFLINE_SHELL.includes(needed), needed);
+  }
+  const sw = fs.readFileSync(
+    path.join(mobileDir, "sw.js"), "utf8");
+  assert.ok(sw.includes('const CACHE = "cardmark-v3.6.0"'));
+  for (const entry of m.OFFLINE_SHELL) {
+    assert.ok(sw.includes(`"${entry}"`),
+              `sw.js SHELL missing ${entry}`);
+  }
+  assert.ok(!sw.includes(".addAll("));
+  assert.ok(sw.includes("res.ok"));
+  assert.ok(sw.includes('e.request.mode === "navigate"'));
+}
+console.log("mobile v3.5.9 starred/offline/mode-sheet tests OK");
+
+// v3.6.0: corrupt stats/daily heal, SM-2 clamps, perf guards.
+{
+  const healed = m.cleanStats({
+    a: 42, b: null, c: [1],
+    d: { right: "3", wrong: -2, reps: "x", ease: NaN,
+         interval: Infinity, favorite: "yes", extra: "kept" },
+    e: { favorite: false } });
+  assert.deepEqual(Object.keys(healed).sort(), ["d", "e"]);
+  assert.equal(healed.d.right, 3);
+  assert.equal(healed.d.wrong, 0);
+  assert.equal(healed.d.ease, 2.5);
+  assert.equal(healed.d.favorite, true);
+  assert.equal(healed.d.extra, "kept");
+  assert.ok(!("favorite" in healed.e));
+  assert.deepEqual(m.cleanStats("junk"), {});
+  assert.deepEqual(
+    m.cleanDaily({ "2026-12-27": { reviewed: "x", correct: 2 },
+                   bad: 5 }),
+    { "2026-12-27": { reviewed: 0, correct: 2 } });
+  assert.deepEqual(m.dailyEntry({ d: "junk" }, "d"),
+                   { reviewed: 0, correct: 0 });
+  assert.equal(m.safeNum("x"), 0);
+  assert.equal(m.safeNum(-3), 0);
+  assert.equal(m.safeNum(4.9), 4);
+  // SM-2: junk numbers + unknown grade heal, interval capped.
+  const rec = { right: "x", ease: "junk", interval: 1e12,
+                reps: 9 };
+  m.sm2Update(rec, 99, new Date("2026-12-27T00:00:00Z"));
+  assert.equal(rec.right, 1);
+  assert.ok(rec.interval <= 36500);
+  assert.ok(rec.ease >= 1.3 && rec.ease <= 10);
+  // Aggregates over junk never produce NaN / strings.
+  const junkStats = {};
+  junkStats[m.cardId(cards[0])] = { right: "x", wrong: null };
+  junkStats[m.cardId(cards[1])] = 42;
+  const summary = m.statsSummary(
+    cards, junkStats, { "2026-12-27": { reviewed: "x" } }, 20,
+    new Date("2026-12-27T12:00:00Z"));
+  assert.equal(typeof summary.right, "number");
+  assert.ok(Number.isFinite(summary.accuracy));
+  assert.equal(m.masteryLevel(42), 0);
+  assert.equal(m.cardAccuracy({ right: "x", wrong: 1 }), 0);
+  assert.equal(m.isLeech({ wrong: "9" }), true);
+  // Backup merge heals incoming + current junk.
+  const merged = m.mergeBackupData(
+    { stats: { x: "junk" }, daily: { "2026-12-27": "junk" } },
+    { stats: { x: { right: "5", favorite: true }, y: 42 },
+      daily: { "2026-12-27": { reviewed: "7", correct: "x" } },
+      settings: {} }, "merge");
+  assert.equal(merged.stats.x.right, 5);
+  assert.ok(!("y" in merged.stats));
+  assert.equal(merged.daily["2026-12-27"].reviewed, 7);
+  // Perf + no-native-dialog guards in the shipped source.
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+  const appJs = fs.readFileSync(path.join(
+    path.dirname(new URL(import.meta.url).pathname), "..",
+    "mobile", "app.js"), "utf8");
+  assert.equal(appJs.split("JSON.stringify(state)").length - 1, 1);
+  assert.ok(appJs.includes("lastSavedJson"));
+  assert.ok(!/(^|[^A-Za-z])confirm\(/.test(appJs));
+  assert.ok(appJs.includes("askConfirm"));
+  assert.ok(appJs.includes('app_version: "3.6.0"'));
+  const sw = fs.readFileSync(path.join(
+    path.dirname(new URL(import.meta.url).pathname), "..",
+    "mobile", "sw.js"), "utf8");
+  assert.ok(sw.includes('const CACHE = "cardmark-v3.6.0"'));
+}
+console.log("mobile v3.6.0 heal/perf/confirm-sheet tests OK");

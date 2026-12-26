@@ -63,11 +63,11 @@ class DesktopWiringTests(unittest.TestCase):
         self.assertIn("command=self._reveal", self.app)
         space = self.app.split("def _on_space")[1].split("def ")[0]
         self.assertIn("self._reveal()", space)
-        self.assertIn('self.practice_kind in ("mc", "exam")', space)
+        self.assertIn('self.practice_kind in ("mc", "exam", "learn")', space)
         self.assertIn("self._mc_current is not None", space)
 
     def test_version(self):
-        self.assertEqual(flashdrill.__version__, "3.5.3")
+        self.assertEqual(flashdrill.__version__, "3.6.0")
 
 
 class MobileWiringTests(unittest.TestCase):
