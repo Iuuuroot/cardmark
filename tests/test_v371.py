@@ -1,4 +1,4 @@
-"""v3.7.1: deck covers + today's picks + perf + regression sweep.
+"""v3.7.2: deck covers + today's picks + perf + regression sweep.
 
 Core logic is pure (flashdrill.py mirrored by mobile/app.js);
 desktop/mobile UI wiring is checked by source tokens the same
@@ -330,7 +330,7 @@ class PerformanceTests(unittest.TestCase):
             flashdrill.today_recommendation(
                 deck, stats, {}, None, today=TODAY)
         elapsed = time.perf_counter() - start
-        # Generous ceiling (slow CI): the pre-v3.7.1 code needed
+        # Generous ceiling (slow CI): the pre-v3.7.2 code needed
         # ~0.9s for this loop locally; cached code ~0.25s.
         self.assertLess(elapsed, 4.0)
 
@@ -394,26 +394,26 @@ class MobileUiTests(unittest.TestCase):
 
 class VersionTests(unittest.TestCase):
     def test_version_everywhere(self):
-        self.assertEqual(flashdrill.__version__, "3.7.1")
-        self.assertEqual(app.__version__, "3.7.1")
-        self.assertIn('version = "3.7.1"', read("pyproject.toml"))
+        self.assertEqual(flashdrill.__version__, "3.7.2")
+        self.assertEqual(app.__version__, "3.7.2")
+        self.assertIn('version = "3.7.2"', read("pyproject.toml"))
         package = json.loads(read("package.json"))
-        self.assertEqual(package["version"], "3.7.1")
-        self.assertIn('const CACHE = "cardmark-v3.7.1"',
+        self.assertEqual(package["version"], "3.7.2")
+        self.assertIn('const CACHE = "cardmark-v3.7.2"',
                       read("mobile", "sw.js"))
-        self.assertIn('app_version: "3.7.1"',
+        self.assertIn('app_version: "3.7.2"',
                       read("mobile", "app.js"))
         changelog = read("CHANGELOG.md")
-        self.assertLess(changelog.index("## [3.7.1]"),
+        self.assertLess(changelog.index("## [3.7.2]"),
                         changelog.index("## [3.7.0]"))
         self.assertIn("牌組封面", changelog)
         self.assertIn("今日推薦", changelog)
         readme = read("README.md")
-        self.assertIn("Deck covers + today's picks (v3.7.1)", readme)
-        self.assertIn("牌組封面＋今日推薦（v3.7.1）", readme)
+        self.assertIn("Deck covers + today's picks (v3.7.2)", readme)
+        self.assertIn("牌組封面＋今日推薦（v3.7.2）", readme)
         for workflow in ("build-exe.yml", "build-apk.yml"):
             text = read(".github", "workflows", workflow)
-            self.assertIn("v3.7.1", text, workflow)
+            self.assertIn("v3.7.2", text, workflow)
             self.assertIn("牌組封面", text, workflow)
             self.assertIn("今日推薦", text, workflow)
 

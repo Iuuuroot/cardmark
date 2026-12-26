@@ -283,21 +283,21 @@ class MobilePolishTests(unittest.TestCase):
         js = read("mobile", "app.js")
         for token in ("function cleanStats", "function cleanDaily",
                       "function safeNum",
-                      "state.stats = cleanStats(state.stats)",
-                      "state.daily = cleanDaily(state.daily)"):
+                      "state.stats = cleanStats(raw.stats)",
+                      "state.daily = cleanDaily(raw.daily)"):
             self.assertIn(token, js)
 
 
 class VersionTests(unittest.TestCase):
     def test_version_everywhere(self):
-        self.assertEqual(flashdrill.__version__, "3.7.1")
-        self.assertEqual(app.__version__, "3.7.1")
-        self.assertIn('version = "3.7.1"', read("pyproject.toml"))
+        self.assertEqual(flashdrill.__version__, "3.7.2")
+        self.assertEqual(app.__version__, "3.7.2")
+        self.assertIn('version = "3.7.2"', read("pyproject.toml"))
         package = json.loads(read("package.json"))
-        self.assertEqual(package["version"], "3.7.1")
-        self.assertIn('const CACHE = "cardmark-v3.7.1"',
+        self.assertEqual(package["version"], "3.7.2")
+        self.assertIn('const CACHE = "cardmark-v3.7.2"',
                       read("mobile", "sw.js"))
-        self.assertIn('app_version: "3.7.1"',
+        self.assertIn('app_version: "3.7.2"',
                       read("mobile", "app.js"))
         changelog = read("CHANGELOG.md")
         self.assertIn("## [3.6.1]", changelog)
@@ -308,7 +308,7 @@ class VersionTests(unittest.TestCase):
                         changelog.index("## [3.5.9]"))
         for workflow in ("build-apk.yml", "build-exe.yml"):
             text = read(".github", "workflows", workflow)
-            self.assertIn("v3.7.1", text, workflow)
+            self.assertIn("v3.7.2", text, workflow)
             self.assertIn("major update", text, workflow)
             self.assertIn("大更新", text, workflow)
             self.assertIn("星號專練", text, workflow)

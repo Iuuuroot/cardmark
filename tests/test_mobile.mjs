@@ -86,7 +86,7 @@ const state = { cards: pool, stats: {}, daily: {}, lang: "zh",
 state.stats[m.cardId(pool[0])] = { right: 3, wrong: 1, favorite: true };
 const backup = m.makeBackup(state, "2026-12-25T00:00:00Z");
 assert.equal(backup.kind, "cardmark-backup");
-assert.equal(backup.app_version, "3.7.1");
+assert.equal(backup.app_version, "3.7.2");
 assert.equal(Object.values(backup.stats)[0].question, pool[0].q);
 // Desktop-shaped backup (foreign key + q/a) re-keys to mobile id.
 const desktopBackup = { kind: "cardmark-backup", backup_version: 1,
@@ -611,7 +611,7 @@ console.log("mobile v3.5.7 test/blocks tests OK");
     theme: "light", mode: "all", shuffle: false, dailyGoal: 20,
     folders: [{ id: "folder-1", name: "英文", decks: ["deck-1"] }],
   });
-  assert.equal(backup.app_version, "3.7.1");
+  assert.equal(backup.app_version, "3.7.2");
   assert.equal(backup.settings.folders[0].name, "英文");
   assert.equal(backup.decks[0].id, "deck-1");
   const old = m.parseBackup(JSON.stringify({
@@ -706,7 +706,7 @@ console.log("mobile v3.5.8 folders/mastery/quizlet tests OK");
   }
   const sw = fs.readFileSync(
     path.join(mobileDir, "sw.js"), "utf8");
-  assert.ok(sw.includes('const CACHE = "cardmark-v3.7.1"'));
+  assert.ok(sw.includes('const CACHE = "cardmark-v3.7.2"'));
   for (const entry of m.OFFLINE_SHELL) {
     assert.ok(sw.includes(`"${entry}"`),
               `sw.js SHELL missing ${entry}`);
@@ -779,11 +779,11 @@ console.log("mobile v3.5.9 starred/offline/mode-sheet tests OK");
   assert.ok(appJs.includes("lastSavedJson"));
   assert.ok(!/(^|[^A-Za-z])confirm\(/.test(appJs));
   assert.ok(appJs.includes("askConfirm"));
-  assert.ok(appJs.includes('app_version: "3.7.1"'));
+  assert.ok(appJs.includes('app_version: "3.7.2"'));
   const sw = fs.readFileSync(path.join(
     path.dirname(new URL(import.meta.url).pathname), "..",
     "mobile", "sw.js"), "utf8");
-  assert.ok(sw.includes('const CACHE = "cardmark-v3.7.1"'));
+  assert.ok(sw.includes('const CACHE = "cardmark-v3.7.2"'));
 }
 console.log("mobile v3.6.0 heal/perf/confirm-sheet tests OK");
 
@@ -1044,13 +1044,13 @@ console.log("mobile v3.6.2 dictation/shortcuts tests OK");
     studyPlan: { target_date: "2027-01-15", daily_new: 5,
                  daily_review: 20 },
     sprintBest: 1234 });
-  assert.equal(backup.app_version, "3.7.1");
+  assert.equal(backup.app_version, "3.7.2");
   assert.equal(backup.settings.study_plan.daily_new, 5);
   assert.equal(backup.settings.sprint_best, 1234);
 }
 console.log("mobile v3.7.0 plan/share/sprint tests OK");
 
-// v3.7.1: deck covers, today's picks, perf caches, regression.
+// v3.7.2: deck covers, today's picks, perf caches, regression.
 {
   const deck = Array.from({ length: 30 }, (_, i) =>
     ({ q: "q" + i, a: "a" + i, tags: [] }));
@@ -1144,4 +1144,284 @@ console.log("mobile v3.7.0 plan/share/sprint tests OK");
   assert.ok(appJs.includes("renderTodayCard"));
   assert.ok(appJs.includes("openCoverSheet"));
 }
-console.log("mobile v3.7.1 cover/today/perf tests OK");
+console.log("mobile v3.7.2 cover/today/perf tests OK");
+
+// v3.7.2: QA bug sweep — state healing/quarantine, import
+// rename, cross-tab sync, session guards, Esc list, folder
+// caps, __proto__ safety, share strictness, CSS layering.
+{
+  // H2: activeDeck integer validation + clamp.
+  assert.equal(m.clampActiveDeck(1.5, 3), 1);
+  assert.equal(m.clampActiveDeck(-2, 3), 0);
+  assert.equal(m.clampActiveDeck(99, 3), 2);
+  assert.equal(m.clampActiveDeck("x", 3), 0);
+  assert.equal(m.clampActiveDeck(null, 3), 0);
+  assert.equal(m.clampActiveDeck(true, 3), 0);
+  assert.equal(m.clampActiveDeck(1, 0), 0);
+  const three = [0, 1, 2].map((i) => ({
+    name: "d" + i, cards: [{ q: "q" + i, a: "a" + i }] }));
+  assert.equal(m.healState({ decks: three, activeDeck: 1.5 })
+    .activeDeck, 1);
+  assert.equal(m.healState({ decks: three, activeDeck: -9 })
+    .activeDeck, 0);
+  assert.equal(m.healState({ decks: three, activeDeck: 99 })
+    .cards[0].q, "q2");
+
+  // H2: card/deck content healing (q/a strings, tags array,
+  // name string); unrecognisable state heals to null so the
+  // loader quarantines it instead of crashing or discarding.
+  const healed = m.healState({ decks: [
+    { name: 7, cards: [
+      { q: 42, a: { bad: true }, tags: "nope", hint: 9 },
+      { q: "ok", a: "yes", tags: [1, " #Geo ", null, {}] },
+      "junk", null, { q: "", a: "" }] },
+    { name: { bad: true }, cards: "junk" },
+    "junk deck",
+  ], activeDeck: 0, stats: "junk", daily: [], lang: "fr",
+    theme: "blue", mode: "bogus" });
+  assert.equal(healed.decks.length, 2);
+  assert.equal(healed.decks[0].name, "7");
+  assert.equal(healed.decks[1].name, "Deck");
+  assert.deepEqual(healed.decks[0].cards.map((c) => c.q),
+                   ["42", "ok"]);
+  assert.equal(healed.decks[0].cards[0].a, "");
+  assert.deepEqual(healed.decks[0].cards[0].tags, []);
+  assert.equal(healed.decks[0].cards[0].hint, "9");
+  assert.deepEqual(healed.decks[0].cards[1].tags, ["1", "Geo"]);
+  assert.deepEqual(healed.decks[1].cards, []);
+  assert.equal(healed.lang, "zh");
+  assert.equal(healed.theme, "light");
+  assert.equal(healed.mode, "all");
+  assert.deepEqual(healed.stats, {});
+  assert.deepEqual(healed.daily, {});
+  assert.equal(m.healState(42), null);
+  assert.equal(m.healState({ foo: 1 }), null);
+  assert.equal(m.healState([]), null);
+  assert.equal(m.healState(null), null);
+  // Junk decks fall back to a valid legacy cards array.
+  assert.equal(m.healState({ decks: ["junk"],
+    cards: [{ q: "q", a: "a" }] }).cards.length, 1);
+  // __proto__ in stored state never pollutes Object.prototype.
+  const protoState = m.healState(JSON.parse(
+    '{"__proto__":{"polluted":1},"cards":[{"q":"q","a":"a"}]}'));
+  assert.equal({}.polluted, undefined);
+  assert.ok(Object.prototype.hasOwnProperty.call(
+    protoState, "__proto__"));
+
+  // H2: backup active_deck clamp + deck/card healing on
+  // parse, merge and export.
+  const backupJson = (active) => JSON.stringify({
+    kind: "cardmark-backup", backup_version: 1, stats: {},
+    daily: {}, active_deck: active,
+    decks: [{ name: 5, cards: [{ q: 1, a: 2, tags: "x" }] },
+            { name: "b", cards: [{ q: "q", a: "a" }] }] });
+  assert.equal(m.parseBackup(backupJson(1.5)).active_deck, 1);
+  assert.equal(m.parseBackup(backupJson(-5)).active_deck, 0);
+  assert.equal(m.parseBackup(backupJson(99)).active_deck, 1);
+  assert.equal(m.parseBackup(backupJson("x")).active_deck, 0);
+  const parsedBackup = m.parseBackup(backupJson(0));
+  assert.equal(parsedBackup.decks[0].name, "5");
+  assert.deepEqual(parsedBackup.decks[0].cards,
+    [{ q: "1", a: "2", tags: [], hint: "" }]);
+  assert.equal(m.mergeBackupData({ stats: {}, daily: {} },
+    parsedBackup, "overwrite").active_deck, 0);
+  assert.equal(m.makeBackup({ decks: three, activeDeck: 99,
+    cards: [], stats: {}, daily: {} }).active_deck, 2);
+  assert.equal(m.makeBackup({ decks: three, activeDeck: 1.5,
+    cards: [], stats: {}, daily: {} }).active_deck, 1);
+
+  // H5: same-named .md imports rename and keep both decks;
+  // a same-named batch lands every file, total is exact.
+  assert.equal(m.uniqueDeckName("英文", ["英文"]), "英文 (2)");
+  assert.equal(m.uniqueDeckName("英文", ["英文", "英文 (2)"]),
+               "英文 (3)");
+  assert.equal(m.uniqueDeckName("數學", ["英文"]), "數學");
+  const plan = m.planMdImport(["英文"], [
+    { name: "英文", cards: [{ q: "a", a: "1" },
+                            { q: "b", a: "2" }] },
+    { name: "英文", cards: [{ q: "c", a: "3" },
+                            { q: "d", a: "4" },
+                            { q: "e", a: "5" }] },
+    { name: "數學", cards: [{ q: "f", a: "6" }] },
+    { name: "空", cards: [] },
+  ]);
+  assert.deepEqual(plan.decks.map((d) => d.name),
+                   ["英文 (2)", "英文 (3)", "數學"]);
+  assert.deepEqual(plan.decks.map((d) => d.cards.length),
+                   [2, 3, 1]);
+  assert.equal(plan.total, 6);
+  assert.deepEqual(plan.renamed.map((r) => r.to),
+                   ["英文 (2)", "英文 (3)"]);
+
+  // M8: merge daily cleaning + __proto__-safe assignment.
+  const mergedDaily = m.mergeBackupData(
+    { stats: {}, daily: { "2026-12-27":
+        { reviewed: 2, correct: 1 } } },
+    { stats: JSON.parse('{"__proto__":{"right":2}}'),
+      daily: JSON.parse(
+        '{"__proto__":{"reviewed":99,"correct":99},' +
+        '"2026-13-99":{"reviewed":99,"correct":99},' +
+        '"2026-12-27":{"reviewed":"7","correct":"x"},' +
+        '"2026-12-28":{"reviewed":3,"correct":3}}'),
+      settings: {} }, "merge");
+  assert.deepEqual(Object.keys(mergedDaily.daily).sort(),
+                   ["2026-12-27", "2026-12-28"]);
+  assert.deepEqual(mergedDaily.daily["2026-12-27"],
+                   { reviewed: 7, correct: 1 });
+  assert.equal({}.reviewed, undefined);
+  assert.equal(Object.getPrototypeOf(mergedDaily.daily),
+               Object.prototype);
+  assert.ok(Object.prototype.hasOwnProperty.call(
+    mergedDaily.stats, "__proto__"));
+  assert.equal(mergedDaily.stats["__proto__"].right, 2);
+  assert.equal({}.right, undefined);
+  const cleanedStats = m.cleanStats(JSON.parse(
+    '{"__proto__":{"right":1},"ok":{"right":2}}'));
+  assert.ok(Object.prototype.hasOwnProperty.call(
+    cleanedStats, "__proto__"));
+  assert.ok(JSON.stringify(cleanedStats).includes("__proto__"));
+  assert.deepEqual(m.dailyEntry({}, "__proto__"),
+                   { reviewed: 0, correct: 0 });
+
+  // M10: folder caps enforced at creation/add time.
+  assert.equal(m.MAX_FOLDERS, 50);
+  assert.equal(m.MAX_FOLDER_DECKS, 100);
+  const fifty = Array.from({ length: 50 }, (_, i) =>
+    ({ id: "folder-" + (i + 1), name: "f" + i, decks: [] }));
+  assert.equal(m.createFolder(fifty, "one more").folder, null);
+  assert.equal(m.createFolder(fifty, "x").folders.length, 50);
+  assert.equal(m.createFolder([], "x",
+    Array.from({ length: 150 }, (_, i) => "deck-" + i))
+    .folder.decks.length, 100);
+  const fullFolder = [{ id: "folder-1", name: "full",
+    decks: Array.from({ length: 100 }, (_, i) => "deck-" + i) }];
+  const toggledFull = m.toggleDeckInFolder(
+    fullFolder, "folder-1", "deck-new");
+  assert.equal(toggledFull.member, false);
+  assert.equal(toggledFull.full, true);
+  assert.equal(toggledFull.folders[0].decks.length, 100);
+
+  // L2/L6: code-point hints, hasOwn separator decoding.
+  const emojiHint = m.hintFor({ q: "q", a: "😀😀😀x", tags: [] });
+  assert.ok(emojiHint.includes("開頭是「😀」"), emojiHint);
+  assert.ok(emojiHint.includes("共 4 字"), emojiHint);
+  assert.equal(m.decodeSeparator("__proto__", "term"),
+               "__proto__");
+  assert.equal(m.decodeSeparator("constructor", "card"),
+               "constructor");
+  assert.equal(m.decodeSeparator("tab", "term"), "\t");
+  assert.equal(m.decodeSeparator("newline", "card"), "\n");
+
+  // L7: share images type check + strict share_version.
+  const pack = m.makeSharePack(
+    [{ q: "q", a: "a", tags: [] }], "deck");
+  assert.throws(() => m.parseSharePack(
+    { ...pack, images: "assets/cat.jpg" }), /images are damaged/);
+  assert.throws(() => m.parseSharePack(
+    { ...pack, images: { reference: "x" } }),
+    /images are damaged/);
+  for (const bad of ["1", 1.5, 0, undefined, null, "1abc"]) {
+    assert.throws(() => m.parseSharePack(
+      { ...pack, share_version: bad }), /bad version/,
+      String(bad));
+  }
+  assert.throws(() => m.parseSharePack(
+    { ...pack, share_version: 2 }), /newer/);
+  assert.equal(m.parseSharePack(pack).cardCount, 1);
+
+  // UI wiring: CSS layering, night first paint, SW scope,
+  // session guards, Esc list, sync, confirm, rename import.
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+  const mobileDir = path.join(
+    path.dirname(new URL(import.meta.url).pathname), "..",
+    "mobile");
+  const html = fs.readFileSync(
+    path.join(mobileDir, "index.html"), "utf8");
+  const css = fs.readFileSync(
+    path.join(mobileDir, "style.css"), "utf8");
+  const appJs = fs.readFileSync(
+    path.join(mobileDir, "app.js"), "utf8");
+  const sw = fs.readFileSync(
+    path.join(mobileDir, "sw.js"), "utf8");
+  const zIndex = (selector) => {
+    // Last matching rule wins in the cascade (overrides count).
+    const matches = [...css.matchAll(new RegExp(
+      selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") +
+      "\\{[^}]*z-index:(\\d+)", "g"))];
+    return matches.length
+      ? Number(matches[matches.length - 1][1]) : null;
+  };
+  // H1/H3/H4/L10 CSS.
+  assert.ok(css.includes("[hidden]{display:none!important}"));
+  assert.ok((css.match(/--badge:/g) || []).length >= 2);
+  assert.ok(zIndex("#goal-sheet") > zIndex("#stats-page"),
+            "goal sheet above stats page");
+  assert.ok(zIndex("#toast") > zIndex("#cover-sheet"),
+            "toast above cover sheet");
+  assert.ok(zIndex("#toast") > 31);
+  assert.match(css, /#sprint-page\{[^}]*max-width:560px/);
+  // L10: inline night-theme script before the stylesheet.
+  assert.ok(html.indexOf("cardmark.mobile.v1") >= 0);
+  assert.ok(html.indexOf("cardmark.mobile.v1") <
+            html.indexOf('rel="stylesheet"'));
+  assert.ok(html.includes('dataset.theme = "night"'));
+  assert.ok(html.includes('html[data-theme="night"]'));
+  assert.ok(!html.includes("<select"));
+  // M13: SW deletes only its own caches; version untouched.
+  assert.ok(sw.includes('k.startsWith("cardmark-")'));
+  assert.ok(sw.includes('const CACHE = "cardmark-v3.7.2"'));
+  // H2/H6: quarantine + legacy retry + storage sync.
+  assert.ok(appJs.includes('storageKey + ".corrupt"'));
+  assert.ok(appJs.indexOf("readStoredState(KEY)") <
+            appJs.indexOf("readStoredState(LEGACY_KEY)"));
+  assert.ok(appJs.includes('addEventListener("storage"'));
+  assert.ok(appJs.includes("healState(JSON.parse(e.newValue))"));
+  assert.ok(appJs.includes("storageSynced"));
+  // H5: rename import, never overwrite by name.
+  assert.ok(appJs.includes("planMdImport("));
+  assert.ok(appJs.includes("importRenamed"));
+  assert.ok(!appJs.includes("state.decks[existing].cards"));
+  // M1/M2/M3/M5: feedback clear, token guards, exam timer.
+  assert.ok((appJs.match(/mcFeedback = "";/g) || []).length >= 8);
+  assert.ok(appJs.includes("tokenAtAnswer !== sessionToken"));
+  assert.ok(appJs.includes("snap.token !== sessionToken"));
+  assert.ok(appJs.includes("token: sessionToken"));
+  const mcHandler = appJs.slice(
+    appJs.indexOf('$("mc-mode").addEventListener'),
+    appJs.indexOf('$("exam-mode").addEventListener'));
+  assert.ok(mcHandler.includes("clearInterval(examTimer)"));
+  assert.ok(mcHandler.includes('$("exam-bar").hidden = true'));
+  assert.ok(mcHandler.includes("exam = null"));
+  // M4: completion screen + report survive lang/theme.
+  assert.ok(appJs.includes("doneScreen = report ? {"));
+  assert.ok(appJs.includes("doneScreen.text()"));
+  assert.ok(appJs.includes("renderTestReport("));
+  assert.ok(appJs.includes("refreshAfterLangTheme"));
+  assert.ok(appJs.includes("lastTestReport"));
+  // M9: Esc closes every overlay, topmost first.
+  const escList = appJs.slice(
+    appJs.indexOf('if (action === "close")'),
+    appJs.indexOf('if (action === "shortcuts")'));
+  for (const id of ["match-page", "exam-sheet", "backup-sheet",
+                    "browser-sheet", "goal-sheet",
+                    "folder-edit-sheet", "test-report-sheet",
+                    "confirm-sheet", "stats-page"]) {
+    assert.ok(escList.includes(`"${id}"`), id);
+  }
+  assert.ok(escList.indexOf('"confirm-sheet"') <
+            escList.indexOf('"folder-sheet"'));
+  assert.ok(escList.indexOf('"goal-sheet"') <
+            escList.indexOf('"stats-page"'));
+  // M10: folder delete confirm + cap toasts.
+  assert.ok(appJs.includes('askConfirm(t("folderDeleteConfirm"'));
+  assert.ok(appJs.includes('t("folderLimit"'));
+  assert.ok(appJs.includes('t("folderDeckLimit"'));
+  // L1: t() replacer function, no $-pattern substitution.
+  assert.ok(appJs.includes('String(vars[name] ?? "")'));
+  assert.ok(!appJs.includes('s.replace("{" + name + "}", v)'));
+  // House rules: no native dialogs.
+  assert.ok(!/(^|[^A-Za-z])confirm\(/.test(appJs));
+  assert.ok(!/(^|[^A-Za-z])alert\(/.test(appJs));
+}
+console.log("mobile v3.7.2 QA sweep tests OK");

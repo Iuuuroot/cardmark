@@ -177,11 +177,12 @@ class MatchTests(unittest.TestCase):
                  Card("q3", "x" * 200), Card("same", "a4"),
                  Card("q5", "a5"), Card("q6", "a6")]
         board = flashdrill.match_board(cards, rng=random.Random(0))
-        # q2 duplicate answer, q3 too long, "same" question collides
-        # with nothing but its answer a4 is fine; q1/q5/q6 + same/a4.
-        self.assertEqual(board["pairs"], 4)
+        # q2 duplicate answer, q3 too long; "same" question collides
+        # with q1's answer tile (v3.7.2 ambiguity filter), so only
+        # q1/q5/q6 remain.
+        self.assertEqual(board["pairs"], 3)
         texts = [t["text"] for t in board["tiles"]]
-        self.assertEqual(texts.count("same"), 2)  # one q tile, one a
+        self.assertEqual(texts.count("same"), 1)  # only q1's answer
 
     def test_game_flow_mistakes_and_report(self):
         ticks = iter([0.0, 42.5, 42.5])
@@ -281,10 +282,10 @@ class UiContractTests(unittest.TestCase):
         self.assertIn("ONLY this button reveals", self.js)
 
     def test_version(self):
-        self.assertEqual(flashdrill.__version__, "3.7.1")
+        self.assertEqual(flashdrill.__version__, "3.7.2")
         sw = (ROOT / "mobile" / "sw.js").read_text(encoding="utf-8")
-        self.assertIn("cardmark-v3.7.1", sw)
-        self.assertIn('app_version: "3.7.1"', self.js)
+        self.assertIn("cardmark-v3.7.2", sw)
+        self.assertIn('app_version: "3.7.2"', self.js)
 
 
 if __name__ == "__main__":
