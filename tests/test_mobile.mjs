@@ -86,7 +86,7 @@ const state = { cards: pool, stats: {}, daily: {}, lang: "zh",
 state.stats[m.cardId(pool[0])] = { right: 3, wrong: 1, favorite: true };
 const backup = m.makeBackup(state, "2026-12-25T00:00:00Z");
 assert.equal(backup.kind, "cardmark-backup");
-assert.equal(backup.app_version, "3.5.2");
+assert.equal(backup.app_version, "3.5.3");
 assert.equal(Object.values(backup.stats)[0].question, pool[0].q);
 // Desktop-shaped backup (foreign key + q/a) re-keys to mobile id.
 const desktopBackup = { kind: "cardmark-backup", backup_version: 1,
@@ -181,3 +181,30 @@ assert.equal(summary.heatmap.length, 84);
 assert.equal(summary.week.length, 7);
 assert.equal(summary.week[6].reviewed, 14);
 console.log("mobile v3.5.1 stats tests OK");
+
+// v3.5.3: more deck formats (mirrors desktop parse_text).
+assert.deepEqual(
+  m.parseDeck("## 台灣最高的山？ #geo\n玉山\n\n## 水的化學式？\nH2O\n")
+    .map((c) => [c.q, c.a]),
+  [["台灣最高的山？", "玉山"], ["水的化學式？", "H2O"]]);
+assert.deepEqual(
+  m.parseDeck("**Q** Capital?\n**A** Paris\n\n**Q:** 2+2?\n**A:** 4\n")
+    .map((c) => [c.q, c.a]),
+  [["Capital?", "Paris"], ["2+2?", "4"]]);
+assert.deepEqual(
+  m.parseDeck("Question: Sky?\nAnswer: Blue\n\n題目：水？\n答案：H2O\n提示：氫\n")
+    .map((c) => [c.q, c.a, c.hint]),
+  [["Sky?", "Blue", ""], ["水？", "H2O", "氫"]]);
+assert.deepEqual(
+  m.parseDeck("台灣最高的山？\n---\n玉山\n---\n水的化學式？\n---\nH2O\n")
+    .map((c) => [c.q, c.a]),
+  [["台灣最高的山？", "玉山"], ["水的化學式？", "H2O"]]);
+assert.deepEqual(
+  m.parseDeck("- 台灣最高的山？\n  - 玉山\n- 水的化學式？\n  H2O\n- 蘋果：apple\n")
+    .map((c) => [c.q, c.a]),
+  [["台灣最高的山？", "玉山"], ["水的化學式？", "H2O"], ["蘋果", "apple"]]);
+assert.equal(m.parseDeck(
+  "## Heading Q\nHeading A\n\n- List Q\n  - List A\n\nFront\n---\nBack\n"
+).length, 3);
+assert.equal(m.parseDeck("just prose\nno cards\n").length, 0);
+console.log("mobile v3.5.3 import-format tests OK");
