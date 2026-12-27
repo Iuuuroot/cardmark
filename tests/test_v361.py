@@ -373,14 +373,14 @@ class MobileWiringTests(unittest.TestCase):
 
 class VersionTests(unittest.TestCase):
     def test_version_everywhere(self):
-        self.assertEqual(flashdrill.__version__, "3.9.8")
-        self.assertEqual(app.__version__, "3.9.8")
-        self.assertIn('version = "3.9.8"', read("pyproject.toml"))
+        self.assertEqual(flashdrill.__version__, "3.9.9")
+        self.assertEqual(app.__version__, "3.9.9")
+        self.assertIn('version = "3.9.9"', read("pyproject.toml"))
         package = json.loads(read("package.json"))
-        self.assertEqual(package["version"], "3.9.8")
-        self.assertIn('const CACHE = "cardmark-v3.9.8"',
+        self.assertEqual(package["version"], "3.9.9")
+        self.assertIn('const CACHE = "cardmark-v3.9.9"',
                       read("mobile", "sw.js"))
-        self.assertIn('app_version: "3.9.8"',
+        self.assertIn('app_version: "3.9.9"',
                       read("mobile", "app.js"))
         changelog = read("CHANGELOG.md")
         self.assertIn("## [3.6.1]", changelog)
