@@ -4,7 +4,7 @@
 // tests/test_v360.py + tests/test_mobile.mjs cross-check this
 // list against mobile/ on disk and OFFLINE_SHELL in app.js, so
 // a new asset can never silently miss the precache.
-const CACHE = "cardmark-v3.9.0";
+const CACHE = "cardmark-v3.9.1";
 const SHELL = ["./", "index.html", "style.css", "app.js",
                "manifest.json", "icon-192.png", "icon-512.png",
                "icon.svg", "fonts/jf-openhuninn-2.1.woff2",
@@ -24,7 +24,11 @@ self.addEventListener("install", (e) => {
   // gaps and a later update can complete the shell.
   e.waitUntil(
     caches.open(CACHE).then((cache) => Promise.all(
-      SHELL.map((url) => cache.add(url).then(
+      // v3.9.1: bypass the HTTP cache so a stale shell file
+      // can never be precached as the new version.
+      SHELL.map((url) => cache.add(
+        typeof Request === "function"
+          ? new Request(url, { cache: "reload" }) : url).then(
         () => null,
         (err) => {
           console.warn("CardMark precache failed:", url, err);

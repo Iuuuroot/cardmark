@@ -513,6 +513,28 @@ function healState(raw) {
   state.shuffle = !!raw.shuffle;
   state.haptics = cleanHaptics(raw.haptics);
   state.decks = cleanDecks(raw.decks);
+  // v3.9.1: total loss is damage, not a heal.  Decks that all
+  // clean away (or card entries that all vanish) used to be
+  // silently replaced by the sample deck and the next save
+  // overwrote the original; return null so the loader
+  // quarantines the raw text.  A valid legacy cards array
+  // still rescues junk decks, and a legitimately empty deck
+  // (no card entries at all) is untouched.
+  const rawDeckCount = Array.isArray(raw.decks)
+    ? raw.decks.length : 0;
+  const rawCardCount =
+    (Array.isArray(raw.decks) ? raw.decks : []).reduce(
+      (sum, d) => sum + (d && Array.isArray(d.cards)
+        ? d.cards.length : 0), 0) +
+    (Array.isArray(raw.cards) ? raw.cards.length : 0);
+  const cleanCardCount = state.decks.reduce(
+    (sum, d) => sum + d.cards.length, 0) +
+    (state.decks.length ? 0 : cleanCards(raw.cards).length);
+  if ((rawDeckCount > 0 && !state.decks.length &&
+       !cleanCards(raw.cards).length) ||
+      (rawCardCount > 0 && cleanCardCount === 0)) {
+    return null;
+  }
   if (!state.decks.length) {
     state.decks = [{ id: "deck-1",
       name: state.lang === "en" ? "Sample deck" : "範例牌組",
@@ -2543,7 +2565,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.9.0",
+    app_version: "3.9.1",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -2586,13 +2608,37 @@ function parseBackup(data) {
   // v3.7.2 QA: decks/cards healed on the way in and
   // active_deck clamped to an in-range integer, so a damaged
   // backup can never address decks[1.5] / decks[-1] on restore.
-  const decks = Array.isArray(data.decks)
-    ? cleanDecks(data.decks) : null;
-  return { stats: (data.stats && typeof data.stats === "object" &&
-                   !Array.isArray(data.stats)) ? data.stats : {},
-           // v3.7.2: junk daily/settings heal to {} on restore.
-           daily: (data.daily && typeof data.daily === "object" &&
-                   !Array.isArray(data.daily)) ? data.daily : {},
+  // v3.9.1: a field that is present but damaged rejects the
+  // whole backup — healing stats/daily to {} and then choosing
+  // overwrite used to silently erase all progress.  Absent
+  // fields stay compatible (desktop backups carry no decks;
+  // their overwrite keeps local decks), junk settings still
+  // heal (settings loss is recoverable, progress is not).
+  const plain = (v) => !!v && typeof v === "object" &&
+    !Array.isArray(v);
+  if ("stats" in data && !plain(data.stats)) {
+    throw new Error("backup file is damaged (bad stats)");
+  }
+  if ("daily" in data && !plain(data.daily)) {
+    throw new Error("backup file is damaged (bad daily)");
+  }
+  let decks = null;
+  if ("decks" in data && data.decks != null) {
+    if (!Array.isArray(data.decks) || !data.decks.length) {
+      throw new Error("backup file is damaged (bad decks)");
+    }
+    decks = cleanDecks(data.decks);
+    const rawCards = data.decks.reduce(
+      (sum, d) => sum + (d && Array.isArray(d.cards)
+        ? d.cards.length : 0), 0);
+    const cleanCardsTotal = decks.reduce(
+      (sum, d) => sum + d.cards.length, 0);
+    if (!decks.length || (rawCards > 0 && !cleanCardsTotal)) {
+      throw new Error("backup file is damaged (bad decks)");
+    }
+  }
+  return { stats: plain(data.stats) ? data.stats : {},
+           daily: plain(data.daily) ? data.daily : {},
            settings: (data.settings &&
                       typeof data.settings === "object" &&
                       !Array.isArray(data.settings))
@@ -2704,6 +2750,39 @@ function mergeBackupData(current, backup, mode = "merge") {
            decks,
            active_deck: clampActiveDeck(backup.active_deck,
                                         decks ? decks.length : 0) };
+}
+
+// v3.9.1: backup merge never drops a same-named deck whole —
+// it is auto-renamed ("name (2)") like .md imports, so new
+// cards in a same-named backup deck survive alongside the
+// local one.  Returns the decks to append plus the renames.
+function planBackupDeckMerge(existingNames, incomingDecks) {
+  const taken = [...(existingNames || [])];
+  const decks = [], renamed = [];
+  for (const deck of cleanDecks(incomingDecks)) {
+    const name = uniqueDeckName(deck.name, taken);
+    if (name !== deck.name) {
+      renamed.push({ from: deck.name, to: name });
+    }
+    taken.push(name);
+    decks.push({ ...deck, name });
+  }
+  return { decks, renamed };
+}
+// Counts shown on the restore confirm sheet, so overwrite is
+// never chosen blind (v3.9.1).
+function backupSummary(backup) {
+  const b = backup && typeof backup === "object" ? backup : {};
+  const decks = Array.isArray(b.decks) ? b.decks : [];
+  return {
+    decks: decks.length,
+    cards: decks.reduce((sum, d) => sum +
+      (d && Array.isArray(d.cards) ? d.cards.length : 0), 0),
+    stats: b.stats && typeof b.stats === "object"
+      ? Object.keys(b.stats).length : 0,
+    daily: b.daily && typeof b.daily === "object"
+      ? Object.keys(b.daily).length : 0,
+  };
 }
 
 /* ---- v3.4.3: only the Show-answer button reveals ----
@@ -3930,7 +4009,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   }
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.9.0",
+    share_version: SHARE_VERSION, app_version: "3.9.1",
     name: String(name || "").trim().slice(0, 120) ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -4602,6 +4681,34 @@ function assessmentLock(sessions) {
   return { locked: !!kind, kind, showAnswers: !kind };
 }
 function isExamLocked(exam) { return !!exam; }
+// v3.9.1: answer-showing games (Match/Blocks/Sprint) may not
+// open while any answer session is live — assessment
+// (exam/test/typed) or Learn/MC, whose pending commit the
+// game's bumpSession used to cancel and leave stuck.  Returns
+// the blocking kind, or null when entry is safe.
+function gameEntryBlockedKind(sessions) {
+  const s = sessions && typeof sessions === "object" ? sessions : {};
+  if (s.exam) return "exam";
+  if (s.test) return "test";
+  if (s.typed) return "typed";
+  if (s.learn) return "learn";
+  if (s.mc) return "mc";
+  return null;
+}
+// v3.9.1: the one "what may be spoken now" resolver.  The
+// answer side is speakable only once revealed; the question
+// side is the Learn prompt when there is one (a reverse
+// question's prompt is the definition, so slow replay can
+// never speak the correct option).  "" means stay silent.
+function speakableText(opts) {
+  const o = opts && typeof opts === "object" ? opts : {};
+  const card = o.card && typeof o.card === "object" ? o.card : null;
+  if (!card) return "";
+  if (o.which === "answer") {
+    return o.revealed ? speechText(card.a) : "";
+  }
+  return speechText(o.learnPrompt != null ? o.learnPrompt : card.q);
+}
 // Session counters can never exceed the queue they describe:
 // reviewed clamps to the queue length, correct to reviewed.
 // Forged/shrunk session records (cards deleted since saving)
@@ -4672,6 +4779,10 @@ function sheetMorphPlan(plan) {
   if (from < 48 || to <= 0 || Math.abs(to - from) <= 1.5) {
     return null;
   }
+  // v3.9.1: height morph is a layout animation; a scrollable
+  // card (long list + frosted glass) or a huge jump snaps
+  // instead of laying out every frame for 340ms.
+  if (p.scrollable || Math.abs(to - from) > 180) return null;
   const fromW = Number(p.fromWidth), toW = Number(p.toWidth);
   if (Number.isFinite(fromW) && Number.isFinite(toW) &&
       Math.abs(toW - fromW) > 1) return null;
@@ -4701,8 +4812,12 @@ function sheetScrimFactor(offset, cardHeight) {
   const h = Number(cardHeight);
   const span = Number.isFinite(h) && h > 0
     ? Math.max(220, h * 0.85) : 280;
+  // v3.9.1: quantize to 0.05 steps — the scrim drives a
+  // full-screen backdrop blur, so repainting it on every
+  // pointermove at 120Hz drops drag frames; 20 steps is
+  // visually identical.
   return Math.round(Math.max(0, Math.min(1, 1 - y / span))
-    * 1000) / 1000;
+    * 20) / 20;
 }
 function sheetDragRelease(input) {
   const o = input && typeof input === "object" ? input : {};
@@ -4846,7 +4961,15 @@ function dueDayKey(rec) {
   const month = Number(due.slice(5, 7));
   const day = Number(due.slice(8, 10));
   if (month < 1 || month > 12 || day < 1 || day > 31) return null;
-  return due;
+  // v3.9.1: impossible days (2026-02-31) are junk and heal to
+  // due, same calendar check validDayKey always had (core
+  // _is_due_uncached parity).
+  const year = Number(due.slice(0, 4));
+  const leap = year % 4 === 0 &&
+    (year % 100 !== 0 || year % 400 === 0);
+  const days = [31, leap ? 29 : 28, 31, 30, 31, 30,
+                31, 31, 30, 31, 30, 31][month - 1];
+  return day <= days ? due : null;
 }
 function isDueOn(rec, todayKey) {
   const due = dueDayKey(rec);
@@ -4854,18 +4977,8 @@ function isDueOn(rec, todayKey) {
 }
 function validDayKey(key) {
   // Strict calendar day (2026-02-31 is junk), Date-free:
-  // the daily/achievement/forecast scans used to build two
-  // Dates per key just to validate it.
-  const due = dueDayKey({ due: key });
-  if (due === null) return null;
-  const year = Number(due.slice(0, 4));
-  const month = Number(due.slice(5, 7));
-  const day = Number(due.slice(8, 10));
-  const leap = year % 4 === 0 &&
-    (year % 100 !== 0 || year % 400 === 0);
-  const days = [31, leap ? 29 : 28, 31, 30, 31, 30,
-                31, 31, 30, 31, 30, 31][month - 1];
-  return day <= days ? due : null;
+  // dueDayKey carries the one calendar check (v3.9.1).
+  return dueDayKey({ due: key });
 }
 function topK(items, limit, cmp) {
   const list = items || [];
@@ -5232,6 +5345,47 @@ function importErrorKind(error) {
       message.includes("full")) return "storage";
   return "unknown";
 }
+// v3.9.1: quarantine write attempt.  Failure is reported,
+// never swallowed: the caller holds the raw text in memory
+// and blocks normal saves so the damaged original on the
+// main key is not overwritten before the user can export it.
+function attemptQuarantine(store, storageKey, raw) {
+  try {
+    store.setItem(storageKey + ".corrupt", raw);
+    return { ok: true, held: null };
+  } catch (e) {
+    return { ok: false, held: { key: storageKey, raw } };
+  }
+}
+// v3.9.1: reveal/grade share one slot; a fast double-tap must
+// not grade the card it just revealed (or reveal the next
+// card it just graded).  200ms input lock after each swap.
+const SLOT_SWAP_LOCK_MS = 200;
+function slotInputLocked(until, now) {
+  return Number(now) < Number(until || 0);
+}
+// v3.9.1: translateY out of a computed transform, so grabbing
+// a sheet mid-entrance starts the drag where the card
+// actually is instead of jumping by the entrance offset.
+function transformTranslateY(transform) {
+  const text = String(transform || "");
+  const match = text.match(
+    /matrix(?:3d)?\(([^)]+)\)/);
+  if (!match) return 0;
+  const parts = match[1].split(",").map((x) => Number(x.trim()));
+  const ty = text.startsWith("matrix3d") ? parts[13] : parts[5];
+  return Number.isFinite(ty) ? ty : 0;
+}
+// v3.9.1: import size limits, checked before reading the file
+// into memory.  Generous: backups/share packs may carry photo
+// cards; plain-text decks never legitimately approach this.
+const IMPORT_TEXT_MAX_BYTES = 32 * 1024 * 1024;
+const IMPORT_BACKUP_MAX_BYTES = 64 * 1024 * 1024;
+function importFileTooLarge(size, maxBytes) {
+  const n = Number(size), cap = Number(maxBytes);
+  return Number.isFinite(n) && Number.isFinite(cap) &&
+    cap > 0 && n > cap;
+}
 // Recovery notice decision: which banner (if any) a boot /
 // runtime problem earns.  Corrupt data and storage-full are
 // persistent-but-dismissible; a stray runtime error gets one
@@ -5323,7 +5477,13 @@ if (typeof module !== "undefined" && module.exports) {
                      emptyStateSpec, statsInsight, scopeCounts,
                      examProgress, importProgress,
                      summarizeImportWarnings, importErrorKind,
-                     recoveryNoticeKind,
+                     recoveryNoticeKind, attemptQuarantine,
+                     SLOT_SWAP_LOCK_MS, slotInputLocked,
+                     transformTranslateY,
+                     IMPORT_TEXT_MAX_BYTES,
+                     IMPORT_BACKUP_MAX_BYTES, importFileTooLarge,
+                     gameEntryBlockedKind, speakableText,
+                     planBackupDeckMerge, backupSummary,
                      reducedMotionScrollBehavior,
                      sheetHideDelay, blocksDrawRatio,
                      dueDayKey, isDueOn, validDayKey, topK,
@@ -5458,7 +5618,10 @@ if (typeof document !== "undefined") {
       myDeck: "我的牌組", deckStarred: "★ 已收藏牌組",
       backupExport: "匯出備份", backupImport: "匯入備份",
       backupTitle: "進度備份 / 還原",
-      backupChoose: "備份來自 {when}。合併保留較新的進度；覆蓋完全取代目前進度與牌組。",
+      backupChoose: "備份來自 {when}，含 {decks} 副牌組、{cards} 張卡、{stats} 筆進度、{daily} 天紀錄。合併保留較新的進度，同名牌組自動改名保留；覆蓋完全取代目前進度與牌組。",
+      backupRenamed: "同名牌組已改名保留：{names}",
+      gameLocked: "🔒 練習或測驗進行中，先結束目前這一輪再玩配對/方塊/競速",
+      importTooLarge: "⚠ 「{name}」太大了（上限 {mb} MB），沒有讀取",
       backupMerge: "合併還原", backupOverwrite: "覆蓋還原",
       backupDone: "✓ 已還原進度", backupBad: "無法還原：{e}",
       backupExported: "✓ 備份已匯出",
@@ -5524,6 +5687,10 @@ if (typeof document !== "undefined") {
       recoveryRuntimeTitle: "出了點小問題，資料還在",
       recoveryRuntimeBody: "畫面沒有消失，你的牌組與進度仍在本機。可以先繼續使用；若某個按鈕沒反應，重新整理一次通常就好。",
       recoveryDismiss: "知道了", recoveryReload: "重新整理",
+      recoveryHeldTitle: "損壞資料還沒備份好，先不要覆寫",
+      recoveryHeldBody: "儲存空間不足，損壞的原始資料沒能隔離備份，所以目前先封鎖存檔、不覆寫原文。請先匯出損壞資料留底，確認後再重置，之後就能正常存檔。",
+      recoveryExport: "匯出損壞資料", recoveryReset: "重置並開始存檔",
+      recoveryResetConfirm: "確定要重置嗎？損壞的原始資料將被目前畫面取代。建議先匯出留底。",
       statsInsightWeek: "近 7 天共複習 {total} 張 · 活躍 {days} 天 · 單日最佳 {best} 張",
       statsInsightEmpty: "完成第一張卡後，這裡會整理近 7 天的節奏與最佳一天。",
       statsInsightGoal: "今日目標已達成 🎉 近 7 天共 {total} 張，繼續保持這個節奏。",
@@ -5847,7 +6014,10 @@ if (typeof document !== "undefined") {
       myDeck: "My deck", deckStarred: "★ Deck starred",
       backupExport: "Export backup", backupImport: "Import backup",
       backupTitle: "Progress backup / restore",
-      backupChoose: "Backup from {when}. Merge keeps newer progress; overwrite replaces progress and decks.",
+      backupChoose: "Backup from {when}: {decks} decks, {cards} cards, {stats} progress records, {daily} daily entries. Merge keeps newer progress and renames same-named decks; overwrite replaces progress and decks.",
+      backupRenamed: "Same-named decks kept as: {names}",
+      gameLocked: "🔒 A practice or assessment round is running — finish it before Match/Blocks/Sprint",
+      importTooLarge: "⚠ \u201c{name}\u201d is too large (limit {mb} MB); not read",
       backupMerge: "Merge restore", backupOverwrite: "Overwrite restore",
       backupDone: "✓ Progress restored", backupBad: "Could not restore: {e}",
       backupExported: "✓ Backup exported",
@@ -5915,6 +6085,11 @@ if (typeof document !== "undefined") {
       recoveryRuntimeTitle: "Something hiccuped — your data is still here",
       recoveryRuntimeBody: "The screen did not disappear and your decks and progress are still on this device. Keep going, or reload once if a button stops responding.",
       recoveryDismiss: "Got it", recoveryReload: "Reload",
+      recoveryHeldTitle: "Damaged data is not backed up yet — saves paused",
+      recoveryHeldBody: "Storage is full, so the damaged original could not be quarantined. Saving is paused instead of overwriting it. Export the damaged data first, then reset to resume saving.",
+      recoveryExport: "Export damaged data",
+      recoveryReset: "Reset and resume saving",
+      recoveryResetConfirm: "Reset now? The damaged original will be replaced by what is on screen. Exporting it first is recommended.",
       statsInsightWeek: "{total} reviews in the last 7 days · {days} active days · best day {best}",
       statsInsightEmpty: "Finish your first card and this will summarise your last 7 days and best day.",
       statsInsightGoal: "Today's goal reached 🎉 {total} reviews in the last 7 days — keep the rhythm.",
@@ -6138,9 +6313,16 @@ if (typeof document !== "undefined") {
   // for recovery; a parse failure on the main key still tries
   // the legacy key instead of giving up on both.
   let state = null, stateRecovered = false;
+  // v3.9.1: when the quarantine copy cannot be written (near
+  // quota), the damaged raw text is held here and normal
+  // saves stay blocked — the sample deck's first save used to
+  // overwrite the only copy of the original.  The recovery
+  // banner exports the held text, then an explicit reset
+  // (or a later successful quarantine retry) unblocks saving.
+  let corruptHeld = null;
   function quarantineState(storageKey, raw) {
-    try { localStorage.setItem(storageKey + ".corrupt", raw); }
-    catch (e) { /* full/blocked storage: reset still proceeds */ }
+    const attempt = attemptQuarantine(localStorage, storageKey, raw);
+    if (!attempt.ok) corruptHeld = attempt.held;
     stateRecovered = true;
   }
   function readStoredState(storageKey) {
@@ -6158,7 +6340,7 @@ if (typeof document !== "undefined") {
   state = readStoredState(KEY);
   if (!state) {  // migrate pre-v3.2 data, keep the old key intact
     state = readStoredState(LEGACY_KEY);
-    if (state) {
+    if (state && !(corruptHeld && corruptHeld.key === KEY)) {
       const migrated = state;
       try { localStorage.setItem(KEY, JSON.stringify(migrated)); }
       catch (e) { /* save() will retry on first render */ }
@@ -6180,6 +6362,7 @@ if (typeof document !== "undefined") {
   }
   applyTheme();
   let queue = [], index = 0, revealed = false, reviewed = 0, correct = 0;
+  let slotSwapLockUntil = 0;  // v3.9.1 reveal/grade slot lock
   let lastGradeUndo = null;  // v3.6.2 Ctrl+Z
   // v3.7.2 QA: every new session (start / deck / mode switch)
   // bumps the token and drops the undo snapshot, so a pending
@@ -6293,6 +6476,19 @@ if (typeof document !== "undefined") {
     persistScheduler.schedule(writeStateNow);
   }
   function writeStateNow() {
+    if (corruptHeld) {
+      // Retry the quarantine first: space may have freed up.
+      const attempt = attemptQuarantine(
+        localStorage, corruptHeld.key, corruptHeld.raw);
+      if (attempt.ok) {
+        corruptHeld = null;
+        recoveryDismissed.delete("corrupt-held");
+      } else {
+        // Never overwrite the damaged original (v3.9.1).
+        showRecoveryNotice("corrupt-held");
+        return;
+      }
+    }
     if (chromeSaveTimer) {
       clearTimeout(chromeSaveTimer);
       chromeSaveTimer = null;
@@ -6404,6 +6600,8 @@ if (typeof document !== "undefined") {
     if (!banner) return false;
     const keys = { corrupt: ["recoveryCorruptTitle",
                              "recoveryCorruptBody"],
+                   "corrupt-held": ["recoveryHeldTitle",
+                                    "recoveryHeldBody"],
                    storage: ["recoveryStorageTitle",
                              "recoveryStorageBody"],
                    runtime: ["recoveryRuntimeTitle",
@@ -6415,6 +6613,10 @@ if (typeof document !== "undefined") {
     setText($("recovery-dismiss"), t("recoveryDismiss"));
     setText($("recovery-reload"), t("recoveryReload"));
     $("recovery-reload").hidden = kind !== "runtime";
+    setText($("recovery-export"), t("recoveryExport"));
+    setText($("recovery-reset"), t("recoveryReset"));
+    $("recovery-export").hidden = kind !== "corrupt-held";
+    $("recovery-reset").hidden = kind !== "corrupt-held";
     banner.hidden = false;
     return true;
   }
@@ -6434,6 +6636,27 @@ if (typeof document !== "undefined") {
   $("recovery-reload").addEventListener("click", () => {
     try { location.reload(); } catch (e) { /* stay put */ }
   });
+  // v3.9.1: export the held damaged original, then reset on
+  // explicit confirmation — only then may saves overwrite it.
+  $("recovery-export").addEventListener("click", () => {
+    if (!corruptHeld) return;
+    const blob = new Blob([corruptHeld.raw],
+      { type: "text/plain;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "cardmark-damaged-data.txt";
+    a.click();
+    URL.revokeObjectURL(a.href);
+  });
+  $("recovery-reset").addEventListener("click", () => {
+    if (!corruptHeld) return;
+    askConfirm(t("recoveryResetConfirm"), () => {
+      corruptHeld = null;
+      recoveryKindShown = null;
+      $("recovery-banner").hidden = true;
+      save();
+    }, t("recoveryReset"));
+  });
   // Last-resort net: an unexpected throw after boot surfaces
   // the calm runtime notice instead of silently dead buttons.
   // ResizeObserver loop noise is a browser quirk, not an app
@@ -6449,6 +6672,15 @@ if (typeof document !== "undefined") {
   // v3.8.1 import feedback helpers: every import path reports
   // progress while reading, a result summary when done, and a
   // plain-language reason (UI language) when it cannot.
+  // v3.9.1: reject oversize imports before reading them.
+  function importFileRejected(file, maxBytes) {
+    if (!file || !importFileTooLarge(file.size, maxBytes)) {
+      return false;
+    }
+    toast(t("importTooLarge", { name: file.name,
+      mb: Math.round(maxBytes / 1048576) }));
+    return true;
+  }
   function importErrorText(error) {
     const kind = importErrorKind(error);
     return t("importError" +
@@ -6670,13 +6902,22 @@ if (typeof document !== "undefined") {
     const sheet = $(id);
     if (!sheet || sheet.hidden) return;
     if (sheet.contains(document.activeElement)) return;
-    const items = focusableIn(sheet);
-    if (items.length) { items[0].focus(); return; }
+    // v3.9.1: do not autofocus the first field — on touch
+    // devices that pops the keyboard over the sheet entrance
+    // (exam/browser/goal/test/folder sheets).  Only fields
+    // marked data-autofocus (add/edit card question) grab
+    // focus; otherwise the card itself takes it, and Tab
+    // still lands on the first control via the trap.
+    const auto = sheet.querySelector("[data-autofocus]");
+    if (auto && !auto.disabled && !auto.closest("[hidden]")) {
+      auto.focus({ preventScroll: true });
+      return;
+    }
     const card = sheet.querySelector(".sheet-card") || sheet;
     if (!card.hasAttribute("tabindex")) {
       card.setAttribute("tabindex", "-1");
     }
-    card.focus();
+    card.focus({ preventScroll: true });
   }
   function activateFocusTrap(id, returnFocusOverride) {
     const sheet = $(id);
@@ -6705,7 +6946,7 @@ if (typeof document !== "undefined") {
     const back = entry.returnFocus;
     if (back && document.contains(back) &&
         !back.closest("[hidden]") && !back.closest(".closing")) {
-      back.focus();
+      back.focus({ preventScroll: true });
       return;
     }
     // Opener gone or inside a now-closed sheet: land in the
@@ -6721,7 +6962,7 @@ if (typeof document !== "undefined") {
       ? back.closest('[id$="-sheet"], #sheet') : null;
     if (host && (host.id === "more-sheet" ||
                  host.id === "image-sheet")) {
-      $("more-open").focus();
+      $("more-open").focus({ preventScroll: true });
       return;
     }
     const hostFocus = {
@@ -6737,7 +6978,9 @@ if (typeof document !== "undefined") {
       "test-report-sheet": "modes-open",
       "exam-sheet": "modes-open",
     }[host && host.id];
-    if (hostFocus && $(hostFocus)) $(hostFocus).focus();
+    if (hostFocus && $(hostFocus)) {
+      $(hostFocus).focus({ preventScroll: true });
+    }
   }
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Tab") return;
@@ -6822,7 +7065,8 @@ if (typeof document !== "undefined") {
     const plan = sheetMorphPlan({ open,
       reducedMotion: prefersReducedMotion(),
       fromHeight, toHeight: rect.height,
-      fromWidth: st.w, toWidth: rect.width });
+      fromWidth: st.w, toWidth: rect.width,
+      scrollable: card.scrollHeight > card.clientHeight + 1 });
     st.pendingFrom = null;
     st.h = rect.height;
     st.w = rect.width;
@@ -6874,10 +7118,24 @@ if (typeof document !== "undefined") {
     sheet.dataset.sheetToken =
       String(Number(sheet.dataset.sheetToken || 0) + 1);
     const token = sheet.dataset.sheetToken;
+    // v3.9.1: a reopened sheet starts at the top — the
+    // title, back row and grabber live inside the scrolling
+    // card, so a remembered scrollTop hides them.  A sheet
+    // already open (refresh) keeps its place.
+    const reopening = sheet.hidden ||
+      sheet.classList.contains("closing");
     sheet.classList.remove("closing");
     sheet.inert = false;
     sheet.removeAttribute("aria-hidden");
     sheet.hidden = false;
+    if (reopening) {
+      sheet.querySelectorAll(
+        ".sheet-card, #browser-list, #deck-list, " +
+        "#folder-list, #folder-edit-list, #test-review, " +
+        ".quizlet-preview").forEach((el) => {
+          el.scrollTop = 0;
+        });
+    }
     activateFocusTrap(id, returnFocus);
     syncBodyScrollLock();
     if (prefersReducedMotion()) {
@@ -6894,6 +7152,9 @@ if (typeof document !== "undefined") {
   }
   function hideSheet(id) {
     const sheet = $(id);
+    // v3.9.1: already closing — a second hide must not restart
+    // the fade or re-arm the hide timer.
+    if (sheet.classList.contains("closing")) return;
     // A drag-close already travelled the card off-screen:
     // keep its inline transform through the fade (clearing
     // it would flash the card back).  Any other hide (Esc,
@@ -7229,6 +7490,23 @@ if (typeof document !== "undefined") {
   function assessmentBlocked() {
     if (!currentAssessmentLock().locked) return false;
     toast(t("examLocked"));
+    return true;
+  }
+  // v3.9.1: Match/Blocks/Sprint show answers, so they cannot
+  // open during an assessment or a Learn/MC round (peeking,
+  // then returning to answer; a pending MC commit also used
+  // to be cancelled by the game's bumpSession and stick).
+  function gameEntryBlocked() {
+    const kind = gameEntryBlockedKind({
+      exam,
+      test: test && practiceKind === "test" ? test : null,
+      typed: typed && TYPED_MODES.includes(practiceKind)
+        ? typed : null,
+      learn: practiceKind === "learn" ? learn : null,
+      mc: practiceKind === "mc" && mcCurrent ? mcCurrent : null,
+    });
+    if (!kind) return false;
+    toast(t("gameLocked"));
     return true;
   }
   // Empty state: with no current card (empty deck / scope, or
@@ -7643,16 +7921,23 @@ if (typeof document !== "undefined") {
     BAR_NODE.setAttribute(
       "aria-valuenow", String(Math.round(100 * progressFrac)));
     renderTyped();
-    if (practiceKind === "learn" || practiceKind === "test") {
-      // Options/typing are the answer path: no hint/skip bypass.
+    // v3.9.1: typed modes join learn/test — hint/next/
+    // speak-answer are disabled, not merely hidden, so the
+    // keyboard (H/N) cannot trigger them behind the panel.
+    // Dictation keeps its own typed-hint button (H routes
+    // there), which is the designed hint path.
+    const answerPathLocked = practiceKind === "learn" ||
+      practiceKind === "test" ||
+      (typed && TYPED_MODES.includes(practiceKind));
+    if (answerPathLocked) {
       $("hint").disabled = true;
       $("next").disabled = true;
-      $("speak-a").disabled = true;
     } else {
-      $("next").disabled = false;
+      $("next").disabled = !card;
     }
     $("speak-q").disabled = !card;
-    $("speak-a").disabled = !card || !revealed;
+    $("speak-a").disabled = !card || !revealed ||
+      answerPathLocked;
     if (practiceKind !== "normal" && mcCurrent) {
       $("reveal").hidden = true;
       GRADE_NODES.forEach((b) => b.disabled = true);
@@ -7696,6 +7981,11 @@ if (typeof document !== "undefined") {
     const card = current();
     if (practiceKind === "test") return;  // test grades itself
     if (!card || !revealed) return;
+    // v3.9.1: the grade row just swapped into the reveal
+    // slot; ignore the second half of a double-tap, and lock
+    // the slot again so it cannot reveal the next card.
+    if (slotInputLocked(slotSwapLockUntil, Date.now())) return;
+    slotSwapLockUntil = Date.now() + SLOT_SWAP_LOCK_MS;
     if (!opts || !opts.silentHaptic) haptic(gradeHapticKind(g));
     const undoDay = localDayKey();
     lastGradeUndo = {
@@ -8362,14 +8652,18 @@ if (typeof document !== "undefined") {
       (warnings.length
         ? "；" + importSkippedText(warnings) : ""));
   }
-  function speak(which) {
+  function speak(which, rate = 1) {
     const card = current();
     if (!card) return;
-    const text = speechText(
-      practiceKind === "learn" && learnQuestion && which === "question"
-        ? learnQuestion.prompt
-        : which === "question" ? card.q : card.a);
-    speakRaw(text);
+    // v3.9.1: one resolver for normal + slow replay; the
+    // answer side stays silent until revealed, and a Learn
+    // reverse question speaks its prompt, never the option.
+    const text = speakableText({
+      card, which, revealed,
+      learnPrompt: practiceKind === "learn" && learnQuestion
+        ? learnQuestion.prompt : null });
+    if (!text) return;
+    speakRaw(text, rate);
   }
   function speakRaw(text, rate = 1, noTtsKey = "ttsNo") {
     if (!text) { toast(t("ttsEmpty")); return false; }
@@ -8606,6 +8900,7 @@ if (typeof document !== "undefined") {
       n: report.pairs, x: report.mistakes }));
   }
   function openMatch() {
+    if (gameEntryBlocked()) return;
     if (!practiceCards().length) { scopeEmptyToast(); return; }
     match = createMatchGame(practiceCards(), MATCH_PAIRS);
     if (match.pairs < 2) {
@@ -9113,6 +9408,7 @@ if (typeof document !== "undefined") {
     renderBlocksStatus();
   }
   function openBlocks() {
+    if (gameEntryBlocked()) return;
     recordBlocksBest();
     if (!practiceCards().length) { scopeEmptyToast(); return; }
     blocks = createBlocksGame(practiceCards());
@@ -9418,6 +9714,7 @@ if (typeof document !== "undefined") {
     renderSprint();
   }
   function openSprint() {
+    if (gameEntryBlocked()) return;
     recordSprintBest();
     if (!practiceCards().length) { scopeEmptyToast(); return; }
     sprint = createSprintGame(practiceCards());
@@ -9693,11 +9990,13 @@ if (typeof document !== "undefined") {
   // v3.4.3: ONLY this button reveals the answer.  Tapping the
   // card body does nothing (no reveal/hide, no animation).
   function revealAnswer() {
+    if (slotInputLocked(slotSwapLockUntil, Date.now())) return;
     if (!current() || revealed) return;
     if (practiceKind !== "normal" && mcCurrent) return;
     if (TYPED_MODES.includes(practiceKind) ||
         practiceKind === "test") return;
     revealed = true;
+    slotSwapLockUntil = Date.now() + SLOT_SWAP_LOCK_MS;
     const hadFocus = document.activeElement === $("reveal") ||
       document.activeElement === document.body;
     render();
@@ -9737,7 +10036,9 @@ if (typeof document !== "undefined") {
     focusStudyFlow();
   });
   $("hint").addEventListener("click", () => {
-    if (!current() || revealed || practiceKind === "test") return;
+    if (!current() || revealed || practiceKind === "test" ||
+        practiceKind === "learn" ||
+        TYPED_MODES.includes(practiceKind)) return;
     hintShown = true; render();  // hint only — answer stays hidden
     // The hint button disables itself once shown.
     if (document.activeElement === document.body) {
@@ -9745,7 +10046,9 @@ if (typeof document !== "undefined") {
     }
   });
   $("next").addEventListener("click", () => {
-    if (!current() || practiceKind === "test") return;
+    if (!current() || practiceKind === "test" ||
+        practiceKind === "learn" ||
+        TYPED_MODES.includes(practiceKind)) return;
     index++; revealed = false; hintShown = false;  // skip: no grading
     mcCurrent = null; mcAnswered = false; mcAnsweredIndex = null; mcFeedback = "";
     if (exam && index >= queue.length) {
@@ -10126,7 +10429,8 @@ if (typeof document !== "undefined") {
   $("share-file").addEventListener("change", async (e) => {
     const file = e.target.files[0];
     e.target.value = "";
-    if (!file) return;
+    if (!file || importFileRejected(file,
+        IMPORT_BACKUP_MAX_BYTES)) return;
     toast(t("shareReading", { name: file.name }));
     try {
       const parsed = parseSharePack(await file.text());
@@ -10259,7 +10563,8 @@ if (typeof document !== "undefined") {
   $("quizlet-file").addEventListener("change", async (e) => {
     const file = e.target.files[0];
     e.target.value = "";
-    if (!file) return;
+    if (!file || importFileRejected(file,
+        IMPORT_TEXT_MAX_BYTES)) return;
     toast(t("quizletReading", { name: file.name }));
     try {
       const content = await file.text();
@@ -10597,6 +10902,11 @@ if (typeof document !== "undefined") {
       // Progress first: a big multi-file import never looks
       // frozen, and the final toast summarises the outcome.
       toastImportProgress(i + 1, files.length, file.name);
+      if (importFileTooLarge(file.size, IMPORT_TEXT_MAX_BYTES)) {
+        failures.push(t("importTooLarge", { name: file.name,
+          mb: Math.round(IMPORT_TEXT_MAX_BYTES / 1048576) }));
+        continue;
+      }
       try {
         const cards = parseDeck(await file.text());
         if (!cards.length) {
@@ -10657,7 +10967,8 @@ if (typeof document !== "undefined") {
   $("backup-file").addEventListener("change", async (e) => {
     const file = e.target.files[0];
     e.target.value = "";
-    if (!file || assessmentBlocked()) return;
+    if (!file || assessmentBlocked() ||
+        importFileRejected(file, IMPORT_BACKUP_MAX_BYTES)) return;
     toast(t("backupReading", { name: file.name }));
     try {
       pendingBackup = parseBackup(await file.text());
@@ -10668,7 +10979,8 @@ if (typeof document !== "undefined") {
     $("backup-title").textContent = t("backupTitle");
     $("backup-text").textContent = t("backupChoose", {
       when: String(pendingBackup.exported_at || "?")
-        .slice(0, 19).replace("T", " ") });
+        .slice(0, 19).replace("T", " "),
+      ...backupSummary(pendingBackup) });
     $("backup-merge").textContent = t("backupMerge");
     $("backup-overwrite").textContent = t("backupOverwrite");
     showSheet("backup-sheet");
@@ -10694,10 +11006,15 @@ if (typeof document !== "undefined") {
           state.activeDeck = clampActiveDeck(merged.active_deck,
                                              clean.length);
         } else {
-          for (const deck of clean) {
-            if (!state.decks.some((d) => d.name === deck.name)) {
-              state.decks.push(deck);
-            }
+          // v3.9.1: same-named decks are renamed and kept,
+          // never dropped whole with their new cards.
+          const plan = planBackupDeckMerge(
+            state.decks.map((d) => d.name), clean);
+          for (const deck of plan.decks) state.decks.push(deck);
+          if (plan.renamed.length) {
+            setTimeout(() => toast(t("backupRenamed", {
+              names: plan.renamed.map((r) => r.to).join("、") })),
+              50);
           }
         }
       }
@@ -10882,9 +11199,9 @@ if (typeof document !== "undefined") {
   // v3.6.0: in-app frosted confirm sheet — the last native
   // dialog is gone, so every popup matches the app UI.
   let confirmAction = null;
-  function askConfirm(message, action) {
+  function askConfirm(message, action, okLabel) {
     $("confirm-text").textContent = message;
-    $("confirm-ok").textContent = t("deleteAction");
+    $("confirm-ok").textContent = okLabel || t("deleteAction");
     confirmAction = action;
     showSheet("confirm-sheet");
   }
@@ -10928,7 +11245,8 @@ if (typeof document !== "undefined") {
   $("import-csv-file").addEventListener("change", async (e) => {
     const file = e.target.files[0];
     e.target.value = "";
-    if (!file) return;
+    if (!file || importFileRejected(file,
+        IMPORT_TEXT_MAX_BYTES)) return;
     toast(t("importReadingOne", { name: file.name }));
     try {
       const ext = (file.name.split(".").pop() || "").toLowerCase();
@@ -11282,9 +11600,8 @@ if (typeof document !== "undefined") {
         ? speakDictation() : speak(revealed ? "answer" : "question"),
       read_slow: () => practiceKind === "dictation"
         ? speakDictation(DICTATION_SLOW_RATE)
-        : speakRaw(speechText(current()
-            ? (revealed ? current().a : current().q) : ""),
-            DICTATION_SLOW_RATE),
+        : speak(revealed ? "answer" : "question",
+                DICTATION_SLOW_RATE),
       scope_prev: () => cycleScope(-1),
       scope_next: () => cycleScope(1),
       mistakes: () => click("mistakes-practice"),
@@ -11330,8 +11647,12 @@ if (typeof document !== "undefined") {
   function paintSheetDrag(state) {
     state.card.style.transform =
       "translate3d(0," + state.x.toFixed(1) + "px,0)";
-    state.sheet.style.setProperty("--sheet-scrim",
-      String(sheetScrimFactor(state.x, state.height)));
+    const scrim = sheetScrimFactor(state.x, state.height);
+    if (state.lastScrim !== scrim) {
+      state.lastScrim = scrim;
+      state.sheet.style.setProperty("--sheet-scrim",
+        String(scrim));
+    }
   }
   function finishSheetDragClose(state) {
     const sheet = state.sheet;
@@ -11411,7 +11732,10 @@ if (typeof document !== "undefined") {
         // Re-grabbing a sheet that is springing back home
         // catches it mid-flight; one already closing (or a
         // second finger) is left alone.
-        let baseOffset = 0;
+        // v3.9.1: catch the entrance transform too — grabbing
+        // mid-rise starts from where the card is, no jump.
+        let baseOffset = Math.max(0, transformTranslateY(
+          getComputedStyle(card).transform));
         if (sheetDragState) {
           if (sheetDragState.sheet !== sheet ||
               sheetDragState.phase !== "settling") return;
@@ -11684,7 +12008,7 @@ if (typeof document !== "undefined") {
       String(Math.round(boot.duration));
   } catch (e) { /* marks unsupported: boot is unaffected */ }
   if (stateRecovered) {
-    showRecoveryNotice(
-      recoveryNoticeKind({ stateRecovered: true }));
+    showRecoveryNotice(corruptHeld ? "corrupt-held"
+      : recoveryNoticeKind({ stateRecovered: true }));
   }
 }

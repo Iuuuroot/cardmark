@@ -50,6 +50,8 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png" type="image/png">
 <link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preload" as="font" type="font/woff2" crossorigin
+  href="fonts/jf-openhuninn-2.1.woff2">
 <link rel="stylesheet" href="style.css">
 <link rel="preload" as="script" href="app.js">
 </head>
@@ -114,6 +116,8 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
     <p id="recovery-body"></p>
   </div>
   <div class="recovery-actions">
+    <button id="recovery-export" class="pill ghost" hidden></button>
+    <button id="recovery-reset" class="pill ghost" hidden></button>
     <button id="recovery-reload" class="pill ghost" hidden></button>
     <button id="recovery-dismiss" class="pill black"></button>
   </div>
@@ -310,7 +314,7 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
   <div class="sheet-card" role="dialog" aria-modal="true" data-i18n-aria="ariaCardSheet">
     <div class="sheet-grabber" aria-hidden="true"></div>
     <img id="photo-preview" alt="" hidden>
-    <input id="f-q" type="text" data-i18n-aria="qPh">
+    <input id="f-q" type="text" data-autofocus data-i18n-aria="qPh">
     <input id="f-a" type="text" data-i18n-aria="aPh">
     <input id="f-hint" type="text" data-i18n-aria="hintPh">
     <input id="f-tags" type="text" data-i18n-aria="tagsPh">

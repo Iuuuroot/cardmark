@@ -878,7 +878,7 @@ button:focus-visible,input:focus-visible{
 .shortcuts-card{background:var(--glass);
   border-top:1px solid var(--glass-hair);
   border-radius:28px 28px 0 0;align-items:stretch;
-  max-height:86dvh;overflow-y:auto;
+  max-height:86vh;max-height:86dvh;overflow-y:auto;
   transform:translateY(18px);
   transition:transform .34s var(--spring)}
 #shortcuts-sheet.show .shortcuts-card{transform:none}
@@ -938,7 +938,7 @@ select:focus-visible,a:focus-visible,[tabindex]:focus-visible{
 .plan-card-sheet,.share-card-sheet{background:var(--glass, var(--panel));
   border-top:1px solid var(--glass-hair, var(--hair));
   border-radius:28px 28px 0 0;align-items:stretch;
-  max-height:88dvh;overflow-y:auto;
+  max-height:88vh;max-height:88dvh;overflow-y:auto;
   transform:translateY(18px);transition:transform .34s var(--spring, ease)}
 #plan-sheet.show .plan-card-sheet,#share-sheet.show .share-card-sheet,
 #share-preview-sheet.show .sheet-card{transform:none}
@@ -1005,7 +1005,7 @@ select:focus-visible,a:focus-visible,[tabindex]:focus-visible{
 .cover-card-sheet{background:var(--glass, var(--panel));
   border-top:1px solid var(--glass-hair, var(--hair));
   border-radius:28px 28px 0 0;align-items:stretch;
-  max-height:88dvh;overflow-y:auto;
+  max-height:88vh;max-height:88dvh;overflow-y:auto;
   transform:translateY(18px);
   transition:transform .34s var(--spring, ease)}
 #cover-sheet.show .cover-card-sheet{transform:none}
@@ -1047,7 +1047,7 @@ select:focus-visible,a:focus-visible,[tabindex]:focus-visible{
 #more-sheet.show,#image-sheet.show{opacity:1}
 .more-card{transform:translateY(28px);
   transition:transform .42s var(--spring-soft);
-  max-height:88dvh;overflow-y:auto;border-radius:28px 28px 0 0;
+  max-height:88vh;max-height:88dvh;overflow-y:auto;border-radius:28px 28px 0 0;
   background:var(--glass);
   backdrop-filter:blur(14px) saturate(1.5);
   -webkit-backdrop-filter:blur(14px) saturate(1.5);
@@ -1206,8 +1206,8 @@ input[type=range]:active::-webkit-slider-thumb{transform:scale(1.18)}
    opening above it is never covered by the closing one. */
 [id$="-sheet"].closing,#sheet.closing{opacity:0;
   pointer-events:none;z-index:calc(var(--sheet-z,20) - 1)!important}
-.sheet-card{max-height:88dvh;overflow-y:auto;
-  overscroll-behavior:contain}
+.sheet-card{max-height:88vh;max-height:88dvh;overflow-y:auto;
+  overscroll-behavior:contain;scrollbar-gutter:stable}
 body.sheet-open{overflow:hidden;overscroll-behavior:none}
 .more-row:disabled,.more-row.row-locked{opacity:.42;cursor:default}
 .more-row.row-locked{pointer-events:none}
@@ -1965,15 +1965,15 @@ select:focus-visible,a:focus-visible,[tabindex]:focus-visible,
 /* Images: never wider than the card, never taller than the
    viewport share; several images share the budget. */
 .card-img{width:auto;height:auto;max-width:100%;
-  max-height:min(320px,52dvh);object-fit:contain}
+  max-height:min(320px,52vh);max-height:min(320px,52dvh);object-fit:contain}
 #card:has(.card-img ~ .card-img) .card-img{
-  max-height:min(220px,36dvh)}
+  max-height:min(220px,36vh);max-height:min(220px,36dvh)}
 .q .card-img,.a .card-img{margin:10px auto}
 @media (max-width:380px){
   .q.len-md{font-size:19.5px}
   .q.len-lg{font-size:17px}
   .q.len-xl{font-size:15.5px}
-  .card-img{max-height:min(280px,48dvh)}}
+  .card-img{max-height:min(280px,48vh);max-height:min(280px,48dvh)}}
 @media (prefers-reduced-motion:reduce){
   #card.is-rebounding{transition:none}
   #card::after{transform:none}}
@@ -1998,7 +1998,11 @@ select:focus-visible,a:focus-visible,[tabindex]:focus-visible,
   -webkit-backdrop-filter:blur(calc(14px * var(--sheet-scrim,1)))
     saturate(calc(1 + .4 * var(--sheet-scrim,1)))}
 .sheet-dragging .sheet-card,.sheet-settling .sheet-card{
-  transition:none;will-change:transform}
+  transition:none;will-change:transform;
+  /* v3.9.1: the container already blurs the backdrop;
+     dropping the card's own layer while travelling halves
+     the per-frame blur cost with no visible change. */
+  backdrop-filter:none;-webkit-backdrop-filter:none}
 .sheet-dragging{user-select:none;-webkit-user-select:none}
 /* Every sheet carries the same grabber; its hit area is
    taller/wider than the pill, and the header zone owns the
@@ -2238,10 +2242,14 @@ body{-webkit-font-smoothing:antialiased;
 /* Sheets that only faded (backup/browser/exam/goal/#sheet)
    now rise like the rest; closing reverses the same path.
    Inline drag transforms still win while dragging. */
-[id$="-sheet"] .sheet-card,#sheet .sheet-card{
+#backup-sheet .sheet-card,#browser-sheet .sheet-card,
+#exam-sheet .sheet-card,#goal-sheet .sheet-card,
+#sheet .sheet-card,#share-preview-sheet .sheet-card{
   transform:translate3d(0,28px,0);opacity:0;
   transition:transform .36s var(--fluid),opacity .26s var(--fluid)}
-[id$="-sheet"].show .sheet-card,#sheet.show .sheet-card{
+#backup-sheet.show .sheet-card,#browser-sheet.show .sheet-card,
+#exam-sheet.show .sheet-card,#goal-sheet.show .sheet-card,
+#sheet.show .sheet-card,#share-preview-sheet.show .sheet-card{
   transform:translate3d(0,0,0);opacity:1}
 .sheet-dragging .sheet-card,.sheet-settling .sheet-card{
   transition:none;opacity:1}
@@ -2263,8 +2271,36 @@ button,.pill,.more-row,.mode-tile,.modes .mode{
 .card-img{animation:img-in .3s var(--fluid)}
 @keyframes img-in{from{opacity:0}to{opacity:1}}
 @media (prefers-reduced-motion:reduce){
-  [id$="-sheet"] .sheet-card,#sheet .sheet-card{
+  #backup-sheet .sheet-card,#browser-sheet .sheet-card,
+#exam-sheet .sheet-card,#goal-sheet .sheet-card,
+#sheet .sheet-card,#share-preview-sheet .sheet-card{
     transform:none;opacity:1;transition:none}
   #toast,#toast.show{transform:translate3d(-50%,0,0)}
   .card-img{animation:none}
   .seg-indicator{transition:none}}
+
+/* ---- v3.9.1 audit fixes (round 1) ----
+   Closing sheets intercept taps while fading (inert keeps
+   children dead) instead of letting clicks fall through to
+   reveal/grade behind; the 28px fluid entrance is scoped to
+   the sheets that previously only faded, restoring every
+   other sheet's own spring entrance; six scrims fade in as
+   well as out; button transitions keep border-color/opacity
+   and the named classes get the same 220ms rebound;
+   reduced-motion covers the last scale leftovers.  Theme
+   tokens, huninn, More-menu chips and scroll clip unchanged;
+   only the Show-answer button reveals. */
+[id$="-sheet"].closing,#sheet.closing{pointer-events:auto}
+#sheet,#exam-sheet,#backup-sheet,#browser-sheet,#goal-sheet,
+#confirm-sheet{opacity:0}
+#sheet.show,#exam-sheet.show,#backup-sheet.show,
+#browser-sheet.show,#goal-sheet.show,#confirm-sheet.show{
+  opacity:1}
+button,.pill,.more-row,.mode-tile,.modes .mode,.grade,
+.mc-option,.deck-open,.star{
+  transition:transform .22s var(--fluid-switch),
+    background .2s,color .2s,border-color .2s,opacity .2s}
+@media (prefers-reduced-motion:reduce){
+  .pill.danger:active{transform:none}
+  input[type=range]:active::-webkit-slider-thumb{
+    transform:none}}
