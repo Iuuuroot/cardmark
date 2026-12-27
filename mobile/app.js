@@ -2565,7 +2565,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.9.1",
+    app_version: "3.9.2",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -2637,17 +2637,53 @@ function parseBackup(data) {
       throw new Error("backup file is damaged (bad decks)");
     }
   }
-  return { stats: plain(data.stats) ? data.stats : {},
-           daily: plain(data.daily) ? data.daily : {},
-           settings: (data.settings &&
-                      typeof data.settings === "object" &&
-                      !Array.isArray(data.settings))
-             ? data.settings : {},
+  // v3.9.2 C-G: clean everything before restore — junk
+  // stats/daily entries, settings types, metadata strings.
+  const rawSettings = plain(data.settings) ? data.settings : {};
+  const settings = { ...rawSettings };
+  if ("language" in settings) {
+    settings.language = settings.language === "en" ? "en" : "zh";
+  }
+  if ("theme" in settings) {
+    settings.theme = settings.theme === "night" ? "night" : "light";
+  }
+  if ("mode" in settings) settings.mode = cleanScope(settings.mode);
+  if ("shuffle" in settings) settings.shuffle = !!settings.shuffle;
+  if ("haptics" in settings) {
+    settings.haptics = cleanHaptics(settings.haptics);
+  }
+  if ("daily_goal" in settings) {
+    settings.daily_goal = cleanDailyGoal(settings.daily_goal);
+  }
+  if ("folders" in settings) {
+    settings.folders = cleanFolders(settings.folders);
+  }
+  if ("study_plan" in settings) {
+    settings.study_plan = cleanStudyPlan(settings.study_plan);
+  }
+  if ("deck_covers" in settings) {
+    settings.deck_covers = cleanDeckCovers(settings.deck_covers);
+  }
+  if ("sprint_best" in settings) {
+    settings.sprint_best =
+      typeof settings.sprint_best === "number" &&
+      Number.isFinite(settings.sprint_best) &&
+      settings.sprint_best > 0 ? settings.sprint_best : 0;
+  }
+  delete settings.__proto__;
+  delete settings.constructor;
+  delete settings.prototype;
+  return { stats: cleanStats(plain(data.stats) ? data.stats : {}),
+           daily: clampDaily(cleanDaily(
+             plain(data.daily) ? data.daily : {})),
+           settings,
            decks,
            active_deck: clampActiveDeck(data.active_deck,
                                         decks ? decks.length : 0),
-           exported_at: data.exported_at || "",
-           app_version: data.app_version || "" };
+           exported_at: typeof data.exported_at === "string"
+             ? data.exported_at : "",
+           app_version: typeof data.app_version === "string"
+             ? data.app_version : "" };
 }
 
 function recordStrength(rec) {
@@ -4009,7 +4045,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   }
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.9.1",
+    share_version: SHARE_VERSION, app_version: "3.9.2",
     name: String(name || "").trim().slice(0, 120) ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -6319,10 +6355,10 @@ if (typeof document !== "undefined") {
   // overwrite the only copy of the original.  The recovery
   // banner exports the held text, then an explicit reset
   // (or a later successful quarantine retry) unblocks saving.
-  let corruptHeld = null;
+  const corruptHeld = new Map();  // v3.9.2: hold every damaged key
   function quarantineState(storageKey, raw) {
     const attempt = attemptQuarantine(localStorage, storageKey, raw);
-    if (!attempt.ok) corruptHeld = attempt.held;
+    if (!attempt.ok) corruptHeld.set(attempt.held.key, attempt.held);
     stateRecovered = true;
   }
   function readStoredState(storageKey) {
@@ -6340,7 +6376,7 @@ if (typeof document !== "undefined") {
   state = readStoredState(KEY);
   if (!state) {  // migrate pre-v3.2 data, keep the old key intact
     state = readStoredState(LEGACY_KEY);
-    if (state && !(corruptHeld && corruptHeld.key === KEY)) {
+    if (state && !corruptHeld.has(KEY)) {
       const migrated = state;
       try { localStorage.setItem(KEY, JSON.stringify(migrated)); }
       catch (e) { /* save() will retry on first render */ }
@@ -6476,12 +6512,14 @@ if (typeof document !== "undefined") {
     persistScheduler.schedule(writeStateNow);
   }
   function writeStateNow() {
-    if (corruptHeld) {
-      // Retry the quarantine first: space may have freed up.
-      const attempt = attemptQuarantine(
-        localStorage, corruptHeld.key, corruptHeld.raw);
-      if (attempt.ok) {
-        corruptHeld = null;
+    if (corruptHeld.size) {
+      // Retry every quarantine first: space may have freed up.
+      for (const held of [...corruptHeld.values()]) {
+        const attempt = attemptQuarantine(
+          localStorage, held.key, held.raw);
+        if (attempt.ok) corruptHeld.delete(held.key);
+      }
+      if (!corruptHeld.size) {
         recoveryDismissed.delete("corrupt-held");
       } else {
         // Never overwrite the damaged original (v3.9.1).
@@ -6639,8 +6677,10 @@ if (typeof document !== "undefined") {
   // v3.9.1: export the held damaged original, then reset on
   // explicit confirmation — only then may saves overwrite it.
   $("recovery-export").addEventListener("click", () => {
-    if (!corruptHeld) return;
-    const blob = new Blob([corruptHeld.raw],
+    if (!corruptHeld.size) return;
+    const blob = new Blob(
+      [[...corruptHeld.values()]
+        .map((h) => h.key + "\n" + h.raw).join("\n\n")],
       { type: "text/plain;charset=utf-8" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
@@ -6649,9 +6689,9 @@ if (typeof document !== "undefined") {
     URL.revokeObjectURL(a.href);
   });
   $("recovery-reset").addEventListener("click", () => {
-    if (!corruptHeld) return;
+    if (!corruptHeld.size) return;
     askConfirm(t("recoveryResetConfirm"), () => {
-      corruptHeld = null;
+      corruptHeld.clear();
       recoveryKindShown = null;
       $("recovery-banner").hidden = true;
       save();
@@ -12008,7 +12048,7 @@ if (typeof document !== "undefined") {
       String(Math.round(boot.duration));
   } catch (e) { /* marks unsupported: boot is unaffected */ }
   if (stateRecovered) {
-    showRecoveryNotice(corruptHeld ? "corrupt-held"
+    showRecoveryNotice(corruptHeld.size ? "corrupt-held"
       : recoveryNoticeKind({ stateRecovered: true }));
   }
 }
