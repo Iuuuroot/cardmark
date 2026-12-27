@@ -2565,7 +2565,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.9.7",
+    app_version: "3.9.8",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -4072,7 +4072,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   }
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.9.7",
+    share_version: SHARE_VERSION, app_version: "3.9.8",
     name: String(name || "").trim().slice(0, 120) ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -5489,6 +5489,23 @@ function afterFeedbackPause(ms, isBlocked, commit, timers) {
 // v3.9.6 (B): the More-menu recovery entry exists exactly
 // while damaged data is held — dismissing the banner must
 // not strand export/reset for the rest of the session.
+// v3.9.8: cross-tab sync during a feedback pause.  Adopting
+// the other tab's state bumps the session token, which
+// cancels the pending commit — but the answered/busy flags
+// must not survive it, or the screen can never advance
+// (options stay aria-disabled, submit stays busy-blocked).
+// An uncommitted choice (MC/Learn/Test) resets so it can be
+// answered again (nothing was graded yet); a written answer
+// was already consumed by its session, so it settles by
+// advancing to the next item instead of being re-asked.
+function storageSyncPendingActions(pending) {
+  const o = pending && typeof pending === "object" ? pending : {};
+  const actions = [];
+  if (o.mcAnswered) actions.push("reset-choice");
+  if (o.typedBusy) actions.push("advance-typed");
+  if (o.testBusy) actions.push("advance-test");
+  return actions;
+}
 function recoveryEntryVisible(heldCount) {
   return Number(heldCount) > 0;
 }
@@ -5585,7 +5602,7 @@ if (typeof module !== "undefined" && module.exports) {
                      IMPORT_BACKUP_MAX_BYTES, importFileTooLarge,
                      PHOTO_MAX_BYTES, recoveryAutoDismissMs,
                      afterFeedbackPause, anySheetOpenFrom,
-                     recoveryEntryVisible,
+                     recoveryEntryVisible, storageSyncPendingActions,
                      gameEntryBlockedKind, speakableText,
                      planBackupDeckMerge, backupSummary,
                      reducedMotionScrollBehavior,
@@ -9258,7 +9275,9 @@ if (typeof document !== "undefined") {
       typedBusy = true;
       render();
       const sessionAtAnswer = typed;
+      const tokenAtAnswer = sessionToken;  // v3.9.8: as MC
       afterFeedbackPause(700, anySheetOpen, () => {
+        if (tokenAtAnswer !== sessionToken) return;
         if (typed !== sessionAtAnswer) return;  // switched away
         typedBusy = false;
         typedFeedback = ""; typedFeedbackKind = "";
@@ -9435,7 +9454,9 @@ if (typeof document !== "undefined") {
     testBusy = true;
     render();
     const sessionAtAnswer = test;
+    const tokenAtAnswer = sessionToken;  // v3.9.8: as MC
     afterFeedbackPause(950, anySheetOpen, () => {
+      if (tokenAtAnswer !== sessionToken) return;
       if (test !== sessionAtAnswer) return;  // switched away
       testBusy = false;
       testFeedback = ""; testFeedbackKind = "";
@@ -12143,6 +12164,44 @@ if (typeof document !== "undefined") {
                                       queue.length);
     reviewed = counts.reviewed;
     correct = counts.correct;
+    // v3.9.8: bumpSession() above cancelled any pending
+    // feedback commit; settle/reset its flags here or the
+    // answered question / busy input deadlocks the screen.
+    for (const action of storageSyncPendingActions(
+        { mcAnswered, typedBusy, testBusy })) {
+      if (action === "reset-choice") {
+        mcCurrent = null; mcAnswered = false;
+        mcAnsweredIndex = null; mcFeedback = "";
+      } else if (action === "advance-typed") {
+        typedBusy = false;
+        typedFeedback = ""; typedFeedbackKind = "";
+        $("typed-input").value = "";
+        if (!typed || typed.done) {
+          finishTyped();
+          toast(t("storageSynced"));
+          return;
+        }
+        queue = [byId.get(cardId(typed.current)) ||
+                 typed.current];
+        index = 0; revealed = false; hintShown = false;
+      } else if (action === "advance-test") {
+        testBusy = false;
+        testFeedback = ""; testFeedbackKind = "";
+        if (!test || test.done) {
+          finishTest();
+          toast(t("storageSynced"));
+          return;
+        }
+        if (test.current && test.current.card) {
+          test.current.card =
+            byId.get(cardId(test.current.card)) ||
+            test.current.card;
+        }
+        showTestItem();
+        toast(t("storageSynced"));
+        return;
+      }
+    }
     render();
     toast(t("storageSynced"));
   });
