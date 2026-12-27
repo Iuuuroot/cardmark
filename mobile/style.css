@@ -2203,3 +2203,14 @@ button:disabled:active,
   font-size:var(--text-base)}
 .mode-tile,.test-kind,.plan-main strong,
 .today-main strong{font-size:var(--text-md)}
+
+/* ---- v3.8.7 scroll repair ----
+   overflow-x:hidden on html+body turns body into a scroll
+   container; Android WebView then stops touch-scrolling the
+   main screen (taps still work, swipes do nothing — real
+   device report). overflow-x:clip clips without creating a
+   scroll container. body keeps pan-y so vertical gestures
+   always belong to page scroll; the card keeps its own. */
+html,body{overflow-x:clip}
+body{touch-action:pan-y}
+body:not(.sheet-open):not(.stats-open){overflow-y:visible}

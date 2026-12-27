@@ -2543,7 +2543,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.8.6",
+    app_version: "3.8.7",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -3930,7 +3930,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   }
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.8.6",
+    share_version: SHARE_VERSION, app_version: "3.8.7",
     name: String(name || "").trim().slice(0, 120) ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -6637,7 +6637,27 @@ if (typeof document !== "undefined") {
     const open = [...document.querySelectorAll(TRAP_SELECTOR)]
       .some((el) => !el.hidden && !el.classList.contains("closing"));
     document.body.classList.toggle("sheet-open", open);
+    if (!open) document.body.classList.remove("stats-open");
   }
+  /* v3.8.7 scroll repair: a stale lock (sheet closed while
+     the app was backgrounded, keyboard dismissal race, ...)
+     left the main screen unscrollable with taps still live.
+     Re-sync on every return to the page and on the first
+     touch of a gesture, so it can never stick. Cheap: the
+     class check short-circuits when nothing is locked. */
+  function healScrollLock() {
+    if (!document.body.classList.contains("sheet-open") &&
+        !document.body.classList.contains("stats-open")) return;
+    syncBodyScrollLock();
+  }
+  document.addEventListener("pointerdown", healScrollLock, true);
+  document.addEventListener("touchstart", healScrollLock,
+    { capture: true, passive: true });
+  window.addEventListener("pageshow", healScrollLock);
+  window.addEventListener("focus", healScrollLock);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) healScrollLock();
+  });
   function focusableIn(root) {
     return [...root.querySelectorAll(
       'button, input, textarea, select, a[href], ' +
