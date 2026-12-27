@@ -119,7 +119,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import unquote as _url_unquote
 
-__version__ = "3.10.2"
+__version__ = "3.10.3"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 
@@ -2377,6 +2377,44 @@ def load_daily(path: Path = STATS_FILE) -> dict[str, dict]:
     return _clean_daily(_read_stats_payload(path).get("daily"))
 
 
+def _resolve_write_target(path: Path) -> Path:
+    """Final file an atomic write should replace.
+
+    A non-link path is returned unchanged.  A symlink chain
+    is walked by hand (v3.10.3): relying on stat()/realpath()
+    to raise ELOOP works on POSIX but not on Windows, where
+    stat() of a self/mutual loop did not raise and the link
+    was silently replaced with a regular file.  A cycle — or
+    a chain longer than any sane link count — raises
+    OSError(ELOOP) here on every platform, so callers keep
+    every link untouched.  A dangling link resolves to its
+    (not yet existing) target, which the write then creates;
+    a normal link resolves through to its real file, with
+    parent-folder links resolved by realpath as before.
+    """
+    path = Path(path)
+    if not path.is_symlink():
+        return path
+    current = Path(os.path.abspath(path))
+    seen: set[str] = set()
+    for _ in range(40):
+        key = os.path.normcase(str(current))
+        if key in seen:
+            raise OSError(errno.ELOOP,
+                          "Too many levels of symbolic links",
+                          str(path))
+        seen.add(key)
+        if not current.is_symlink():
+            return Path(os.path.realpath(current))
+        raw = Path(os.readlink(current))
+        if not raw.is_absolute():
+            raw = current.parent / raw
+        current = Path(os.path.abspath(raw))
+    raise OSError(errno.ELOOP,
+                  "Too many levels of symbolic links",
+                  str(path))
+
+
 def _atomic_write_text(path: Path, text: str, *,
                        new_file_mode: int | None = None) -> None:
     """Write via a temp file in the same folder + os.replace, so
@@ -2397,16 +2435,14 @@ def _atomic_write_text(path: Path, text: str, *,
     its target.  A brand-new file keeps mkstemp's private mode.
     """
     path = Path(path)
-    target = Path(os.path.realpath(path)) if path.is_symlink() \
-        else path
+    # v3.10.3: loop detection walks the chain itself (see
+    # _resolve_write_target) — Windows stat() does not raise
+    # ELOOP for a loop.  Dangling (ENOENT below) still
+    # creates its target.
+    target = _resolve_write_target(path)
     try:
         mode: int | None = os.stat(target).st_mode & 0o777
     except OSError as exc:
-        # v3.10.2: a symlink loop (ELOOP) is refused and the
-        # link kept — realpath collapses it onto itself, so
-        # replacing "target" would silently swap the link
-        # for a regular file.  Dangling (ENOENT) still
-        # creates its target below.
         if exc.errno == errno.ELOOP:
             raise
         mode = None   # new/dangling: mkstemp below still raises

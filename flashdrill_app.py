@@ -691,14 +691,13 @@ def atomic_write_text(path: Path, text: str, *,
     hardlinked file breaks the link — the other name keeps
     the old content, inherent to atomic replace."""
     path = Path(path)
-    target = Path(os.path.realpath(path)) if path.is_symlink() \
-        else path
+    # v3.10.3: chain-walking loop detection (Windows stat()
+    # does not raise ELOOP); dangling still creates target.
+    target = flashdrill._resolve_write_target(path)
     target.parent.mkdir(parents=True, exist_ok=True)
     try:
         mode = os.stat(target).st_mode & 0o777
     except OSError as exc:
-        # v3.10.2: symlink loop (ELOOP) refused, link kept
-        # (see core writer); dangling still creates target.
         if exc.errno == errno.ELOOP:
             raise
         mode = None

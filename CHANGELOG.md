@@ -2,6 +2,25 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.3] - 2026-12-28
+
+Windows fix: atomic writes now detect a symlink loop by
+walking the link chain themselves instead of relying on
+the platform raising ELOOP — on Windows stat() of a loop
+did not raise, so the link was silently replaced with a
+regular file and the Windows build's tests failed. A loop
+(self or mutual) is refused with ELOOP and every link is
+kept; a dangling symlink still creates its target, and a
+normal link still writes through to its target.
+Only the Show-answer button reveals.
+Windows 修復：原子寫入改為自己走連結鏈偵測 symlink
+loop，不再依賴平台拋出 ELOOP——Windows 上對 loop 做
+stat() 不會拋錯，連結被靜默換成一般檔案，Windows
+build 的測試也因此失敗。loop（自己指自己或互相指）
+會以 ELOOP 拒絕並保留所有連結；懸空 symlink 仍建立
+target，一般連結仍寫穿到 target。
+只有「顯示答案」按鈕顯示答案。
+
 ## [3.10.2] - 2026-12-28
 
 Hardening pass: a stale-queue cross-tab sync now closes
