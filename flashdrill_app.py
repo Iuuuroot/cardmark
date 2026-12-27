@@ -274,13 +274,57 @@ def _clean_stale_atomic_tmps(dest: Path,
             pass
 
 
-def migrate_legacy_data(env: Optional[dict] = None, **kwargs) -> list[str]:
+_MIGRATION_WARNED_NAME = ".cardmark-migration-warned.json"
+
+
+def _warn_dangling_migration_dest(new_dir: Path, rel: str,
+                                  dest: Path,
+                                  warnings: list) -> None:
+    """Tell once about a dangling-symlink migration dest.
+
+    The link itself is never touched.  The told set lives in
+    a dotfile in the new data folder; a junk/unreadable
+    record heals to empty (one extra prompt beats silence),
+    and a failed record write still prompts this launch.
+    """
+    record = new_dir / _MIGRATION_WARNED_NAME
+    told = []
+    try:
+        data = json.loads(record.read_text(encoding="utf-8"))
+        if isinstance(data, list):
+            told = [x for x in data if isinstance(x, str)]
+    except (OSError, ValueError):
+        told = []
+    if rel in told:
+        return
+    warnings.append(str(dest))
+    told.append(rel)
+    try:
+        new_dir.mkdir(parents=True, exist_ok=True)
+        atomic_write_text(record, json.dumps(told) + "\n")
+    except OSError:
+        pass
+
+
+def migrate_legacy_data(env: Optional[dict] = None,
+                        warnings: Optional[list] = None,
+                        **kwargs) -> list[str]:
     """Copy pre-v3.2 ``md-flashdrill`` data into the CardMark folder.
 
     Only files that do not exist yet in the new folder are copied
     (stats, settings, user decks); the legacy folder is never
     deleted or modified.  Returns the names copied.  No-op when an
     explicit home override is set or there is nothing to migrate.
+
+    v3.10.1: a destination that is a dangling symlink is kept
+    untouched — exists() said "free", so the copy failed
+    silently on every launch and migration never landed.
+    lexists() sees the link; the user is told once via
+    ``warnings`` (dest paths appended) and the told set is
+    recorded beside the data so later launches stay silent.
+    Fixing or removing the link lets the next launch migrate.
+    Without a ``warnings`` list nothing is recorded, so a
+    headless call never consumes the one prompt unseen.
     """
     env = os.environ if env is None else env
     if env.get("CARDMARK_HOME") or env.get("FLASHDRILL_HOME"):
@@ -301,7 +345,11 @@ def migrate_legacy_data(env: Optional[dict] = None, **kwargs) -> list[str]:
         rel = item.relative_to(legacy_dir)
         dest = new_dir / rel
         _clean_stale_atomic_tmps(dest)
-        if dest.exists():
+        if os.path.lexists(dest):
+            if dest.is_symlink() and not dest.exists() \
+                    and warnings is not None:
+                _warn_dangling_migration_dest(
+                    new_dir, rel.as_posix(), dest, warnings)
             continue
         try:
             dest.parent.mkdir(parents=True, exist_ok=True)
@@ -803,6 +851,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "confirm_delete": "刪除",
         "save_failed": "儲存失敗：檢查磁碟空間／檔案權限後再試一次，進度還在畫面上",
         "load_warning": "部分檔案無法讀取（可能不是 UTF-8），已略過：{files}",
+        "migration_dangling": "舊資料未遷移：{files} 是懸空連結，已保留未覆寫；修好或移除連結後重新啟動即可遷移",
         "load_missing": "找不到這些牌組檔案（可能已移動或刪除），"
                         "重新開啟檔案即可繼續：\n\n{files}",
         "export_failed": "匯出失敗：{error}\n\n換一個可寫入的資料夾，"
@@ -1334,6 +1383,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "confirm_delete": "Delete",
         "save_failed": "Could not save — check disk space / file permissions and try again; your progress is still on screen",
         "load_warning": "Some files could not be read (not UTF-8?) and were skipped: {files}",
+        "migration_dangling": "Legacy data not migrated: {files} is a dangling link, kept untouched; fix or remove the link and restart to migrate",
         "load_missing": "These deck files were not found (moved or deleted?) — "
                         "open them again to continue:\n\n{files}",
         "export_failed": "Export failed: {error}\n\nPick a writable folder, "
@@ -2182,8 +2232,11 @@ class AppState:
     """Loaded decks + persistent stats, independent of the GUI toolkit."""
 
     def __init__(self, stats_file: Optional[Path] = None) -> None:
+        # v3.10.1: dangling-symlink migration dests, told once;
+        # the GUI flashes these at startup.
+        self.migration_warnings: list[str] = []
         if stats_file is None:
-            migrate_legacy_data()
+            migrate_legacy_data(warnings=self.migration_warnings)
         self.stats_file = Path(stats_file) if stats_file else default_stats_path()
         self.cards: list[Card] = []
         self.issues: list = []
@@ -3085,7 +3138,11 @@ def photo_asset_name(original: str, now: Optional[datetime] = None,
     stem = stem or "photo"
     suffix = path.suffix.lower() or ".jpg"
     stamp = now.strftime("%Y%m%d-%H%M%S")
-    taken = set(existing)
+    # v3.10.1: candidate is lower-case; on a case-insensitive
+    # filesystem an upper-case twin already owns the name,
+    # so compare lower-cased or the retry loop recomputes
+    # the same taken name until it gives up.
+    taken = {str(name).lower() for name in existing}
     candidate = f"{stem}-{stamp}{suffix}"
     counter = 2
     while candidate in taken:
@@ -10101,6 +10158,17 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 files=", ".join(Path(p).name for p in
                                 self.state.load_warnings[:3])),
                 kind="warning")
+        migration_warnings = getattr(
+            self.state, "migration_warnings", [])
+        if migration_warnings:
+            self._flash_summary(self._t(
+                "migration_dangling",
+                files=", ".join(Path(p).name for p in
+                                migration_warnings[:3])),
+                kind="warning")
+            # Told once at startup; a later deck load in the
+            # same session must not repeat it.
+            self.state.migration_warnings = []
         if self.state.deck_paths:
             self.settings["recent_decks"] = [
                 str(p) for p in self.state.deck_paths]

@@ -2,6 +2,35 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.1] - 2026-12-28
+
+Hardening pass: a cross-tab sync that makes the queue
+stale no longer rebuilds underneath an open sheet — closing
+the game pages, restarting the queue and the synced toast
+wait until no sheet is open, and a newer sync or mode
+switch supersedes the deferred rebuild instead of letting
+it restart over the newer session. Photo asset names treat
+existing files case-insensitively, so a same-second upload
+beside an upper-case twin picks the next counter instead of
+retrying a name a case-insensitive filesystem already has.
+Legacy migration checks with lexists: a destination that is
+a dangling symlink is kept untouched (never overwritten or
+removed), the user is told once — recorded so later launches
+stay silent — and fixing or removing the link lets the next
+launch migrate.
+Only the Show-answer button reveals.
+強化版：跨分頁同步讓 queue 過期時，不再在開著的 sheet
+底下重建——關遊戲頁、重啟 queue 與同步 toast 都等到沒有
+sheet 開著才執行，更新的同步或模式切換會取代延後的
+重建，不讓它蓋掉較新的 session。照片資產檔名以不分
+大小寫方式看待既有檔案，同秒上傳遇到大寫同名檔會改用
+次一 counter，不再重試不分大小寫檔案系統上已存在的
+名字。legacy 遷移改用 lexists 檢查：目的地是懸空
+symlink 時保留不動（不覆寫、不刪除），只提示使用者
+一次並記錄，之後啟動保持靜默；修好或移除連結後，
+下次啟動即可遷移。
+只有「顯示答案」按鈕顯示答案。
+
 ## [3.10.0] - 2026-12-28
 
 Hardening pass: desktop text-to-speech can no longer be
