@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+import errno
 import json
 import math
 import os
@@ -695,7 +696,11 @@ def atomic_write_text(path: Path, text: str, *,
     target.parent.mkdir(parents=True, exist_ok=True)
     try:
         mode = os.stat(target).st_mode & 0o777
-    except OSError:
+    except OSError as exc:
+        # v3.10.2: symlink loop (ELOOP) refused, link kept
+        # (see core writer); dangling still creates target.
+        if exc.errno == errno.ELOOP:
+            raise
         mode = None
     if mode is not None and not mode & 0o222:
         raise PermissionError(

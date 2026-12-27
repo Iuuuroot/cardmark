@@ -100,6 +100,7 @@ import argparse
 import base64
 import bisect
 import csv
+import errno
 import hashlib
 import heapq
 import html as _html
@@ -118,7 +119,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import unquote as _url_unquote
 
-__version__ = "3.10.1"
+__version__ = "3.10.2"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 
@@ -2400,7 +2401,14 @@ def _atomic_write_text(path: Path, text: str, *,
         else path
     try:
         mode: int | None = os.stat(target).st_mode & 0o777
-    except OSError:
+    except OSError as exc:
+        # v3.10.2: a symlink loop (ELOOP) is refused and the
+        # link kept — realpath collapses it onto itself, so
+        # replacing "target" would silently swap the link
+        # for a regular file.  Dangling (ENOENT) still
+        # creates its target below.
+        if exc.errno == errno.ELOOP:
+            raise
         mode = None   # new/dangling: mkstemp below still raises
                       # for a genuinely missing parent folder
     if mode is not None and not mode & 0o222:
@@ -8245,7 +8253,9 @@ def _clean_import_field(text: str) -> str:
     the card text exact; a genuine leading apostrophe before
     anything else is untouched.
     """
-    text = strip_bom(text or "")
+    # v3.10.2: imported fields never carry display-unsafe
+    # controls / bidi overrides into rendered cards.
+    text = _display_safe(strip_bom(text or ""))
     if "&" not in text and "<" not in text:
         # Plain field (v3.8.5): no HTML to strip, no entity
         # to unescape; only trim + formula-unescape remain.

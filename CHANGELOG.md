@@ -2,6 +2,31 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.2] - 2026-12-28
+
+Hardening pass: a stale-queue cross-tab sync now closes
+the game pages (Match / Blocks / Sprint) immediately —
+so nobody keeps playing deleted or edited cards with old
+answers — while only the queue restart and synced toast
+wait for open sheets to close. Atomic writes refuse a
+symlink loop (ELOOP) and keep the link instead of silently
+replacing it with a regular file. Imported fields have
+display-unsafe control / bidi-override characters cleaned
+on both desktop and mobile, cross-tab sync refreshes the
+Learn session's cards and pool like typed/test, and mobile
+speechText strips the same controls the desktop already
+did, so a control-only card speaks nothing.
+Only the Show-answer button reveals.
+強化版：跨分頁同步讓 queue 過期時，遊戲頁（配對／方塊／
+競速）立即關閉——不再玩到已刪或已改的卡與舊答案——
+只有 queue 重啟與同步 toast 等 sheet 關閉。原子寫入遇到
+symlink loop（ELOOP）會拒絕並保留連結，不再靜默換成
+一般檔案。匯入欄位在桌面與手機都會清掉不安全的控制／
+bidi override 字元，跨分頁同步像 typed/test 一樣刷新
+Learn session 的卡與 pool，手機 speechText 也清掉桌面
+早已清的控制字元，純控制字元的卡不會唸出東西。
+只有「顯示答案」按鈕顯示答案。
+
 ## [3.10.1] - 2026-12-28
 
 Hardening pass: a cross-tab sync that makes the queue
