@@ -65,7 +65,7 @@ class V392Tests(unittest.TestCase):
         self.assertIn("chip = 34.0 * UI_SCALE", SRC)
         self.assertIn("10 * UI_SCALE", SRC)
         self.assertIn("if self._closed or index == self.hover:", SRC)
-        # v3.9.5: Text/Listbox sites use the inactive-aware
+        # v3.9.6: Text/Listbox sites use the inactive-aware
         # palette; Entry keeps the base one.
         self.assertGreaterEqual(
             SRC.count("**selection_colors()")
@@ -105,8 +105,8 @@ console.log(JSON.stringify(b));"""],
         self.assertNotIn("b", b["stats"])
 
     def test_version(self):
-        self.assertEqual(flashdrill.__version__, "3.9.5")
-        self.assertIn('app_version: "3.9.5"',
+        self.assertEqual(flashdrill.__version__, "3.9.6")
+        self.assertIn('app_version: "3.9.6"',
                       (ROOT / "mobile/app.js").read_text(
                           encoding="utf-8"))
 

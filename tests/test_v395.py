@@ -1,4 +1,4 @@
-"""v3.9.5 regression: D pending-commit deferral (true fix),
+"""v3.9.6 regression: D pending-commit deferral (true fix),
 B recovery entry + retry auto-dismiss, CJK punctuation /
 halfwidth katakana, Animator omega 9.2/T measured settle,
 popover row-level hover repaint, inactive selection colour,
@@ -204,14 +204,14 @@ class V395Tests(unittest.TestCase):
         self.assertIn("MIT", read("LICENSE"))
 
     def test_version_and_changelog(self):
-        self.assertEqual(flashdrill.__version__, "3.9.5")
-        self.assertIn('__version__ = "3.9.5"', read("flashdrill.py"))
-        self.assertIn("cardmark-v3.9.5", read("mobile", "sw.js"))
-        self.assertIn('app_version: "3.9.5"', self.js)
-        self.assertIn('version = "3.9.5"', read("pyproject.toml"))
-        self.assertIn('"version": "3.9.5"', read("package.json"))
+        self.assertEqual(flashdrill.__version__, "3.9.6")
+        self.assertIn('__version__ = "3.9.6"', read("flashdrill.py"))
+        self.assertIn("cardmark-v3.9.6", read("mobile", "sw.js"))
+        self.assertIn('app_version: "3.9.6"', self.js)
+        self.assertIn('version = "3.9.6"', read("pyproject.toml"))
+        self.assertIn('"version": "3.9.6"', read("package.json"))
         head = read("CHANGELOG.md").split("## [3.9.4]")[0]
-        self.assertIn("## [3.9.5]", head)
+        self.assertIn("## [3.9.6]", head)
         self.assertIn("Only the Show-answer button reveals", head)
         self.assertIn("只有「顯示答案」按鈕顯示答案", head)
 
