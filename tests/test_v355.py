@@ -282,10 +282,10 @@ class UiContractTests(unittest.TestCase):
         self.assertIn("ONLY this button reveals", self.js)
 
     def test_version(self):
-        self.assertEqual(flashdrill.__version__, "3.9.6")
+        self.assertEqual(flashdrill.__version__, "3.9.7")
         sw = (ROOT / "mobile" / "sw.js").read_text(encoding="utf-8")
-        self.assertIn("cardmark-v3.9.6", sw)
-        self.assertIn('app_version: "3.9.6"', self.js)
+        self.assertIn("cardmark-v3.9.7", sw)
+        self.assertIn('app_version: "3.9.7"', self.js)
 
 
 if __name__ == "__main__":
