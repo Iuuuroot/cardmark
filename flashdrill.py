@@ -118,7 +118,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import unquote as _url_unquote
 
-__version__ = "3.8.6"
+__version__ = "3.8.7"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 

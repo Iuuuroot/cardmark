@@ -2,6 +2,16 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.8.7] - 2026-12-27
+
+Scroll repair （捲動修復）: main screen could stop scrolling on
+Android — horizontal clipping no longer creates a scroll
+container, and a stale sheet/stats scroll lock self-heals on
+the next touch. Only the Show-answer button reveals.
+主畫面在 Android 上可能滑不動——水平裁切不再建立捲動容器，
+殘留的 sheet/統計捲動鎖會在下一次觸碰時自動解除。只有
+「顯示答案」按鈕顯示答案。
+
 ## [3.8.6] - 2026-12-27
 
 Evening finale （晚間收尾）: visual consistency sweep, copy
