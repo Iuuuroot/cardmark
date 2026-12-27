@@ -10197,6 +10197,13 @@ def main(argv: list[str] | None = None) -> int:
     cards, --check problems, empty import) · 2 usage or file
     problem.  Errors/warnings go to stderr as ``Error:`` /
     ``Warning:`` with a Chinese explanation (v3.7.9)."""
+    # Windows consoles default to cp1252/cp950; bilingual output
+    # must not crash with UnicodeEncodeError (CI v3.8.6).
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError, OSError):
+            pass
     args = build_parser().parse_args(argv)
 
     if args.import_share is not None:
