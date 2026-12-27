@@ -469,17 +469,32 @@ def load_settings(path: Optional[Path] = None) -> dict:
 
 def atomic_write_text(path: Path, text: str) -> None:
     """Write via a temp file in the same folder + os.replace, so a
-    crash / full disk never leaves a half-written JSON behind."""
+    crash / full disk never leaves a half-written file behind.
+
+    v3.9.7: matches the core writer — an existing file keeps its
+    permission bits (mkstemp's 0o600 must not silently tighten a
+    deck on every save) and a symlink is followed (the link stays
+    a link, its target is replaced; a dangling link creates its
+    target).  A brand-new file keeps mkstemp's private mode."""
     path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
+    target = Path(os.path.realpath(path)) if path.is_symlink() \
+        else path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        mode = os.stat(target).st_mode & 0o7777
+    except OSError:
+        mode = None
     fd, tmp_name = tempfile.mkstemp(
-        dir=str(path.parent), prefix=path.name + ".", suffix=".tmp")
+        dir=str(target.parent), prefix=target.name + ".",
+        suffix=".tmp")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             handle.write(text)
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(tmp_name, path)
+        if mode is not None:
+            os.chmod(tmp_name, mode)
+        os.replace(tmp_name, target)
     except BaseException:
         try:
             os.unlink(tmp_name)
@@ -2416,8 +2431,8 @@ class AppState:
         while target.exists():
             target = target_dir / f"{stem}-{suffix}.md"
             suffix += 1
-        target.write_text(flashdrill.cards_to_deck_text(
-            cards, title=stem), encoding="utf-8")
+        atomic_write_text(target, flashdrill.cards_to_deck_text(
+            cards, title=stem))
         self.load_paths([target])
         return target, cards
 
@@ -2461,9 +2476,9 @@ class AppState:
             current = deck.read_text(encoding="utf-8")
             separator = "" if current.endswith("\n\n") else \
                 "\n" if current.endswith("\n") else "\n\n"
-            deck.write_text(current + separator + block, encoding="utf-8")
+            atomic_write_text(deck, current + separator + block)
         else:
-            deck.write_text("# My Cards\n\n" + block, encoding="utf-8")
+            atomic_write_text(deck, "# My Cards\n\n" + block)
         if deck in self.deck_paths:
             self.load_paths(self.deck_paths)
         else:
@@ -2491,8 +2506,8 @@ class AppState:
         target_dir.mkdir(parents=True, exist_ok=True)
         target = target_dir / source.name
         if not target.exists():
-            target.write_text(source.read_text(encoding="utf-8"),
-                              encoding="utf-8")
+            atomic_write_text(target,
+                              source.read_text(encoding="utf-8"))
         paths = [target if str(Path(p).resolve()) in builtin else Path(p)
                  for p in self.deck_paths] or [target]
         # De-duplicate while keeping order (sample + examples).
@@ -2514,9 +2529,8 @@ class AppState:
         """Rewrite a card in its deck file; returns the fresh card."""
         path, current = self._writable_card_source(card)
         text = path.read_text(encoding="utf-8")
-        path.write_text(flashdrill.replace_card_in_text(
-            text, current, question, answer, hint, list(tags)),
-            encoding="utf-8")
+        atomic_write_text(path, flashdrill.replace_card_in_text(
+            text, current, question, answer, hint, list(tags)))
         self.load_paths(self.deck_paths or [path])
         new_id = flashdrill.Card(question.strip(), answer.strip()).id
         for candidate in self.cards:
@@ -2534,9 +2548,8 @@ class AppState:
         for source, group in by_source.items():
             path = Path(source)
             text = path.read_text(encoding="utf-8")
-            path.write_text(
-                flashdrill.delete_cards_from_text(text, group),
-                encoding="utf-8")
+            atomic_write_text(
+                path, flashdrill.delete_cards_from_text(text, group))
             removed += len(group)
         if self.deck_paths:
             self.load_paths(self.deck_paths)
@@ -2556,9 +2569,8 @@ class AppState:
             by_source.setdefault(current.source, []).append(current)
         for source, group in by_source.items():
             path = Path(source)
-            path.write_text(flashdrill.add_tags_in_text(
-                path.read_text(encoding="utf-8"), group, list(tags)),
-                encoding="utf-8")
+            atomic_write_text(path, flashdrill.add_tags_in_text(
+                path.read_text(encoding="utf-8"), group, list(tags)))
         if self.deck_paths:
             self.load_paths(self.deck_paths)
         return len(cards)
@@ -2580,8 +2592,8 @@ class AppState:
         while target.exists():
             target = target_dir / f"{path.stem}-{suffix}.md"
             suffix += 1
-        target.write_text(flashdrill.cards_to_deck_text(
-            imported, title=path.stem or "Imported"), encoding="utf-8")
+        atomic_write_text(target, flashdrill.cards_to_deck_text(
+            imported, title=path.stem or "Imported"))
         if imported:
             self.load_paths([target])
         return target, imported, warnings
@@ -2643,8 +2655,8 @@ class AppState:
         while target.exists():
             target = target_dir / f"{stem}-{suffix}.md"
             suffix += 1
-        target.write_text(flashdrill.cards_to_deck_text(
-            imported, title=stem), encoding="utf-8")
+        atomic_write_text(target, flashdrill.cards_to_deck_text(
+            imported, title=stem))
         self.load_paths([target])
         return target, imported, warnings
 
@@ -2898,18 +2910,27 @@ def save_photo_card(image_path: Path, deck_path: Path, question: str,
     existing = [p.name for p in assets.iterdir()] if assets.is_dir() else []
     asset = assets / photo_asset_name(image_path.name, now, existing)
     shutil.copyfile(image_path, asset)
-    block = flashdrill.format_photo_card(
-        f"{PHOTO_ASSETS_DIR}/{asset.name}", question, answer, list(tags),
-        placement=placement)
-    deck_path.parent.mkdir(parents=True, exist_ok=True)
-    if deck_path.exists():
-        current = deck_path.read_text(encoding="utf-8")
-        separator = "" if current.endswith("\n\n") else \
-            "\n" if current.endswith("\n") else "\n\n"
-        deck_path.write_text(current + separator + block,
-                             encoding="utf-8")
-    else:
-        deck_path.write_text("# My Photos\n\n" + block, encoding="utf-8")
+    try:
+        block = flashdrill.format_photo_card(
+            f"{PHOTO_ASSETS_DIR}/{asset.name}", question, answer,
+            list(tags), placement=placement)
+        deck_path.parent.mkdir(parents=True, exist_ok=True)
+        if deck_path.exists():
+            current = deck_path.read_text(encoding="utf-8")
+            separator = "" if current.endswith("\n\n") else \
+                "\n" if current.endswith("\n") else "\n\n"
+            atomic_write_text(deck_path,
+                              current + separator + block)
+        else:
+            atomic_write_text(deck_path,
+                              "# My Photos\n\n" + block)
+    except BaseException:
+        # v3.9.7: a failed deck write must not orphan the asset.
+        try:
+            asset.unlink()
+        except OSError:
+            pass
+        raise
     return asset, block
 
 
@@ -10194,7 +10215,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         """Write an export file; failure is a recovery notice,
         never a crash (v3.8.1).  Returns True on success."""
         try:
-            Path(path).write_text(text, encoding="utf-8")
+            atomic_write_text(Path(path), text)
         except OSError as error:
             self._show_notice(
                 title,

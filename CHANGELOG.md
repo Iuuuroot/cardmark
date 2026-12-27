@@ -2,6 +2,26 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.9.7] - 2026-12-28
+
+Data-safety pass: every desktop deck write (add / edit /
+delete / bulk-tag / import / share-pack / photo card) and
+every export now goes through the atomic writer instead of
+truncating the file in place, so a crash or full disk can
+no longer leave a half-written deck behind. The desktop
+atomic writer also matches the core one: an existing file
+keeps its permission bits and a symlinked deck stays a
+symlink (its target is replaced). A photo card whose deck
+write fails no longer leaves an orphan asset file behind.
+Only the Show-answer button reveals.
+資料安全版：桌面所有牌組寫入（新增／編輯／刪除／批次
+標籤／匯入／分享包／照片卡）與匯出都改走原子寫入，不再
+原地截斷檔案，崩潰或磁碟滿不會留下寫一半的牌組。桌面
+原子寫入也與核心一致：既有檔案保留權限位、symlink 牌組
+維持 symlink（替換其目標）。照片卡若牌組寫入失敗，不再
+留下孤兒 asset 檔。
+只有「顯示答案」按鈕顯示答案。
+
 ## [3.9.6] - 2026-12-28
 
 Hardening pass: the pending-commit deferral now has
