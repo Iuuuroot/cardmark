@@ -173,15 +173,14 @@ class WiringTests(unittest.TestCase):
         cls.sw = read("mobile/sw.js")
 
     def test_1_save_blocked_and_banner(self):
-        self.assertIn("let corruptHeld = null", self.js)
-        self.assertIn("attemptQuarantine(\n        localStorage, corruptHeld.key",
-                      self.js)
+        self.assertIn("const corruptHeld = new Map()", self.js)
+        self.assertIn("attemptQuarantine(\n          localStorage, held.key", self.js)
         self.assertIn('showRecoveryNotice("corrupt-held")', self.js)
         self.assertIn('id="recovery-export"', self.html)
         self.assertIn('id="recovery-reset"', self.html)
         self.assertIn("cardmark-damaged-data.txt", self.js)
         # migration write must not overwrite a held main key
-        self.assertIn("!(corruptHeld && corruptHeld.key === KEY)",
+        self.assertIn("!corruptHeld.has(KEY)",
                       self.js)
 
     def test_3_backup_ui_counts_and_rename(self):
@@ -255,12 +254,12 @@ class WiringTests(unittest.TestCase):
         self.assertIn("MIT", read("LICENSE"))
 
     def test_version_and_changelog(self):
-        self.assertEqual(flashdrill.__version__, "3.9.1")
-        self.assertIn('__version__ = "3.9.1"', read("flashdrill.py"))
-        self.assertIn("cardmark-v3.9.1", self.sw)
-        self.assertIn('app_version: "3.9.1"', self.js)
-        self.assertIn('version = "3.9.1"', read("pyproject.toml"))
-        self.assertIn('"version": "3.9.1"', read("package.json"))
+        self.assertEqual(flashdrill.__version__, "3.9.2")
+        self.assertIn('__version__ = "3.9.2"', read("flashdrill.py"))
+        self.assertIn("cardmark-v3.9.2", self.sw)
+        self.assertIn('app_version: "3.9.2"', self.js)
+        self.assertIn('version = "3.9.2"', read("pyproject.toml"))
+        self.assertIn('"version": "3.9.2"', read("package.json"))
         log = read("CHANGELOG.md")
         head = log.split("## [3.9.0]")[0]
         self.assertIn("## [3.9.1]", head)
