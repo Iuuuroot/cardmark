@@ -39,6 +39,7 @@ import os
 import random
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -167,6 +168,12 @@ def atomic_copy_file(source: Path, dest: Path, *,
             raise OSError(f"source changed during copy: {source}")
         if preserve_metadata:
             shutil.copystat(source, tmp_name)
+            # v3.10.0: copystat carries the full mode; special
+            # bits (setuid/setgid/sticky) must never travel
+            # into the migrated copy (atomic writers mask to
+            # 0o777, this path now matches).
+            os.chmod(tmp_name,
+                     os.stat(tmp_name).st_mode & 0o777)
         else:
             os.chmod(tmp_name, new_file_mode)
         try:
@@ -193,7 +200,22 @@ def atomic_copy_file(source: Path, dest: Path, *,
             if (current.st_ino, current.st_dev) != \
                     (claimed.st_ino, claimed.st_dev):
                 raise FileExistsError(dest)
-            os.replace(tmp_name, dest)
+            try:
+                os.replace(tmp_name, dest)
+            except OSError:
+                # v3.10.0 placeholder rescue: a failed replace
+                # must not strand our empty placeholder at
+                # dest — every later copy/migration would see
+                # it as "already exists" and never retry.
+                # Remove it only while it is still our inode.
+                try:
+                    now = os.stat(dest)
+                    if (now.st_ino, now.st_dev) == \
+                            (claimed.st_ino, claimed.st_dev):
+                        os.unlink(dest)
+                except OSError:
+                    pass
+                raise
             tmp_name = None
     finally:
         if tmp_name is not None:
@@ -232,7 +254,21 @@ def _clean_stale_atomic_tmps(dest: Path,
         if not _is_atomic_tmp(entry.name):
             continue
         try:
-            if entry.is_file() and entry.stat().st_mtime < cutoff:
+            # v3.10.0: never follow/delete through a symlink,
+            # and re-verify identity+age immediately before
+            # unlinking — a look-alike user file (or a fresh
+            # temp swapped in since listing) must not be
+            # deleted by name alone.
+            first = entry.lstat()
+            if not stat.S_ISREG(first.st_mode):
+                continue
+            if first.st_mtime >= cutoff:
+                continue
+            again = entry.lstat()
+            if (again.st_ino, again.st_dev, again.st_mtime) != \
+                    (first.st_ino, first.st_dev, first.st_mtime):
+                continue
+            if again.st_mtime < cutoff:
                 entry.unlink()
         except OSError:
             pass
@@ -687,18 +723,26 @@ def tts_command(text: str, language: str,
                 {"CARDMARK_TTS_TEXT": clean,
                  "CARDMARK_TTS_LANG": language,
                  "CARDMARK_TTS_RATE": str(sapi_rate)})
+    # v3.10.0: card text is untrusted (imported decks).  A
+    # leading "-" would be parsed as an engine flag —
+    # espeak "-w file" / say "-o file" write audio over an
+    # arbitrary file.  A leading space keeps the argument
+    # from ever looking like an option; engines ignore it.
+    spoken = " " + clean if clean.startswith("-") else clean
     if platform == "darwin":
         voice = {"zh-TW": "Mei-Jia", "ja-JP": "Kyoko",
                  "ko-KR": "Yuna"}.get(language)
         argv = ["say"] + (["-v", voice] if voice else []) + \
-            ["-r", str(max(60, round(175 * rate))), clean]
+            ["-r", str(max(60, round(175 * rate))), spoken]
         return argv, {}
     spd_rate = str(max(-100, min(100, round((rate - 1.0) * 100))))
     wpm = str(max(60, round(175 * rate)))
     for exe, args in (("spd-say", ["-l", language, "-r", spd_rate,
-                                   "-w", clean]),
-                      ("espeak-ng", ["-v", language, "-s", wpm, clean]),
-                      ("espeak", ["-v", language, "-s", wpm, clean])):
+                                   "-w", spoken]),
+                      ("espeak-ng", ["-v", language, "-s", wpm,
+                                     spoken]),
+                      ("espeak", ["-v", language, "-s", wpm,
+                                  spoken])):
         if which(exe):
             return [exe] + args, {}
     return None

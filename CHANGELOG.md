@@ -2,6 +2,40 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.0] - 2026-12-28
+
+Hardening pass: desktop text-to-speech can no longer be
+turned into command-line flags by card text — a card
+starting with "-" (espeak "-w file", macOS say "-o file")
+is spoken, never parsed as an option that writes a file.
+Legacy migration metadata copy masks special permission
+bits (setuid/setgid/sticky never travel), stale temp
+cleanup re-verifies inode and age right before deleting
+and skips symlinks so a user's own look-alike file is
+not removed, and a failed no-hardlink fallback removes
+its empty placeholder instead of stranding the
+destination forever. Mobile: the overlay check fails
+open on junk input instead of throwing, cross-tab sync
+refreshes the typed/test session cards themselves (not
+just the queue) so prompts, expected answers and speech
+use the other tab's edits, and settling processes every
+busy flag in one pass — typed and test busy together no
+longer leave the input disabled forever.
+Only the Show-answer button reveals.
+強化版：桌面朗讀不再被字卡文字變成命令列旗標——以「-」
+開頭的卡（espeak「-w 檔案」、macOS say「-o 檔案」）只會
+被唸出來，不會被解析成寫檔選項。legacy 遷移的 metadata
+複製遮罩特殊權限位（setuid/setgid/sticky 不跟著搬）、
+過期暫存清理在刪除前重新核對 inode 與年齡並跳過
+symlink，不誤刪使用者同名檔案、無 hardlink fallback
+失敗時清掉自己的空 placeholder，不讓目的地永遠卡死。
+手機：overlay 檢查遇到壞輸入 fail-open 不 throw、跨分頁
+同步刷新 typed/test session 本身的卡（不只 queue），
+題目、預期答案與語音都用另一分頁的編輯、結算一次
+處理全部 busy 旗標——typed 與 test 同時 busy 不再讓
+輸入框永遠 disabled。
+只有「顯示答案」按鈕顯示答案。
+
 ## [3.9.9] - 2026-12-28
 
 Hardening pass: the dead `#browser-page` selector is gone
