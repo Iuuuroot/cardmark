@@ -222,9 +222,14 @@ class RegressionTests(unittest.TestCase):
         self.assertEqual(merged, [])
 
     def test_junk_backup_settings_heal(self):
+        # v3.9.1: junk settings heal; junk daily rejects.
+        with self.assertRaises(ValueError):
+            flashdrill.parse_backup({
+                "kind": "cardmark-backup", "backup_version": 1,
+                "stats": {}, "daily": "junk", "settings": "junk"})
         parsed = flashdrill.parse_backup({
             "kind": "cardmark-backup", "backup_version": 1,
-            "stats": {}, "daily": "junk", "settings": "junk"})
+            "stats": {}, "daily": {}, "settings": "junk"})
         self.assertEqual(parsed["settings"], {})
         self.assertEqual(parsed["daily"], {})
         _stats, _daily, settings = flashdrill.merge_backup(
@@ -394,14 +399,14 @@ class MobileUiTests(unittest.TestCase):
 
 class VersionTests(unittest.TestCase):
     def test_version_everywhere(self):
-        self.assertEqual(flashdrill.__version__, "3.9.0")
-        self.assertEqual(app.__version__, "3.9.0")
-        self.assertIn('version = "3.9.0"', read("pyproject.toml"))
+        self.assertEqual(flashdrill.__version__, "3.9.1")
+        self.assertEqual(app.__version__, "3.9.1")
+        self.assertIn('version = "3.9.1"', read("pyproject.toml"))
         package = json.loads(read("package.json"))
-        self.assertEqual(package["version"], "3.9.0")
-        self.assertIn('const CACHE = "cardmark-v3.9.0"',
+        self.assertEqual(package["version"], "3.9.1")
+        self.assertIn('const CACHE = "cardmark-v3.9.1"',
                       read("mobile", "sw.js"))
-        self.assertIn('app_version: "3.9.0"',
+        self.assertIn('app_version: "3.9.1"',
                       read("mobile", "app.js"))
         changelog = read("CHANGELOG.md")
         self.assertLess(changelog.index("## [3.7.2]"),

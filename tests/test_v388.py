@@ -1,4 +1,4 @@
-"""v3.9.0 More-menu icon clipping regression."""
+"""v3.9.1 More-menu icon clipping regression."""
 import pathlib, unittest
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 def read(*parts): return ROOT.joinpath(*parts).read_text(encoding="utf-8")
@@ -11,8 +11,8 @@ class MoreIconClippingTests(unittest.TestCase):
     def test_desktop_row_height(self):
         self.assertIn("MORE_ROW_H = 52", read("flashdrill_app.py"))
     def test_version_and_changelog(self):
-        self.assertIn('__version__ = "3.9.0"', read("flashdrill.py"))
-        self.assertIn("cardmark-v3.9.0", read("mobile/sw.js"))
-        self.assertIn("## [3.9.0]", read("CHANGELOG.md"))
+        self.assertIn('__version__ = "3.9.1"', read("flashdrill.py"))
+        self.assertIn("cardmark-v3.9.1", read("mobile/sw.js"))
+        self.assertIn("## [3.9.1]", read("CHANGELOG.md"))
 if __name__ == "__main__":
     unittest.main()

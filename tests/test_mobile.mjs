@@ -86,7 +86,7 @@ const state = { cards: pool, stats: {}, daily: {}, lang: "zh",
 state.stats[m.cardId(pool[0])] = { right: 3, wrong: 1, favorite: true };
 const backup = m.makeBackup(state, "2026-12-25T00:00:00Z");
 assert.equal(backup.kind, "cardmark-backup");
-assert.equal(backup.app_version, "3.9.0");
+assert.equal(backup.app_version, "3.9.1");
 assert.equal(Object.values(backup.stats)[0].question, pool[0].q);
 // Desktop-shaped backup (foreign key + q/a) re-keys to mobile id.
 const desktopBackup = { kind: "cardmark-backup", backup_version: 1,
@@ -613,7 +613,7 @@ console.log("mobile v3.5.7 test/blocks tests OK");
     theme: "light", mode: "all", shuffle: false, dailyGoal: 20,
     folders: [{ id: "folder-1", name: "英文", decks: ["deck-1"] }],
   });
-  assert.equal(backup.app_version, "3.9.0");
+  assert.equal(backup.app_version, "3.9.1");
   assert.equal(backup.settings.folders[0].name, "英文");
   assert.equal(backup.decks[0].id, "deck-1");
   const old = m.parseBackup(JSON.stringify({
@@ -708,7 +708,7 @@ console.log("mobile v3.5.8 folders/mastery/quizlet tests OK");
   }
   const sw = fs.readFileSync(
     path.join(mobileDir, "sw.js"), "utf8");
-  assert.ok(sw.includes('const CACHE = "cardmark-v3.9.0"'));
+  assert.ok(sw.includes('const CACHE = "cardmark-v3.9.1"'));
   for (const entry of m.OFFLINE_SHELL) {
     assert.ok(sw.includes(`"${entry}"`),
               `sw.js SHELL missing ${entry}`);
@@ -789,11 +789,11 @@ console.log("mobile v3.5.9 starred/offline/mode-sheet tests OK");
   assert.ok(appJs.includes("lastSavedJson"));
   assert.ok(!/(^|[^A-Za-z])confirm\(/.test(appJs));
   assert.ok(appJs.includes("askConfirm"));
-  assert.ok(appJs.includes('app_version: "3.9.0"'));
+  assert.ok(appJs.includes('app_version: "3.9.1"'));
   const sw = fs.readFileSync(path.join(
     path.dirname(new URL(import.meta.url).pathname), "..",
     "mobile", "sw.js"), "utf8");
-  assert.ok(sw.includes('const CACHE = "cardmark-v3.9.0"'));
+  assert.ok(sw.includes('const CACHE = "cardmark-v3.9.1"'));
 }
 console.log("mobile v3.6.0 heal/perf/confirm-sheet tests OK");
 
@@ -1054,7 +1054,7 @@ console.log("mobile v3.6.2 dictation/shortcuts tests OK");
     studyPlan: { target_date: "2027-01-15", daily_new: 5,
                  daily_review: 20 },
     sprintBest: 1234 });
-  assert.equal(backup.app_version, "3.9.0");
+  assert.equal(backup.app_version, "3.9.1");
   assert.equal(backup.settings.study_plan.daily_new, 5);
   assert.equal(backup.settings.sprint_best, 1234);
 }
@@ -1111,11 +1111,13 @@ console.log("mobile v3.7.0 plan/share/sprint tests OK");
     dailyGoal: 20, folders: [], studyPlan: null, sprintBest: 0,
     deckCovers: covers });
   assert.deepEqual(backup.settings.deck_covers, covers);
+  // v3.9.1: junk settings heal, junk daily rejects the backup.
   const parsed = m.parseBackup({ kind: "cardmark-backup",
-    backup_version: 1, stats: {}, daily: "junk",
+    backup_version: 1, stats: {}, daily: {},
     settings: "junk" });
   assert.deepEqual(parsed.settings, {});
-  assert.deepEqual(parsed.daily, {});
+  assert.throws(() => m.parseBackup({ kind: "cardmark-backup",
+    backup_version: 1, stats: {}, daily: "junk" }), /damaged/);
   // Regression heals: folder string decks, junk due, shortcut Y.
   assert.deepEqual(
     m.cleanFolders([{ name: "x", decks: "abc" }])[0].decks, []);
@@ -1384,7 +1386,7 @@ console.log("mobile v3.7.2 cover/today/perf tests OK");
   assert.ok(!html.includes("<select"));
   // M13: SW deletes only its own caches; version untouched.
   assert.ok(sw.includes('k.startsWith("cardmark-")'));
-  assert.ok(sw.includes('const CACHE = "cardmark-v3.9.0"'));
+  assert.ok(sw.includes('const CACHE = "cardmark-v3.9.1"'));
   // H2/H6: quarantine + legacy retry + storage sync.
   assert.ok(appJs.includes('storageKey + ".corrupt"'));
   assert.ok(appJs.indexOf("readStoredState(KEY)") <
@@ -1570,7 +1572,8 @@ console.log("mobile v3.7.4 session/focus/exam-lock tests OK");
   // 3. More -> Image focus returns to the More button
   assert.ok(appJs.includes('showSheet("image-sheet", $("more-open"))'));
   assert.ok(appJs.includes('host.id === "more-sheet"'));
-  assert.ok(appJs.includes('$("more-open").focus()'));
+  assert.ok(appJs.includes(
+    '$("more-open").focus({ preventScroll: true })'));
 
   // 4. stagger via --i, no nth-of-type misalignment
   assert.ok(!css.includes("nth-of-type"));
@@ -1580,7 +1583,7 @@ console.log("mobile v3.7.4 session/focus/exam-lock tests OK");
   }
 
   // 5. unified sheet height/scroll + body lock + toast throttle
-  assert.ok(css.includes(".sheet-card{max-height:88dvh;overflow-y:auto;"));
+  assert.ok(css.includes(".sheet-card{max-height:88vh;max-height:88dvh;"));
   assert.ok(css.includes("body.sheet-open{overflow:hidden"));
   assert.ok(appJs.includes("syncBodyScrollLock()"));
   assert.ok(appJs.includes('classList.toggle("sheet-open", open)'));
@@ -2769,7 +2772,7 @@ console.log("mobile v3.7.9 core-mirror TF/MC tests OK");
   }
 
   // 6. Rules/version untouched by the audit pass.
-  assert.ok(appJs.includes('app_version: "3.9.0"'));
+  assert.ok(appJs.includes('app_version: "3.9.1"'));
   assert.ok(appJs.includes(
     '$("reveal").addEventListener("click", revealAnswer);'));
   assert.ok(appJs.includes(
@@ -2936,7 +2939,7 @@ console.log("mobile consistency audit tests OK");
   }
 
   // Rules/version untouched by the polish pass.
-  assert.ok(appJs.includes('app_version: "3.9.0"'));
+  assert.ok(appJs.includes('app_version: "3.9.1"'));
   assert.ok(appJs.includes(
     '$("reveal").addEventListener("click", revealAnswer);'));
   assert.ok(appJs.includes(
@@ -3136,7 +3139,7 @@ console.log("mobile v3.8.1 polish tests OK");
   assert.ok(reduced.includes("#card.is-rebounding{transition:none}"));
 
   // Rules/version untouched by the refinement pass.
-  assert.ok(appJs.includes('app_version: "3.9.0"'));
+  assert.ok(appJs.includes('app_version: "3.9.1"'));
   assert.ok(appJs.includes(
     '$("grades").hidden = !card || !revealed;'));
 }
@@ -3318,7 +3321,7 @@ console.log("mobile v3.8.2 refinement tests OK");
     "*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}"));
 
   // Rules/version untouched by the interaction pass.
-  assert.ok(appJs.includes('app_version: "3.9.0"'));
+  assert.ok(appJs.includes('app_version: "3.9.1"'));
   assert.ok(appJs.includes(
     '$("grades").hidden = !card || !revealed;'));
 }
@@ -3544,7 +3547,7 @@ console.log("mobile v3.8.3 interaction tests OK");
   }
 
   // Rules/version untouched by the accessibility pass.
-  assert.ok(appJs.includes('app_version: "3.9.0"'));
+  assert.ok(appJs.includes('app_version: "3.9.1"'));
   assert.ok(appJs.includes(
     '$("reveal").addEventListener("click", revealAnswer);'));
   assert.ok(appJs.includes(
@@ -3776,8 +3779,10 @@ console.log("mobile v3.8.4 accessibility tests OK");
   // strict calendar validation for daily keys).
   assert.equal(m.dueDayKey({ due: "2026-13-01" }), null);
   assert.equal(m.dueDayKey({ due: "2026-1-01" }), null);
-  assert.equal(m.dueDayKey({ due: "2026-02-31" }),
-               "2026-02-31");
+  // v3.9.1: impossible due days heal to due (core parity).
+  assert.equal(m.dueDayKey({ due: "2026-02-31" }), null);
+  assert.equal(m.isDueOn({ due: "2026-02-31" },
+                         "2026-02-01"), true);
   assert.equal(m.validDayKey("2026-02-31"), null);
   assert.equal(m.validDayKey("2024-02-29"), "2024-02-29");
   assert.equal(m.validDayKey("2026-02-29"), null);
@@ -3892,7 +3897,7 @@ console.log("mobile v3.8.4 accessibility tests OK");
   assert.ok(layer.includes(
     "contain-intrinsic-size:auto 56px"));
   // Rules/version untouched by the speed pass.
-  assert.ok(appJs.includes('app_version: "3.9.0"'));
+  assert.ok(appJs.includes('app_version: "3.9.1"'));
   assert.ok(appJs.includes(
     '$("reveal").addEventListener("click", revealAnswer);'));
   assert.ok(appJs.includes(
@@ -3967,10 +3972,53 @@ console.log("mobile v3.8.5 speed & scale tests OK");
   assert.ok(ev.emptyDeckHint.includes("+ New card"));
   assert.equal(ev.add, "+ New card");
   // Rules/version untouched by the finale pass.
-  assert.ok(appJs.includes('app_version: "3.9.0"'));
+  assert.ok(appJs.includes('app_version: "3.9.1"'));
   assert.ok(appJs.includes(
     '$("reveal").addEventListener("click", revealAnswer);'));
   assert.ok(!appJs.includes('cardEl.addEventListener("click"'));
   assert.ok(!/<select/.test(html), "no native select");
 }
 console.log("mobile v3.8.6 evening finale tests OK");
+{
+  // v3.9.1 night-collab smoothness (mobile audit round 1):
+  // drag scrim quantized, reopen scroll reset, morph guards,
+  // no keyboard-stealing autofocus, font preload.
+  const fs2 = await import("node:fs");
+  const path2 = await import("node:path");
+  const dir = path2.join(path2.dirname(
+    new URL(import.meta.url).pathname), "..", "mobile");
+  const appJs = fs2.readFileSync(path2.join(dir, "app.js"), "utf8");
+  const css = fs2.readFileSync(path2.join(dir, "style.css"), "utf8");
+  const html = fs2.readFileSync(path2.join(dir, "index.html"), "utf8");
+  assert.equal(m.sheetScrimFactor(101, 400),
+               m.sheetScrimFactor(103, 400));
+  assert.ok(appJs.includes("state.lastScrim"));
+  assert.ok(css.includes(
+    ".sheet-dragging .sheet-card,.sheet-settling .sheet-card"));
+  assert.ok(css.includes("backdrop-filter:none"));
+  const show = appJs.slice(appJs.indexOf("function showSheet"),
+                           appJs.indexOf("function hideSheet"));
+  assert.ok(show.includes("el.scrollTop = 0"));
+  assert.ok(show.indexOf("el.scrollTop = 0") <
+            show.indexOf("activateFocusTrap"));
+  const morph = (over) => m.sheetMorphPlan({ open: true,
+    reducedMotion: false, fromHeight: 320, toHeight: 460,
+    fromWidth: 390, toWidth: 390, ...over });
+  assert.deepEqual(morph({}), { from: 320, to: 460 });
+  assert.equal(morph({ scrollable: true }), null);
+  assert.equal(morph({ toHeight: 560 }), null);
+  assert.ok(css.includes("scrollbar-gutter:stable"));
+  const focus = appJs.slice(appJs.indexOf("function focusIntoSheet"),
+    appJs.indexOf("function activateFocusTrap"));
+  assert.ok(focus.includes("[data-autofocus]"));
+  assert.ok(focus.includes("preventScroll: true"));
+  assert.ok(!focus.includes("items[0].focus()"));
+  assert.equal((html.match(/data-autofocus/g) || []).length, 1);
+  assert.ok(html.includes('id="f-q" type="text" data-autofocus'));
+  const preload = html.indexOf('rel="preload" as="font"');
+  assert.ok(preload >= 0 &&
+            preload < html.indexOf('rel="stylesheet"'));
+  assert.ok(html.slice(preload, preload + 200)
+              .includes("crossorigin"));
+}
+console.log("mobile v3.9.1 smoothness tests OK");
