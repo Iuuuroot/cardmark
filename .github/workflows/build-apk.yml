@@ -154,6 +154,7 @@ jobs:
             your browser/files app when prompted. Android may warn about
             an unknown developer — that is expected for a sideloaded
             open-source build.
+            - **v3.10.0 — TTS card text can no longer become engine flags; copystat special-bit mask, stale-temp re-verify, placeholder rescue; overlay check fail-open, typed/test session card refresh, all busy flags settle in one pass. v3.10.0 朗讀文字不再變成引擎旗標；copystat 特殊位遮罩、暫存重核、placeholder 救援；overlay fail-open、typed/test 卡刷新、busy 全結算。牌組封面＋今日推薦。
             - **v3.9.9 — dead #browser-page selector removed, feedback commit exactly-once (throw-safe), cross-tab sync settling defers under overlays with typed focus/speech refresh; legacy migration temp/TOCTOU hardening and same-second photo counter retries. v3.9.9 移除死 selector、回饋 commit 恰好一次（throw 安全）、跨分頁同步結算在 overlay 下延後並刷新 typed 焦點/語音；legacy 遷移 temp/TOCTOU 強化、同秒照片 counter 重試。牌組封面＋今日推薦。
             - **v3.9.8 — cross-tab sync no longer deadlocks an answered question; migration/photo copies are atomic; read-only files are refused, special bits dropped, new exports shareable (0o644). v3.9.8 跨分頁同步不再卡死已作答畫面；遷移/照片複製原子化；唯讀檔拒絕取代、特殊位不保留、新匯出 0o644。牌組封面＋今日推薦。
             - **v3.9.7 — data safety: every desktop deck write/export is atomic, permission bits and symlinks preserved, failed photo cards leave no orphan asset. v3.9.7 資料安全：桌面牌組寫入/匯出全原子化、保留權限與 symlink、照片卡失敗不留孤兒檔。牌組封面＋今日推薦。
