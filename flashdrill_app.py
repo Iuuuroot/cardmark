@@ -3323,6 +3323,24 @@ def press_inset(scale: float, width: float, height: float):
     return (width * (1.0 - scale) / 2.0, height * (1.0 - scale) / 2.0)
 
 
+def animator_omega(duration_ms) -> float:
+    """Spring omega for an interrupted tween (v3.9.4).
+
+    Settles in about ``duration_ms`` (omega = 7 / T for a
+    critically damped spring), but finite and capped: a
+    junk duration (nan/inf/negative) or a very short one
+    (80 ms press) must not produce an unbounded stiffness
+    that explodes the integrator or snaps in one frame.
+    """
+    try:
+        seconds = float(duration_ms) / 1000.0
+    except (TypeError, ValueError):
+        seconds = 0.3
+    if not math.isfinite(seconds) or seconds <= 0:
+        seconds = 0.3
+    return min(60.0, 7.0 / max(0.016, seconds))
+
+
 class Animator:
     """Drives tweens and springs from one ~120 Hz ``after`` loop.
 
@@ -3425,7 +3443,7 @@ class Animator:
             # near-critically-damped spring that settles in about
             # duration_ms instead of a fixed 300/31 spring, while
             # keeping live value + velocity continuity.
-            omega = 7.0 / max(0.016, float(duration_ms) / 1000.0)
+            omega = animator_omega(duration_ms)
             stiffness, damping = omega * omega, 2.0 * omega
             if existing["kind"] == "spring":
                 spring = existing["spring"]
@@ -5961,7 +5979,7 @@ class AnimatedButton(tk.Canvas if tk is not None else object):  # type: ignore[m
                              fill=dot, outline="")
         if self._icon:
             text_w = _text_width(self, self._text, self._font)
-            icon_cx = (ix + 30 if self._align == "left"
+            icon_cx = (ix + 30 * UI_SCALE if self._align == "left"
                        else w / 2 - text_w / 2 - 4
                        - self._icon_size / 2)
             if self._dot:
@@ -6005,7 +6023,7 @@ class AnimatedButton(tk.Canvas if tk is not None else object):  # type: ignore[m
                              width=max(40, w - 2 * ix - 80),
                              justify="left")
         elif self._align == "left":
-            tx = ix + (58 if self._icon else 18)
+            tx = ix + (58 * UI_SCALE if self._icon else 18)
             self.create_text(tx, h / 2, text=self._text, fill=fg,
                              font=self._font, anchor="w",
                              width=max(40, w - tx - ix - 30),

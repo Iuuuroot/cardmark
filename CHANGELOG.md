@@ -2,6 +2,51 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.9.4] - 2026-12-28
+
+P2 D–G polish: a sheet still pending its entrance frame
+no longer intercepts taps as an invisible overlay (hit-
+testing waits for .show; closing shells still catch taps),
+every pressable control now shares the 220ms spring
+rebound on release (press stays 80ms), sheet dragging no
+longer forces the card opaque — opacity follows the
+entrance/closing fade instead of popping to full — and
+photo picks over 25 MB are rejected before decoding with
+a bilingual notice. Also: the recovery banner rises in
+and runtime notices auto-dismiss (corrupt/storage stay),
+backups whose stats/daily clean away to nothing are
+rejected instead of erasing progress, exact duplicate
+decks are skipped on merge, the desktop Animator omega
+is finite and capped, More-menu chip coordinates scale
+with DPI, and folder pills share the 220ms rebound.
+Only the Show-answer button reveals.
+P2 D–G 精修：sheet 進場幀尚 pending 時不再以隱形 overlay
+攔截點擊（hit-test 等 .show；關閉中外殼仍接住點擊）；
+所有可按控制放開統一 220ms 彈簧回彈（按下維持 80ms）；
+sheet 拖曳不再強制 card 不透明，opacity 跟隨進場／關閉
+淡出、不再跳滿；照片超過 25 MB 在解碼前拒絕並雙語提示。
+另：recovery banner 流體進場、runtime 通知自動消失
+（損壞／儲存警告保留）；stats/daily 全部清洗成空的備份
+直接拒絕、不再抹掉進度；合併時完全重複的牌組跳過；
+桌面 Animator omega 有限且封頂；更多選單 chip 座標隨
+DPI 縮放；folder pill 同步 220ms 回彈。
+只有「顯示答案」按鈕顯示答案。
+
+## [3.9.3] - 2026-12-28
+
+Sheet closing hit-test, truly fixed: hideSheet no longer
+inerts the sheet container itself (an inert subtree is not
+hit-testable, so taps fell through the fading shell despite
+pointer-events:auto). Only the .sheet-card goes inert while
+the container keeps catching taps until it hides; showSheet
+clears inert from both, and the focus/drag guards follow the
+card. Only the Show-answer button reveals.
+Sheet 關閉穿透真修：hideSheet 不再 inert sheet container
+本身（inert 子樹不可 hit-test，pointer-events:auto 也救
+不回，點擊會穿過淡出中的外殼）。改為只 inert .sheet-card，
+container 繼續攔截點擊直到隱藏；showSheet 清除兩者 inert，
+焦點與拖曳守衛同步跟 card。只有「顯示答案」按鈕顯示答案。
+
 ## [3.9.2] - 2026-12-28
 
 Desktop polish round 3: Bopomofo and fullwidth text now use
