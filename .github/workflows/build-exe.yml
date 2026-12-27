@@ -91,7 +91,7 @@ jobs:
             No Python installation is required.
 
             - Desktop GUI (English / 繁體中文) with SM-2 spaced repetition
-            - **v3.9.2 — desktop polish: Bopomofo/fullwidth CJK font, Animator interrupt honours duration, More chip DPI scaling, popover hover guard, unified selection colours. v3.9.2 桌面精修：注音/全形粉圓字體、動畫中斷尊重 duration、圖示 chip DPI 縮放、popover hover guard、選取色統一。牌組封面＋今日推薦。
+            - **v3.9.4 — pending overlay deferred, 220ms rebound everywhere, sheet-drag opacity, 25 MB photo cap, banner/backup/Animator/chip fixes. v3.9.4 pending overlay 延後、全控制 220ms 回彈、拖曳 opacity、照片 25MB 上限與 banner/備份/Animator/chip 補修。牌組封面＋今日推薦。
             - **v3.9.0 — iOS Fluid Interfaces pass: unified sheet entrance, spring rebound. v3.9.0 蘋果流體介面精修：sheet 統一進場、彈簧回彈。牌組封面＋今日推薦。
             - **v3.8.9 — audit fix. v3.8.9 全面檢查修復。牌組封面＋今日推薦。
             - **v3.8.8 — More-menu icon clipping fix: taller rows, smaller chips, clear breathing room. v3.8.8 更多選單圖示裁切修復：列高增加、圖示縮小、清楚留白。牌組封面＋今日推薦。
