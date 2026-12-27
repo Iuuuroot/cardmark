@@ -149,7 +149,7 @@ jobs:
 
             ## 📱 Android APK
 
-            Download **`cardmark-v${{ steps.version.outputs.version }}.apk`**
+            Download **`cardmark-v3.10.3.apk`**
             below, open it on your Android phone and allow installs from
             your browser/files app when prompted. Android may warn about
             an unknown developer — that is expected for a sideloaded
@@ -199,7 +199,7 @@ jobs:
             as a new app — install fresh; old MD-FLASHDRILL data does
             not carry over automatically.
 
-            下載下方的 **`cardmark-v${{ steps.version.outputs.version }}.apk`**，
+            下載下方的 **`cardmark-v3.10.3.apk`**，
             在 Android 手機開啟安裝；系統若提示允許「安裝未知應用程式」，
             同意即可。側載版本出現未知開發者警告是正常的。
             **v3.7.3 最終打磨**：進度恢復、焦點管理、考試鎖定、原子寫入、20k 卡效能；格式向後相容，只有「顯示答案」按鈕顯示答案。
