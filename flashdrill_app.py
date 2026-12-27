@@ -3114,6 +3114,19 @@ def autohide_scrollbar(widget, scrollbar,
     return _set
 
 
+def selection_colors() -> dict:
+    """One soft selection palette for Entry/Text/Listbox (v3.9.2)."""
+    return {"selectbackground": COLORS["badge"],
+            "selectforeground": COLORS["fg"]}
+
+
+def style_selection(widget) -> None:
+    try:
+        widget.configure(**selection_colors())
+    except Exception:
+        pass
+
+
 def style_listbox(listbox) -> None:
     """Listbox in the app palette instead of stock selection blue
     / black: soft badge selection, hairline frame that turns
@@ -3121,8 +3134,7 @@ def style_listbox(listbox) -> None:
     try:
         listbox.configure(
             bg=COLORS["card"], fg=COLORS["fg"],
-            selectbackground=COLORS["badge"],
-            selectforeground=COLORS["fg"], relief="flat", bd=0,
+            **selection_colors(), relief="flat", bd=0,
             highlightthickness=1,
             highlightbackground=COLORS["hairline"],
             highlightcolor=focus_ring_color(), activestyle="none",
@@ -3409,12 +3421,19 @@ class Animator:
             # whatever kind was running — never from ``start``,
             # which the caller captured before the interruption.
             current, velocity = self._live(existing, now)
+            # Honour the caller's duration (v3.9.2): derive a
+            # near-critically-damped spring that settles in about
+            # duration_ms instead of a fixed 300/31 spring, while
+            # keeping live value + velocity continuity.
+            omega = 7.0 / max(0.016, float(duration_ms) / 1000.0)
+            stiffness, damping = omega * omega, 2.0 * omega
             if existing["kind"] == "spring":
                 spring = existing["spring"]
+                spring.stiffness, spring.damping = stiffness, damping
                 spring.retarget(target)
             else:
-                spring = Spring(current, target, stiffness=300.0,
-                                damping=31.0, velocity=velocity)
+                spring = Spring(current, target, stiffness=stiffness,
+                                damping=damping, velocity=velocity)
             self._entries[key] = {
                 "kind": "spring", "spring": spring,
                 "epsilon": max(0.001, abs(target - current) * 0.001),
@@ -4578,9 +4597,18 @@ _FONT_FAMILIES_RESOLVED = False
 
 
 def contains_cjk(text: str) -> bool:
-    """True when ``text`` contains a CJK ideograph/kana/hangul (pure)."""
+    """True for CJK ideograph/kana/hangul/Bopomofo/fullwidth.
+
+    Bopomofo (注音 U+3100-312F, extended U+31A0-31BF) and
+    fullwidth forms (U+FF00-FFEF, e.g. ＡＢＣ１２３，。) need
+    the rounded CJK font too (v3.9.2); CJK ext-B+ included.
+    """
     return any("\u3400" <= ch <= "\u9fff" or "\uf900" <= ch <= "\ufaff"
                or "\u3040" <= ch <= "\u30ff" or "\uac00" <= ch <= "\ud7a3"
+               or "\u3100" <= ch <= "\u312f"
+               or "\u31a0" <= ch <= "\u31bf"
+               or "\uff00" <= ch <= "\uffef"
+               or "\U00020000" <= ch <= "\U0002fa1f"
                for ch in text or "")
 
 
@@ -5942,14 +5970,14 @@ class AnimatedButton(tk.Canvas if tk is not None else object):  # type: ignore[m
                 (self._icon_color or fg)
             if self._chip_color and not disabled:
                 # iOS Settings squircle: saturated chip, white glyph.
-                chip = 34.0
+                chip = 34.0 * UI_SCALE
                 _round_rect(self, icon_cx - chip / 2, h / 2 - chip / 2,
-                            chip, chip, 10,
+                            chip, chip, 10 * UI_SCALE,
                             fill=self._chip_color, outline="")
-                self.create_line(icon_cx - chip / 2 + 7,
-                                 h / 2 - chip / 2 + 1,
-                                 icon_cx + chip / 2 - 7,
-                                 h / 2 - chip / 2 + 1,
+                self.create_line(icon_cx - chip / 2 + 7 * UI_SCALE,
+                                 h / 2 - chip / 2 + UI_SCALE,
+                                 icon_cx + chip / 2 - 7 * UI_SCALE,
+                                 h / 2 - chip / 2 + UI_SCALE,
                                  fill=lerp_color(self._chip_color,
                                                  "#ffffff", 0.35),
                                  width=1)
@@ -6617,6 +6645,7 @@ class RoundedEntry(tk.Canvas if tk is not None else object):  # type: ignore[mis
         self.entry = tk.Entry(
             self, font=font or (FONT_CJK, 14), bg=self._fill,
             fg=COLORS["fg"], insertbackground=COLORS["fg"],
+            **selection_colors(),
             relief="flat", highlightthickness=0, bd=0)
         self.entry.bind("<FocusIn>", self._on_focus)
         self.entry.bind("<FocusOut>", self._on_blur)
@@ -7066,7 +7095,13 @@ class RoundedPopover(tk.Canvas if tk is not None else object):  # type: ignore[m
         return -1
 
     def set_hover(self, index: int) -> None:
-        """Move the highlight (mouse, keyboard, and smoke tests)."""
+        """Move the highlight (mouse, keyboard, and smoke tests).
+
+        Guard (v3.9.2): closed popovers and no-change motion
+        must not redraw — Motion fires per pixel.
+        """
+        if self._closed or index == self.hover:
+            return
         if 0 <= index < len(self.items):
             self.hover = index
             self._ensure_visible(index)
@@ -8376,6 +8411,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             self.card_outer, wrap="word",
             font=(FONT_DISPLAY, TYPE_SCALE["card_question"]),
             bg=COLORS["card"], fg=COLORS["fg"],
+            **selection_colors(),
             insertbackground=COLORS["fg"], relief="flat",
             padx=38, pady=16, spacing1=2, spacing2=5, spacing3=4,
             state="disabled", takefocus=0,
@@ -10068,6 +10104,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         text = scrolledtext.ScrolledText(
             inner, wrap="word", font=self._ui_font(body, 13),
             bg=COLORS["card"], fg=COLORS["fg"], relief="flat",
+            **selection_colors(),
             padx=14, pady=12, highlightthickness=0, bd=0,
             takefocus=0)
         text.pack(fill="both", expand=True, pady=(0, 12))
@@ -12886,6 +12923,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         review = scrolledtext.ScrolledText(
             body, wrap="word", height=14, bg=COLORS["card"],
             fg=COLORS["fg"], relief="flat", highlightthickness=0,
+            **selection_colors(),
             bd=0, padx=18, pady=14, spacing2=4)
         review.pack(fill="both", expand=True, pady=(0, 12))
         review.vbar.configure(
@@ -14892,8 +14930,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         scrollbar.pack(side="right", fill="y")
         listbox = tk.Listbox(
             results_frame, font=self._ui_font("字", 17), bg=COLORS["card"],  # >=24px rows
-            fg=COLORS["fg"], selectbackground=COLORS["badge"],
-            selectforeground=COLORS["fg"], relief="flat", bd=0,
+            fg=COLORS["fg"], **selection_colors(), relief="flat", bd=0,
             highlightthickness=1, highlightbackground=COLORS["hairline"],
             activestyle="none", yscrollcommand=scrollbar.set)
         style_listbox(listbox)
@@ -15318,6 +15355,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             text = tk.Text(body, height=height, wrap="word",
                            font=(FONT_CJK, 14), bg=COLORS["card"],
                            fg=COLORS["fg"], relief="flat", bd=0,
+                           **selection_colors(),
                            highlightthickness=1,
                            highlightbackground=COLORS["hairline"],
                            highlightcolor=focus_ring_color(),
@@ -15594,8 +15632,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         scrollbar.pack(side="right", fill="y")
         listbox = tk.Listbox(
             results_frame, font=self._ui_font("字", 17), bg=COLORS["card"],  # >=24px rows
-            fg=COLORS["fg"], selectbackground=COLORS["badge"],
-            selectforeground=COLORS["fg"], relief="flat", bd=0,
+            fg=COLORS["fg"], **selection_colors(), relief="flat", bd=0,
             highlightthickness=1,
             highlightbackground=COLORS["hairline"],
             activestyle="none", selectmode="extended",
@@ -16077,6 +16114,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         text_box = tk.Text(
             body, height=7, wrap="word", font=(FONT_CJK, 13),
             bg=COLORS["card"], fg=COLORS["fg"],
+            **selection_colors(),
             insertbackground=COLORS["fg"], relief="flat", bd=0,
             highlightthickness=1,
             highlightbackground=COLORS["hairline"],
@@ -17472,6 +17510,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             sheet.inner, wrap="word",
             font=self._ui_font(body, TYPE_SCALE["body"]),
             bg=COLORS["panel"], fg=COLORS["fg"], relief="flat",
+            **selection_colors(),
             padx=14, pady=12, highlightthickness=0, bd=0)
         text.pack(fill="both", expand=True, padx=6, pady=6)
         text.vbar.configure(takefocus=0)

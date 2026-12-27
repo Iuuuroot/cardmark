@@ -2,6 +2,29 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.9.2] - 2026-12-28
+
+Desktop polish round 3: Bopomofo and fullwidth text now use
+the rounded CJK font instead of falling back to Latin.
+Interrupted tweens honour their requested duration while
+continuing from the live value, the More-menu icon chip scales
+with display DPI, popover hover ignores closed/no-change
+motion instead of redrawing, and text-entry/list selection
+colours are unified on the soft badge palette. Closing
+sheets truly intercept hit-testing (children dead, shell
+catches taps), every damaged key is held in a collection
+instead of overwriting the previous held original, and
+backup parsing cleans stats/daily/settings/metadata before
+restore. Only the Show-answer button reveals.
+桌面精修第三輪：注音與全形文字改用粉圓 CJK 字體，不再
+誤判為拉丁字。動畫中斷後尊重指定 duration 並從目前值
+接續；更多選單圖示 chip 隨顯示 DPI 縮放；popover hover
+忽略已關閉與無變化移動、不再重繪；輸入框與清單選取色
+統一為柔和 badge 色盤。關閉中的 sheet 真正攔截 hit-test
+（子元素失效、外殼接住點擊）；每個損壞 key 都保留在集合
+中，不再覆寫前一份原文；備份解析先清洗 stats/daily/
+settings/中繼資料再還原。只有「顯示答案」按鈕顯示答案。
+
 ## [3.9.1] - 2026-12-28
 
 Data-safety and answer-rule audit fixes (round 1): damaged
