@@ -154,6 +154,7 @@ jobs:
             your browser/files app when prompted. Android may warn about
             an unknown developer — that is expected for a sideloaded
             open-source build.
+            - **v3.9.8 — cross-tab sync no longer deadlocks an answered question; migration/photo copies are atomic; read-only files are refused, special bits dropped, new exports shareable (0o644). v3.9.8 跨分頁同步不再卡死已作答畫面；遷移/照片複製原子化；唯讀檔拒絕取代、特殊位不保留、新匯出 0o644。牌組封面＋今日推薦。
             - **v3.9.7 — data safety: every desktop deck write/export is atomic, permission bits and symlinks preserved, failed photo cards leave no orphan asset. v3.9.7 資料安全：桌面牌組寫入/匯出全原子化、保留權限與 symlink、照片卡失敗不留孤兒檔。牌組封面＋今日推薦。
             - **v3.9.6 — hardening: stacked-overlay/Esc/backdrop deferral tests, Animator omega OverflowError guard, release-notes sync assertion. v3.9.6 強化：雙 overlay/Esc/backdrop 延後測試、Animator omega 防 OverflowError、release notes 同步斷言。牌組封面＋今日推薦。
             - **v3.9.5 — pending-commit deferral under overlays, recovery entry in More, CJK punctuation font, Animator omega 9.2/T, popover row repaint. v3.9.5 pending commit overlay 延後、更多救援入口、CJK 標點粉圓、Animator omega 9.2/T、popover 列重繪。牌組封面＋今日推薦。
