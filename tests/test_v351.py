@@ -66,7 +66,7 @@ class DesktopWiringTests(unittest.TestCase):
         self.assertIn("def _open_stats_page", src)
         self.assertIn("def _draw_stats_page", src)
         self.assertIn("statistics_page_data", src)
-        self.assertIn("btn_stats_page", src)
+        self.assertIn("_open_stats_page", src)
         self.assertIn("stats_heatmap_legend", src)
 
     def test_strings_both_languages(self):

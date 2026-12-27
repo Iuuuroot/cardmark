@@ -1,4 +1,4 @@
-"""v3.7.3 locks: atomic CLI stats, session resume, 20k perf."""
+"""v3.7.4 locks: atomic CLI stats, session resume, 20k perf."""
 import json
 import os
 import tempfile

@@ -67,7 +67,7 @@ class DesktopWiringTests(unittest.TestCase):
         self.assertIn("self._mc_current is not None", space)
 
     def test_version(self):
-        self.assertEqual(flashdrill.__version__, "3.7.3")
+        self.assertEqual(flashdrill.__version__, "3.7.4")
 
 
 class MobileWiringTests(unittest.TestCase):
@@ -108,11 +108,9 @@ class MobileWiringTests(unittest.TestCase):
         self.assertNotIn('role="button"', self.html)
 
     def test_footer_hint_correct(self):
-        self.assertIn("revealHint:", self.js)
-        self.assertIn('data-i18n="revealHint"', self.html)
-        hint = "按「顯示答案」看答案 · 顯示後左右滑評分"
-        self.assertIn(hint, self.js)
-        self.assertIn(hint, self.html)
+        # v3.7.4 minimal: the reveal hint line left the main
+        # screen; only the Show-answer button reveals.
+        self.assertNotIn('data-i18n="revealHint"', self.html)
         self.assertNotIn("點卡片翻面", self.js)
         self.assertNotIn("點卡片翻面", self.html)
 

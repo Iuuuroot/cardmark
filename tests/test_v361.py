@@ -373,14 +373,14 @@ class MobileWiringTests(unittest.TestCase):
 
 class VersionTests(unittest.TestCase):
     def test_version_everywhere(self):
-        self.assertEqual(flashdrill.__version__, "3.7.3")
-        self.assertEqual(app.__version__, "3.7.3")
-        self.assertIn('version = "3.7.3"', read("pyproject.toml"))
+        self.assertEqual(flashdrill.__version__, "3.7.4")
+        self.assertEqual(app.__version__, "3.7.4")
+        self.assertIn('version = "3.7.4"', read("pyproject.toml"))
         package = json.loads(read("package.json"))
-        self.assertEqual(package["version"], "3.7.3")
-        self.assertIn('const CACHE = "cardmark-v3.7.3"',
+        self.assertEqual(package["version"], "3.7.4")
+        self.assertIn('const CACHE = "cardmark-v3.7.4"',
                       read("mobile", "sw.js"))
-        self.assertIn('app_version: "3.7.3"',
+        self.assertIn('app_version: "3.7.4"',
                       read("mobile", "app.js"))
         changelog = read("CHANGELOG.md")
         self.assertIn("## [3.6.1]", changelog)
@@ -393,7 +393,7 @@ class VersionTests(unittest.TestCase):
         self.assertIn("成就徽章（v3.6.1）", readme)
         for workflow in ("build-exe.yml", "build-apk.yml"):
             text = read(".github", "workflows", workflow)
-            self.assertIn("v3.7.3", text, workflow)
+            self.assertIn("v3.7.4", text, workflow)
             self.assertIn("錯題本", text, workflow)
 
 
