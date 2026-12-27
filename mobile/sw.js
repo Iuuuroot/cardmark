@@ -4,7 +4,7 @@
 // tests/test_v360.py + tests/test_mobile.mjs cross-check this
 // list against mobile/ on disk and OFFLINE_SHELL in app.js, so
 // a new asset can never silently miss the precache.
-const CACHE = "cardmark-v3.8.9";
+const CACHE = "cardmark-v3.9.0";
 const SHELL = ["./", "index.html", "style.css", "app.js",
                "manifest.json", "icon-192.png", "icon-512.png",
                "icon.svg", "fonts/jf-openhuninn-2.1.woff2",

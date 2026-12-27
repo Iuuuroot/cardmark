@@ -2225,3 +2225,46 @@ body:not(.sheet-open):not(.stats-open){overflow-y:visible}
 .more-row::before{width:var(--icon-chip);height:var(--icon-chip);
   flex:0 0 var(--icon-chip);align-self:center}
 .more-group{overflow:hidden}
+
+/* ---- v3.9.0 iOS Fluid Interfaces pass ----
+   One entrance for every sheet, spring release rebound,
+   capsule/toast/image fades, smoothed text. Transform and
+   opacity only; pure-white/night, huninn, More-menu icon
+   chips and scroll clip unchanged; only the Show-answer
+   button reveals, card taps stay inert. */
+body{-webkit-font-smoothing:antialiased;
+  text-rendering:optimizeLegibility;font-kerning:normal;
+  transition:background .3s var(--fluid),color .3s var(--fluid)}
+/* Sheets that only faded (backup/browser/exam/goal/#sheet)
+   now rise like the rest; closing reverses the same path.
+   Inline drag transforms still win while dragging. */
+[id$="-sheet"] .sheet-card,#sheet .sheet-card{
+  transform:translate3d(0,28px,0);opacity:0;
+  transition:transform .36s var(--fluid),opacity .26s var(--fluid)}
+[id$="-sheet"].show .sheet-card,#sheet.show .sheet-card{
+  transform:translate3d(0,0,0);opacity:1}
+.sheet-dragging .sheet-card,.sheet-settling .sheet-card{
+  transition:none;opacity:1}
+/* Release rebound: spring curve, 220ms (desktop parity);
+   press-down stays 80ms via the :active duration rules. */
+button,.pill,.more-row,.mode-tile,.modes .mode{
+  transition:transform .22s var(--fluid-switch),
+    background .2s,color .2s}
+/* Segmented capsule fades in/out instead of popping when
+   no scope is active; height follows the control token. */
+.seg-indicator{height:var(--control-h);
+  transition:transform .32s var(--fluid),opacity .18s var(--fluid)}
+/* Toast springs up with a whisper of scale. */
+#toast{transform:translate3d(-50%,16px,0) scale(.97);
+  transition:transform .34s var(--spring-soft),opacity .24s var(--fluid)}
+#toast.show{transform:translate3d(-50%,0,0) scale(1)}
+/* Reveal/grades slot and card images settle, never pop. */
+#reveal,#grades{animation:slot-in .32s var(--spring-soft)}
+.card-img{animation:img-in .3s var(--fluid)}
+@keyframes img-in{from{opacity:0}to{opacity:1}}
+@media (prefers-reduced-motion:reduce){
+  [id$="-sheet"] .sheet-card,#sheet .sheet-card{
+    transform:none;opacity:1;transition:none}
+  #toast,#toast.show{transform:translate3d(-50%,0,0)}
+  .card-img{animation:none}
+  .seg-indicator{transition:none}}

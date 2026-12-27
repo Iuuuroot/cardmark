@@ -2543,7 +2543,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.8.9",
+    app_version: "3.9.0",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -3930,7 +3930,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   }
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.8.9",
+    share_version: SHARE_VERSION, app_version: "3.9.0",
     name: String(name || "").trim().slice(0, 120) ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -6639,7 +6639,7 @@ if (typeof document !== "undefined") {
     document.body.classList.toggle("sheet-open", open);
     if (!open) document.body.classList.remove("stats-open");
   }
-  /* v3.8.9 scroll repair: a stale lock (sheet closed while
+  /* v3.8.7 scroll repair: a stale lock (sheet closed while
      the app was backgrounded, keyboard dismissal race, ...)
      left the main screen unscrollable with taps still live.
      Re-sync on every return to the page and on the first
@@ -9031,7 +9031,7 @@ if (typeof document !== "undefined") {
     missedBtn.textContent = t("testReviewMissed");
     missedBtn.disabled = !report.missedCards.length;
     missedBtn.onclick = () => {
-      $("test-report-sheet").hidden = true;
+      hideSheet("test-report-sheet");
       if (report.missedCards.length) {
         bumpSession();
         doneScreen = null;
@@ -9044,7 +9044,7 @@ if (typeof document !== "undefined") {
     const againBtn = $("test-again");
     againBtn.textContent = t("testAgain");
     againBtn.onclick = () => {
-      $("test-report-sheet").hidden = true;
+      hideSheet("test-report-sheet");
       startTest(config.count, config.kinds.slice());
     };
   }
@@ -9794,15 +9794,15 @@ if (typeof document !== "undefined") {
     $("exam-minutes-label").textContent = t("examMinutes");
     $("exam-start").textContent = t("examStart");
     refreshExamHint();
-    $("exam-sheet").hidden = false;
+    showSheet("exam-sheet");
   });
   $("exam-cancel").addEventListener("click", () => {
-    $("exam-sheet").hidden = true;
+    hideSheet("exam-sheet");
   });
   $("exam-start").addEventListener("click", () => {
     const count = Math.max(1, parseInt($("exam-count").value) || 20);
     const minutes = Math.max(1, parseFloat($("exam-minutes").value) || 10);
-    $("exam-sheet").hidden = true;
+    hideSheet("exam-sheet");
     startExam(count, minutes);
   });
   $("learn-mode").addEventListener("click", () => {
@@ -9849,7 +9849,7 @@ if (typeof document !== "undefined") {
     startTest(cleanTestCount($("test-count").value), kinds);
   });
   $("test-report-close").addEventListener("click", () => {
-    $("test-report-sheet").hidden = true;
+    hideSheet("test-report-sheet");
   });
   $("blocks-mode").addEventListener("click", openBlocks);
   $("blocks-close").addEventListener("click", closeBlocks);
@@ -10671,7 +10671,7 @@ if (typeof document !== "undefined") {
         .slice(0, 19).replace("T", " ") });
     $("backup-merge").textContent = t("backupMerge");
     $("backup-overwrite").textContent = t("backupOverwrite");
-    $("backup-sheet").hidden = false;
+    showSheet("backup-sheet");
   });
   function applyPendingBackup(mode) {
     if (!pendingBackup) return;
@@ -10738,7 +10738,7 @@ if (typeof document !== "undefined") {
     state.cards = state.decks[state.activeDeck].cards;
     state.mode = "all";
     pendingBackup = null;
-    $("backup-sheet").hidden = true;
+    hideSheet("backup-sheet");
     toast(t("backupDone"));
     start();
   }
@@ -10748,7 +10748,7 @@ if (typeof document !== "undefined") {
     () => applyPendingBackup("overwrite"));
   $("backup-cancel").addEventListener("click", () => {
     pendingBackup = null;
-    $("backup-sheet").hidden = true;
+    hideSheet("backup-sheet");
   });
   $("export").addEventListener("click", () => {
     if (assessmentBlocked()) return;
@@ -10773,7 +10773,7 @@ if (typeof document !== "undefined") {
   // add card (text + photo)
   function openSheet(photo) {
     pendingPhoto = photo || null;
-    $("sheet").hidden = false;
+    showSheet("sheet");
     $("photo-preview").hidden = !pendingPhoto;
     if (pendingPhoto) $("photo-preview").src = pendingPhoto;
     $("f-q").placeholder = t("qPh");
@@ -10782,7 +10782,7 @@ if (typeof document !== "undefined") {
     $("f-tags").placeholder = t("tagsPh");
   }
   function closeSheet() {
-    $("sheet").hidden = true; pendingPhoto = null; editingCard = null;
+    hideSheet("sheet"); pendingPhoto = null; editingCard = null;
   }
   $("add").addEventListener("click", () => {
     if (folderPractice) { toast(t("folderReadonly")); return; }
@@ -10862,7 +10862,7 @@ if (typeof document !== "undefined") {
     if (!card || assessmentBlocked()) return;
     editingCard = card;
     pendingPhoto = null;
-    $("sheet").hidden = false;
+    showSheet("sheet");
     $("photo-preview").hidden = true;
     $("f-q").value = card.q;
     $("f-a").value = card.a;
@@ -10914,14 +10914,14 @@ if (typeof document !== "undefined") {
   });
   $("goal-edit").addEventListener("click", () => {
     $("goal-input").value = state.dailyGoal;
-    $("goal-sheet").hidden = false;
+    showSheet("goal-sheet");
   });
   $("goal-cancel").addEventListener("click", () => {
-    $("goal-sheet").hidden = true;
+    hideSheet("goal-sheet");
   });
   $("goal-save").addEventListener("click", () => {
     state.dailyGoal = cleanDailyGoal($("goal-input").value);
-    $("goal-sheet").hidden = true;
+    hideSheet("goal-sheet");
     toast(t("goalSaved", { goal: state.dailyGoal }));
     render(); renderStats();
   });
@@ -11056,11 +11056,11 @@ if (typeof document !== "undefined") {
     if (assessmentBlocked()) return;
     $("browser-search").placeholder = t("search");
     $("browser-tag").placeholder = t("bulkTagHint");
-    $("browser-sheet").hidden = false;
+    showSheet("browser-sheet");
     renderBrowser();
   });
   $("browser-close").addEventListener("click", () => {
-    $("browser-sheet").hidden = true;
+    hideSheet("browser-sheet");
   });
   const debouncedBrowser = createDebouncer(renderBrowser,
                                            SEARCH_DEBOUNCE_MS);
@@ -11209,14 +11209,14 @@ if (typeof document !== "undefined") {
           ["folder-edit-sheet", closeFolderEdit],
           ["test-report-sheet",
           () => hideSheet("test-report-sheet")],
-          ["goal-sheet", () => { $("goal-sheet").hidden = true; }],
+          ["goal-sheet", () => { hideSheet("goal-sheet"); }],
           ["browser-sheet",
-          () => { $("browser-sheet").hidden = true; }],
+          () => { hideSheet("browser-sheet"); }],
           ["backup-sheet", () => {
           pendingBackup = null;
-          $("backup-sheet").hidden = true;
+          hideSheet("backup-sheet");
           }],
-          ["exam-sheet", () => { $("exam-sheet").hidden = true; }],
+          ["exam-sheet", () => { hideSheet("exam-sheet"); }],
           ["mode-sheet", closeModeSheet],
           ["deck-sheet", closeDeckSheet],
           ["test-sheet", closeTestSheet],
