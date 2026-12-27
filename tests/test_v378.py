@@ -314,7 +314,9 @@ class AtomicWriteTests(unittest.TestCase):
             flashdrill._atomic_write_text(path, "new")
             self.assertEqual(path.read_text(encoding="utf-8"),
                              "new")
-            self.assertEqual(path.stat().st_mode & 0o777, 0o640)
+            if os.name != "nt":  # Windows has no POSIX mode bits
+                self.assertEqual(path.stat().st_mode & 0o777,
+                                 0o640)
 
     def test_follows_symlink_and_preserves_target_mode(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -330,7 +332,9 @@ class AtomicWriteTests(unittest.TestCase):
             self.assertTrue(link.is_symlink())
             self.assertEqual(real.read_text(encoding="utf-8"),
                              "new")
-            self.assertEqual(real.stat().st_mode & 0o777, 0o644)
+            if os.name != "nt":  # Windows reports 0o666
+                self.assertEqual(real.stat().st_mode & 0o777,
+                                 0o644)
 
     def test_dangling_symlink_creates_target(self):
         with tempfile.TemporaryDirectory() as folder:
