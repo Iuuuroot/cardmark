@@ -26,6 +26,14 @@ A: H2O
 Tags: science
 `;
 
+const DISPLAY_UNSAFE_RE =
+  /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u202a-\u202e\ufeff]/g;
+function displaySafe(text) {
+  // v3.10.4: display-unsafe controls / bidi overrides become
+  // U+FFFD (desktop _display_safe parity); tab/newline stay.
+  return String(text ?? "").replace(DISPLAY_UNSAFE_RE, "\ufffd");
+}
+
 function stripBom(text) {
   // Windows editors/Excel write a UTF-8 BOM; left in place it
   // glued itself to the first line (\ufeffQ: / \ufeff## heading)
@@ -78,8 +86,12 @@ function parseDeck(text) {
       if (!answer) answer = cloze.map((m) => m[1].trim()).join("; ");
     }
     if (question && answer) {
-      cards.push({ q: question, a: answer, tags: [...new Set(tags)].sort(),
-                   hint: (hint || []).join("\n").trim() });
+      // v3.10.4: Markdown decks clean like imported fields —
+      // no control / bidi-override smuggling via parseDeck.
+      cards.push({ q: displaySafe(question),
+                   a: displaySafe(answer),
+                   tags: [...new Set(tags.map(displaySafe))].sort(),
+                   hint: displaySafe((hint || []).join("\n").trim()) });
     }
     reset();
   };
@@ -420,7 +432,10 @@ function dailyEntry(daily, day) {
    Every load / restore / cross-tab sync now passes through
    healState(), so the UI only ever sees well-typed cards. */
 function cleanTextField(value) {
-  if (typeof value === "string") return value;
+  // v3.10.4: stored/backup text cleans on the way in, so a
+  // restored backup (parseBackup) cannot carry display-unsafe
+  // controls / bidi overrides into rendered cards or names.
+  if (typeof value === "string") return displaySafe(value);
   if (typeof value === "number" || typeof value === "boolean") {
     return String(value);
   }
@@ -956,8 +971,6 @@ function streakDays(daily, today = new Date()) {
 
 
 /* ---- v3.4.0 pure helpers: TTS, multiple choice, exam, backup ---- */
-const DISPLAY_UNSAFE_RE =
-  /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u202a-\u202e\ufeff]/g;
 function speechText(text) {
   // v3.10.2: controls / bidi overrides are not speakable
   // (desktop parity) — they become spaces so a control-only
@@ -2622,7 +2635,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.3",
+    app_version: "3.10.4",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -2751,9 +2764,9 @@ function parseBackup(data) {
            active_deck: clampActiveDeck(data.active_deck,
                                         decks ? decks.length : 0),
            exported_at: typeof data.exported_at === "string"
-             ? data.exported_at : "",
+             ? displaySafe(data.exported_at) : "",
            app_version: typeof data.app_version === "string"
-             ? data.app_version : "" };
+             ? displaySafe(data.app_version) : "" };
 }
 
 function recordStrength(rec) {
@@ -3170,9 +3183,10 @@ function cleanFolders(raw) {
   for (const entry of Array.isArray(raw) ? raw : []) {
     if (!entry || typeof entry !== "object" ||
         folders.length >= MAX_FOLDERS) continue;
-    const name = String(entry.name || "").trim().slice(0, 60) ||
-      "Folder";
-    let id = String(entry.id || "").trim().slice(0, 64);
+    const name = displaySafe(String(entry.name || ""))
+        .trim().slice(0, 60) || "Folder";
+    let id = displaySafe(String(entry.id || ""))
+      .trim().slice(0, 64);
     if (!id || used.has(id)) {
       let n = 1;
       while (used.has("folder-" + n)) n++;
@@ -4132,7 +4146,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   }
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.3",
+    share_version: SHARE_VERSION, app_version: "3.10.4",
     name: String(name || "").trim().slice(0, 120) ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
