@@ -1949,7 +1949,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.7.3",
+    app_version: "3.7.4",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -3030,7 +3030,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   }
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.7.3",
+    share_version: SHARE_VERSION, app_version: "3.7.4",
     name: String(name || "").trim().slice(0, 120) ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -3714,7 +3714,7 @@ if (typeof document !== "undefined") {
       shuffle: "洗牌", search: "搜尋題目 / 答案 / #標籤", noResult: "找不到符合的卡片",
       reveal: "顯示答案", grades: ["1 再來一次", "2 困難", "3 良好", "4 簡單"],
       question: "題目", answer: "答案", progress: "第 {i} / {n} 張",
-      import: "匯入 .md", export: "匯出 .md", add: "新增卡", photo: "拍照",
+      import: "匯入 .md", export: "匯出 .md", add: "＋ 新增卡", photo: "拍照",
       save: "儲存", cancel: "取消", qPh: "題目（必填）", aPh: "答案（必填）",
       tagsPh: "標籤（空格分隔）", added: "✓ 已加入卡片",
       imported: "✓ 已匯入 {n} 張卡",
@@ -3726,6 +3726,9 @@ if (typeof document !== "undefined") {
       required: "題目和答案都要填", storage: "儲存空間約 {mb} MB（照片多時請留意）",
       sample: "範例", themeLight: "☀ 淺色", themeNight: "☾ 夜晚",
       hint: "💡 提示", next: "下一題 →", album: "選圖", camera: "拍照",
+      more: "⋯ 更多", moreTitle: "更多", image: "圖片",
+      imageTitle: "圖片", moreGroupAdd: "新增與匯入", moreGroupDeck: "牌組",
+      moreGroupIo: "匯入匯出", moreGroupOther: "其他",
       speakQ: "🔊 朗讀題目", speakA: "🔊 朗讀答案",
       ttsNo: "這台裝置不支援語音朗讀", ttsEmpty: "沒有可朗讀的文字",
       mcMode: "選擇題", examMode: "計時考試",
@@ -4027,7 +4030,7 @@ if (typeof document !== "undefined") {
       noResult: "No cards match", reveal: "Show answer",
       grades: ["1 Again", "2 Hard", "3 Good", "4 Easy"],
       question: "Question", answer: "Answer", progress: "Card {i} / {n}",
-      import: "Import .md", export: "Export .md", add: "New card",
+      import: "Import .md", export: "Export .md", add: "+ New card",
       photo: "Camera", save: "Save", cancel: "Cancel",
       qPh: "Question (required)", aPh: "Answer (required)",
       tagsPh: "Tags (space-separated)", added: "✓ Card added",
@@ -4043,6 +4046,9 @@ if (typeof document !== "undefined") {
       storage: "Storage ≈ {mb} MB (watch photo cards)", sample: "Sample",
       themeLight: "☀ Light", themeNight: "☾ Night",
       hint: "💡 Hint", next: "Next →", album: "Album", camera: "Camera",
+      more: "⋯ More", moreTitle: "More", image: "Image",
+      imageTitle: "Image", moreGroupAdd: "Add & import", moreGroupDeck: "Deck",
+      moreGroupIo: "Import & export", moreGroupOther: "Other",
       speakQ: "🔊 Read question", speakA: "🔊 Read answer",
       ttsNo: "Speech is not supported on this device",
       ttsEmpty: "Nothing to read aloud",
@@ -4666,12 +4672,43 @@ if (typeof document !== "undefined") {
   }
   function openModeSheet() {
     refreshModeSheet();
+    syncSegIndicator();
     showSheet("mode-sheet");
     $("modes-open").setAttribute("aria-expanded", "true");
   }
   function closeModeSheet() {
     hideSheet("mode-sheet");
     $("modes-open").setAttribute("aria-expanded", "false");
+  }
+  /* v3.7.4: footer slimmed to import / image / more / add.
+     The More and Image sheets reuse showSheet/hideSheet, so
+     the shared focus trap (id$="-sheet") and Esc dispatch
+     cover them like every other sheet.  The open flags guard
+     the double click a <label> fires (label + its file input
+     both bubble to the sheet) so close runs exactly once. */
+  let moreSheetOpen = false;
+  let imageSheetOpen = false;
+  function openMoreSheet() {
+    moreSheetOpen = true;
+    showSheet("more-sheet");
+    $("more-open").setAttribute("aria-expanded", "true");
+  }
+  function closeMoreSheet() {
+    if (!moreSheetOpen) return;
+    moreSheetOpen = false;
+    hideSheet("more-sheet");
+    $("more-open").setAttribute("aria-expanded", "false");
+  }
+  function openImageSheet() {
+    imageSheetOpen = true;
+    showSheet("image-sheet");
+    $("image-open").setAttribute("aria-expanded", "true");
+  }
+  function closeImageSheet() {
+    if (!imageSheetOpen) return;
+    imageSheetOpen = false;
+    hideSheet("image-sheet");
+    $("image-open").setAttribute("aria-expanded", "false");
   }
   function refreshModeSheet() {
     const summary = starredSummary(state.cards, state.stats);
@@ -4854,6 +4891,26 @@ if (typeof document !== "undefined") {
   const I18N_NODES = document.querySelectorAll("[data-i18n]");
   const SCOPE_NODES = document.querySelectorAll(".mode.scope");
   const GRADE_NODES = document.querySelectorAll(".grade");
+  // iOS segmented control: one sliding capsule indicator,
+  // retargetable mid-flight (transition re-aims, never queues).
+  function syncSegIndicator() {
+    document.querySelectorAll(".modes").forEach((nav) => {
+      let ind = nav.querySelector(".seg-indicator");
+      if (!ind) {
+        ind = document.createElement("span");
+        ind.className = "seg-indicator";
+        ind.setAttribute("aria-hidden", "true");
+        nav.prepend(ind);
+      }
+      const on = nav.querySelector(".mode.scope.on");
+      if (!on) { ind.style.opacity = "0"; return; }
+      ind.style.opacity = "1";
+      ind.style.width = on.offsetWidth + "px";
+      ind.style.transform =
+        "translate3d(" + on.offsetLeft + "px,0,0)";
+    });
+  }
+  window.addEventListener("resize", syncSegIndicator);
   function render() {
     dashboard();
     if (!$("stats-page").hidden) renderStats();
@@ -4872,6 +4929,7 @@ if (typeof document !== "undefined") {
       else b.removeAttribute("aria-current");
     });
     refreshModeSheet();
+    syncSegIndicator();
     $("shuffle").classList.toggle("on", !!state.shuffle);
     $("shuffle").setAttribute("aria-checked",
                               String(!!state.shuffle));
@@ -4886,7 +4944,9 @@ if (typeof document !== "undefined") {
       ? "mistakesEmpty" : "empty");
     $("done").hidden = !finished;
     $("card-wrap").hidden = !card;
-    $("grades").hidden = !card;
+    // v3.7.4 minimal: grades appear only after the answer is
+    // shown; before that the row takes no space at all.
+    $("grades").hidden = !card || !revealed;
     $("reveal").hidden = !card || revealed;
     $("hint-next").hidden = !card;
     $("hint").disabled = !card || revealed || hintShown;
@@ -6716,6 +6776,24 @@ if (typeof document !== "undefined") {
   $("mode-sheet").addEventListener("click", (e) => {
     if (e.target === $("mode-sheet")) closeModeSheet();
   });
+  // v3.7.4: More / Image sheets.  Any row tap closes its sheet
+  // (the row's own handler runs first while bubbling, so sheets
+  // it opens stack above; file-picker labels close too, incl.
+  // the keyboard path where only the input click bubbles).
+  $("more-open").addEventListener("click", openMoreSheet);
+  $("more-close").addEventListener("click", closeMoreSheet);
+  $("more-sheet").addEventListener("click", (e) => {
+    if (e.target === $("more-sheet") ||
+        e.target.closest(".more-row") ||
+        e.target.matches('input[type="file"]')) closeMoreSheet();
+  });
+  $("image-open").addEventListener("click", openImageSheet);
+  $("image-close").addEventListener("click", closeImageSheet);
+  $("image-sheet").addEventListener("click", (e) => {
+    if (e.target === $("image-sheet") ||
+        e.target.closest(".more-row") ||
+        e.target.matches('input[type="file"]')) closeImageSheet();
+  });
   document.querySelectorAll(".mode-tile").forEach((b) =>
     b.addEventListener("click", closeModeSheet));
   $("starred-practice").addEventListener("click", () => {
@@ -7878,6 +7956,10 @@ if (typeof document !== "undefined") {
           ["sprint-page", closeSprint],
           ["blocks-page", closeBlocks],
           ["stats-page", closeStats],
+          // v3.7.4 launchers sit low: a sheet opened from More
+          // (still fading out) must Esc-close before More does.
+          ["image-sheet", closeImageSheet],
+          ["more-sheet", closeMoreSheet],
           ["sheet", closeSheet]]) {
         if (!$(id).hidden) { close(); return true; }
       }

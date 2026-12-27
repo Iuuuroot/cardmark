@@ -1022,3 +1022,166 @@ select:focus-visible,a:focus-visible,[tabindex]:focus-visible{
   .today-cover,.today-start,.deck-item-cover,.cover-swatch,
   .cover-icon-btn,.cover-card-sheet{transition:none}
   .cover-card-sheet{transform:none}}
+
+/* v3.7.4: footer slimmed to four equal tools (import / image /
+   more / add) on one row; the other twelve actions move into
+   frosted More / Image bottom sheets with grouped list rows.
+   Same glass, spring slide-up and theme tokens as the mode
+   sheet, so pure-white and night both match. */
+.tools{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));
+  flex-wrap:nowrap;gap:10px}
+.tools .pill{flex:none;width:100%;min-width:0;min-height:52px;
+  padding:0 6px;font-size:clamp(13px,3.8vw,14.5px);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#more-sheet,#image-sheet{position:fixed;inset:0;
+  background:var(--scrim);display:flex;align-items:flex-end;
+  justify-content:center;z-index:15;opacity:0;
+  transition:opacity .22s;
+  backdrop-filter:blur(14px) saturate(1.4);
+  -webkit-backdrop-filter:blur(14px) saturate(1.4)}
+#more-sheet[hidden],#image-sheet[hidden]{display:none}
+#more-sheet.show,#image-sheet.show{opacity:1}
+.more-card{transform:translateY(28px);
+  transition:transform .42s var(--spring-soft);
+  max-height:88dvh;overflow-y:auto;border-radius:28px 28px 0 0;
+  background:var(--glass);
+  backdrop-filter:blur(14px) saturate(1.5);
+  -webkit-backdrop-filter:blur(14px) saturate(1.5);
+  border-top:1px solid var(--glass-hair);
+  padding-bottom:calc(24px + env(safe-area-inset-bottom))}
+#more-sheet.show .more-card,#image-sheet.show .more-card{
+  transform:translateY(0)}
+.more-group-title{margin:8px 4px -4px;font-size:11.5px;
+  letter-spacing:.18em;color:var(--faint);font-weight:600;
+  line-height:1.5}
+.more-group{display:flex;flex-direction:column;
+  background:var(--card);border:1px solid var(--hair);
+  border-radius:24px;overflow:hidden}
+.more-row{display:flex;align-items:center;width:100%;
+  min-height:54px;padding:12px 18px;border:0;
+  border-top:1px solid var(--hair);background:none;
+  color:var(--fg);font-size:15.5px;font-weight:500;
+  line-height:1.5;text-align:left;cursor:pointer;
+  transition:background .18s}
+.more-group>.more-row:first-child{border-top:0}
+.more-row::after{content:"›";margin-left:auto;padding-left:12px;
+  color:var(--faint);font-size:18px;line-height:1}
+.more-row:active{background:var(--mode)}
+.more-danger{color:var(--red)}
+@media (prefers-reduced-motion:reduce){
+  #more-sheet,#image-sheet,.more-card,.more-row{
+    animation:none;transition:none}
+  .more-card{transform:none}}
+
+/* v3.7.4 minimal pass 2: two-button footer (More + Add),
+   icon-only card actions, scope chips inside the mode sheet,
+   storage note tucked into More. */
+.tools{grid-template-columns:1fr 1.6fr}
+.tools .pill{min-height:54px;font-size:15px}
+#add{font-weight:700}
+.hint-next.icon-row{justify-content:center;gap:10px;flex-wrap:nowrap}
+.hint-next.icon-row .icon-btn{flex:none;width:54px;height:46px;
+  padding:0;font-size:18px;border-radius:999px}
+#mode-sheet .modes{flex-wrap:wrap;overflow-x:visible;margin:4px 0 10px}
+#more-sheet .storage{margin:14px 4px 0;text-align:left}
+
+/* More = a real menu: grouped rounded cards, icon chip + label +
+   chevron per row, press feedback, staggered spring entrance. */
+.more-card{padding-left:18px;padding-right:18px}
+.more-group{border-radius:22px;box-shadow:0 8px 28px rgba(0,0,0,.06)}
+.more-group-title{margin:18px 6px 8px;font-size:12px;
+  letter-spacing:.14em;text-transform:uppercase}
+.more-row{gap:14px;min-height:58px;padding:10px 16px;
+  font-size:16px;transition:background .16s,transform .16s}
+.more-row::before{content:attr(data-icon);flex:none;
+  width:36px;height:36px;display:grid;place-items:center;
+  border-radius:11px;background:var(--mode);font-size:17px;
+  line-height:1}
+.more-danger::before{background:rgba(255,59,48,.12)}
+.more-row::after{font-size:20px;font-weight:300}
+.more-row:active{transform:scale(.97)}
+.more-row:focus-visible{outline:2px solid var(--accent);
+  outline-offset:-2px}
+#more-sheet.show .more-group,#image-sheet.show .more-group{
+  animation:menu-rise .45s var(--spring-soft) both}
+#more-sheet.show .more-group:nth-of-type(2){animation-delay:.05s}
+#more-sheet.show .more-group:nth-of-type(3){animation-delay:.1s}
+#more-sheet.show .more-group:nth-of-type(4){animation-delay:.15s}
+@keyframes menu-rise{from{opacity:0;transform:translateY(14px)}
+  to{opacity:1;transform:translateY(0)}}
+@media (prefers-reduced-motion:reduce){
+  #more-sheet.show .more-group,#image-sheet.show .more-group{
+    animation:none}
+  .more-row{transition:none}}
+
+/* iOS Fluid Interfaces motion system (transform/opacity only,
+   interruptible transitions, GPU-composited). */
+:root{--fluid:cubic-bezier(.22,1,.36,1);
+  --fluid-switch:cubic-bezier(.34,1.32,.42,1)}
+.modes{position:relative;isolation:isolate}
+.seg-indicator{position:absolute;top:0;left:0;height:100%;
+  border-radius:999px;background:var(--accent);z-index:-1;
+  transform:translate3d(0,0,0);will-change:transform,width;
+  transition:transform .32s var(--fluid),width .32s var(--fluid)}
+.modes .mode{background:transparent;
+  transition:color .3s var(--fluid),transform .22s var(--fluid)}
+.modes .mode.on{background:transparent;color:var(--accent-fg)}
+.modes .mode:active{transform:scale(.965);transition-duration:.08s}
+button,.pill,.more-row,.mode-tile{
+  transition:transform .22s var(--fluid),background .2s,color .2s}
+button:active,.pill:active,.mode-tile:active{
+  transform:scale(.965);transition-duration:.08s}
+.more-row:active{transform:scale(.97);transition-duration:.08s}
+.plan-switch{position:relative;padding-left:58px;min-height:40px}
+.plan-switch::before{content:"";position:absolute;left:8px;
+  top:50%;width:42px;height:26px;border-radius:999px;
+  background:var(--mode);transform:translate3d(0,-50%,0);
+  transition:background .28s var(--fluid)}
+.plan-switch::after{content:"";position:absolute;left:11px;
+  top:50%;width:20px;height:20px;border-radius:999px;
+  background:#fff;box-shadow:0 2px 8px rgba(0,0,0,.22);
+  transform:translate3d(0,-50%,0);
+  transition:transform .28s var(--fluid-switch),width .18s}
+.plan-switch.on::before{background:#34c759}
+.plan-switch.on::after{transform:translate3d(16px,-50%,0)}
+.plan-switch:active::after{width:26px}
+.plan-switch.on:active::after{transform:translate3d(10px,-50%,0)}
+.sheet-card{transition:transform .34s var(--fluid),opacity .24s;
+  -webkit-overflow-scrolling:touch;overscroll-behavior:contain;
+  padding-bottom:calc(24px + env(safe-area-inset-bottom))}
+@keyframes page-slide{from{opacity:0;transform:translate3d(16px,0,0)}
+  to{opacity:1;transform:translate3d(0,0,0)}}
+main{animation:page-slide .32s var(--fluid)}
+input[type=range]::-webkit-slider-thumb{
+  transition:transform .2s var(--fluid)}
+input[type=range]:active::-webkit-slider-thumb{transform:scale(1.18)}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms!important;
+    transition-duration:.01ms!important}
+  button:active,.pill:active,.more-row:active,.mode-tile:active,
+  .modes .mode:active{transform:none}
+  main{animation:none}}
+
+/* More menu icon chips: iOS Settings colored squircle + white vector glyph, one per row. */
+.more-row::before{content:"";width:38px;height:38px;border-radius:11px;
+  background-color:var(--chip,#8e8e93);background-image:var(--glyph);
+  background-size:22px 22px;background-position:center;
+  background-repeat:no-repeat;box-shadow:inset 0 1px 0 rgba(255,255,255,.28),0 2px 6px rgba(0,0,0,.14)}
+.more-danger::before{background-color:#ff3b30}
+.more-row[data-icon="import"]{--chip:#0a84ff;--glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27white%27%20stroke-width%3D%271.9%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Cpath%20d%3D%27M12%204v10M7%209.5%2012%2014.5%2017%209.5%27%2F%3E%3Cpath%20d%3D%27M4%2015.5V19a1.5%201.5%200%200%200%201.5%201.5h13A1.5%201.5%200%200%200%2020%2019v-3.5%27%2F%3E%3C%2Fsvg%3E")}
+.more-row[data-icon="image"]{--chip:#30b0c7;--glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27white%27%20stroke-width%3D%271.9%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Crect%20x%3D%273.5%27%20y%3D%275%27%20width%3D%2717%27%20height%3D%2714%27%20rx%3D%272.5%27%2F%3E%3Ccircle%20cx%3D%278.6%27%20cy%3D%279.6%27%20r%3D%271.4%27%2F%3E%3Cpath%20d%3D%27M4.5%2017.5%209.5%2012.5l3.5%203%202.5-2%204%204%27%2F%3E%3C%2Fsvg%3E")}
+.more-row[data-icon="camera"]{--chip:#ff9f0a;--glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27white%27%20stroke-width%3D%271.9%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Cpath%20d%3D%27M4%208h3l2-2.5h6L17%208h3a1.5%201.5%200%200%201%201.5%201.5V18A1.5%201.5%200%200%201%2020%2019.5H4A1.5%201.5%200%200%201%202.5%2018V9.5A1.5%201.5%200%200%201%204%208z%27%2F%3E%3Ccircle%20cx%3D%2712%27%20cy%3D%2713.5%27%20r%3D%273.4%27%2F%3E%3C%2Fsvg%3E")}
+.more-row[data-icon="album"]{--chip:#64d2ff;--glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27white%27%20stroke-width%3D%271.9%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Crect%20x%3D%277%27%20y%3D%277%27%20width%3D%2713.5%27%20height%3D%2712.5%27%20rx%3D%272.5%27%2F%3E%3Cpath%20d%3D%27M4.5%2016.5v-11A1.5%201.5%200%200%201%206%204h9.5%27%2F%3E%3Ccircle%20cx%3D%2711%27%20cy%3D%2711%27%20r%3D%271.3%27%2F%3E%3C%2Fsvg%3E")}
+.more-row[data-icon="list"]{--chip:#5e5ce6;--glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27white%27%20stroke-width%3D%271.9%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Cpath%20d%3D%27M9%206h11M9%2012h11M9%2018h11%27%2F%3E%3Ccircle%20cx%3D%274.8%27%20cy%3D%276%27%20r%3D%271.1%27%2F%3E%3Ccircle%20cx%3D%274.8%27%20cy%3D%2712%27%20r%3D%271.1%27%2F%3E%3Ccircle%20cx%3D%274.8%27%20cy%3D%2718%27%20r%3D%271.1%27%2F%3E%3C%2Fsvg%3E")}
+.more-row[data-icon="pencil"]{--chip:#ff9f0a;--glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27white%27%20stroke-width%3D%271.9%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Cpath%20d%3D%27M4.5%2019.5l1-3.8L16.2%205a2%202%200%200%201%202.8%202.8L8.3%2018.5z%27%2F%3E%3Cpath%20d%3D%27M14.5%206.7l2.8%202.8%27%2F%3E%3C%2Fsvg%3E")}
+.more-row[data-icon="trash"]{--chip:#ff3b30;--glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27white%27%20stroke-width%3D%271.9%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Cpath%20d%3D%27M4%207h16M9.5%207V4.8A.8.8%200%200%201%2010.3%204h3.4a.8.8%200%200%201%20.8.8V7%27%2F%3E%3Cpath%20d%3D%27M6%207l.8%2012.2A1.8%201.8%200%200%200%208.6%2021h6.8a1.8%201.8%200%200%200%201.8-1.8L18%207%27%2F%3E%3Cpath%20d%3D%27M10%2011v6M14%2011v6%27%2F%3E%3C%2Fsvg%3E")}
+.more-row[data-icon="folder"]{--chip:#0a84ff;--glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27white%27%20stroke-width%3D%271.9%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Cpath%20d%3D%27M3%2018.5V6.5A1.5%201.5%200%200%201%204.5%205H9l2.5%203H19.5A1.5%201.5%200%200%201%2021%209.5v9A1.5%201.5%200%200%201%2019.5%2020h-15A1.5%201.5%200%200%201%203%2018.5z%27%2F%3E%3C%2Fsvg%3E")}
+.more-row[data-icon="calendar"]{--chip:#ff453a;--glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27white%27%20stroke-width%3D%271.9%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Crect%20x%3D%273.5%27%20y%3D%275%27%20width%3D%2717%27%20height%3D%2715.5%27%20rx%3D%272.5%27%2F%3E%3Cpath%20d%3D%27M3.5%2010h17M8%203v4M16%203v4%27%2F%3E%3Ccircle%20cx%3D%278.2%27%20cy%3D%2714%27%20r%3D%271%27%2F%3E%3Ccircle%20cx%3D%2712%27%20cy%3D%2714%27%20r%3D%271%27%2F%3E%3Ccircle%20cx%3D%2715.8%27%20cy%3D%2714%27%20r%3D%271%27%2F%3E%3C%2Fsvg%3E")}
+.more-row[data-icon="table"]{--chip:#30d158;--glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27white%27%20stroke-width%3D%271.9%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Crect%20x%3D%273.5%27%20y%3D%274.5%27%20width%3D%2717%27%20height%3D%2715%27%20rx%3D%272%27%2F%3E%3Cpath%20d%3D%27M3.5%209.5h17M3.5%2014.5h17M9.2%204.5v15M15%204.5v15%27%2F%3E%3C%2Fsvg%3E")}
+.more-row[data-icon="cards"]{--chip:#bf5af2;--glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27white%27%20stroke-width%3D%271.9%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Crect%20x%3D%277.5%27%20y%3D%274%27%20width%3D%2712.5%27%20height%3D%2715.5%27%20rx%3D%272.5%27%2F%3E%3Cpath%20d%3D%27M4%207v10.5A2.5%202.5%200%200%200%206.5%2020H17%27%2F%3E%3C%2Fsvg%3E")}
+.more-row[data-icon="export"]{--chip:#0a84ff;--glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27white%27%20stroke-width%3D%271.9%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Cpath%20d%3D%27M12%2014.5v-10M8.2%208%2012%204.2%2015.8%208%27%2F%3E%3Cpath%20d%3D%27M5%2011.5V19a1.5%201.5%200%200%200%201.5%201.5h11A1.5%201.5%200%200%200%2019%2019v-7.5%27%2F%3E%3C%2Fsvg%3E")}
+.more-row[data-icon="drive"]{--chip:#8e8e93;--glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27white%27%20stroke-width%3D%271.9%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Cpath%20d%3D%27M4%208.5A2.5%202.5%200%200%201%206.5%206h11A2.5%202.5%200%200%201%2020%208.5v7A2.5%202.5%200%200%201%2017.5%2018h-11A2.5%202.5%200%200%201%204%2015.5z%27%2F%3E%3Cpath%20d%3D%27M4%2012h16%27%2F%3E%3Ccircle%20cx%3D%277%27%20cy%3D%2715%27%20r%3D%27.9%27%2F%3E%3C%2Fsvg%3E")}
+.more-row[data-icon="restore"]{--chip:#30d158;--glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27white%27%20stroke-width%3D%271.9%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Cpath%20d%3D%27M4.5%209a8%208%200%201%201-.6%206%27%2F%3E%3Cpath%20d%3D%27M4%204.5V9h4.5%27%2F%3E%3C%2Fsvg%3E")}
+.more-row[data-icon="link"]{--chip:#ff6482;--glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27white%27%20stroke-width%3D%271.9%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Cpath%20d%3D%27M10%2014a4.5%204.5%200%200%200%206.4%200l3-3a4.5%204.5%200%201%200-6.4-6.4l-1.5%201.5%27%2F%3E%3Cpath%20d%3D%27M14%2010a4.5%204.5%200%200%200-6.4%200l-3%203a4.5%204.5%200%201%200%206.4%206.4l1.5-1.5%27%2F%3E%3C%2Fsvg%3E")}
+.more-row[data-icon="printer"]{--chip:#636366;--glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27white%27%20stroke-width%3D%271.9%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Cpath%20d%3D%27M7%208V3.5h10V8%27%2F%3E%3Crect%20x%3D%273.5%27%20y%3D%278%27%20width%3D%2717%27%20height%3D%278%27%20rx%3D%272%27%2F%3E%3Cpath%20d%3D%27M7%2013.5h10v7H7z%27%2F%3E%3Ccircle%20cx%3D%2717.5%27%20cy%3D%2711%27%20r%3D%27.9%27%2F%3E%3C%2Fsvg%3E")}
+.more-row[data-icon="bulb"]{--chip:#ffd60a;--glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27white%27%20stroke-width%3D%271.9%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Cpath%20d%3D%27M12%203.8a6%206%200%200%201%203.4%2010.9c-.8.7-1.4%201.4-1.4%202.3H10c0-.9-.6-1.6-1.4-2.3A6%206%200%200%201%2012%203.8z%27%2F%3E%3Cpath%20d%3D%27M9.8%2019.5h4.4M10.6%2021.8h2.8%27%2F%3E%3C%2Fsvg%3E")}
