@@ -91,6 +91,7 @@ jobs:
             No Python installation is required.
 
             - Desktop GUI (English / 繁體中文) with SM-2 spaced repetition
+            - **v3.9.7 — data safety: every desktop deck write/export is atomic, permission bits and symlinks preserved, failed photo cards leave no orphan asset. v3.9.7 資料安全：桌面牌組寫入/匯出全原子化、保留權限與 symlink、照片卡失敗不留孤兒檔。牌組封面＋今日推薦。
             - **v3.9.6 — hardening: stacked-overlay/Esc/backdrop deferral tests, Animator omega OverflowError guard, release-notes sync assertion. v3.9.6 強化：雙 overlay/Esc/backdrop 延後測試、Animator omega 防 OverflowError、release notes 同步斷言。牌組封面＋今日推薦。
             - **v3.9.5 — pending-commit deferral under overlays, recovery entry in More, CJK punctuation font, Animator omega 9.2/T, popover row repaint. v3.9.5 pending commit overlay 延後、更多救援入口、CJK 標點粉圓、Animator omega 9.2/T、popover 列重繪。牌組封面＋今日推薦。
             - **v3.9.4 — pending overlay deferred, 220ms rebound everywhere, sheet-drag opacity, 25 MB photo cap, banner/backup/Animator/chip fixes. v3.9.4 pending overlay 延後、全控制 220ms 回彈、拖曳 opacity、照片 25MB 上限與 banner/備份/Animator/chip 補修。牌組封面＋今日推薦。
