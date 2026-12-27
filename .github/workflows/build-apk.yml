@@ -154,6 +154,7 @@ jobs:
             your browser/files app when prompted. Android may warn about
             an unknown developer — that is expected for a sideloaded
             open-source build.
+            - **v3.9.1 — data-safety and answer-rule audit fixes: damaged data never overwritten, backup merge renames, games locked mid-assessment. v3.9.1 資料安全與答案規則修復：損壞資料不覆寫、備份合併改名、測驗中鎖定遊戲。牌組封面＋今日推薦。
             - **v3.9.0 — iOS Fluid Interfaces pass: unified sheet entrance, spring rebound. v3.9.0 蘋果流體介面精修：sheet 統一進場、彈簧回彈。牌組封面＋今日推薦。
             - **v3.8.9 — audit fix. v3.8.9 全面檢查修復。牌組封面＋今日推薦。
             - **v3.8.8 — More-menu icon clipping fix: taller rows, smaller chips, clear breathing room. v3.8.8 更多選單圖示裁切修復：列高增加、圖示縮小、清楚留白。牌組封面＋今日推薦。
