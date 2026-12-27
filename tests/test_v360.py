@@ -162,11 +162,13 @@ class CorruptDataTests(unittest.TestCase):
         self.assertLessEqual(out["interval"], 36500)
         self.assertGreaterEqual(out["ease"], 1.3)
         self.assertLessEqual(out["ease"], 10.0)
-        # Unknown grade heals to Good instead of KeyError.
-        self.assertEqual(
-            flashdrill.sm2_update({}, 99, TODAY)["right"], 1)
-        self.assertEqual(
-            flashdrill.sm2_update({}, "junk", TODAY)["right"], 1)
+        # v3.7.6: a junk grade raises instead of silently
+        # becoming Good, and leaves the record untouched.
+        for junk in (99, "junk"):
+            rec = {}
+            with self.assertRaises(ValueError, msg=repr(junk)):
+                flashdrill.sm2_update(rec, junk, TODAY)
+            self.assertEqual(rec, {})
 
     def test_load_boundaries_heal(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -263,19 +265,26 @@ class MobilePolishTests(unittest.TestCase):
 
     def test_perf_hot_spots(self):
         js = read("mobile", "app.js")
-        # save(): one serialization, unchanged writes skipped.
-        self.assertEqual(js.count("JSON.stringify(state)"), 1)
+        # save(): one serialization via serializeState (v3.8.5
+        # dedupes the cards alias), unchanged writes skipped.
+        self.assertEqual(js.count("JSON.stringify(state)"), 0)
+        self.assertIn("function serializeState(", js)
         self.assertIn("lastSavedJson", js)
         self.assertIn("json !== lastSavedJson", js)
         # dashboard(): single pass.
-        dash = js.split("function dashboard() {", 1)[1] \
+        dash = js.split("function dashboard(", 1)[1] \
                  .split("function practiceCards", 1)[0]
         self.assertEqual(dash.count("cardId(c)"), 1)
         # Static node lists cached, not re-queried per render.
         for token in ("I18N_NODES", "SCOPE_NODES", "GRADE_NODES"):
             self.assertIn(token, js)
-        render = js.split("function render() {", 1)[1] \
-                   .split("function grade(g)", 1)[0]
+        # End the slice at grade's opening paren, not its full
+        # signature: grade gained an opts parameter in v3.7.9
+        # (grade(g, opts)), and splitting on "function grade(g)"
+        # silently sliced to end-of-file, flagging the one-time
+        # boot wiring instead of the render hot path.
+        render = js.split("function render(", 1)[1] \
+                   .split("function grade(", 1)[0]
         self.assertNotIn('querySelectorAll("[data-i18n]")', render)
         self.assertNotIn('querySelectorAll(".grade")', render)
 
@@ -290,14 +299,14 @@ class MobilePolishTests(unittest.TestCase):
 
 class VersionTests(unittest.TestCase):
     def test_version_everywhere(self):
-        self.assertEqual(flashdrill.__version__, "3.7.4")
-        self.assertEqual(app.__version__, "3.7.4")
-        self.assertIn('version = "3.7.4"', read("pyproject.toml"))
+        self.assertEqual(flashdrill.__version__, "3.8.6")
+        self.assertEqual(app.__version__, "3.8.6")
+        self.assertIn('version = "3.8.6"', read("pyproject.toml"))
         package = json.loads(read("package.json"))
-        self.assertEqual(package["version"], "3.7.4")
-        self.assertIn('const CACHE = "cardmark-v3.7.4"',
+        self.assertEqual(package["version"], "3.8.6")
+        self.assertIn('const CACHE = "cardmark-v3.8.6"',
                       read("mobile", "sw.js"))
-        self.assertIn('app_version: "3.7.4"',
+        self.assertIn('app_version: "3.8.6"',
                       read("mobile", "app.js"))
         changelog = read("CHANGELOG.md")
         self.assertIn("## [3.6.1]", changelog)

@@ -119,15 +119,20 @@ class SM2Tests(unittest.TestCase):
                 "reps": 0, "due": None, "last_reviewed": None}
 
     def test_good_progression(self):
+        # v3.7.6: progression happens across review days; a
+        # same-day repeat no longer advances the schedule.
         rec = self.blank()
         sm2_update(rec, 3, TODAY)
         self.assertEqual((rec["reps"], rec["interval"]), (1, 1))
         self.assertEqual(rec["due"], (TODAY + timedelta(days=1)).isoformat())
         sm2_update(rec, 3, TODAY)
+        self.assertEqual((rec["reps"], rec["interval"]), (1, 1))
+        sm2_update(rec, 3, TODAY + timedelta(days=1))
         self.assertEqual((rec["reps"], rec["interval"]), (2, 6))
-        sm2_update(rec, 3, TODAY)
+        sm2_update(rec, 3, TODAY + timedelta(days=7))
+        self.assertEqual(rec["reps"], 3)
         self.assertEqual(rec["interval"], round(6 * 2.5))
-        self.assertEqual(rec["right"], 3)
+        self.assertEqual(rec["right"], 4)
 
     def test_again_resets(self):
         rec = self.blank()

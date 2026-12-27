@@ -67,7 +67,7 @@ class DesktopWiringTests(unittest.TestCase):
         self.assertIn("self._mc_current is not None", space)
 
     def test_version(self):
-        self.assertEqual(flashdrill.__version__, "3.7.4")
+        self.assertEqual(flashdrill.__version__, "3.8.6")
 
 
 class MobileWiringTests(unittest.TestCase):
@@ -79,9 +79,27 @@ class MobileWiringTests(unittest.TestCase):
             encoding="utf-8")
 
     def test_tap_does_not_reveal_or_hide(self):
-        for gone in ("tapFlipAction", "flipCard", "flip-in",
-                     '"pressed"', "aria-pressed"):
+        for gone in ("tapFlipAction", "flipCard", "flip-in"):
             self.assertNotIn(gone, self.js)
+        # aria-pressed now legitimately marks toggle buttons
+        # (mode tiles, stars, chips) — but never the card itself:
+        # the card is not a toggle and tapping it does nothing.
+        card_tag = self.html.split('<article id="card"')[1] \
+            .split(">")[0]
+        self.assertNotIn("aria-pressed", card_tag)
+        self.assertNotIn('role="button"', card_tag)
+        # tabindex="-1" (v3.8.4) is programmatic focus only --
+        # never a Tab stop, never a button; tapping stays inert.
+        self.assertNotIn('tabindex="0"', card_tag)
+        if "tabindex" in card_tag:
+            self.assertIn('tabindex="-1"', card_tag)
+        gesture = self.js.split('cardEl.addEventListener('
+                                '"pointerdown"')[1] \
+            .split('cardEl.addEventListener("pointercancel"')[0]
+        self.assertNotIn("aria-pressed", gesture)
+        self.assertNotIn('"pressed"', gesture)
+        self.assertNotIn("revealAnswer", gesture)
+        self.assertNotIn("revealed = true", gesture)
         self.assertIn('$("reveal").addEventListener("click", '
                       "revealAnswer)", self.js)
 
@@ -105,7 +123,11 @@ class MobileWiringTests(unittest.TestCase):
         self.assertIn("if (!revealed) return;", swipe)
         self.assertIn("grade(gesture ===", swipe)
         self.assertNotIn('cardEl.addEventListener("click"', self.js)
-        self.assertNotIn('role="button"', self.html)
+        # role="button" belongs to the file-picker labels, never
+        # to the card (it must not read as tappable).
+        card_tag = self.html.split('<article id="card"')[1] \
+            .split(">")[0]
+        self.assertNotIn('role="button"', card_tag)
 
     def test_footer_hint_correct(self):
         # v3.7.4 minimal: the reveal hint line left the main

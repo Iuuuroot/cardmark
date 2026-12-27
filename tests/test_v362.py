@@ -308,7 +308,15 @@ class MobileWiringTests(unittest.TestCase):
                       'role="progressbar"', "data-i18n-aria",
                       'aria-live="polite"'):
             self.assertIn(token, html)
-        self.assertNotIn("aria-pressed", js + html)
+        # Toggle mode tiles expose aria-pressed and JS keeps it
+        # in sync with .on (dictation included); the card itself
+        # is never a toggle (tap does not reveal).
+        self.assertIn('id="dictation-mode" class="mode-tile" '
+                      'aria-pressed="false"', html)
+        self.assertIn('MODE_TILE_NODES.forEach((b) => {\n'
+                      '      b.setAttribute("aria-pressed",', js)
+        card_tag = html.split('<article id="card"')[1].split(">")[0]
+        self.assertNotIn("aria-pressed", card_tag)
         self.assertIn(":focus-visible", css)
         self.assertIn("prefers-reduced-motion", css)
         self.assertIn(".shortcut-key", css)
@@ -316,14 +324,14 @@ class MobileWiringTests(unittest.TestCase):
 
 class VersionTests(unittest.TestCase):
     def test_version_everywhere(self):
-        self.assertEqual(flashdrill.__version__, "3.7.4")
-        self.assertEqual(app.__version__, "3.7.4")
-        self.assertIn('version = "3.7.4"', read("pyproject.toml"))
+        self.assertEqual(flashdrill.__version__, "3.8.6")
+        self.assertEqual(app.__version__, "3.8.6")
+        self.assertIn('version = "3.8.6"', read("pyproject.toml"))
         package = json.loads(read("package.json"))
-        self.assertEqual(package["version"], "3.7.4")
-        self.assertIn('const CACHE = "cardmark-v3.7.4"',
+        self.assertEqual(package["version"], "3.8.6")
+        self.assertIn('const CACHE = "cardmark-v3.8.6"',
                       read("mobile", "sw.js"))
-        self.assertIn('app_version: "3.7.4"',
+        self.assertIn('app_version: "3.8.6"',
                       read("mobile", "app.js"))
         changelog = read("CHANGELOG.md")
         self.assertLess(changelog.index("## [3.6.2]"),

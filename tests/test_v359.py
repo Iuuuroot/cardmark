@@ -242,7 +242,7 @@ class OfflinePwaTests(unittest.TestCase):
 
     def test_service_worker_hardening(self):
         sw = read("mobile", "sw.js")
-        self.assertIn('const CACHE = "cardmark-v3.7.4"', sw)
+        self.assertIn('const CACHE = "cardmark-v3.8.6"', sw)
         self.assertNotIn(".addAll(", sw)  # per-asset precache
         self.assertIn("cache.add(url)", sw)
         self.assertIn("url.origin !== self.location.origin", sw)
@@ -307,7 +307,7 @@ class ModeSheetUiTests(unittest.TestCase):
 
     def test_starred_strings_both_languages(self):
         js = read("mobile", "app.js")
-        for text in ("星號專練", "只練星號卡", "還沒有星號卡",
+        for text in ("收藏專練", "只練收藏卡", "還沒有收藏卡",  # v3.8.6 術語統一
                      "Starred only", "No starred cards yet",
                      "練習模式", "Practice modes"):
             self.assertIn(text, js)
@@ -327,12 +327,12 @@ class ModeSheetUiTests(unittest.TestCase):
 
 class VersionTests(unittest.TestCase):
     def test_version_everywhere(self):
-        self.assertEqual(flashdrill.__version__, "3.7.4")
-        self.assertIn('version = "3.7.4"',
+        self.assertEqual(flashdrill.__version__, "3.8.6")
+        self.assertIn('version = "3.8.6"',
                       read("pyproject.toml"))
-        self.assertIn('"version": "3.7.4"', read("package.json"))
-        self.assertIn("cardmark-v3.7.4", read("mobile", "sw.js"))
-        self.assertIn('app_version: "3.7.4"',
+        self.assertIn('"version": "3.8.6"', read("package.json"))
+        self.assertIn("cardmark-v3.8.6", read("mobile", "sw.js"))
+        self.assertIn('app_version: "3.8.6"',
                       read("mobile", "app.js"))
         changelog = read("CHANGELOG.md")
         self.assertIn("## [3.6.1]", changelog)

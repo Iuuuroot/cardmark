@@ -354,7 +354,7 @@ class DesktopUiTests(unittest.TestCase):
                       "_start_today", "_open_cover_sheet",
                       "deck_covers", "today_start", "cover_title",
                       "shortcut_today", "cards_override",
-                      'height=240'):
+                      'height=scaled_px(240)'):  # v3.8.4 DPI-scaled
             self.assertIn(token, src)
         # Only the reveal button/space reveals; card tap inert.
         self.assertIn("def _reveal", src)
@@ -394,14 +394,14 @@ class MobileUiTests(unittest.TestCase):
 
 class VersionTests(unittest.TestCase):
     def test_version_everywhere(self):
-        self.assertEqual(flashdrill.__version__, "3.7.4")
-        self.assertEqual(app.__version__, "3.7.4")
-        self.assertIn('version = "3.7.4"', read("pyproject.toml"))
+        self.assertEqual(flashdrill.__version__, "3.8.6")
+        self.assertEqual(app.__version__, "3.8.6")
+        self.assertIn('version = "3.8.6"', read("pyproject.toml"))
         package = json.loads(read("package.json"))
-        self.assertEqual(package["version"], "3.7.4")
-        self.assertIn('const CACHE = "cardmark-v3.7.4"',
+        self.assertEqual(package["version"], "3.8.6")
+        self.assertIn('const CACHE = "cardmark-v3.8.6"',
                       read("mobile", "sw.js"))
-        self.assertIn('app_version: "3.7.4"',
+        self.assertIn('app_version: "3.8.6"',
                       read("mobile", "app.js"))
         changelog = read("CHANGELOG.md")
         self.assertLess(changelog.index("## [3.7.2]"),
@@ -413,7 +413,7 @@ class VersionTests(unittest.TestCase):
         self.assertIn("牌組封面＋今日推薦（v3.7.2）", readme)
         for workflow in ("build-exe.yml", "build-apk.yml"):
             text = read(".github", "workflows", workflow)
-            self.assertIn("v3.7.4", text, workflow)
+            self.assertIn("v3.8.6", text, workflow)
             self.assertIn("牌組封面", text, workflow)
             self.assertIn("今日推薦", text, workflow)
 

@@ -2,7 +2,7 @@
 import os
 import tempfile
 import unittest
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from unittest import mock
 
@@ -178,9 +178,11 @@ class FolderTests(unittest.TestCase):
         stats = {}
         for card in merged:
             rec = stats.setdefault(card.id, flashdrill._blank_record(card))
-            for _ in range(4):
-                flashdrill.sm2_update(rec, 3, TODAY)
-                rec["right"] += 1
+            # v3.7.6: mastery needs reviews on separate days —
+            # same-day repeats no longer advance reps.
+            for offset in (0, 1, 7, 22):
+                flashdrill.sm2_update(
+                    rec, 3, TODAY + timedelta(days=offset))
         for deck in (deck_a, deck_b):
             summary = flashdrill.mastery_summary(deck, stats)
             self.assertEqual(summary["mastered"], 2)
@@ -431,7 +433,7 @@ class UiContractTests(unittest.TestCase):
                       "toast(t(\"folderStarted\""):
             self.assertIn(token, self.js)
         # Merged cards never overwrite a single deck on save.
-        save = self.js.split("function save()", 1)[1] \
+        save = self.js.split("function save(", 1)[1] \
             .split("let toastTimer", 1)[0]
         self.assertIn("if (!folderPractice", save)
         self.assertNotIn("<select", self.html)
@@ -452,10 +454,10 @@ class UiContractTests(unittest.TestCase):
         self.assertIn("ONLY this button reveals", self.js)
 
     def test_version(self):
-        self.assertEqual(flashdrill.__version__, "3.7.4")
+        self.assertEqual(flashdrill.__version__, "3.8.6")
         sw = (ROOT / "mobile" / "sw.js").read_text(encoding="utf-8")
-        self.assertIn("cardmark-v3.7.4", sw)
-        self.assertIn('app_version: "3.7.4"', self.js)
+        self.assertIn("cardmark-v3.8.6", sw)
+        self.assertIn('app_version: "3.8.6"', self.js)
         changelog = (ROOT / "CHANGELOG.md").read_text(
             encoding="utf-8")
         self.assertIn("## [3.5.8]", changelog)

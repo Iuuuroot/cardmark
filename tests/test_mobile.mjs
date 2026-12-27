@@ -86,7 +86,7 @@ const state = { cards: pool, stats: {}, daily: {}, lang: "zh",
 state.stats[m.cardId(pool[0])] = { right: 3, wrong: 1, favorite: true };
 const backup = m.makeBackup(state, "2026-12-25T00:00:00Z");
 assert.equal(backup.kind, "cardmark-backup");
-assert.equal(backup.app_version, "3.7.4");
+assert.equal(backup.app_version, "3.8.6");
 assert.equal(Object.values(backup.stats)[0].question, pool[0].q);
 // Desktop-shaped backup (foreign key + q/a) re-keys to mobile id.
 const desktopBackup = { kind: "cardmark-backup", backup_version: 1,
@@ -422,7 +422,9 @@ console.log("mobile v3.5.6 write/spell/bom tests OK");
     m.buildTestPaper(deck.slice(0, 1), 5, ["matching"]), []);
   const one = m.buildTestPaper(deck.slice(0, 1), 5, null, null, rng);
   assert.equal(one.length, 1);
-  assert.ok(["written", "truefalse"].includes(one[0].kind));
+  // v3.7.9: degraded true/false is the last resort, so a
+  // one-card deck defaults to written, never always-True TF.
+  assert.equal(one[0].kind, "written");
   assert.deepEqual(m.testKindCounts(deck.slice(0, 1)),
     { choice: 0, truefalse: 1, matching: 0, written: 1 });
   // Long/photo cards sit out of written/matching.
@@ -611,7 +613,7 @@ console.log("mobile v3.5.7 test/blocks tests OK");
     theme: "light", mode: "all", shuffle: false, dailyGoal: 20,
     folders: [{ id: "folder-1", name: "英文", decks: ["deck-1"] }],
   });
-  assert.equal(backup.app_version, "3.7.4");
+  assert.equal(backup.app_version, "3.8.6");
   assert.equal(backup.settings.folders[0].name, "英文");
   assert.equal(backup.decks[0].id, "deck-1");
   const old = m.parseBackup(JSON.stringify({
@@ -706,7 +708,7 @@ console.log("mobile v3.5.8 folders/mastery/quizlet tests OK");
   }
   const sw = fs.readFileSync(
     path.join(mobileDir, "sw.js"), "utf8");
-  assert.ok(sw.includes('const CACHE = "cardmark-v3.7.4"'));
+  assert.ok(sw.includes('const CACHE = "cardmark-v3.8.6"'));
   for (const entry of m.OFFLINE_SHELL) {
     assert.ok(sw.includes(`"${entry}"`),
               `sw.js SHELL missing ${entry}`);
@@ -741,13 +743,21 @@ console.log("mobile v3.5.9 starred/offline/mode-sheet tests OK");
   assert.equal(m.safeNum("x"), 0);
   assert.equal(m.safeNum(-3), 0);
   assert.equal(m.safeNum(4.9), 4);
-  // SM-2: junk numbers + unknown grade heal, interval capped.
+  // SM-2: junk numbers heal, interval capped.  A junk grade
+  // throws (v3.7.6) instead of silently becoming Good, and
+  // leaves the record untouched.
   const rec = { right: "x", ease: "junk", interval: 1e12,
                 reps: 9 };
-  m.sm2Update(rec, 99, new Date("2026-12-27T00:00:00Z"));
+  m.sm2Update(rec, 3, new Date(2026, 11, 27));
   assert.equal(rec.right, 1);
   assert.ok(rec.interval <= 36500);
   assert.ok(rec.ease >= 1.3 && rec.ease <= 10);
+  for (const junk of [99, 0, "junk", "3", null, true, 3.5]) {
+    const untouched = {};
+    assert.throws(() => m.sm2Update(untouched, junk),
+                  /invalid grade/);
+    assert.deepEqual(untouched, {});
+  }
   // Aggregates over junk never produce NaN / strings.
   const junkStats = {};
   junkStats[m.cardId(cards[0])] = { right: "x", wrong: null };
@@ -775,15 +785,15 @@ console.log("mobile v3.5.9 starred/offline/mode-sheet tests OK");
   const appJs = fs.readFileSync(path.join(
     path.dirname(new URL(import.meta.url).pathname), "..",
     "mobile", "app.js"), "utf8");
-  assert.equal(appJs.split("JSON.stringify(state)").length - 1, 1);
+  assert.equal(appJs.split("= serializeState(state)").length - 1, 1);
   assert.ok(appJs.includes("lastSavedJson"));
   assert.ok(!/(^|[^A-Za-z])confirm\(/.test(appJs));
   assert.ok(appJs.includes("askConfirm"));
-  assert.ok(appJs.includes('app_version: "3.7.4"'));
+  assert.ok(appJs.includes('app_version: "3.8.6"'));
   const sw = fs.readFileSync(path.join(
     path.dirname(new URL(import.meta.url).pathname), "..",
     "mobile", "sw.js"), "utf8");
-  assert.ok(sw.includes('const CACHE = "cardmark-v3.7.4"'));
+  assert.ok(sw.includes('const CACHE = "cardmark-v3.8.6"'));
 }
 console.log("mobile v3.6.0 heal/perf/confirm-sheet tests OK");
 
@@ -1044,7 +1054,7 @@ console.log("mobile v3.6.2 dictation/shortcuts tests OK");
     studyPlan: { target_date: "2027-01-15", daily_new: 5,
                  daily_review: 20 },
     sprintBest: 1234 });
-  assert.equal(backup.app_version, "3.7.4");
+  assert.equal(backup.app_version, "3.8.6");
   assert.equal(backup.settings.study_plan.daily_new, 5);
   assert.equal(backup.settings.sprint_best, 1234);
 }
@@ -1290,8 +1300,12 @@ console.log("mobile v3.7.2 cover/today/perf tests OK");
     ({ id: "folder-" + (i + 1), name: "f" + i, decks: [] }));
   assert.equal(m.createFolder(fifty, "one more").folder, null);
   assert.equal(m.createFolder(fifty, "x").folders.length, 50);
+  // v3.7.6: too many decks reports failure, never truncates.
   assert.equal(m.createFolder([], "x",
     Array.from({ length: 150 }, (_, i) => "deck-" + i))
+    .folder, null);
+  assert.equal(m.createFolder([], "x",
+    Array.from({ length: 100 }, (_, i) => "deck-" + i))
     .folder.decks.length, 100);
   const fullFolder = [{ id: "folder-1", name: "full",
     decks: Array.from({ length: 100 }, (_, i) => "deck-" + i) }];
@@ -1370,7 +1384,7 @@ console.log("mobile v3.7.2 cover/today/perf tests OK");
   assert.ok(!html.includes("<select"));
   // M13: SW deletes only its own caches; version untouched.
   assert.ok(sw.includes('k.startsWith("cardmark-")'));
-  assert.ok(sw.includes('const CACHE = "cardmark-v3.7.4"'));
+  assert.ok(sw.includes('const CACHE = "cardmark-v3.8.6"'));
   // H2/H6: quarantine + legacy retry + storage sync.
   assert.ok(appJs.includes('storageKey + ".corrupt"'));
   assert.ok(appJs.indexOf("readStoredState(KEY)") <
@@ -1491,3 +1505,2472 @@ console.log("mobile v3.7.2 QA sweep tests OK");
   assert.ok(appJs.includes('t("examLocked")'));
 }
 console.log("mobile v3.7.4 session/focus/exam-lock tests OK");
+
+// v3.7.5 audit fixes: unified assessment lock, inert closing
+// sheets, More->Image focus return, --i stagger, unified sheet
+// height + body scroll lock + save-toast throttle, scaleX motion.
+{
+  // 1. assessment lock covers exam / test / typed, one predicate
+  assert.deepEqual(m.assessmentLock({}),
+                   { locked: false, kind: null, showAnswers: true });
+  assert.deepEqual(m.assessmentLock(null),
+                   { locked: false, kind: null, showAnswers: true });
+  assert.equal(m.assessmentLock({ exam: {} }).kind, "exam");
+  assert.equal(m.assessmentLock({ test: {} }).kind, "test");
+  assert.equal(m.assessmentLock({ typed: {} }).kind, "typed");
+  assert.equal(m.assessmentLock({ test: {}, typed: {} }).locked,
+               true);
+  assert.equal(m.assessmentLock({ typed: {} }).showAnswers, false);
+  // legacy exam gate unchanged
+  assert.deepEqual(m.examLockGate({}),
+                   { locked: true, showAnswers: false });
+
+  const fs = require("node:fs");
+  const appJs = fs.readFileSync(
+    new URL("../mobile/app.js", import.meta.url), "utf8");
+  const css = fs.readFileSync(
+    new URL("../mobile/style.css", import.meta.url), "utf8");
+  const html = fs.readFileSync(
+    new URL("../mobile/index.html", import.meta.url), "utf8");
+
+  // 1. More rows disabled while locked + every handler re-checks
+  for (const id of ["browser", "edit-card", "export",
+                    "backup-export", "share-open",
+                    "print-export"]) {
+    assert.ok(appJs.includes(`"${id}"`), id);
+  }
+  assert.ok(appJs.includes("ASSESSMENT_LOCKED_ROWS"));
+  assert.ok(appJs.includes("syncAssessmentLockRows(locked)"));
+  assert.ok(appJs.includes("el.disabled = locked"));
+  assert.ok((appJs.match(/assessmentBlocked\(\)/g) || []).length >= 12);
+  assert.ok(appJs.includes("currentAssessmentLock().showAnswers"));
+  assert.ok(!appJs.includes("!examLockGate(exam)"));  // no exam-only gate
+  assert.ok(css.includes(".more-row:disabled"));
+  assert.ok(css.includes(".more-row.row-locked"));
+
+  // 2. hideSheet: synchronously inert + pointer-events:none,
+  //    closing layer drops below the next sheet
+  const hide = appJs.slice(appJs.indexOf("function hideSheet"),
+                           appJs.indexOf("function openModeSheet"));
+  assert.ok(hide.includes('classList.add("closing")'));
+  assert.ok(hide.includes("sheet.inert = true"));
+  assert.ok(hide.includes('setAttribute("aria-hidden", "true")'));
+  assert.ok(hide.indexOf("sheet.inert = true") <
+            hide.indexOf("setTimeout"));
+  const show = appJs.slice(appJs.indexOf("function showSheet"),
+                           appJs.indexOf("function hideSheet"));
+  assert.ok(show.includes('classList.remove("closing")'));
+  assert.ok(show.includes("sheet.inert = false"));
+  assert.ok(css.includes(".closing{opacity:0;"));
+  assert.ok(css.includes("pointer-events:none"));
+  assert.ok(css.includes("calc(var(--sheet-z,20) - 1)"));
+  assert.ok(css.includes("--sheet-z:20"));
+  assert.ok(css.includes("--sheet-z:30"));
+
+  // 3. More -> Image focus returns to the More button
+  assert.ok(appJs.includes('showSheet("image-sheet", $("more-open"))'));
+  assert.ok(appJs.includes('host.id === "more-sheet"'));
+  assert.ok(appJs.includes('$("more-open").focus()'));
+
+  // 4. stagger via --i, no nth-of-type misalignment
+  assert.ok(!css.includes("nth-of-type"));
+  assert.ok(css.includes("animation-delay:calc(var(--i,0)*50ms)"));
+  for (const i of [0, 1, 2, 3]) {
+    assert.ok(html.includes(`style="--i:${i}"`), `--i:${i}`);
+  }
+
+  // 5. unified sheet height/scroll + body lock + toast throttle
+  assert.ok(css.includes(".sheet-card{max-height:88dvh;overflow-y:auto;"));
+  assert.ok(css.includes("body.sheet-open{overflow:hidden"));
+  assert.ok(appJs.includes("syncBodyScrollLock()"));
+  assert.ok(appJs.includes('classList.toggle("sheet-open", open)'));
+  assert.ok(appJs.includes("saveToastShown"));
+  assert.ok(appJs.includes("if (!saveToastShown)"));
+
+  // 6. transform-only motion: no width/height transitions left
+  assert.ok(!/transition:[^;}]*\b(width|height)\b/.test(css));
+  assert.ok(css.includes("#bar-fill{height:100%;width:100%;"));
+  assert.ok(css.includes("transform:scaleX(0)"));
+  assert.ok(css.includes(".seg-indicator{position:absolute;top:0;left:0;height:48px;width:72px;"));
+  assert.ok(appJs.includes("on.offsetWidth / 72"));
+  assert.ok(appJs.includes('style.transform = "scaleX(" + progressFrac'));
+  assert.ok(!appJs.includes('bar-fill").style.width'));
+  assert.ok(css.includes("prefers-reduced-motion"));
+}
+console.log("mobile v3.7.5 audit-fix tests OK");
+
+// UI consistency: design tokens, MC answered-state restore,
+// equal-height reveal/grades slot, file-label + pressed a11y.
+{
+  const fs = require("node:fs");
+  const appJs = fs.readFileSync(
+    new URL("../mobile/app.js", import.meta.url), "utf8");
+  const css = fs.readFileSync(
+    new URL("../mobile/style.css", import.meta.url), "utf8");
+  const html = fs.readFileSync(
+    new URL("../mobile/index.html", import.meta.url), "utf8");
+
+  // 1. token scale exists and main components consume it
+  for (const token of ["--space-1:4px", "--space-4:16px",
+                       "--space-8:32px", "--text-xs:12px",
+                       "--text-md:15px", "--text-2xl:20px",
+                       "--radius-md:18px", "--radius-lg:24px",
+                       "--radius-xl:30px",
+                       "--radius-pill:999px",
+                       "--control-h:48px",
+                       "--control-h-lg:56px",
+                       "--control-h-xl:60px"]) {
+    assert.ok(css.includes(token), token);
+  }
+  for (const rule of [
+      ".dashboard{margin-top:var(--space-4);border-radius:var(--radius-lg);",
+      "#card{border-radius:var(--radius-xl);",
+      ".mc-option{min-height:var(--control-h-xl);",
+      ".more-row{min-height:var(--control-h-xl);",
+      ".sheet-card{border-radius:var(--radius-xl) var(--radius-xl) 0 0;",
+      ".tools .pill{min-height:var(--control-h-lg);"]) {
+    assert.ok(css.includes(rule), rule);
+  }
+  // minimal footer + More icons untouched
+  assert.ok(css.includes(".tools{grid-template-columns:1fr 1.6fr}"));
+  assert.ok((html.match(/data-icon=/g) || []).length >= 12);
+
+  // 2. MC answered state survives language/theme re-render
+  assert.ok(appJs.includes("let mcAnsweredIndex = null;"));
+  assert.ok((appJs.match(/mcAnsweredIndex = null;/g) || [])
+              .length >= 11);  // every reset clears it
+  const renderMc = appJs.slice(appJs.indexOf("function renderMc"),
+                               appJs.indexOf("function answerMc"));
+  assert.ok(renderMc.includes('i === mcCurrent.correctIndex ? " right"'));
+  assert.ok(renderMc.includes('i === mcAnsweredIndex ? " wrong"'));
+  // feedback derived in current language, not stored translated
+  assert.ok(renderMc.includes('t("mcCorrect")'));
+  assert.ok(renderMc.includes('t("mcWrong", { a: mcCurrent.correct })'));
+  // focus captured before rebuild, restored after
+  assert.ok(renderMc.includes("focusedMcIndex"));
+  assert.ok(renderMc.includes("target.focus({ preventScroll: true })"));
+  assert.ok(renderMc.includes('btn.setAttribute("aria-disabled", "true")'));
+  assert.ok(!renderMc.includes("btn.disabled = mcAnswered"));
+  const answerMc = appJs.slice(appJs.indexOf("function answerMc"),
+                               appJs.indexOf("function recordMastered"));
+  assert.ok(answerMc.includes("mcAnsweredIndex = i;"));
+  assert.ok(answerMc.includes('btn.setAttribute("aria-disabled", "true")'));
+  assert.ok(!answerMc.includes("btn.disabled = true"));
+  // lang/theme switch restores dropped focus
+  const refresh = appJs.slice(
+    appJs.indexOf("function refreshAfterLangTheme"),
+    appJs.indexOf('$("lang").addEventListener'));
+  assert.ok(refresh.includes("document.activeElement === document.body"));
+  assert.ok(refresh.includes("back.focus({ preventScroll: true })"));
+
+  // 3. reveal/grades equal-height slot: footer never jumps,
+  //    incoming row crossfades (transform/opacity only)
+  assert.ok(css.includes(
+    ".big{margin-top:var(--space-4);min-height:var(--control-h-lg);"));
+  assert.ok(css.includes(
+    "#grades{margin-top:var(--space-4);gap:var(--space-3)}"));
+  assert.ok(css.includes(
+    ".grade{min-height:var(--control-h-lg);"));
+  assert.ok(css.includes("#reveal,#grades{animation:slot-in"));
+  assert.ok(css.includes("@keyframes slot-in{from{opacity:0;transform:translateY(6px)}"));
+  assert.ok(css.includes("#reveal,#grades{animation:none}"));
+  // only the reveal button shows the answer (unchanged rule)
+  assert.ok(appJs.includes('$("grades").hidden = !card || !revealed;'));
+  assert.ok(appJs.includes('$("reveal").addEventListener("click", revealAnswer);'));
+
+  // 4. file labels are buttons; toggle/chips expose pressed
+  const fileLabels = html.match(/<label[^>]*for="[a-z-]*file"/g) || [];
+  assert.equal(fileLabels.length, 7);
+  for (const label of fileLabels) {
+    assert.ok(label.includes('role="button"'), label);
+    assert.ok(label.includes('tabindex="0"'), label);
+  }
+  for (const pressed of [
+      'id="theme" class="pill ghost" aria-pressed="false"',
+      'data-mode="all" aria-pressed="true"',
+      'id="deck-star" class="star" aria-pressed="false"',
+      'id="starred-practice" class="starred-banner" aria-pressed="false"',
+      'data-mastery="" aria-pressed="true"',
+      'data-sort="added" aria-pressed="true"',
+      'data-kind="choice" aria-pressed="true"',
+      'data-term-sep="tab" aria-pressed="true"']) {
+    assert.ok(html.includes(pressed), pressed);
+  }
+  assert.equal((html.match(/class="mode-tile" aria-pressed=/g) || [])
+                 .length, 10);
+  // JS keeps pressed in sync wherever .on toggles
+  assert.ok((appJs.match(/setAttribute\("aria-pressed"/g) || [])
+              .length >= 14);
+  for (const sync of ['b.setAttribute("aria-pressed", String(on))',
+                      '$("theme").setAttribute("aria-pressed"',
+                      '$("deck-star").setAttribute("aria-pressed"',
+                      'row.setAttribute("aria-pressed", String(on))',
+                      'btn.setAttribute("aria-pressed",\n                       String(testKindsPicked.has(kind)))']) {
+    assert.ok(appJs.includes(sync), sync);
+  }
+  // switches/radios keep aria-checked, not pressed
+  assert.ok(html.includes('id="shuffle" class="mode" role="switch" aria-checked="false"'));
+  assert.ok(!html.includes('id="shuffle" class="mode" role="switch" aria-pressed'));
+}
+console.log("mobile UI consistency tests OK");
+
+// v3.7.6: core semantics mirrored on mobile — typed math
+// symbols, SM-2 same-day freeze + junk grade, CSV hint /
+// formula escaping, merge keeps the stronger record.
+{
+  // Typed: symbols are meaning, English tolerance stays.
+  for (const [typed, expected] of [
+      ["5", "-5"], ["c", "C++"], ["c", "C#"], ["10", "10%"],
+      ["x2", "x^2"], ["a b", "a+b"], ["2 3", "2*3"],
+      ["314", "3.14"], ["12", "1/2"], ["1", "1/2"],
+      ["h", "km/h"], ["and", "and/or"], ["1,2", "[1,2]"]]) {
+    assert.notEqual(m.checkTypedAnswer(typed, expected).result,
+                    "correct", typed + " vs " + expected);
+  }
+  assert.equal(m.checkTypedAnswer("5", "-5").result, "wrong");
+  assert.equal(m.checkTypedAnswer("c", "C++").result, "wrong");
+  for (const [typed, expected] of [
+      ["-5", "-5"], ["C++", "C++"], ["c ++", "C++"],
+      ["C#", "C#"], ["3.14", "3.14"], [".5", "0.5"],
+      ["1 / 2", "1/2"], ["½", "1/2"], ["x²", "x^2"],
+      ["2^3", "2**3"], ["a + b", "a+b"], ["[1, 2]", "[1,2]"],
+      ["H2O", "H₂O"], ["paris", "Paris."],
+      ["dont", "don't"], ["well known", "well-known"],
+      ["3952", "3,952"], ["玉山", "玉山（3,952 公尺）"],
+      ["colour", "colour/color"], ["apple", "apple / 蘋果"],
+      ["bold", "**bold**"], ["heading", "# heading"]]) {
+    assert.equal(m.checkTypedAnswer(typed, expected).result,
+                 "correct", typed + " vs " + expected);
+  }
+  assert.equal(m.normalizeTypedAnswer("-5"), "-5");
+  assert.equal(m.normalizeTypedAnswer("C++"), "c++");
+  assert.equal(m.spellHint("C#").masked, "_#");
+  assert.equal(m.checkTypedForCard(
+    "-5; 3.14", "-5; 3.14", true).correct, true);
+  assert.equal(m.checkTypedForCard(
+    "5; 3.14", "-5; 3.14", true).correct, false);
+
+  // SM-2: same-day repeats do not inflate; practice counts.
+  const day = (d) => new Date(2026, 11, d);
+  const rec = {};
+  for (let i = 0; i < 5; i++) m.sm2Update(rec, 3, day(27));
+  assert.deepEqual([rec.reps, rec.interval, rec.right],
+                   [1, 1, 5]);
+  assert.equal(rec.due, "2026-12-28");
+  assert.equal(rec.ease, 2.5);
+  assert.deepEqual(rec.recent_results, [1, 1, 1, 1, 1]);
+  m.sm2Update(rec, 3, day(28));
+  assert.deepEqual([rec.reps, rec.interval], [2, 6]);
+  m.sm2Update(rec, 4, day(28));  // same-day Easy: frozen
+  assert.deepEqual([rec.reps, rec.interval], [2, 6]);
+  assert.equal(rec.due, "2027-01-03");
+  // Same-day Again resets once; repeats don't tank ease.
+  m.sm2Update(rec, 1, day(28));
+  assert.deepEqual([rec.reps, rec.interval], [0, 1]);
+  const easeAfterReset = rec.ease;
+  assert.ok(easeAfterReset < 2.5);
+  m.sm2Update(rec, 1, day(28));
+  assert.equal(rec.ease, easeAfterReset);
+  m.sm2Update(rec, 3, day(28));  // relearn: first step only
+  assert.deepEqual([rec.reps, rec.interval], [1, 1]);
+  m.sm2Update(rec, 3, day(28));
+  assert.deepEqual([rec.reps, rec.interval], [1, 1]);
+
+  // CSV: hint column last, formula cells escaped, round-trip.
+  const csvCards = [
+    { q: "=SUM(A1:A2)", a: "+2+3", tags: ["=evil"],
+      source: "-2+3", hint: "@SUM(1)" },
+    { q: "temp?", a: "-5", tags: [], source: "deck.md",
+      hint: "+3.14" },
+    { q: "'=SUM", a: "quoted", tags: [], hint: "" },
+    { q: "q1", a: "a1", tags: ["x"], source: "deck.md",
+      hint: "think" }];
+  const csv = m.exportCardsCsv(csvCards);
+  const lines = csv.trim().split("\r\n");
+  assert.equal(lines[0], "question,answer,tags,source,hint");
+  assert.ok(lines[1].startsWith("'=SUM(A1:A2),'+2+3,"));
+  assert.ok(lines[1].endsWith("'@SUM(1)"));
+  assert.ok(lines[2].includes(",-5,"));
+  assert.ok(lines[2].endsWith(",+3.14"));
+  assert.ok(lines[3].startsWith("''=SUM,"));
+  const back = m.parseImportText(csv, "csv");
+  assert.deepEqual(back.warnings, []);
+  assert.deepEqual(back.cards.map((c) => [c.q, c.a, c.hint]), [
+    ["=SUM(A1:A2)", "+2+3", "@SUM(1)"],
+    ["temp?", "-5", "+3.14"],
+    ["'=SUM", "quoted", ""],
+    ["q1", "a1", "think"]]);
+  assert.deepEqual(back.cards[3].tags, ["x"]);
+  // Old CSV without hint still imports.
+  const old = m.parseImportText(
+    "question,answer,tags,source\nq,a,x,deck.md\n", "csv");
+  assert.deepEqual(old.cards.map((c) => [c.q, c.a, c.hint]),
+                   [["q", "a", ""]]);
+
+  // Merge: stronger record wins both orders, star ORed,
+  // daily correct clamped to reviewed in both modes.
+  const strong = { question: "q", answer: "a", right: 9,
+    wrong: 1, interval: 30, reps: 4,
+    last_reviewed: "2026-12-20" };
+  const weak = { question: "q", answer: "a", right: 1,
+    wrong: 0, interval: 1, reps: 1,
+    last_reviewed: "2026-12-26", favorite: true };
+  for (const statsIn of [{ k1: strong, k2: weak },
+                         { k1: weak, k2: strong }]) {
+    const merged = m.mergeBackupData(
+      { stats: {}, daily: {} },
+      { stats: JSON.parse(JSON.stringify(statsIn)),
+        daily: {}, settings: {} }, "merge");
+    const recs = Object.values(merged.stats);
+    assert.equal(recs.length, 1);
+    assert.equal(recs[0].right, 9);
+    assert.equal(recs[0].interval, 30);
+    assert.equal(recs[0].favorite, true);
+  }
+  // Tie on count/day: more progressed schedule wins.
+  const tie = m.mergeBackupData(
+    { stats: {}, daily: {} },
+    { stats: {
+        k1: { question: "q", answer: "a", right: 3, wrong: 1,
+              interval: 30, reps: 4,
+              last_reviewed: "2026-12-20" },
+        k2: { question: "q", answer: "a", right: 3, wrong: 1,
+              interval: 1, reps: 1,
+              last_reviewed: "2026-12-20" } },
+      daily: {}, settings: {} }, "merge");
+  assert.equal(Object.values(tie.stats)[0].interval, 30);
+  const clamped = m.mergeBackupData(
+    { stats: {}, daily: {
+        "2026-12-27": { reviewed: 10, correct: 0 },
+        "2026-12-25": { reviewed: 1, correct: 7 } } },
+    { stats: {}, daily: {
+        "2026-12-27": { reviewed: 2, correct: 99 } },
+      settings: {} }, "merge");
+  assert.deepEqual(clamped.daily["2026-12-27"],
+                   { reviewed: 10, correct: 10 });
+  assert.deepEqual(clamped.daily["2026-12-25"],
+                   { reviewed: 1, correct: 1 });
+  const overwritten = m.mergeBackupData(
+    { stats: {}, daily: {} },
+    { stats: {}, daily: {
+        "2026-12-27": { reviewed: 2, correct: 99 } },
+      settings: {} }, "overwrite");
+  assert.deepEqual(overwritten.daily["2026-12-27"],
+                   { reviewed: 2, correct: 2 });
+}
+console.log("mobile v3.7.6 core-mirror tests OK");
+
+// v3.7.7 smoothness: cross-tab queue rebuild, SW core-precache
+// guard, More empty state, session counter clamp, per-key
+// pre-paint theme, one-tap today/continue + instant feedback.
+{
+  const fs = require("node:fs");
+  const vm = require("node:vm");
+  const appJs = fs.readFileSync(
+    new URL("../mobile/app.js", import.meta.url), "utf8");
+  const css = fs.readFileSync(
+    new URL("../mobile/style.css", import.meta.url), "utf8");
+  const html = fs.readFileSync(
+    new URL("../mobile/index.html", import.meta.url), "utf8");
+  const sw = fs.readFileSync(
+    new URL("../mobile/sw.js", import.meta.url), "utf8");
+
+  // 3. session reviewed/correct clamp (make + validate shrink)
+  assert.deepEqual(m.clampSessionCounts(99, 50, 3),
+                   { reviewed: 3, correct: 3 });
+  assert.deepEqual(m.clampSessionCounts(2, 99, 5),
+                   { reviewed: 2, correct: 2 });
+  assert.deepEqual(m.clampSessionCounts(-1, "x", 5),
+                   { reviewed: 0, correct: 0 });
+  assert.deepEqual(m.clampSessionCounts(4, 3, 0),
+                   { reviewed: 0, correct: 0 });
+  const now = 1_700_000_000_000;
+  const deck = { id: "d1", name: "Deck", cards: m.parseDeck(
+    "Q: q1\nA: a1\n\nQ: q2\nA: a2\n\nQ: q3\nA: a3\n") };
+  const ids = deck.cards.map((c) => m.cardId(c));
+  const forged = m.makePersistedSession({
+    deckId: "d1", deckName: "Deck", mode: "all",
+    practiceKind: "normal", queueIds: ids, index: 1,
+    reviewed: 99, correct: 88 }, now);
+  assert.deepEqual([forged.reviewed, forged.correct], [3, 3]);
+  const shrunk = m.validatePersistedSession(
+    { ...forged, index: 0 },
+    [{ ...deck, cards: deck.cards.slice(0, 2) }], now);
+  assert.deepEqual([shrunk.reviewed, shrunk.correct], [2, 2]);
+
+  // 1. queue membership + storage-sync rebuild wiring
+  assert.equal(m.queueBelongsToCards(deck.cards, deck.cards),
+               true);
+  assert.equal(m.queueBelongsToCards([], deck.cards), true);
+  assert.equal(m.queueBelongsToCards(deck.cards, []), false);
+  assert.equal(m.queueBelongsToCards(
+    [{ q: "other", a: "x", tags: [] }], deck.cards), false);
+  assert.equal(m.queueBelongsToCards(null, null), true);
+  const sync = appJs.slice(
+    appJs.indexOf('window.addEventListener("storage"'),
+    appJs.indexOf('if ("serviceWorker" in navigator'));
+  assert.ok(sync.includes(
+    "queueBelongsToCards(queue, state.cards)"));
+  assert.ok(sync.includes("wasFolderPractice"));
+  assert.ok(sync.includes("currentAssessmentLock().locked"));
+  assert.ok(sync.includes('t(wasAssessment ? "storageExamEnded"'));
+  assert.ok(sync.includes("start();"));
+  assert.ok(sync.indexOf("start();") <
+            sync.indexOf("storageExamEnded"));
+  for (const close of ["closeMatch()", "closeBlocks()",
+                       "closeSprint()"]) {
+    assert.ok(sync.includes(close), close);
+  }
+  // start() itself ends the exam bar (scope switch included)
+  const startFn = appJs.slice(
+    appJs.indexOf("function start(jumpTo"),
+    appJs.indexOf("function current()"));
+  assert.ok(startFn.includes('$("exam-bar").hidden = true'));
+  assert.ok(startFn.includes("exam = null"));
+  assert.ok(appJs.includes("storageExamEnded:"));
+  assert.ok((appJs.match(/storageExamEnded:/g) || []).length >= 2);
+
+  // 2. SW: core precache failure keeps the old worker/cache.
+  async function runSw({ fail = [], seed = {} } = {}) {
+    const stores = new Map();
+    for (const [name, urls] of Object.entries(seed)) {
+      stores.set(name, new Map(urls.map((u) => [u, {}])));
+    }
+    const handlers = {};
+    const calls = { skip: 0, claim: 0 };
+    const cacheOf = (name) => {
+      if (!stores.has(name)) stores.set(name, new Map());
+      const store = stores.get(name);
+      return {
+        add: async (url) => {
+          if (fail.includes(url)) throw new Error("boom " + url);
+          store.set(url, {});
+        },
+        match: async (url) => store.get(url),
+        put: async (url, res) => store.set(url, res),
+      };
+    };
+    const self = {
+      addEventListener: (type, fn) => { handlers[type] = fn; },
+      skipWaiting: async () => { calls.skip++; },
+      clients: { claim: async () => { calls.claim++; } },
+      location: { origin: "https://example.test" },
+    };
+    const caches = {
+      open: async (name) => cacheOf(name),
+      keys: async () => [...stores.keys()],
+      delete: async (name) => stores.delete(name),
+      match: async () => undefined,
+    };
+    vm.runInNewContext(sw, { self, caches, URL,
+      console: { warn: () => {} } });
+    const dispatch = async (type) => {
+      let waited;
+      handlers[type]({ waitUntil: (p) => { waited = p; } });
+      await waited;
+    };
+    return { stores, calls, dispatch };
+  }
+  const cacheName = sw.match(/const CACHE = "([^"]+)"/)[1];
+  { // core asset fails: no skipWaiting
+    const { calls, dispatch } = await runSw({ fail: ["app.js"] });
+    await dispatch("install");
+    assert.equal(calls.skip, 0);
+  }
+  { // only a non-core asset fails: still takes over
+    const { calls, dispatch } = await runSw(
+      { fail: ["icon-512.png", "manifest.json"] });
+    await dispatch("install");
+    assert.equal(calls.skip, 1);
+  }
+  { // activate with partial core: old cache survives
+    const { stores, calls, dispatch } = await runSw({ seed: {
+      [cacheName]: ["index.html"],
+      "cardmark-old": ["index.html", "style.css", "app.js"],
+      "other-app": ["x"],
+    } });
+    await dispatch("activate");
+    assert.ok(stores.has("cardmark-old"));
+    assert.ok(stores.has("other-app"));
+    assert.equal(calls.claim, 1);
+  }
+  { // activate with complete core: own old caches deleted only
+    const { stores, dispatch } = await runSw({ seed: {
+      [cacheName]: ["index.html", "style.css", "app.js"],
+      "cardmark-old": ["index.html"],
+      "other-app": ["x"],
+    } });
+    await dispatch("activate");
+    assert.ok(!stores.has("cardmark-old"));
+    assert.ok(stores.has("other-app"));
+    assert.ok(stores.has(cacheName));
+  }
+  assert.ok(sw.includes(
+    'const CORE = ["index.html", "style.css", "app.js"]'));
+
+  // 3. More empty state: rows disabled + explanation shown
+  assert.ok(html.includes('id="more-no-card"'));
+  assert.ok(html.includes('data-i18n="moreNoCard"'));
+  assert.ok(appJs.includes("function syncMoreCardRows(locked)"));
+  assert.ok(appJs.includes("syncMoreCardRows(locked);"));
+  assert.ok(appJs.includes("el.disabled = locked || empty"));
+  assert.ok(appJs.includes("note.hidden = !empty"));
+  assert.ok(appJs.includes('note.textContent = t("moreNoCard")'));
+  assert.ok((appJs.match(/moreNoCard:/g) || []).length >= 2);
+  const deleteHandler = appJs.slice(
+    appJs.indexOf('$("delete-card").addEventListener'),
+    appJs.indexOf('$("goal-edit")'));
+  assert.ok(deleteHandler.includes("assessmentBlocked()"));
+  assert.ok(deleteHandler.includes('toast(t("moreNoCard"))'));
+  assert.ok(css.includes(".more-no-card{"));
+
+  // 3. pre-paint theme: per-key try/catch fallback (simulated)
+  const prepaint = html.slice(html.indexOf("<script>") + 8,
+                              html.indexOf("</script>"));
+  function paint(store) {
+    const meta = { content: "#ffffff" };
+    const document = {
+      documentElement: { dataset: {} },
+      querySelector: () => meta,
+    };
+    const localStorage = { getItem: (key) => {
+      const value = store[key];
+      if (value instanceof Error) throw value;
+      return value ?? null;
+    } };
+    vm.runInNewContext(prepaint, { document, localStorage });
+    return { theme: document.documentElement.dataset.theme,
+             meta: meta.content };
+  }
+  const night = JSON.stringify({ theme: "night" });
+  const light = JSON.stringify({ theme: "light" });
+  // corrupt primary falls back to legacy night
+  assert.deepEqual(paint({ "cardmark.mobile.v1": "{junk",
+                           "mdflashdrill.mobile.v1": night }),
+                   { theme: "night", meta: "#0b0b0f" });
+  // blocked primary falls back too
+  assert.equal(paint({ "cardmark.mobile.v1": new Error("no"),
+                       "mdflashdrill.mobile.v1": night }).theme,
+               "night");
+  // readable primary decides, even when legacy says night
+  assert.equal(paint({ "cardmark.mobile.v1": light,
+                       "mdflashdrill.mobile.v1": night }).theme,
+               undefined);
+  assert.equal(paint({ "cardmark.mobile.v1": night }).theme,
+               "night");
+  // both corrupt: no throw, stays light
+  assert.equal(paint({ "cardmark.mobile.v1": "{junk",
+                       "mdflashdrill.mobile.v1": "42" }).theme,
+               undefined);
+  assert.equal(paint({}).theme, undefined);
+
+  // 4. one-tap today/continue, no new toolbar button, feedback
+  assert.ok(html.includes('<button id="today-main"'));
+  const footer = html.slice(html.indexOf('<footer class="tools">'),
+                            html.indexOf("</footer>"));
+  assert.equal((footer.match(/<button/g) || []).length, 2);
+  assert.ok(appJs.includes("function resumeInfo()"));
+  assert.ok(appJs.includes("function continueLast()"));
+  assert.ok(appJs.includes('classList.toggle("has-resume"'));
+  assert.ok(appJs.includes('$("today-main").addEventListener'));
+  assert.ok(appJs.includes('t("continueMix", resume)'));
+  assert.ok((appJs.match(/continueTitle:/g) || []).length >= 2);
+  assert.ok(css.includes(".today-card.has-resume{"));
+  assert.ok(css.includes(".today-main:active{"));
+  assert.ok(css.includes(".today-start{min-height:56px"));
+  assert.ok(css.includes(".star:active{"));
+  for (const key of ["shuffleOn", "shuffleOff", "starOn",
+                     "starOff", "scopeStarted", "deckSwitched"]) {
+    assert.ok((appJs.match(new RegExp(key + ":", "g")) || [])
+                .length >= 2, key);
+    assert.ok(appJs.includes(`"${key}"`), key);
+  }
+  assert.ok(appJs.includes("scopeFeedback();"));
+}
+console.log("mobile v3.7.7 smoothness tests OK");
+
+// Motion + contrast polish: directional mode slide, sheet
+// height morph, elevation/hairline/contrast tokens, and
+// render memoisation for language/theme switches.
+{
+  const fs = require("node:fs");
+  const appJs = fs.readFileSync(
+    new URL("../mobile/app.js", import.meta.url), "utf8");
+  const css = fs.readFileSync(
+    new URL("../mobile/style.css", import.meta.url), "utf8");
+
+  // 1. Direction follows mode order (practice tiles + scopes).
+  assert.deepEqual(m.PRACTICE_MODE_ORDER.slice(0, 3),
+                   ["normal", "learn", "mc"]);
+  assert.equal(m.modeSlideDirection(
+    m.PRACTICE_MODE_ORDER, "learn", "test"), 1);
+  assert.equal(m.modeSlideDirection(
+    m.PRACTICE_MODE_ORDER, "test", "learn"), -1);
+  assert.equal(m.modeSlideDirection(
+    m.PRACTICE_MODE_ORDER, "normal", "learn"), 1);
+  assert.equal(m.modeSlideDirection(
+    m.PRACTICE_SCOPES, "all", "mistakes"), 1);
+  assert.equal(m.modeSlideDirection(
+    m.PRACTICE_SCOPES, "mistakes", "all"), -1);
+  assert.equal(m.modeSlideDirection(
+    m.PRACTICE_SCOPES, "due", "due"), 0);
+  assert.equal(m.modeSlideDirection(
+    m.PRACTICE_SCOPES, "due", "nope"), 0);
+  // Fresh slide enters from the travel side; an interrupted
+  // slide retargets from the offset already reached.
+  assert.equal(m.modeSlideKeyframes(1)[0].transform,
+               "translate3d(16px,0,0)");
+  assert.equal(m.modeSlideKeyframes(-1)[0].transform,
+               "translate3d(-16px,0,0)");
+  assert.equal(m.modeSlideKeyframes(-1, 8, 0.8)[0].transform,
+               "translate3d(8px,0,0)");
+  assert.equal(m.modeSlideKeyframes(1, 99, 1)[0].transform,
+               "translate3d(24px,0,0)");  // clamped
+  assert.deepEqual(m.modeSlideKeyframes(1)[1],
+                   { transform: "translate3d(0,0,0)", opacity: 1 });
+  assert.equal(m.modeSlideKeyframes(0), null);
+  // Wiring: detected once in render, WAAPI transform/opacity,
+  // cancelled (retargeted) mid-flight, reduced-motion safe,
+  // and it never touches answer reveal state.
+  const slide = appJs.slice(
+    appJs.indexOf("function slideForModeChange"),
+    appJs.indexOf("function syncSegIndicator"));
+  assert.ok(slide.includes("PRACTICE_MODE_ORDER"));
+  assert.ok(slide.includes("PRACTICE_SCOPES"));
+  assert.ok(slide.includes("modeSlideAnim.cancel()"));
+  assert.ok(slide.includes("MAIN_NODE.animate(frames"));
+  assert.ok(slide.includes("prefersReducedMotion()"));
+  assert.ok(!slide.includes("revealed"));
+  assert.ok(appJs.includes("slideForModeChange();"));
+
+  // 2. Sheet height morph plan + wiring + safe area.
+  const morph = (over) => m.sheetMorphPlan({ open: true,
+    reducedMotion: false, fromHeight: 320, toHeight: 460,
+    fromWidth: 390, toWidth: 390, ...over });
+  assert.deepEqual(morph({}), { from: 320, to: 460 });
+  assert.deepEqual(morph({ toHeight: 210 }),
+                   { from: 320, to: 210 });  // shrink morphs too
+  assert.equal(morph({ open: false }), null);
+  assert.equal(morph({ reducedMotion: true }), null);
+  assert.equal(morph({ toHeight: 321 }), null);  // sub-pixel
+  assert.equal(morph({ fromHeight: 0 }), null);  // opening
+  assert.equal(morph({ toWidth: 844 }), null);   // rotation
+  assert.ok(appJs.includes("new ResizeObserver"));
+  assert.ok(appJs.includes("sheetMorphPlan({ open,"));
+  assert.ok(appJs.includes('card.classList.add("sheet-morphing")'));
+  assert.ok(appJs.includes("st.pendingFrom"));
+  const show = appJs.slice(appJs.indexOf("function showSheet"),
+                           appJs.indexOf("function hideSheet"));
+  const hide = appJs.slice(appJs.indexOf("function hideSheet"),
+                           appJs.indexOf("function openModeSheet"));
+  assert.ok(show.includes("resetSheetMorph(sheet)"));
+  assert.ok(hide.includes("resetSheetMorph(sheet)"));
+  assert.ok(css.includes(".sheet-card.sheet-morphing{overflow:hidden"));
+  // Safe area survives the token layer (bottom + landscape).
+  const polish = css.slice(css.indexOf("Motion + contrast polish"));
+  assert.ok(polish.includes(
+    "padding-bottom:calc(var(--space-6) +\n    env(safe-area-inset-bottom))"));
+  assert.ok(polish.includes("env(safe-area-inset-left)"));
+  assert.ok(polish.includes("env(safe-area-inset-right)"));
+
+  // 3. Contrast/elevation/hairline tokens, computed not eyeballed.
+  const token = (name) =>
+    polish.match(new RegExp(name + ":\\s*(#[0-9a-f]{6})", "i"))[1];
+  const lightFaint = token("--faint");
+  for (const bg of ["#ffffff", "#f7f7f8", "#efeff1"]) {
+    assert.ok(m.contrastRatio(lightFaint, bg) >= 4.5,
+              `light faint on ${bg}`);
+  }
+  const nightLayer = polish.slice(
+    polish.indexOf(':root[data-theme="night"]'));
+  const nightFaint = nightLayer.match(/--faint:(#[0-9a-f]{6})/i)[1];
+  for (const bg of ["#0b0b0f", "#1a1a1f", "#26262c"]) {
+    assert.ok(m.contrastRatio(nightFaint, bg) >= 4.5,
+              `night faint on ${bg}`);
+  }
+  assert.ok(m.contrastRatio(token("--orange"), "#f7f7f8") >= 4.5);
+  // Status text flips with the theme (pastel night fills).
+  assert.ok(m.contrastRatio("#ffffff", "#4e7a5f") >= 4.5);
+  assert.ok(m.contrastRatio("#ffffff", "#a85a54") >= 4.5);
+  assert.ok(m.contrastRatio("#111111", "#8fb8a0") >= 4.5);
+  assert.ok(m.contrastRatio("#111111", "#d79a94") >= 4.5);
+  assert.ok(polish.includes("--on-status:#ffffff"));
+  assert.ok(polish.includes("--on-status:#111111"));
+  assert.ok(polish.includes("color:var(--on-status)"));
+  // Deepened icon chips: white glyph at least 3:1 (non-text).
+  for (const hex of polish.match(/--chip:(#[0-9a-f]{6})/gi)) {
+    assert.ok(m.contrastRatio("#ffffff", hex.slice(7)) >= 3, hex);
+  }
+  assert.ok(polish.includes(".learn-chip,.typed-chip{" +
+                            "border:1px solid var(--hair)}"));
+  assert.ok(polish.includes("--elev-sheet:0 -12px 40px"));
+  assert.ok(polish.includes(".more-group,.match-tile{" +
+                            "box-shadow:var(--elev-1)}"));
+  assert.ok(!polish.includes("rgba(0,0,0,.06)"));
+
+  // 4. Render memoisation: language/theme take the chrome
+  // path (no full serialise, no list/card/option rebuild).
+  assert.ok(appJs.includes("render({ chromeOnly: true })"));
+  assert.ok(appJs.includes("save(chromeOnly)"));
+  assert.ok(appJs.includes("chromeSaveTimer = setTimeout"));
+  // v3.7.9: pagehide flushes the deferred boot save too.
+  assert.ok(appJs.includes(
+    'window.addEventListener("pagehide", () => {'));
+  assert.ok(appJs.includes("flushBootSave();\n    flushChromeSave();"));
+  assert.ok(appJs.includes("deckListMemo"));
+  assert.ok(appJs.includes("renderDecks(true)"));
+  assert.ok(appJs.includes("lastCardHtmlKey"));
+  assert.ok(appJs.includes("lastMcOptionsKey"));
+  assert.ok(appJs.includes("richCache"));
+  assert.ok(appJs.includes("dashboard(chrome)"));
+  assert.ok(appJs.includes("refreshModeSheet(chrome)"));
+  // Still exactly one full-state serialisation site.
+  assert.equal(appJs.split("= serializeState(state)").length - 1, 1);
+  // Reveal rule unchanged: only the button reveals.
+  assert.ok(appJs.includes("function revealAnswer()"));
+  assert.ok(appJs.includes(
+    '$("reveal").addEventListener("click", revealAnswer)'));
+}
+console.log("mobile motion/contrast/memo tests OK");
+
+// v3.7.8 core mirror: Spell near cap, Learn wrong>=2 Again,
+// event expected blank until settled/revealed.
+{
+  const cat = [{ q: "貓", a: "cat", tags: [], hint: "" }];
+  const spell = m.createTypedSession(cat, "spell");
+  let ev = spell.answer("cot");           // near: reveal 1/3
+  assert.equal(ev.result, "near");
+  assert.equal(ev.phase, "answering");
+  assert.equal(ev.expected, "");
+  ev = spell.answer("bat");               // near: reveal 2/3
+  assert.equal(ev.phase, "answering");
+  assert.equal(ev.expected, "");
+  ev = spell.answer("cats");              // near: reveal 3/3
+  assert.equal(ev.result, "near");
+  assert.equal(ev.phase, "copying");
+  assert.equal(spell.phase, "copying");
+  assert.equal(ev.hint.masked, "cat");
+  assert.equal(ev.expected, "cat");
+  ev = spell.answer("cot");
+  assert.equal(ev.result, "copy_wrong");
+  assert.equal(ev.expected, "cat");
+  ev = spell.answer("cat");
+  assert.equal(ev.result, "copy_correct");
+  assert.equal(ev.grade, 1);              // copying: Again
+
+  // Wrong+near mix reaches the same cap.
+  const mix = m.createTypedSession(cat, "spell");
+  mix.answer("zzz"); mix.answer("cot");
+  assert.equal(mix.answer("bat").phase, "copying");
+  assert.equal(mix.answer("cat").grade, 1);
+
+  // Near below the cap still grades Hard.
+  const below = m.createTypedSession(
+    [{ q: "蘋果", a: "apple", tags: [], hint: "" }], "spell");
+  ev = below.answer("appel");
+  assert.equal(ev.result, "near");
+  assert.equal(ev.phase, "answering");
+  assert.equal(ev.expected, "");
+  assert.equal(below.answer("apple").grade, 2);
+
+  // Learn: 2+ wrongs Again, 1 wrong Hard, clean Good;
+  // expected blank until the mastering event.
+  const deck = Array.from({ length: 3 }, (_, i) =>
+    ({ q: "q" + i, a: "answer" + i, tags: [], hint: "" }));
+  const runLearn = (wrongs) => {
+    const session = m.createLearnSession(deck, deck);
+    const events = [];
+    let done = 0;
+    while (!session.done) {
+      if (session.current.q === "q0" && done < wrongs) {
+        done++;
+        events.push(session.answer(false));
+      } else events.push(session.answer(true));
+    }
+    return events;
+  };
+  let events = runLearn(2);
+  const mastered = {};
+  for (const e of events) {
+    if (e.masteredNow) {
+      mastered[e.card.q] = e.grade;
+      assert.equal(e.expected, e.card.q);
+    } else assert.equal(e.expected, "");
+  }
+  assert.deepEqual(mastered, { q0: 1, q1: 3, q2: 3 });
+  events = runLearn(1);
+  assert.equal(events.find((e) => e.masteredNow &&
+    e.card.q === "q0").grade, 2);
+  events = runLearn(0);
+  assert.ok(events.filter((e) => e.masteredNow)
+    .every((e) => e.grade === 3));
+
+  // Blocks: expected only when settled.
+  const blocks = m.createBlocksGame(
+    [{ q: "q1", a: "apple", tags: [], hint: "" },
+     { q: "q2", a: "banana", tags: [], hint: "" }], () => 0.5);
+  assert.equal(blocks.tick(0.01).expected, "");
+  assert.equal(blocks.submit("").expected, "");
+  ev = blocks.submit(blocks.current.a.slice(0, -1) + "x");
+  assert.ok(["near", "wrong"].includes(ev.result));
+  assert.equal(ev.expected, "");
+  ev = blocks.submit("zzzzzz");
+  assert.equal(ev.result, "wrong");
+  assert.equal(ev.expected, "");
+  ev = blocks.submit(blocks.current.a);
+  assert.equal(ev.result, "cleared");
+  assert.equal(ev.expected, ev.card.a);
+  const solo = m.createBlocksGame(
+    [{ q: "q1", a: "apple", tags: [], hint: "" }],
+    Math.random, undefined, 2);
+  ev = solo.tick(100);
+  assert.equal(ev.result, "landed");
+  assert.equal(ev.expected, "apple");
+  ev = solo.tick(100);
+  assert.equal(ev.result, "game_over");
+  assert.equal(ev.expected, "apple");
+  assert.equal(solo.submit("apple").expected, "");
+  assert.equal(solo.tick(1).expected, "");
+
+  // Sprint: empty stays blank, settled cards reveal.
+  const sprint = m.createSprintGame(
+    [{ q: "q1", a: "apple", tags: [], hint: "" },
+     { q: "q2", a: "banana", tags: [], hint: "" }],
+    60, () => 0.5);
+  assert.equal(sprint.submit("").expected, "");
+  ev = sprint.skip();
+  assert.equal(ev.expected, ev.card.a);
+  ev = sprint.submit("zzzzzz");
+  assert.equal(ev.result, "wrong");
+  assert.equal(ev.expected, ev.card.a);
+  ev = sprint.submit(sprint.current.a);
+  assert.equal(ev.result, "correct");
+  assert.equal(ev.expected, ev.card.a);
+}
+console.log("mobile v3.7.8 core-mirror tests OK");
+
+// v3.7.9 mobile polish: haptics, unified empty states,
+// debounced/capped search + keyboard flow, startup path.
+{
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const root = path.join(path.dirname(
+    new URL(import.meta.url).pathname), "..");
+  const appJs = fs.readFileSync(
+    path.join(root, "mobile", "app.js"), "utf8");
+  const html = fs.readFileSync(
+    path.join(root, "mobile", "index.html"), "utf8");
+  const css = fs.readFileSync(
+    path.join(root, "mobile", "style.css"), "utf8");
+
+  // 1. Haptics: distinct light patterns, settings/reduced-
+  // motion/unknown all silence them, copies never mutate.
+  assert.deepEqual(m.hapticPattern("correct"), [12, 40, 18]);
+  assert.deepEqual(m.hapticPattern("wrong"), [24, 40, 24]);
+  assert.notDeepEqual(m.hapticPattern("correct"),
+                      m.hapticPattern("wrong"));
+  assert.equal(m.hapticPattern("correct", { enabled: false }),
+               null);
+  assert.equal(m.hapticPattern("correct",
+                               { reducedMotion: true }), null);
+  assert.equal(m.hapticPattern("nope"), null);
+  const copy = m.hapticPattern("tap");
+  copy.push(999);
+  assert.deepEqual(m.HAPTIC_PATTERNS.tap, [8]);
+  for (const p of Object.values(m.HAPTIC_PATTERNS)) {
+    assert.ok(p.reduce((a, b) => a + b, 0) <= 110, p);
+  }
+  assert.equal(m.gradeHapticKind(1), "gradeAgain");
+  assert.equal(m.gradeHapticKind(2), "gradeHard");
+  assert.equal(m.gradeHapticKind(3), "correct");
+  assert.equal(m.gradeHapticKind(4), "gradeEasy");
+  assert.equal(m.gradeHapticKind(9), null);
+  assert.equal(m.cleanHaptics(undefined), true);
+  assert.equal(m.cleanHaptics(false), false);
+  assert.equal(m.cleanHaptics("off"), true);
+  // State heal + backup round-trip keep the setting.
+  const healedOff = m.healState(
+    { cards: [], haptics: false });
+  assert.equal(healedOff.haptics, false);
+  assert.equal(m.healState({ cards: [] }).haptics, true);
+  assert.equal(m.makeBackup(healedOff).settings.haptics, false);
+  assert.equal(m.makeBackup({}).settings.haptics, true);
+  // Wiring: one vibrate site, guarded; grade/MC/typed/test/
+  // match/blocks/sprint all feed it; MC does not double-buzz
+  // through the delayed grade() call.
+  assert.equal(appJs.split("navigator.vibrate(").length - 1, 1);
+  assert.ok(appJs.includes("enabled: state.haptics !== false"));
+  assert.ok(appJs.includes(
+    "reducedMotion: prefersReducedMotion()"));
+  assert.ok(appJs.includes("haptic(gradeHapticKind(g))"));
+  assert.ok(appJs.includes(
+    "grade(ok ? 3 : 1, { silentHaptic: true })"));
+  assert.ok(appJs.includes('haptic(ok ? "correct" : "wrong")'));
+  assert.ok(html.includes('id="haptics-toggle"'));
+  assert.ok(html.includes('role="switch"'));
+  assert.ok(appJs.includes('$("haptics-toggle")' +
+    '.addEventListener("click"'));
+  assert.ok(css.includes('.more-row[data-icon="vibrate"]'));
+
+  // 2. Empty states: one spec/design for deck/scope/search/
+  // browser/stats/folder; skeleton shimmer is reduced-motion
+  // safe and present on the boot card + pending search.
+  for (const kind of ["deck", "scope", "favorites",
+                      "mistakes", "search", "browser",
+                      "stats", "folder"]) {
+    const spec = m.emptyStateSpec(kind);
+    assert.ok(spec.icon && spec.titleKey, kind);
+  }
+  assert.equal(m.emptyStateSpec("bogus").titleKey, "empty");
+  assert.ok(html.includes('id="empty" class="empty-state"'));
+  assert.ok(html.includes('id="stats-empty"'));
+  assert.ok(html.includes('class="skeleton-card"'));
+  assert.ok(appJs.includes('makeEmptyState("search", true)'));
+  assert.ok(appJs.includes('makeEmptyState("browser", true)'));
+  assert.ok(appJs.includes('makeEmptyState("folder", true)'));
+  assert.ok(appJs.includes("statsEmpty.hidden = " +
+                           "data.totalReviewed > 0"));
+  assert.ok(css.includes(".empty-state{"));
+  assert.ok(css.includes(".skeleton-row{"));
+  assert.ok(css.includes("@keyframes skeleton-sweep"));
+  const polish = css.slice(css.indexOf("v3.7.9 mobile polish"));
+  assert.ok(polish.includes(
+    "@media (prefers-reduced-motion:reduce){\n" +
+    "  .skeleton-line,.skeleton-row{animation:none}}"));
+
+  // 3. Search pacing: debounce coalesces, flush/cancel work,
+  // render caps report the hidden remainder.
+  assert.equal(m.SEARCH_DEBOUNCE_MS, 120);
+  assert.equal(m.SEARCH_RESULT_LIMIT, 30);
+  assert.equal(m.BROWSER_RESULT_LIMIT, 100);
+  assert.deepEqual(m.limitResults([1, 2, 3, 4], 2),
+    { shown: [1, 2], total: 4, hidden: 2 });
+  assert.deepEqual(m.limitResults([1], 30),
+    { shown: [1], total: 1, hidden: 0 });
+  assert.deepEqual(m.limitResults(null, 30),
+    { shown: [], total: 0, hidden: 0 });
+  let timers = [], seq = 0;
+  const fake = {
+    setTimeout: (fn, ms) => { timers.push({ id: ++seq, fn, ms });
+                               return seq; },
+    clearTimeout: (id) => {
+      timers = timers.filter((t) => t.id !== id); },
+  };
+  const calls = [];
+  const deb = m.createDebouncer((v) => calls.push(v), 120, fake);
+  deb.schedule("a"); deb.schedule("ab"); deb.schedule("abc");
+  assert.equal(deb.pending, true);
+  assert.equal(timers.length, 1);       // coalesced
+  assert.equal(timers[0].ms, 120);
+  timers[0].fn();
+  assert.deepEqual(calls, ["abc"]);     // latest args only
+  assert.equal(deb.pending, false);
+  deb.schedule("x");
+  assert.equal(deb.flush(), true);      // Enter: run now
+  assert.deepEqual(calls, ["abc", "x"]);
+  assert.equal(deb.flush(), false);
+  deb.schedule("y");
+  deb.cancel();
+  assert.equal(deb.pending, false);
+  assert.deepEqual(calls, ["abc", "x"]);
+  // Keyboard flow decisions, IME-safe.
+  assert.equal(m.searchKeyAction("Enter", { count: 3 }),
+               "open-first");
+  assert.equal(m.searchKeyAction("Enter", { count: 0 }), null);
+  assert.equal(m.searchKeyAction("Enter",
+    { count: 3, composing: true }), null);
+  assert.equal(m.searchKeyAction("ArrowDown", { count: 3 }),
+               "focus-first");
+  assert.equal(m.searchKeyAction("Escape", { hasValue: true }),
+               "clear");
+  assert.equal(m.searchKeyAction("Escape", { hasValue: false }),
+               "blur");
+  assert.equal(m.searchKeyAction("a", { count: 3 }), null);
+  assert.equal(m.resultNavIndex("ArrowDown", 0, 3), 1);
+  assert.equal(m.resultNavIndex("ArrowDown", 2, 3), 2);
+  assert.equal(m.resultNavIndex("ArrowUp", 0, 3), -1);
+  assert.equal(m.resultNavIndex("ArrowUp", 2, 3), 1);
+  assert.equal(m.resultNavIndex("Enter", 0, 3), null);
+  assert.equal(m.resultNavIndex("ArrowDown", 0, 0), null);
+  assert.ok(appJs.includes("createDebouncer(runSearch"));
+  assert.ok(appJs.includes("debouncedSearch.flush()"));
+  assert.ok(appJs.includes("e.isComposing || e.keyCode === 229"));
+  assert.ok(appJs.includes("searchCardsLimited(\n" +
+    "      state.cards, query, SEARCH_RESULT_LIMIT)"));
+  assert.ok(appJs.includes("BROWSER_RESULT_LIMIT"));
+  assert.ok(html.includes('enterkeyhint="search"'));
+
+  // 4. Startup: tiny theme key before any full-state parse,
+  // app.js preloaded, hidden deck list never built at boot,
+  // first save deferred to idle but flushed on pagehide,
+  // boot timing marked.  Sort keys computed once per card.
+  assert.ok(html.indexOf("cardmark.theme.v1") <
+            html.indexOf("cardmark.mobile.v1"));
+  assert.ok(html.includes(
+    '<link rel="preload" as="script" href="app.js">'));
+  assert.ok(html.includes('performance.mark("cardmark:head")'));
+  assert.ok(appJs.includes(
+    'localStorage.setItem("cardmark.theme.v1", state.theme)'));
+  assert.ok(appJs.includes('if (!force && $("deck-sheet").hidden)'));
+  assert.ok(appJs.includes("requestIdleCallback"));
+  assert.ok(appJs.includes("flushBootSave();"));
+  assert.ok(appJs.includes('dataset.bootMs'));
+  const sortSrc = appJs.slice(appJs.indexOf("function sortCards"),
+                              appJs.indexOf("function parseCsvRows"));
+  assert.equal(sortSrc.split("cardQuestionKey(").length - 1, 1);
+  // Sort order semantics unchanged, ties stable.
+  const deck = [
+    { q: "banana", a: "1", tags: [], hint: "" },
+    { q: "Apple", a: "2", tags: [], hint: "" },
+    { q: "apple", a: "3", tags: [], hint: "" },
+  ];
+  assert.deepEqual(
+    m.sortCards(deck, {}, "question").map((c) => c.a),
+    ["2", "3", "1"]);
+  assert.deepEqual(
+    m.sortCards(deck, {}, "added").map((c) => c.a),
+    ["3", "2", "1"]);
+  const st = {};
+  st[m.cardId(deck[0])] = { right: 1, wrong: 3, due: "2026-01-02" };
+  st[m.cardId(deck[1])] = { right: 3, wrong: 1, due: "2026-01-01" };
+  assert.deepEqual(
+    m.sortCards(deck, st, "accuracy").map((c) => c.a),
+    ["1", "2", "3"]);  // worst first, unreviewed last
+  assert.deepEqual(
+    m.sortCards(deck, st, "due").map((c) => c.a),
+    ["3", "2", "1"]);  // no due date first
+}
+console.log("mobile v3.7.9 polish tests OK");
+
+// v3.7.9 core-mirror residuals: degraded true/false (last
+// resort + synthetic false statement, never always-True) and
+// makeMultipleChoice options<=1 -> null.  Mirrors
+// tests/test_v379.py TrueFalseResidualTests /
+// MultipleChoiceOptionsTests.
+{
+  const seeded = (seed) => () => {
+    seed = (seed * 1103515245 + 12345) % 2147483648;
+    return seed / 2147483648;
+  };
+  const card = (q, a) => ({ q, a, tags: [], hint: "" });
+
+  // One card defaults to written; counts still advertise TF.
+  const one = [card("Capital of France?", "Paris")];
+  for (let seed = 0; seed < 10; seed++) {
+    const paper = m.buildTestPaper(one, 20, null, null,
+                                   seeded(seed));
+    assert.equal(paper.length, 1);
+    assert.equal(paper[0].kind, "written");
+  }
+  assert.equal(m.testKindCounts(one).truefalse, 1);
+
+  // Forced TF on one card is a coin flip with a synthetic
+  // false statement.
+  const items = Array.from({ length: 40 }, (_, seed) =>
+    m.buildTestPaper(one, 20, ["truefalse"], null,
+                     seeded(seed))[0]);
+  assert.ok(items.some((i) => i.isTrue));
+  assert.ok(items.some((i) => !i.isTrue));
+  for (const item of items) {
+    assert.deepEqual(item.options, [true, false]);
+    if (item.isTrue) {
+      assert.equal(item.statement, "Paris");
+      assert.equal(item.correctIndex, 0);
+    } else {
+      assert.equal(item.statement, "not Paris");
+      assert.equal(item.correctIndex, 1);
+    }
+  }
+
+  // Numeric false statement bumps the number; CJK negates.
+  const year = [card("Year WWII ended?", "1945")];
+  const statements = new Set(Array.from({ length: 40 },
+    (_, seed) => m.buildTestPaper(year, 20, ["truefalse"],
+                                  null, seeded(seed))[0]
+      .statement));
+  assert.deepEqual([...statements].sort(), ["1945", "1946"]);
+  assert.equal(m.falseStatement("1945"), "1946");
+  assert.equal(m.falseStatement("3.5"), "4.5");
+  assert.equal(m.falseStatement("巴黎"), "不是巴黎");
+  assert.equal(m.falseStatement("Paris"), "not Paris");
+
+  // All-same-answer deck prefers written over degraded TF.
+  const same = Array.from({ length: 5 },
+    (_, i) => card("q" + i, "same"));
+  const samePaper = m.buildTestPaper(same, 5, null, null,
+                                     seeded(1));
+  assert.ok(samePaper.every((i) => i.kind === "written"));
+
+  // Normal TF unchanged: statement is a deck answer and
+  // isTrue tracks it.
+  const deck = Array.from({ length: 6 },
+    (_, i) => card("q" + i, "a" + i));
+  const tfPaper = m.buildTestPaper(deck, 6, ["truefalse"],
+                                   null, seeded(13));
+  for (const item of tfPaper) {
+    assert.ok(deck.some((c) => c.a === item.statement));
+    assert.equal(item.isTrue, item.statement === item.correct);
+  }
+
+  // MC options edges: <=1 is null, junk heals to 4, floats
+  // truncate, huge caps at 10.
+  const pool = Array.from({ length: 20 },
+    (_, i) => card("q" + i, "a" + i));
+  for (const options of [1, 0, -3]) {
+    assert.equal(m.makeMultipleChoice(pool[0], pool,
+                                      seeded(1), false,
+                                      options), null, options);
+  }
+  for (const [options, expected] of [["junk", 4], [null, 4],
+                                     [true, 4], [2.9, 2],
+                                     [999, 10]]) {
+    const built = m.makeMultipleChoice(pool[0], pool,
+                                       seeded(1), false,
+                                       options);
+    assert.equal(built.options.length, expected, options);
+    assert.equal(built.options[built.correctIndex], "a0");
+  }
+  // Default call shape unchanged (4 options).
+  assert.equal(m.makeMultipleChoice(pool[0], pool,
+                                    seeded(1)).options.length,
+               4);
+}
+console.log("mobile v3.7.9 core-mirror TF/MC tests OK");
+
+// Consistency audit: full-screen token snap (pages/stats/
+// mode/exam/More/sheets/games/empty), one focus/disabled/
+// elevation system, distinct More chip hues, cover-check
+// contrast, and the render hotspots (seg reflow, session
+// hashing, stats DOM rebuild, list appends) memoised or
+// fragment-batched.  Rules unchanged: reveal stays button-
+// only and no version strings move in this pass.
+{
+  const fs = require("node:fs");
+  const appJs = fs.readFileSync(
+    new URL("../mobile/app.js", import.meta.url), "utf8");
+  const css = fs.readFileSync(
+    new URL("../mobile/style.css", import.meta.url), "utf8");
+  const audit = css.slice(css.indexOf("Consistency audit:"));
+  assert.ok(audit.length > 1000);
+
+  // 1. Pages/stats/mode/exam share the token geometry.
+  for (const rule of [
+      "#stats-page,#match-page,#blocks-page,#sprint-page{",
+      "padding:var(--space-5) var(--space-5)",
+      ".stats-head h2,.match-head h2{font-size:var(--text-3xl);",
+      ".stats-hero,.stats-panel,.goal-heat{box-shadow:var(--elev-2)}",
+      ".badge-cell{gap:var(--space-1);",
+      "border-radius:var(--radius-lg)}",
+      ".heat-scale .heat-cell{width:17px;height:17px}",
+      "#mode-sheet .modes{margin:0}",
+      ".mistakes-banner{margin-top:0}",
+      ".exam-bar{padding:var(--space-3) var(--space-4);",
+      "border-radius:var(--radius-pill);",
+      "font-variant-numeric:tabular-nums}",
+      ".test-review-item{border-radius:var(--radius-lg);",
+      ".empty-state{gap:var(--space-2);border-radius:var(--radius-xl);",
+      ".skeleton-row{height:var(--control-h);",
+      ".sprint-prompt{margin-top:var(--space-4);",
+      "box-shadow:var(--elev-2)}",
+      "#toast{box-shadow:var(--elev-2)}",
+      "content-visibility:auto;"]) {
+    assert.ok(audit.includes(rule), rule);
+  }
+  // No margin+gap double spacing left in share actions.
+  assert.ok(audit.includes(".share-action{display:flex;"));
+  assert.ok(audit.includes("margin:0;\n  min-height:var(--control-h-lg)"));
+
+  // 2. One focus ring + one disabled step + placeholder AA.
+  assert.ok(audit.includes(
+    "button:focus-visible,input:focus-visible," +
+    "textarea:focus-visible,"));
+  assert.ok(audit.includes(
+    "outline:2px solid var(--accent);outline-offset:2px}"));
+  assert.ok(audit.includes(".more-row:focus-visible" +
+                           "{outline-offset:-2px}"));
+  assert.ok(audit.includes(
+    ".more-row:disabled,.more-row.row-locked{opacity:.55}"));
+  assert.ok(audit.includes("::placeholder{color:var(--faint);" +
+                           "opacity:1}"));
+  // Placeholder/faint text is AA on panel in both themes.
+  assert.ok(m.contrastRatio("#66676d", "#f7f7f8") >= 4.5);
+  assert.ok(m.contrastRatio("#a7a7b0", "#1a1a1f") >= 4.5);
+
+  // 3. More menu: one row height/chip, title rhythm, and
+  // every icon chip a distinct hue with a >=3:1 white glyph
+  // (final --chip per icon across the whole stylesheet).
+  assert.ok(audit.includes(".more-card{gap:var(--space-3)}"));
+  assert.ok(audit.includes(
+    ".more-group-title{margin:var(--space-3) var(--space-2) 0}"));
+  assert.ok(audit.includes(
+    ".more-row{min-height:var(--control-h-xl);"));
+  assert.ok(audit.includes("width:var(--icon-chip);" +
+                           "height:var(--icon-chip);"));
+  const chipByIcon = {};
+  for (const match of css.matchAll(
+      /\.more-row\[data-icon="(\w+)"\]\{--chip:(#[0-9a-f]{6})/gi)) {
+    chipByIcon[match[1]] = match[2].toLowerCase();
+  }
+  // Danger rows share the trash red by design; the rest differ.
+  const hues = Object.entries(chipByIcon)
+    .filter(([icon]) => icon !== "trash")
+    .map(([, hex]) => hex);
+  assert.equal(new Set(hues).size, hues.length,
+               JSON.stringify(chipByIcon));
+  for (const [icon, hex] of Object.entries(chipByIcon)) {
+    assert.ok(m.contrastRatio("#ffffff", hex) >= 3,
+              `${icon} ${hex}`);
+  }
+
+  // 4. Cover check mark: dark on light covers, white on ink,
+  // each at least 3:1 (non-text) against its swatch.
+  assert.ok(audit.includes(".cover-swatch{color:#111111}"));
+  assert.ok(audit.includes(
+    '.cover-swatch[data-color="ink"]{color:#ffffff}'));
+  for (const [name, hex] of m.DECK_COVER_COLORS) {
+    const fg = name === "ink" ? "#ffffff" : "#111111";
+    assert.ok(m.contrastRatio(fg, hex) >= 3, `${name} ${hex}`);
+  }
+
+  // 5. Perf: seg capsule memoised + wrapped-row offset +
+  // rAF resize; session persist identity-memoised before
+  // hashing; stats heavy DOM keyed; lists fragment-batched.
+  const seg = appJs.slice(
+    appJs.indexOf("let segNavs = null;"),
+    appJs.indexOf("let lastCardHtmlKey"));
+  assert.ok(seg.includes("let segNavs = null;"));
+  assert.ok(seg.includes("if (!force && key === lastSegKey) return;"));
+  assert.ok(seg.includes("on.offsetTop + \"px,0) scaleX(\""));
+  assert.ok(seg.includes("requestAnimationFrame(() => {"));
+  assert.ok(seg.includes("syncSegIndicator(true);"));
+  assert.ok(appJs.includes("syncSegIndicator(true);\n" +
+    "    $(\"modes-open\")"));
+  assert.ok(!css.includes("will-change:transform;\n" +
+                          "  transition:transform .32s"));
+  const persist = appJs.slice(
+    appJs.indexOf("function persistSession"),
+    appJs.indexOf("function restoreSession"));
+  assert.ok(persist.includes("const persistKey = [queue,"));
+  assert.ok(persist.indexOf("memoKeyHit(lastPersistKey") <
+            persist.indexOf("queue.map((c) => cardId(c))"));
+  const stats = appJs.slice(
+    appJs.indexOf("function renderStats"),
+    appJs.indexOf("function matchBestSeconds"));
+  assert.ok(stats.includes("const statsDomKey = [state.lang,"));
+  assert.ok(stats.includes(
+    "if (statsDomKey === lastStatsDomKey) return;"));
+  assert.ok(stats.includes("renderBadges(badges);"));
+  for (const frag of ["deckFrag", "matchFrag", "reviewFrag",
+                      "weekFrag", "badgeFrag"]) {
+    assert.ok(appJs.includes(
+      `const ${frag} = document.createDocumentFragment();`),
+      frag);
+    assert.ok(appJs.includes(`appendChild(${frag})`), frag);
+  }
+
+  // 6. Rules/version untouched by the audit pass.
+  assert.ok(appJs.includes('app_version: "3.8.6"'));
+  assert.ok(appJs.includes(
+    '$("reveal").addEventListener("click", revealAnswer);'));
+  assert.ok(appJs.includes(
+    '$("grades").hidden = !card || !revealed;'));
+}
+console.log("mobile consistency audit tests OK");
+
+// v3.8.1 mobile polish: stats insight, mode-sheet scope
+// counts, exam progress/urgency, import progress/summary/
+// friendly errors, recovery banner decisions.  Rules and
+// version strings unchanged; reveal stays button-only.
+{
+  const fs = require("node:fs");
+  const appJs = fs.readFileSync(
+    new URL("../mobile/app.js", import.meta.url), "utf8");
+  const html = fs.readFileSync(
+    new URL("../mobile/index.html", import.meta.url), "utf8");
+  const css = fs.readFileSync(
+    new URL("../mobile/style.css", import.meta.url), "utf8");
+
+  // Stats insight: week rhythm, best day, accuracy, states.
+  const insight = m.statsInsight({
+    totalReviewed: 40, todayReviewed: 5, goalRemaining: 15,
+    goalReached: false, due: 3, right: 30, wrong: 10,
+    week: [{ date: "2026-12-21", weekday: 0, reviewed: 0 },
+           { date: "2026-12-22", weekday: 1, reviewed: 4 },
+           { date: "2026-12-23", weekday: 2, reviewed: 9 },
+           { date: "2026-12-24", weekday: 3, reviewed: "junk" },
+           { date: "2026-12-25", weekday: 4, reviewed: 9 },
+           { date: "2026-12-26", weekday: 5, reviewed: 2 },
+           { date: "2026-12-27", weekday: 6, reviewed: 5 }] });
+  assert.equal(insight.weekTotal, 29);
+  assert.equal(insight.activeDays, 5);
+  assert.equal(insight.bestDay.reviewed, 9);
+  assert.equal(insight.accuracyPercent, 75);
+  assert.equal(insight.state, "in-progress");
+  assert.equal(m.statsInsight({}).state, "empty");
+  assert.equal(m.statsInsight(null).weekTotal, 0);
+  assert.equal(m.statsInsight({ totalReviewed: 1,
+    goalReached: true, week: [] }).state, "goal-reached");
+  assert.equal(m.statsInsight({}).accuracyPercent, null);
+
+  // Scope counts: one pass, unique ids, mirrors filterCards.
+  const deck = [
+    { q: "a", a: "1", tags: [], hint: "" },
+    { q: "b", a: "2", tags: [], hint: "" },
+    { q: "c", a: "3", tags: [], hint: "" },
+    { q: "a", a: "1", tags: [], hint: "" }];  // duplicate id
+  const deckStats = {
+    [m.cardId(deck[0])]: { favorite: true, right: 0, wrong: 5,
+                           due: "2020-01-01" },
+    [m.cardId(deck[1])]: { right: 5, wrong: 0,
+                           due: "2999-01-01" } };
+  const counts = m.scopeCounts(deck, deckStats,
+                               new Date("2026-12-27T12:00:00"));
+  assert.equal(counts.all, 3);
+  assert.equal(counts.favorites, 1);
+  assert.equal(counts.missed, 1);
+  assert.equal(counts.leeches, 1);
+  assert.ok(counts.mistakes >= 1);
+  assert.equal(counts.due,
+    m.filterCards(deck.slice(0, 3), deckStats, "due").length);
+  assert.deepEqual(m.scopeCounts(null, null),
+    { all: 0, due: 0, missed: 0, favorites: 0,
+      leeches: 0, mistakes: 0 });
+
+  // Exam progress: clamps + urgency steps at 60s / 10s.
+  const calm = m.examProgress({ total: 20, index: 4,
+    answered: 4, remainingSeconds: 300, limitSeconds: 600 });
+  assert.equal(calm.position, 5);
+  assert.equal(calm.unanswered, 16);
+  assert.equal(calm.elapsedRatio, 0.5);
+  assert.equal(calm.urgency, "calm");
+  assert.equal(m.examProgress({ total: 20, index: 99,
+    answered: 99, remainingSeconds: 60,
+    limitSeconds: 600 }).urgency, "warning");
+  const critical = m.examProgress({ total: 20, index: 99,
+    answered: 99, remainingSeconds: -5, limitSeconds: 600 });
+  assert.equal(critical.urgency, "critical");
+  assert.equal(critical.position, 20);
+  assert.equal(critical.answered, 20);
+  assert.equal(critical.elapsedRatio, 1);
+  assert.equal(m.examProgress(null).position, 0);
+
+  // Import progress + warning tally + error kinds.
+  assert.deepEqual(m.importProgress(1, 4),
+    { done: 1, total: 4, percent: 25, complete: false });
+  assert.equal(m.importProgress(9, 4).percent, 100);
+  assert.equal(m.importProgress(0, 0).complete, true);
+  assert.deepEqual(m.summarizeImportWarnings([
+    "row 2: duplicate question skipped: x",
+    "row 3: skipped (empty answer)",
+    "row 4: skipped (empty question)",
+    "something else", null]),
+    { total: 5, duplicates: 1, blanks: 2, other: 2 });
+  assert.equal(m.importErrorKind(
+    { name: "NotReadableError", message: "x" }), "read");
+  assert.equal(m.importErrorKind(
+    new Error("Unexpected token in JSON")), "format");
+  assert.equal(m.importErrorKind(
+    new Error("QuotaExceededError: storage full")), "storage");
+  assert.equal(m.importErrorKind(new Error("boom")), "unknown");
+  assert.equal(m.importErrorKind(null), "unknown");
+
+  // Recovery notice priority: corrupt > storage > runtime.
+  assert.equal(m.recoveryNoticeKind({ stateRecovered: true,
+    storageFull: true, runtimeError: true }), "corrupt");
+  assert.equal(m.recoveryNoticeKind({ storageFull: true,
+    runtimeError: true }), "storage");
+  assert.equal(m.recoveryNoticeKind({ runtimeError: true }),
+               "runtime");
+  assert.equal(m.recoveryNoticeKind({}), null);
+  assert.equal(m.recoveryNoticeKind(null), null);
+
+  // Bilingual copy for every new surface (zh + en each).
+  for (const key of ["recoveryCorruptTitle",
+      "recoveryCorruptBody", "recoveryStorageBody",
+      "recoveryRuntimeBody", "statsInsightWeek",
+      "statsInsightEmpty", "statsDueHint", "modeSummary",
+      "modeSummaryEmpty", "examHint", "examBarDetail",
+      "examUnanswered", "importReading", "importSummaryDecks",
+      "importSummaryFailed", "importSkippedDetail",
+      "importErrorRead", "importErrorFormat",
+      "importErrorStorage", "importErrorUnknown",
+      "backupReading", "shareReading", "quizletReadDone"]) {
+    assert.equal(appJs.split(key + ":").length - 1, 2, key);
+  }
+
+  // DOM wiring: banner, insight, mode summary, exam hint/bar.
+  for (const id of ["recovery-banner", "recovery-title",
+      "recovery-body", "recovery-dismiss", "recovery-reload",
+      "mode-summary", "exam-hint", "stats-insight-main",
+      "stats-insight-sub", "s-acc-detail", "stats-ring-wrap"]) {
+    assert.ok(html.includes(`id="${id}"`), id);
+  }
+  assert.ok(html.includes('role="progressbar"'));
+  assert.ok(html.includes('id="exam-bar" class="exam-bar" ' +
+                          'role="timer"'));
+  for (const wiring of [
+      "showRecoveryNotice(recoveryNoticeKind(",
+      "window.addEventListener(\"unhandledrejection\"",
+      "toastImportProgress(i + 1, files.length, file.name)",
+      "importSkippedText(warnings)",
+      "importErrorText(err)",
+      "scopeCounts(state.cards, state.stats)",
+      "statsInsight(data)",
+      "examProgress({",
+      "refreshExamHint();",
+      "t(\"examUnanswered\""]) {
+    assert.ok(appJs.includes(wiring), wiring);
+  }
+  // Corrupt boot explains via banner, not only a toast.
+  assert.ok(appJs.includes(
+    "recoveryNoticeKind({ stateRecovered: true })"));
+  assert.ok(!appJs.includes('toast(t("stateRecovered"))'));
+
+  // CSS: banner/insight/summary/exam track + urgency steps.
+  for (const rule of [".recovery-banner{", ".stats-insight{",
+      ".mode-summary{", ".mode.scope.is-empty{opacity:.55}",
+      ".exam-bar::after{", "scaleX(var(--exam-progress))",
+      ".exam-bar.is-warning{", ".exam-bar.is-critical{",
+      "prefers-reduced-motion:reduce"]) {
+    assert.ok(css.includes(rule), rule);
+  }
+
+  // Rules/version untouched by the polish pass.
+  assert.ok(appJs.includes('app_version: "3.8.6"'));
+  assert.ok(appJs.includes(
+    '$("reveal").addEventListener("click", revealAnswer);'));
+  assert.ok(appJs.includes(
+    '$("grades").hidden = !card || !revealed;'));
+}
+console.log("mobile v3.8.1 polish tests OK");
+
+// v3.8.2 mobile refinement: adaptive card typography,
+// long-content containment, swipe threshold/rebound, keyboard
+// parity.  Rules/version unchanged; reveal stays button-only
+// and a swipe still grades only after the answer is showing.
+{
+  const fs = require("node:fs");
+  const appJs = fs.readFileSync(
+    new URL("../mobile/app.js", import.meta.url), "utf8");
+  const css = fs.readFileSync(
+    new URL("../mobile/style.css", import.meta.url), "utf8");
+
+  // Typography tiers: short stays editorial, long steps down,
+  // CJK weighs more than Latin, answers get more room.
+  assert.equal(m.cardTextTier("玉山多高？").className, "");
+  assert.equal(m.cardTextTier("What is the capital of France?")
+    .tier, 0);
+  assert.equal(m.cardTextTier("這是一個需要仔細思考的問題，" +
+    "請說明背後的原因、舉出具體例子，並比較兩種說法的差異。")
+    .className, "len-md");
+  assert.equal(m.cardTextTier("長".repeat(80)).className,
+               "len-lg");
+  assert.equal(m.cardTextTier("長".repeat(200)).className,
+               "len-xl");
+  assert.equal(m.cardTextTier("答".repeat(80), "answer")
+    .className, "len-md");
+  assert.equal(m.cardTextTier("答".repeat(300), "answer")
+    .className, "len-xl");
+  assert.ok(m.cardTextTier("中".repeat(40)).tier >
+            m.cardTextTier("a".repeat(40)).tier);
+  // Image syntax / data URIs and fenced code never shrink prose.
+  const photo = m.cardTextTier(
+    "![cat](data:image/png;base64," + "A".repeat(8000) + ")");
+  assert.equal(photo.tier, 0);
+  assert.equal(photo.images, 1);
+  const codeCard = m.cardTextTier(
+    "輸出是什麼？\n```js\n" + "console.log(x);\n".repeat(30) +
+    "```");
+  assert.equal(codeCard.tier, 0);
+  assert.equal(codeCard.hasCode, true);
+  // Link labels count, URLs do not; a bare long URL/token and
+  // many short lines still bump the tier.
+  assert.equal(m.cardTextTier(
+    "[文件](https://example.com/" + "a".repeat(200) + ")").tier,
+    0);
+  assert.ok(m.cardTextTier("https://example.com/" +
+    "a".repeat(80)).tier >= 2);
+  assert.ok(m.cardTextTier(
+    Array.from({ length: 14 }, () => "一行").join("\n")).tier
+    >= 3);
+  assert.deepEqual(
+    [m.cardTextTier(null).tier, m.cardTextTier(undefined).tier,
+     m.cardTextTier(42).tier >= 0], [0, 0, true]);
+
+  // Swipe threshold scales with card width, clamped; the
+  // historic 48px bar applies without a width.
+  assert.equal(m.swipeThreshold(), 48);
+  assert.equal(m.swipeThreshold(0), 48);
+  assert.equal(m.swipeThreshold("junk"), 48);
+  assert.equal(m.swipeThreshold(280), 56);
+  assert.equal(m.swipeThreshold(360), 65);
+  assert.equal(m.swipeThreshold(800), 96);
+  // Distance grades however slow; short/slow and vertical
+  // movement never grade; a fast flick grades on velocity.
+  assert.equal(m.classifyCardGesture(70, 5, 2000,
+    { width: 360 }), "swipe-right");
+  assert.equal(m.classifyCardGesture(-70, 5, 2000,
+    { width: 360 }), "swipe-left");
+  assert.equal(m.classifyCardGesture(60, 5, 200,
+    { width: 360 }), null);
+  assert.equal(m.classifyCardGesture(90, 80, 200,
+    { width: 360 }), null);
+  assert.equal(m.classifyCardGesture(36, 4, 60),
+               "swipe-right");
+  assert.equal(m.classifyCardGesture(-36, 4, 60),
+               "swipe-left");
+  assert.equal(m.classifyCardGesture(36, 4, 300), null);
+  // Recent velocity against the travel = change of mind.
+  assert.equal(m.classifyCardGesture(36, 4, 60,
+    { velocityX: -0.8 }), null);
+  assert.equal(m.classifyCardGesture(36, 4, 300,
+    { velocityX: 0.9 }), "swipe-right");
+  for (const junk of [[NaN, 0, 100], [Infinity, 0, 100],
+                      [90, NaN, 100], [90, 0, NaN],
+                      [90, 0, -5], [null, 0, 100]]) {
+    assert.equal(m.classifyCardGesture(...junk), null);
+  }
+  // Drag follow: dead zone + scroll stay perfectly still,
+  // tracking is 1:1 to the bar then rubber-bands to a cap.
+  assert.equal(m.swipeDragOffset(4, 0, 360), null);
+  assert.equal(m.swipeDragOffset(20, 40, 360), null);
+  assert.equal(m.swipeDragOffset(NaN, 0, 360), null);
+  const half = m.swipeDragOffset(33, 2, 360);
+  assert.equal(half.x, 33);
+  assert.equal(half.armed, false);
+  assert.ok(half.progress > 0.4 && half.progress < 0.6);
+  const past = m.swipeDragOffset(400, 0, 360);
+  assert.equal(past.armed, true);
+  assert.equal(past.progress, 1);
+  assert.ok(past.x <= 180 && past.x > 65);
+  assert.ok(Math.abs(past.rotation) <= 3);
+  assert.equal(m.swipeDragOffset(-400, 0, 360).direction,
+               "left");
+
+  // Keyboard parity: fullwidth twins, IME/repeat own nothing,
+  // Shift+letter is not the plain shortcut, browser combos
+  // stay with the browser, Caps Lock letters still work.
+  assert.equal(m.shortcutAction("１"), "grade_1");
+  assert.equal(m.shortcutAction("４",
+    { optionsVisible: true }), "option_3");
+  assert.equal(m.shortcutAction("ｂ",
+    { optionsVisible: true }), "option_1");
+  assert.equal(m.shortcutAction("／"), "search");
+  assert.equal(m.shortcutAction("　"), "reveal");
+  assert.equal(m.shortcutAction("Escape",
+    { composing: true }), null);
+  assert.equal(m.shortcutAction("n", { composing: true }),
+               null);
+  assert.equal(m.shortcutAction("1", { repeat: true }), null);
+  assert.equal(m.shortcutAction(" ", { repeat: true }), null);
+  assert.equal(m.shortcutAction("N", { shift: true }), null);
+  assert.equal(m.shortcutAction("A",
+    { shift: true, optionsVisible: true }), null);
+  assert.equal(m.shortcutAction("N"), "next");
+  assert.equal(m.shortcutAction("?", { shift: true }),
+               "shortcuts");
+  assert.equal(m.shortcutAction("*", { shift: true }),
+               "starred");
+  assert.equal(m.shortcutAction("R", { shift: true }),
+               "read_slow");
+  assert.equal(m.shortcutAction("z",
+    { ctrl: true, shift: true }), null);
+  assert.equal(m.shortcutAction("n",
+    { ctrl: true, shift: true }), null);
+  assert.equal(m.shortcutAction("/",
+    { ctrl: true, shift: true }), "shortcuts");
+  assert.equal(m.shortcutAction("z", { ctrl: true }), "undo");
+
+  // DOM wiring: tiers on q/hint/a, drag-follow + rebound,
+  // inert before reveal, links/code excluded, second finger
+  // and blur cancel, IME/repeat guards, sheet-open parity.
+  for (const wiring of [
+      'cardTextTier(promptText, "question")',
+      'cardTextTier(card.a, "answer")',
+      'cardTextTier(hintText, "hint")',
+      '"pointermove"', '"lostpointercapture"',
+      "swipeDragOffset(dx, dy, press.width)",
+      "classifyCardGesture(",
+      "{ width: done.width, velocityX: swipeVelocity(done, e) }",
+      "clearSwipeVisual(!(gesture && swipeGradeable()))",
+      'e.target.closest("a,button,input,textarea,select,pre")',
+      "if (!swipeGradeable()) return;",
+      'cardEl.classList.add("is-rebounding")',
+      "e.isComposing || e.keyCode === 229",
+      "if (e.repeat) { e.preventDefault(); return; }",
+      'if (action === "theme") { $("theme").click();',
+      'if (action === "language") { $("lang").click();',
+      'decoding="async" draggable="false"']) {
+    assert.ok(appJs.includes(wiring), wiring);
+  }
+  // The stamp is a label only: grading stays in endPress,
+  // after the revealed/mode guards, never mid-drag.
+  const move = appJs.split('"pointermove"')[1]
+    .split("const endPress")[0];
+  assert.ok(!move.includes("grade("));
+  assert.ok(appJs.includes(
+    '$("reveal").addEventListener("click", revealAnswer);'));
+  assert.ok(!appJs.includes(
+    'cardEl.addEventListener("click"'));
+
+  // CSS: tier sizes, anywhere-wrap containment, code scrolls
+  // inside itself, image caps, stamp + spring rebound,
+  // reduced-motion stillness.
+  for (const rule of [".q.len-md{", ".q.len-lg{", ".q.len-xl{",
+      ".a.len-md{", ".a.len-lg{", ".a.len-xl{",
+      "overflow-wrap:anywhere", "text-wrap:balance",
+      "text-wrap:pretty", "line-break:strict",
+      ".q pre,.a pre,.hint-text pre{max-width:100%",
+      "touch-action:pan-x pan-y",
+      "max-height:min(320px,52dvh)",
+      "#card:has(.card-img ~ .card-img) .card-img{",
+      "#card.is-swiping{", "#card.is-rebounding{",
+      "#card.is-swiping::after{",
+      'content:attr(data-swipe-label)',
+      "cubic-bezier(.22,1.36,.36,1)"]) {
+    assert.ok(css.includes(rule), rule);
+  }
+  const reduced = css.split("v3.8.2 mobile refinement")[1];
+  assert.ok(reduced.includes(
+    "@media (prefers-reduced-motion:reduce)"));
+  assert.ok(reduced.includes("#card.is-rebounding{transition:none}"));
+
+  // Rules/version untouched by the refinement pass.
+  assert.ok(appJs.includes('app_version: "3.8.6"'));
+  assert.ok(appJs.includes(
+    '$("grades").hidden = !card || !revealed;'));
+}
+console.log("mobile v3.8.2 refinement tests OK");
+
+// v3.8.3 mobile interaction parity: sheet drag physics,
+// scroll chaining, focus/press micro-polish.  Drag-close
+// reuses the Esc dispatch, so inert/focus return and the
+// assessment lock are untouched; reveal stays button-only.
+{
+  const fs = require("node:fs");
+  const appJs = fs.readFileSync(
+    new URL("../mobile/app.js", import.meta.url), "utf8");
+  const css = fs.readFileSync(
+    new URL("../mobile/style.css", import.meta.url), "utf8");
+  const html = fs.readFileSync(
+    new URL("../mobile/index.html", import.meta.url), "utf8");
+
+  // Drag follow: 1:1 down, rubber-band up with a hard cap,
+  // junk never moves the sheet.
+  assert.equal(m.sheetDragOffset(0), 0);
+  assert.equal(m.sheetDragOffset(50), 50);
+  assert.equal(m.sheetDragOffset(400), 400);
+  assert.ok(m.sheetDragOffset(-10) < 0 &&
+            m.sheetDragOffset(-10) > -10);
+  assert.ok(m.sheetDragOffset(-500) >= -26);
+  assert.equal(m.sheetDragOffset(NaN), 0);
+  assert.equal(m.sheetDragOffset("junk"), 0);
+  // Scrim fades with travel, full at rest, gone off-screen,
+  // short sheets still fade over a minimum span.
+  assert.equal(m.sheetScrimFactor(0, 400), 1);
+  assert.equal(m.sheetScrimFactor(-30, 400), 1);
+  assert.ok(m.sheetScrimFactor(100, 400) <
+            m.sheetScrimFactor(40, 400));
+  assert.equal(m.sheetScrimFactor(400, 400), 0);
+  assert.equal(m.sheetScrimFactor(140, 0), 0.5);
+  assert.equal(m.sheetScrimFactor(NaN, NaN), 1);
+
+  // Release: distance closes, a flick closes, the projected
+  // landing point closes, slow/short snaps back, an upward
+  // flick is a change of mind unless nearly out already.
+  assert.equal(m.sheetDragRelease(
+    { offset: 200, velocityY: 0, cardHeight: 400 }).close,
+    true);
+  assert.equal(m.sheetDragRelease(
+    { offset: 40, velocityY: 0, cardHeight: 400 }).close,
+    false);
+  assert.equal(m.sheetDragRelease(
+    { offset: 30, velocityY: 0.8, cardHeight: 400 }).close,
+    true);
+  assert.equal(m.sheetDragRelease(
+    { offset: 120, velocityY: 0.3, cardHeight: 400 }).close,
+    true);
+  assert.equal(m.sheetDragRelease(
+    { offset: 200, velocityY: -0.8, cardHeight: 400 }).close,
+    false);
+  assert.equal(m.sheetDragRelease(
+    { offset: 300, velocityY: -0.8, cardHeight: 400 }).close,
+    true);
+  assert.equal(m.sheetDragRelease({}).close, false);
+  assert.equal(m.sheetDragRelease(null).close, false);
+  assert.equal(m.SHEET_DRAG_FLICK_VELOCITY, 0.55);
+
+  // Intent: dead zone, handle always drags, a scrolled card
+  // scrolls first, horizontal/upward never drags.
+  assert.equal(m.sheetDragIntent({ dx: 0, dy: 3 }), null);
+  assert.equal(m.sheetDragIntent(
+    { dx: 2, dy: 20, scrollTop: 0 }), "drag");
+  assert.equal(m.sheetDragIntent(
+    { dx: 2, dy: 20, scrollTop: 50 }), "scroll");
+  assert.equal(m.sheetDragIntent(
+    { dx: 2, dy: 20, scrollTop: 50, fromHandle: true }),
+    "drag");
+  assert.equal(m.sheetDragIntent({ dx: 30, dy: 20 }),
+               "scroll");
+  assert.equal(m.sheetDragIntent({ dx: 0, dy: -20 }),
+               "scroll");
+  assert.equal(m.sheetDragIntent({ dx: NaN, dy: 20 }), null);
+
+  // Spring: settles exactly, snap-back overshoots a touch,
+  // close travel is monotonic, 60Hz and 120Hz trace the
+  // same curve, junk settles instead of NaN-ing the card.
+  const settle = (sim, target, dt, opts) => {
+    let min = Infinity, frames = 0;
+    while (!sim.done && frames < 240) {
+      sim = m.sheetSpringStep(sim, target, dt, opts);
+      min = Math.min(min, sim.x);
+      frames++;
+    }
+    return { sim, min, frames };
+  };
+  const snap = settle({ x: 140, v: 0 }, 0, 16.7,
+    { stiffness: 210, dampingRatio: 0.72 });
+  assert.deepEqual([snap.sim.x, snap.sim.done], [0, true]);
+  assert.ok(snap.min < -2 && snap.min > -12, snap.min);
+  assert.ok(snap.frames < 45, snap.frames);
+  const close = settle({ x: 80, v: 900 }, 448, 8.34,
+    { stiffness: 300, dampingRatio: 1 });
+  assert.deepEqual([close.sim.x, close.sim.done], [448, true]);
+  const at = (dt) => {
+    let sim = { x: 150, v: -300 };
+    for (let t = 0; t < 200; t += dt) {
+      sim = m.sheetSpringStep(sim, 0, dt, {});
+    }
+    return sim.x;
+  };
+  assert.ok(Math.abs(at(16.7) - at(8.34)) < 1);
+  assert.ok(Math.abs(at(16.7) - at(33.4)) < 1);
+  assert.deepEqual(m.sheetSpringStep(null, 0, 16),
+                   { x: 0, v: 0, done: true });
+  assert.deepEqual(m.sheetSpringStep({ x: NaN }, 50, 16),
+                   { x: 50, v: 0, done: true });
+
+  // DOM wiring: one installer for every sheet, interactive
+  // children excluded, capture + click swallow, velocity
+  // from the last 100ms, close via the Esc dispatch,
+  // programmatic show/hide cancels a live drag/spring.
+  for (const wiring of [
+      "installSheetDrag();",
+      "sheetDragIntent({",
+      "sheetDragOffset(state.baseOffset +",
+      "sheetScrimFactor(state.x, state.height)",
+      "sheetDragRelease({ offset: state.x, velocityY,",
+      "sheetSpringStep(sim, target, now - last,",
+      'dispatchShortcut("close");',
+      "sheet.setPointerCapture(e.pointerId)",
+      "sheetDragClickSwallow",
+      "cancelSheetDrag(sheet);  // no stale drag transform/scrim",
+      'sheetDragState.phase === "closing"',
+      "e.timeStamp - sample.t <= 100",
+      '"button,input,textarea,select,a[href],label,"']) {
+    assert.ok(appJs.includes(wiring), wiring);
+  }
+  // Dragging never reveals/grades: the installer segment
+  // has no reveal/grade call, and the card stays tap-inert.
+  const installer = appJs.slice(
+    appJs.indexOf("function installSheetDrag()"),
+    appJs.indexOf('document.addEventListener("keydown"'));
+  assert.ok(!installer.includes("revealAnswer"));
+  assert.ok(!installer.includes("grade("));
+  assert.ok(appJs.includes(
+    '$("reveal").addEventListener("click", revealAnswer);'));
+  assert.ok(!appJs.includes('cardEl.addEventListener("click"'));
+
+  // Every sheet in the markup carries the same grabber.
+  const sheetCount = (html.match(/id="(?:[a-z-]+-sheet|sheet)"/g)
+    || []).length;
+  const grabberCount = (html.match(/class="sheet-grabber"/g)
+    || []).length;
+  assert.equal(grabberCount, sheetCount);
+  assert.ok(sheetCount >= 20, sheetCount);
+
+  // CSS: scrim var drives alpha+blur, grabber owns its
+  // gesture, scroll chaining contained, 16px fields (no
+  // iOS focus zoom, no maximum-scale), repaired focus ring,
+  // disabled controls never scale, tap highlight gone.
+  const layer = css.split("v3.8.3 mobile interaction parity")[1];
+  assert.ok(layer, "v3.8.3 css layer");
+  for (const rule of [
+      "@property --sheet-scrim",
+      "calc(var(--sheet-scrim,1) * 100%)",
+      "blur(calc(14px * var(--sheet-scrim,1)))",
+      ".sheet-dragging .sheet-card",
+      ".sheet-grabber{position:relative;flex:none;touch-action:none",
+      ".deck-sheet-head,.sheet-card>h2{touch-action:none}",
+      "html,body{overscroll-behavior-y:none}",
+      "overscroll-behavior:contain",
+      "font-size:16px",
+      "#search:focus-visible,#typed-input:focus-visible",
+      ".sheet-card:focus-visible{outline:none}",
+      "touch-action:manipulation",
+      "-webkit-tap-highlight-color:transparent",
+      "button:disabled:active",
+      "prefers-reduced-motion:reduce"]) {
+    assert.ok(layer.includes(rule), rule);
+  }
+  assert.ok(!html.includes("maximum-scale"));
+  assert.ok(css.includes(
+    "*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}"));
+
+  // Rules/version untouched by the interaction pass.
+  assert.ok(appJs.includes('app_version: "3.8.6"'));
+  assert.ok(appJs.includes(
+    '$("grades").hidden = !card || !revealed;'));
+}
+console.log("mobile v3.8.3 interaction tests OK");
+
+// v3.8.4 mobile accessibility & motion completeness:
+// reduced-motion full coverage (delays, JS travel, Blocks
+// fall, sheet hide), 44px touch targets, AA contrast incl.
+// opacity-dimmed text, screen-reader labels/live regions
+// and focus flow.  Reveal stays button-only.
+{
+  const fs = require("node:fs");
+  const appJs = fs.readFileSync(
+    new URL("../mobile/app.js", import.meta.url), "utf8");
+  const css = fs.readFileSync(
+    new URL("../mobile/style.css", import.meta.url), "utf8");
+  const html = fs.readFileSync(
+    new URL("../mobile/index.html", import.meta.url), "utf8");
+  const layer = css.split(
+    "v3.8.4 accessibility & motion completeness")[1];
+  assert.ok(layer, "v3.8.4 css layer");
+
+  // Pure reduced-motion decisions: state machines keep
+  // their timing, only the travel is removed.
+  assert.equal(m.reducedMotionScrollBehavior(true), "auto");
+  assert.equal(m.reducedMotionScrollBehavior(false), "smooth");
+  assert.equal(m.sheetHideDelay(true), 0);
+  assert.equal(m.sheetHideDelay(false), 220);
+  assert.equal(m.blocksDrawRatio(0.7, true), 0);
+  assert.equal(m.blocksDrawRatio(0.7, false), 0.7);
+  assert.equal(m.blocksDrawRatio(2, false), 1);
+  assert.equal(m.blocksDrawRatio(-1, false), 0);
+  assert.equal(m.blocksDrawRatio(NaN, false), 0);
+  assert.equal(m.blocksDrawRatio("junk", true), 0);
+
+  // JS travel honours reduced motion everywhere it exists:
+  // continue-scroll, sheet show/hide, Blocks fall.  No
+  // unconditional smooth scroll survives.
+  for (const wiring of [
+      "reducedMotionScrollBehavior(",
+      "sheetHideDelay(prefersReducedMotion())",
+      "blocksDrawRatio(blocks.y, prefersReducedMotion())",
+      'sheet.classList.add("show");\n      return;',
+      "prefersReducedMotion()) return;",
+      "sheetMorphPlan({ open,",
+      "if (prefersReducedMotion()) {"]) {
+    assert.ok(appJs.includes(wiring), wiring);
+  }
+  assert.ok(!appJs.includes('behavior: "smooth"'));
+  // CSS: delays zeroed (staggered entrances used to sit
+  // invisible), press scale gone, skeleton still.
+  for (const rule of [
+      "animation-delay:0ms !important",
+      "transition-delay:0ms !important",
+      "scroll-behavior:auto !important",
+      ".cover-swatch:active,",
+      ".plan-card:active,",
+      ".match-tile.selected{transform:none}",
+      ".learn-pip.on{transform:none}",
+      "#toast{transform:translate(-50%,0)}",
+      ".skeleton-line,.skeleton-row{animation:none}",
+      ".sr-only{position:absolute"]) {
+    assert.ok(layer.includes(rule), rule);
+  }
+
+  // Touch targets: checkbox hit area, grabber, row floors;
+  // the shared control ladder stays at/above 44px.
+  for (const rule of [
+      ".browser-item input{appearance:none",
+      "width:44px;height:44px",
+      ".browser-item input:checked::after",
+      ".result{min-height:48px}",
+      ".deck-item-main{min-height:48px}",
+      ".sheet-grabber::after{inset:-20px -44px}"]) {
+    assert.ok(layer.includes(rule), rule);
+  }
+  assert.ok(css.includes("--control-h:48px"));
+  assert.ok(css.includes("--control-h-lg:56px"));
+  assert.ok(css.includes(".more-row{min-height:var(--control-h-xl)"));
+
+  // Contrast AA: secondary/status text on every surface,
+  // both themes; status fills keep their flipped ink;
+  // switch knob and More glyphs clear 3:1 non-text.
+  const surfaces = {
+    light: ["#ffffff", "#f7f7f8", "#efeff1", "#e8e8ea"],
+    night: ["#0b0b0f", "#1a1a1f", "#26262c", "#2a2a30"],
+  };
+  const textInks = {
+    light: ["#111111", "#55565a", "#66676d", "#8f4a44",
+            "#7d5a2e", "#3d654b", "#4f6073"],
+    night: ["#f5f5f7", "#b8b8bf", "#a7a7b0", "#d79a94",
+            "#d3b183", "#8fb8a0", "#9db3cc"],
+  };
+  for (const theme of ["light", "night"]) {
+    for (const ink of textInks[theme]) {
+      for (const bg of surfaces[theme]) {
+        assert.ok(m.contrastRatio(ink, bg) >= 4.5,
+          `${theme} ${ink} on ${bg}`);
+      }
+    }
+  }
+  assert.ok(layer.includes("--red-ink:#8f4a44"));
+  assert.ok(layer.includes("--green-ink:#3d654b"));
+  assert.ok(m.contrastRatio("#ffffff", "#a85a54") >= 4.5);
+  assert.ok(m.contrastRatio("#ffffff", "#4e7a5f") >= 4.5);
+  assert.ok(m.contrastRatio("#111111", "#d79a94") >= 4.5);
+  assert.ok(m.contrastRatio("#111111", "#8fb8a0") >= 4.5);
+  assert.ok(layer.includes(
+    ".plan-switch.on::before{background:#1d9e4b}"));
+  assert.ok(m.contrastRatio("#ffffff", "#1d9e4b") >= 3);
+  for (const chip of ["#0a84ff", "#1d93ab", "#d97706",
+      "#0f8ac2", "#5e5ce6", "#ff3b30", "#0071e3", "#ff453a",
+      "#1d9e4b", "#bf5af2", "#0e7a8a", "#8e8e93", "#12805c",
+      "#e84a6f", "#636366", "#b25e09", "#c93400", "#a259d9"]) {
+    assert.ok(m.contrastRatio("#ffffff", chip) >= 3, chip);
+  }
+  // Opacity no longer sinks live text below AA.
+  for (const rule of [".badge-cell.locked{opacity:1}",
+      ".mode.scope.is-empty{opacity:1;color:var(--faint)}",
+      ".starred-banner.is-empty{opacity:1}",
+      ".match-tile.matched{opacity:1}"]) {
+    assert.ok(layer.includes(rule), rule);
+  }
+
+  // Live regions: timer statuses never spam AT; results
+  // (match done, Blocks/Sprint prompt, grade, search,
+  // empty/done) announce exactly once per change.
+  for (const id of ["match-status", "blocks-status",
+                    "sprint-status"]) {
+    assert.ok(html.includes(
+      `id="${id}" class="match-status" aria-live="off"`), id);
+  }
+  for (const frag of [
+      'id="sr-announcer" class="sr-only" aria-live="polite"',
+      'id="match-done" class="match-done" aria-live="polite"',
+      'id="blocks-block" class="blocks-block" aria-live="polite"',
+      'id="sprint-prompt" class="sprint-prompt" aria-live="polite"',
+      'id="empty" class="empty-state" aria-live="polite"',
+      'id="done" aria-live="polite"',
+      'id="offline-bar" class="offline-bar" role="status"',
+      'role="status" aria-live="polite" aria-atomic="true"']) {
+    assert.ok(html.includes(frag), frag);
+  }
+  // Long/duplicate announcements removed: summary, preview,
+  // insight and progress are readable, not live.
+  for (const frag of [
+      'id="mode-summary" class="mode-summary"></p>',
+      'id="plan-preview" class="plan-preview"></p>',
+      '<div class="stats-insight">',
+      '<span id="progress"></span>']) {
+    assert.ok(html.includes(frag), frag);
+  }
+  for (const wiring of [
+      'announce(t("gradeAnnounce"',
+      'announce(t("searchResultsAnnounce"',
+      'announce(t("noResult"))',
+      "function announce(msg)",
+      "function focusStudyFlow()"]) {
+    assert.ok(appJs.includes(wiring), wiring);
+  }
+
+  // Every field has an accessible name: aria label key or
+  // an associated <label for>.  File inputs ride their
+  // visible label rows.
+  const labelFors = new Set(
+    [...html.matchAll(/<label[^>]*\bfor="([^"]+)"/g)]
+      .map((x) => x[1]));
+  for (const tag of html.match(/<(?:input|textarea)\b[^>]*>/g)) {
+    const id = (tag.match(/\bid="([^"]+)"/) || [])[1];
+    assert.ok(tag.includes("data-i18n-aria=") ||
+      (id && labelFors.has(id)), tag);
+  }
+  // Dialogs/pages are named; groups are labelled.
+  for (const frag of [
+      'aria-labelledby="exam-title"',
+      'aria-labelledby="backup-title"',
+      'aria-labelledby="browser-title"',
+      'aria-labelledby="goal-title"',
+      'aria-labelledby="confirm-text"',
+      'aria-labelledby="folder-edit-title"',
+      'role="radiogroup" aria-labelledby="cover-color-label"',
+      'role="radiogroup" aria-labelledby="cover-icon-label"',
+      'role="group" aria-labelledby="test-kinds-label"',
+      'role="group" aria-labelledby="quizlet-term-label"',
+      'role="group" aria-labelledby="quizlet-card-label"',
+      'id="grades" role="group" data-i18n-aria="ariaGrades"',
+      'data-i18n-aria="ariaMcOptions"',
+      'data-i18n-aria="matchMode"',
+      'data-i18n-aria="blocksMode"']) {
+    assert.ok(html.includes(frag), frag);
+  }
+  assert.ok(!html.includes('aria-label="match game"'));
+  assert.ok(!html.includes('aria-label="blocks game"'));
+  // Visible text is the name where it already says it all.
+  assert.ok(html.includes(
+    '<button id="plan-card" class="plan-card">'));
+  assert.ok(html.includes(
+    '<button id="lang" class="pill ghost">English</button>'));
+
+  // Dynamic names carry their deck; no hardcoded English;
+  // empty scopes are actionable, not aria-disabled.
+  assert.ok(!appJs.includes('"star deck"'));
+  for (const wiring of [
+      't("ariaStarDeck") + "\\uFF1A" + d.name',
+      't("ariaCover") + "\\uFF1A" + d.name',
+      '$("deck-open").setAttribute("aria-label"',
+      'main.setAttribute("aria-current", "true")',
+      'chip.removeAttribute("aria-disabled")',
+      '"deck-sheet": "deck-open"',
+      '"test-report-sheet": "modes-open"']) {
+    assert.ok(appJs.includes(wiring), wiring);
+  }
+
+  // Focus flow: reveal hands to grades, grade/again/search
+  // hand back to reveal, deck star survives its rebuild.
+  for (const wiring of [
+      "first.focus({ preventScroll: true })",
+      "grade(Number(b.dataset.grade));\n      focusStudyFlow();",
+      "start(card);\n        focusStudyFlow();",
+      "star.focus({ preventScroll: true })",
+      "back.focus({ preventScroll: true })"]) {
+    assert.ok(appJs.includes(wiring), wiring);
+  }
+
+  // Rules/version untouched by the accessibility pass.
+  assert.ok(appJs.includes('app_version: "3.8.6"'));
+  assert.ok(appJs.includes(
+    '$("reveal").addEventListener("click", revealAnswer);'));
+  assert.ok(appJs.includes(
+    '$("grades").hidden = !card || !revealed;'));
+  assert.ok(!appJs.includes('cardEl.addEventListener("click"'));
+}
+console.log("mobile v3.8.4 accessibility tests OK");
+
+// v3.8.5 mobile speed & scale: 20,000-card frame budget.
+// Bounded selection must be an exact prefix of the full
+// sort, pool scans must be single-pass/indexed (the test
+// sheet was O(n^2)), persist/aggregate work coalesces off
+// the grade frame, and the stored JSON drops its duplicate
+// cards copy.  Reveal stays button-only; version stays
+// 3.8.4 until the release bump.
+{
+  const fs = require("node:fs");
+  const appJs = fs.readFileSync(
+    new URL("../mobile/app.js", import.meta.url), "utf8");
+  const css = fs.readFileSync(
+    new URL("../mobile/style.css", import.meta.url), "utf8");
+  const layer = css.split("v3.8.5 speed & scale")[1];
+  assert.ok(layer, "v3.8.5 css layer");
+
+  // Deterministic 20k deck + stats (LCG, no Math.random).
+  let seed = 123456789;
+  const rnd = () => {
+    seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
+    return seed / 4294967296;
+  };
+  const N = 20000;
+  const big = [], bigStats = {};
+  for (let i = 0; i < N; i++) {
+    const card = { q: `問題 ${i} 主題${i % 97}`,
+                   a: `答案 ${i}`, hint: "",
+                   tags: ["t" + (i % 50)] };
+    big.push(card);
+    bigStats[m.cardId(card)] = {
+      right: Math.floor(rnd() * 8),
+      wrong: Math.floor(rnd() * 5),
+      reps: Math.floor(rnd() * 6),
+      due: i % 3 ? "2020-01-01" : "2999-01-01",
+      favorite: i % 11 === 0,
+      recent_results: [1, 0, 1],
+      last_wrong: "2026-12-01",
+    };
+  }
+
+  // topK: exact prefix, comparison count proves bounded
+  // work (a full sort of 20k needs >200k comparisons).
+  let comparisons = 0;
+  const shuffled = big.map((_, i) => i)
+    .sort(() => rnd() - 0.5);
+  const top = m.topK(shuffled, 20, (a, b) => {
+    comparisons++;
+    return a - b;
+  });
+  assert.deepEqual(top,
+    [...shuffled].sort((a, b) => a - b).slice(0, 20));
+  assert.ok(comparisons < N + 2000,
+    `topK comparisons ${comparisons}`);
+  assert.deepEqual(m.topK([3, 1, 2], 0, (a, b) => a - b), []);
+  assert.deepEqual(m.topK([3, 1, 2], 99, (a, b) => a - b),
+    [1, 2, 3]);
+
+  // Every bounded queue is the full ranking's exact prefix.
+  assert.deepEqual(
+    m.learnQueue(big, bigStats, 20).map((c) => c.q),
+    m.learnQueue(big, bigStats, N).slice(0, 20)
+      .map((c) => c.q));
+  assert.deepEqual(
+    m.typedQueue(big, bigStats, "write", 20).map((c) => c.q),
+    m.typedQueue(big, bigStats, "write", N).slice(0, 20)
+      .map((c) => c.q));
+  const mistakeFull = m.mistakeCards(big, bigStats);
+  const mistakeTop = m.mistakeTop(big, bigStats, 20);
+  assert.equal(mistakeTop.total, mistakeFull.length);
+  assert.deepEqual(mistakeTop.cards.map((c) => c.q),
+    mistakeFull.slice(0, 20).map((c) => c.q));
+  assert.deepEqual(
+    m.smartShuffle(big, "2026-12-27:due", 50).map((c) => c.q),
+    m.smartShuffle(big, "2026-12-27:due").slice(0, 50)
+      .map((c) => c.q));
+  for (const sort of ["question", "accuracy", "due", "added"]) {
+    assert.deepEqual(
+      m.sortCards(big, bigStats, sort, 100).map((c) => c.q),
+      m.sortCards(big, bigStats, sort).slice(0, 100)
+        .map((c) => c.q), sort);
+  }
+
+  // Search: same rows + true total, without the full array.
+  const limited = m.searchCardsLimited(big, "主題42", 30);
+  const fullSearch = m.searchCards(big, "主題42");
+  assert.equal(limited.total, fullSearch.length);
+  assert.deepEqual(limited.shown.map((c) => c.q),
+    fullSearch.slice(0, 30).map((c) => c.q));
+  assert.equal(limited.hidden, limited.total - 30);
+  assert.equal(m.searchCardsLimited(big, "", 30).total, N);
+
+  // Test sheet: indexed eligibility.  20k all-eligible
+  // cards count exactly, and fast (the O(n^2) version did
+  // not finish in a minute; the bound here is generous).
+  const t0 = Date.now();
+  const counts = m.testKindCounts(big, big);
+  const countsMs = Date.now() - t0;
+  assert.deepEqual(counts, { choice: N, truefalse: N,
+                             matching: N, written: N });
+  assert.ok(countsMs < 5000, `testKindCounts ${countsMs}ms`);
+  const paper = m.buildTestPaper(big, 20, null, null,
+                                 () => 0.42);
+  assert.equal(paper.length, 20);
+  for (const item of paper) {
+    if (item.kind === "choice" || item.kind === "matching") {
+      assert.equal(new Set(item.options).size,
+                   item.options.length);
+      assert.equal(item.options[item.correctIndex],
+                   item.correct);
+    }
+    if (item.kind === "truefalse" && !item.isTrue) {
+      assert.notEqual(item.statement, item.correct);
+    }
+  }
+  // One-card deck still degrades exactly as v3.7.9 pinned.
+  assert.deepEqual(m.testKindCounts(big.slice(0, 1)),
+    { choice: 0, truefalse: 1, matching: 0, written: 1 });
+
+  // MC at scale: 4 unique options, same-tag outranks
+  // closer-length other-tag answers.
+  const mcBig = m.makeMultipleChoice(big[0], big, () => 0.42);
+  assert.equal(mcBig.options.length, 4);
+  assert.equal(new Set(mcBig.options).size, 4);
+  assert.equal(mcBig.options[mcBig.correctIndex], big[0].a);
+  const tagCard = { q: "q", a: "12345", tags: ["x"], hint: "" };
+  const tagPool = [tagCard,
+    { q: "a", a: "12345678901234567890", tags: ["x"], hint: "" },
+    { q: "b", a: "12346", tags: ["y"], hint: "" },
+    { q: "c", a: "12347", tags: ["y"], hint: "" },
+    { q: "d", a: "12348", tags: ["y"], hint: "" }];
+  const tagMc = m.makeMultipleChoice(tagCard, tagPool,
+                                     () => 0.5);
+  assert.ok(tagMc.options.includes("12345678901234567890"));
+
+  // Match board: partial shuffle still deals a clean board.
+  const board = m.matchBoard(big, 6, () => 0.42);
+  assert.equal(board.pairs, 6);
+  assert.equal(board.tiles.length, 12);
+  assert.equal(new Set(board.tiles.map((t) => t.tileId)).size,
+               12);
+
+  // Single-pass summaries agree with the composed helpers.
+  const dsum = m.deckSummary({ name: "big", cards: big },
+                             bigStats);
+  assert.deepEqual(dsum.mastery,
+                   m.masterySummary(big, bigStats));
+  assert.equal(dsum.due,
+    m.filterCards(big, bigStats, "due").length);
+  const scope = m.scopeCounts(big, bigStats);
+  assert.equal(scope.all, N);
+  assert.equal(scope.due, dsum.due);
+  assert.equal(scope.favorites,
+    m.filterCards(big, bigStats, "favorites").length);
+  assert.equal(scope.mistakes, mistakeFull.length);
+  const folder = { id: "f1", name: "F", decks: ["d1", "d2"] };
+  const deckEntries = [
+    { key: "d1", name: "one", cards: big.slice(0, 15000) },
+    { key: "d2", name: "two", cards: big.slice(10000) }];
+  const fsum = m.folderSummaries([folder], deckEntries,
+                                 bigStats)[0];
+  const merged = m.folderCards(folder, deckEntries);
+  assert.equal(fsum.cards, merged.length);
+  assert.deepEqual(fsum.mastery,
+                   m.masterySummary(merged, bigStats));
+  assert.equal(fsum.due, merged.filter(
+    (c) => m.isDue(bigStats[m.cardId(c)])).length);
+  const summary = m.statsSummary(big, bigStats, {}, 20);
+  assert.equal(summary.totalCards, N);
+  assert.equal(summary.due, dsum.due);
+  assert.equal(summary.right + summary.wrong,
+    Object.values(bigStats).reduce(
+      (n, r) => n + r.right + r.wrong, 0));
+
+  // Forecast/today: junk due dates heal to today, quotas
+  // and backfill survive the bounded pools.
+  const junkStats = {};
+  const junkCards = [
+    { q: "a", a: "1", tags: [], hint: "" },
+    { q: "b", a: "2", tags: [], hint: "" },
+    { q: "c", a: "3", tags: [], hint: "" }];
+  junkStats[m.cardId(junkCards[0])] =
+    { right: 1, wrong: 0, due: "2026-02-31" };
+  junkStats[m.cardId(junkCards[1])] =
+    { right: 1, wrong: 0, due: "2999-01-01" };
+  const forecast = m.studyPlanForecast(
+    junkCards, junkStats, {}, null,
+    new Date("2026-12-27T12:00:00"));
+  assert.equal(forecast.unseen, 1);
+  assert.equal(forecast.dueToday, 1);
+  const today = m.todayRecommendation(big, bigStats, {},
+                                      null);
+  assert.ok(today.total <= 200);
+  assert.equal(today.mistakes + today.due + today.new,
+               today.total);
+  assert.equal(new Set(today.cards.map((c) => m.cardId(c)))
+    .size, today.total);
+  assert.equal(today.availableMistakes, mistakeFull.length);
+  // Backfill: mistakes beyond the cap fill the session
+  // when due cards run short, as before.
+  const backfillCards = [], backfillStats = {};
+  for (let i = 0; i < 10; i++) {
+    backfillCards.push({ q: `fresh ${i}`, a: `f${i}`,
+                         tags: [], hint: "" });
+  }
+  for (let i = 0; i < 30; i++) {
+    const card = { q: `miss ${i}`, a: `m${i}`,
+                   tags: [], hint: "" };
+    backfillCards.push(card);
+    backfillStats[m.cardId(card)] =
+      { right: 0, wrong: 2, recent_results: [0],
+        due: "2020-01-01" };
+  }
+  const backfill = m.todayRecommendation(
+    backfillCards, backfillStats, {},
+    { daily_new: 10, daily_review: 40 });
+  assert.equal(backfill.total, 40);
+  assert.equal(backfill.mistakes, 30);
+  assert.equal(backfill.new, 10);
+
+  // Due/day-key semantics pinned (junk heals to due;
+  // strict calendar validation for daily keys).
+  assert.equal(m.dueDayKey({ due: "2026-13-01" }), null);
+  assert.equal(m.dueDayKey({ due: "2026-1-01" }), null);
+  assert.equal(m.dueDayKey({ due: "2026-02-31" }),
+               "2026-02-31");
+  assert.equal(m.validDayKey("2026-02-31"), null);
+  assert.equal(m.validDayKey("2024-02-29"), "2024-02-29");
+  assert.equal(m.validDayKey("2026-02-29"), null);
+  assert.equal(m.isDueOn({ due: "junk" }, "2026-12-27"), true);
+  assert.equal(m.isDueOn({ due: "2026-12-28" },
+                         "2026-12-27"), false);
+  assert.equal(m.longestStreakDays({
+    "2026-02-27": { reviewed: 1 },
+    "2026-02-28": { reviewed: 1 },
+    "2026-02-31": { reviewed: 9 },
+    "2026-03-01": { reviewed: 1 } }), 3);
+
+  // Speech cache never serves stale text after an edit.
+  const editable = { q: "**old** question", a: "old",
+                     tags: [], hint: "" };
+  assert.equal(m.cardSpeech(editable).qSpeech, "old question");
+  editable.q = "**new** question";
+  assert.equal(m.cardSpeech(editable).qSpeech, "new question");
+
+  // Persisted JSON: duplicate cards copy dropped, heal
+  // round-trips, bytes shrink at scale.
+  const bigState = { cards: big, stats: bigStats, daily: {},
+    lang: "zh", theme: "light", mode: "all", shuffle: false,
+    decks: [{ id: "deck-1", name: "big", favorite: false,
+              cards: big }],
+    activeDeck: 0 };
+  const persisted = m.persistedState(bigState);
+  assert.ok(!("cards" in persisted));
+  assert.equal(persisted.decks[0].cards, big);
+  const json = m.serializeState(bigState);
+  assert.ok(json.length < JSON.stringify(bigState).length * 0.9,
+    "serialized state shrinks");
+  const healed = m.healState(JSON.parse(json));
+  assert.equal(healed.cards.length, N);
+  assert.equal(healed.cards, healed.decks[0].cards);
+  // Deck-less legacy state keeps its cards.
+  assert.ok("cards" in m.persistedState({ cards: big }));
+  // A 20k queue resumes whole (session cap raised).
+  assert.ok(m.SESSION_MAX_QUEUE >= N);
+  const session = m.makePersistedSession({
+    deckId: "deck-1", deckName: "big", mode: "all",
+    practiceKind: "normal",
+    queueIds: big.map((c) => m.cardId(c)),
+    index: N - 1, reviewed: N - 1, correct: N - 1 });
+  assert.equal(session.queueIds.length, N);
+  assert.equal(m.parsePersistedSession(
+    JSON.stringify(session)).queueIds.length, N);
+
+  // Coalescing scheduler: first deadline wins, latest work
+  // runs once, flush is synchronous, cancel drops.
+  {
+    let timerFn = null, timerCalls = 0, cleared = 0;
+    const scheduler = m.createCoalescingScheduler(900, {
+      setTimeout: (fn) => { timerCalls++; timerFn = fn;
+                            return timerCalls; },
+      clearTimeout: () => { cleared++; },
+    });
+    const ran = [];
+    scheduler.schedule(() => ran.push(1));
+    scheduler.schedule(() => ran.push(2));
+    scheduler.schedule(() => ran.push(3));
+    assert.equal(timerCalls, 1);
+    assert.equal(scheduler.pending, true);
+    timerFn();
+    assert.deepEqual(ran, [3]);
+    assert.equal(scheduler.pending, false);
+    scheduler.schedule(() => ran.push(4));
+    assert.equal(scheduler.flush(), true);
+    assert.deepEqual(ran, [3, 4]);
+    scheduler.schedule(() => ran.push(5));
+    scheduler.cancel();
+    assert.equal(scheduler.flush(), false);
+    assert.deepEqual(ran, [3, 4]);
+    assert.ok(cleared >= 2);
+  }
+  // Frame scheduler: same coalescing, one frame out.
+  {
+    let frameFn = null, frameCalls = 0;
+    const scheduler = m.createFrameScheduler(
+      (fn) => { frameCalls++; frameFn = fn; return frameCalls; },
+      () => {});
+    const ran = [];
+    scheduler.schedule(() => ran.push("a"));
+    scheduler.schedule(() => ran.push("b"));
+    assert.equal(frameCalls, 1);
+    frameFn();
+    assert.deepEqual(ran, ["b"]);
+  }
+
+  // Wiring: grade frame paints the card first; aggregates
+  // refresh next frame, persist/session coalesce to idle
+  // with pagehide flushes, lists are bounded + windowed.
+  for (const wiring of [
+      "const aggregateScheduler = createFrameScheduler();",
+      "scheduleAggregateRefresh(chromeOnly);",
+      "persistScheduler.schedule(writeStateNow);",
+      "const json = serializeState(state);",
+      "flushPersistSession();",
+      "sessionScheduler.schedule(computePersistSession);",
+      "searchCardsLimited(",
+      "browserSort, BROWSER_RESULT_LIMIT)",
+      "answerIndex(pool)",
+      "content-visibility:auto"]) {
+    assert.ok(appJs.includes(wiring) ||
+              layer.includes(wiring), wiring);
+  }
+  // The O(n^2) eligibility path is gone: distinctAnswers
+  // is defined once and never called per card.
+  assert.equal(appJs.split("distinctAnswers(card").length - 1, 1);
+  // Deck star updates in place; only sheet-open rebuilds.
+  assert.equal(appJs.split("renderDecks(true)").length - 1, 1);
+  assert.ok(layer.includes(
+    "contain-intrinsic-size:auto 56px"));
+  // Rules/version untouched by the speed pass.
+  assert.ok(appJs.includes('app_version: "3.8.6"'));
+  assert.ok(appJs.includes(
+    '$("reveal").addEventListener("click", revealAnswer);'));
+  assert.ok(appJs.includes(
+    '$("grades").hidden = !card || !revealed;'));
+  assert.ok(!appJs.includes('cardEl.addEventListener("click"'));
+}
+console.log("mobile v3.8.5 speed & scale tests OK");
+
+// v3.8.6 mobile evening finale: visual consistency sweep +
+// bilingual copy polish.  Token outliers converge in one
+// geometry-only CSS layer; zh/en string tables stay in
+// exact key + placeholder parity; terminology is unified
+// (收藏 not 星號, "+ New card" matches the button label).
+// Reveal stays button-only; version stays 3.8.5 until the
+// release bump.
+{
+  const fs = require("node:fs");
+  const appJs = fs.readFileSync(
+    new URL("../mobile/app.js", import.meta.url), "utf8");
+  const css = fs.readFileSync(
+    new URL("../mobile/style.css", import.meta.url), "utf8");
+  const html = fs.readFileSync(
+    new URL("../mobile/index.html", import.meta.url), "utf8");
+  const layer = css.split("v3.8.6 evening finale")[1];
+  assert.ok(layer, "v3.8.6 css layer");
+  for (const rule of [
+      "--text-base:14px",
+      "gap:var(--space-3)", "gap:var(--space-4)",
+      ".card-img{border-radius:var(--radius-lg)}",
+      ".deck-item-cover{border-radius:var(--radius-md)}",
+      "font-size:var(--text-xs)", "font-size:var(--text-lg)",
+      "font-size:var(--text-base)"]) {
+    assert.ok(layer.includes(rule), rule);
+  }
+  // No half-pixel type or off-scale gap/radius sneaks back
+  // into the finale layer itself.
+  assert.ok(!/font-size:\d+\.5px/.test(layer), "no half-pixel");
+  assert.ok(!/gap:(10|14)px/.test(layer), "gaps on scale");
+
+  // Bilingual parity: same keys, same {placeholder} sets.
+  const str = appJs.split("const STR = {")[1];
+  const [zh, rest] = str.split("\n    en: {");
+  const en = rest.split("\n  };")[0];
+  const table = (t) => {
+    const d = {};
+    for (const mm of t.matchAll(
+        /([A-Za-z][A-Za-z0-9_]*)\s*:\s*"((?:[^"\\]|\\.)*)"/g)) {
+      d[mm[1]] = mm[2];
+    }
+    return d;
+  };
+  const zv = table(zh), ev = table(en);
+  // "due" opens the en table inline after the split brace.
+  ev.due = "Due today";
+  assert.deepEqual(Object.keys(ev).sort(),
+                   Object.keys(zv).sort());
+  for (const k of Object.keys(zv)) {
+    const ph = (v) => [...v.matchAll(/\{(\w+)\}/g)]
+      .map((x) => x[1]).sort();
+    assert.deepEqual(ph(ev[k]), ph(zv[k]), k);
+    assert.ok(zv[k].trim() && ev[k].trim(), k);
+  }
+  // Every data-i18n key in the markup resolves in both.
+  for (const mm of html.matchAll(
+      /data-i18n(?:-aria|-ph)?="([^"]+)"/g)) {
+    assert.ok(mm[1] in zv && mm[1] in ev, mm[1]);
+  }
+  // Terminology unified; empty-state hint names the real
+  // button in both languages.
+  assert.ok(!appJs.includes("星號") && !html.includes("星號"));
+  assert.ok(zv.emptyDeckHint.includes("＋ 新增卡"));
+  assert.ok(ev.emptyDeckHint.includes("+ New card"));
+  assert.equal(ev.add, "+ New card");
+  // Rules/version untouched by the finale pass.
+  assert.ok(appJs.includes('app_version: "3.8.6"'));
+  assert.ok(appJs.includes(
+    '$("reveal").addEventListener("click", revealAnswer);'));
+  assert.ok(!appJs.includes('cardEl.addEventListener("click"'));
+  assert.ok(!/<select/.test(html), "no native select");
+}
+console.log("mobile v3.8.6 evening finale tests OK");

@@ -183,7 +183,7 @@ class SourceTokenTests(unittest.TestCase):
                       ' or "break")', SRC)
 
     def test_huninn_coverage_tokens(self):
-        self.assertIn('font=self._ui_font("字", 13)', SRC)
+        self.assertIn('font=self._ui_font("字", 17)', SRC)  # v3.8.4 row a11y
         self.assertIn("font=font or (FONT_CJK, 14)", SRC)
         self.assertIn("def _label_font", SRC)
 
