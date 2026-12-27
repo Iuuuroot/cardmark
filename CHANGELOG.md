@@ -2,6 +2,15 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.8.9] - 2026-12-27
+
+Audit fix: README version range updated, release-note bold
+markers unescaped, stale overflow-x:hidden removed (clip rule
+kept). Only the Show-answer button reveals.
+全面檢查修復：README 版號範圍更新、release notes 粗體標記
+修正、移除舊 overflow-x:hidden（保留 clip）。只有「顯示
+答案」按鈕顯示答案。
+
 ## [3.8.8] - 2026-12-27
 
 More-menu icon clipping fix （更多選單圖示裁切修復）: the
