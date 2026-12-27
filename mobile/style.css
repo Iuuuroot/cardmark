@@ -2291,7 +2291,8 @@ button,.pill,.more-row,.mode-tile,.modes .mode{
    tokens, huninn, More-menu chips and scroll clip unchanged;
    only the Show-answer button reveals. */
 [id$="-sheet"].closing,#sheet.closing{pointer-events:auto}
-/* v3.9.2 hit-test: shell catches taps, children dead */
+/* v3.9.3 hit-test: container (never inert) catches taps,
+   card inert + children dead while closing */
 [id$="-sheet"].closing *,#sheet.closing *{pointer-events:none!important}
 #sheet,#exam-sheet,#backup-sheet,#browser-sheet,#goal-sheet,
 #confirm-sheet{opacity:0}

@@ -2565,7 +2565,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.9.2",
+    app_version: "3.9.3",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -4045,7 +4045,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   }
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.9.2",
+    share_version: SHARE_VERSION, app_version: "3.9.3",
     name: String(name || "").trim().slice(0, 120) ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -6949,7 +6949,8 @@ if (typeof document !== "undefined") {
     // focus; otherwise the card itself takes it, and Tab
     // still lands on the first control via the trap.
     const auto = sheet.querySelector("[data-autofocus]");
-    if (auto && !auto.disabled && !auto.closest("[hidden]")) {
+    if (auto && !auto.disabled && !auto.closest("[hidden]") &&
+        !auto.closest("[inert]")) {
       auto.focus({ preventScroll: true });
       return;
     }
@@ -6985,7 +6986,8 @@ if (typeof document !== "undefined") {
     if (at !== sheetFocusStack.length) return;  // not top: keep focus
     const back = entry.returnFocus;
     if (back && document.contains(back) &&
-        !back.closest("[hidden]") && !back.closest(".closing")) {
+        !back.closest("[hidden]") && !back.closest(".closing") &&
+        !back.closest("[inert]")) {
       back.focus({ preventScroll: true });
       return;
     }
@@ -7027,7 +7029,8 @@ if (typeof document !== "undefined") {
     // Fallback for WebViews without inert: never Tab into a
     // sheet that is fading out.
     const ae = document.activeElement;
-    if (ae && ae.closest && ae.closest(".closing")) {
+    if (ae && ae.closest &&
+        (ae.closest(".closing") || ae.closest("[inert]"))) {
       e.preventDefault();
       ae.blur();
       return;
@@ -7165,7 +7168,12 @@ if (typeof document !== "undefined") {
     const reopening = sheet.hidden ||
       sheet.classList.contains("closing");
     sheet.classList.remove("closing");
+    // v3.9.3: inert lives on the card, never the container
+    // (an inert container is not hit-testable at all).
     sheet.inert = false;
+    sheet.querySelectorAll(".sheet-card").forEach((card) => {
+      card.inert = false;
+    });
     sheet.removeAttribute("aria-hidden");
     sheet.hidden = false;
     if (reopening) {
@@ -7210,10 +7218,18 @@ if (typeof document !== "undefined") {
     sheet.classList.remove("show");
     // Synchronously dead to taps and Tab while it fades; the
     // .closing layer also drops below any sheet opened next.
+    // v3.9.3: only the card goes inert — inerting the
+    // container would make the shell itself un-hit-testable
+    // and taps would fall through to reveal/grade behind,
+    // pointer-events:auto notwithstanding.  The container
+    // stays live and catches every tap until it hides.
     sheet.classList.add("closing");
-    sheet.inert = true;
-    sheet.setAttribute("aria-hidden", "true");
     deactivateFocusTrap(id);
+    sheet.inert = false;
+    sheet.querySelectorAll(".sheet-card").forEach((card) => {
+      card.inert = true;
+    });
+    sheet.setAttribute("aria-hidden", "true");
     syncBodyScrollLock();
     setTimeout(() => {
       if (sheet.dataset.sheetToken === token) {
@@ -11766,7 +11782,7 @@ if (typeof document !== "undefined") {
       if (!card) return;
       sheet.addEventListener("pointerdown", (e) => {
         if (e.button > 0 || sheet.hidden ||
-            sheet.classList.contains("closing") || sheet.inert) {
+            sheet.classList.contains("closing") || card.inert) {
           return;
         }
         // Re-grabbing a sheet that is springing back home
