@@ -2,6 +2,22 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.9.0] - 2026-12-27
+
+iOS Fluid Interfaces pass （蘋果流體介面精修）: every sheet
+now rises with the same 28px fluid entrance (backup, browser,
+exam and goal sheets previously just faded), button release
+rebounds on the spring curve at 220ms like desktop, the
+segmented capsule fades instead of popping, toast springs in,
+card images fade in, and text rendering is smoothed.
+Transform/opacity only, reduced-motion safe. Only the
+Show-answer button reveals.
+每個 sheet 統一 28px 流體升起進場（備份、瀏覽、考試、目標
+sheet 之前只有淡入），按鈕放開以彈簧曲線 220ms 回彈（與桌面
+一致），分段膠囊改淡入不跳出，toast 彈簧進場，卡片圖片淡入，
+文字渲染平滑。只用 transform/opacity，尊重減少動態。只有
+「顯示答案」按鈕顯示答案。
+
 ## [3.8.9] - 2026-12-27
 
 Audit fix: README version range updated, release-note bold
