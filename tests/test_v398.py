@@ -1,4 +1,4 @@
-"""v3.10.0 regression: cross-tab deadlock + atomic side effects.
+"""v3.10.1 regression: cross-tab deadlock + atomic side effects.
 
 A storage sync during the feedback pause cancels the pending
 commit (session token bump); the answered/busy flags must be
@@ -157,16 +157,16 @@ class AtomicSideEffects(unittest.TestCase):
 
 class Version(unittest.TestCase):
     def test_version_everywhere(self):
-        self.assertEqual(flashdrill.__version__, "3.10.0")
-        self.assertIn('version = "3.10.0"', read("pyproject.toml"))
-        self.assertIn('"version": "3.10.0"', read("package.json"))
-        self.assertIn('const CACHE = "cardmark-v3.10.0"',
+        self.assertEqual(flashdrill.__version__, "3.10.1")
+        self.assertIn('version = "3.10.1"', read("pyproject.toml"))
+        self.assertIn('"version": "3.10.1"', read("package.json"))
+        self.assertIn('const CACHE = "cardmark-v3.10.1"',
                       read("mobile", "sw.js"))
-        self.assertIn('app_version: "3.10.0"',
+        self.assertIn('app_version: "3.10.1"',
                       read("mobile", "app.js"))
         for wf in ("build-apk.yml", "build-exe.yml"):
             notes = read(".github", "workflows", wf)
-            self.assertIn("v3.10.0 —", notes)
+            self.assertIn("v3.10.1 —", notes)
             self.assertIn("牌組封面＋今日推薦", notes)
 
 
