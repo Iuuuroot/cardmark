@@ -956,8 +956,14 @@ function streakDays(daily, today = new Date()) {
 
 
 /* ---- v3.4.0 pure helpers: TTS, multiple choice, exam, backup ---- */
+const DISPLAY_UNSAFE_RE =
+  /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u202a-\u202e\ufeff]/g;
 function speechText(text) {
+  // v3.10.2: controls / bidi overrides are not speakable
+  // (desktop parity) — they become spaces so a control-only
+  // card stays empty instead of reading replacement glyphs.
   return String(text || "")
+    .replace(DISPLAY_UNSAFE_RE, " ")
     .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
     .replace(/```[a-zA-Z0-9_-]*/g, " ").replace(/```/g, " ")
     .replace(/\{\{|\}\}/g, "")
@@ -1193,6 +1199,23 @@ function createLearnSession(cards, pool, target = LEARN_TARGET,
     levelOf(card) {
       const s = state.get(cardId(card));
       return s ? s.level : 0;
+    },
+    refreshCards(byId) {
+      // v3.10.2: like typed/test (v3.10.0) — cross-tab sync
+      // replaces card objects; Learn's own copies and its
+      // distractor pool must refresh or prompts/options keep
+      // grading the other tab's old edit.
+      if (!byId || typeof byId.get !== "function") return 0;
+      let changed = 0;
+      for (const [id, s] of state) {
+        const fresh = byId.get(id);
+        if (fresh && fresh !== s.card) {
+          s.card = fresh; changed++;
+        }
+      }
+      session.pool = (session.pool || []).map(
+        (c) => byId.get(cardId(c)) || c);
+      return changed;
     },
     question(rng = Math.random) {
       const card = session.current;
@@ -2599,7 +2622,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.1",
+    app_version: "3.10.2",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -3640,6 +3663,9 @@ function cleanImportField(text) {
   // export adds ('=SUM(...) -> =SUM(...)); a genuine leading
   // apostrophe before anything else is untouched.
   return csvUnescapeCell(stripBom(text)
+    // v3.10.2: imported fields never carry display-unsafe
+    // controls / bidi overrides into rendered cards.
+    .replace(DISPLAY_UNSAFE_RE, "\ufffd")
     .replace(/<br\s*\/?>/gi, "\n")
     .replace(/<\/(?:div|p|li)>/gi, "\n")
     .replace(/<[^>]+>/g, "")
@@ -4106,7 +4132,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   }
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.1",
+    share_version: SHARE_VERSION, app_version: "3.10.2",
     name: String(name || "").trim().slice(0, 120) ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -12207,19 +12233,19 @@ if (typeof document !== "undefined") {
     const staleQueue = wasFolderPractice ||
       !queueBelongsToCards(queue, state.cards);
     if (staleQueue || (!queue.length && practiceCards().length)) {
-      // v3.10.1: rebuild defers while a sheet is open, like
-      // the settle path below — closing game pages,
-      // restarting the queue and toasting underneath a sheet
-      // would yank the screen the user is looking at.  The
-      // token supersedes: a newer sync or a mode switch
-      // bumps the session and this rebuild must not restart
-      // over that newer session.
+      // v3.10.2: game pages close IMMEDIATELY — their cards
+      // may be deleted/edited in the other tab, and playing
+      // on would grade old answers.  Only restarting the
+      // queue and toasting defer while a sheet is open
+      // (v3.10.1), and the token supersedes: a newer sync
+      // or a mode switch bumps the session and this rebuild
+      // must not restart over that newer session.
+      if (!$("match-page").hidden) closeMatch();
+      if (!$("blocks-page").hidden) closeBlocks();
+      if (!$("sprint-page").hidden) closeSprint();
       const rebuildToken = sessionToken;
       const rebuildStale = () => {
         if (rebuildToken !== sessionToken) return;
-        if (!$("match-page").hidden) closeMatch();
-        if (!$("blocks-page").hidden) closeBlocks();
-        if (!$("sprint-page").hidden) closeSprint();
         start();
         toast(t(wasAssessment ? "storageExamEnded"
                               : "storageSynced"));
@@ -12259,6 +12285,15 @@ if (typeof document !== "undefined") {
       // answers and speech all use the synced edits.
       if (typed && typed.refreshCards) typed.refreshCards(byId);
       if (test && test.refreshCards) test.refreshCards(byId);
+      if (learn && learn.refreshCards) {
+        learn.refreshCards(byId);
+        // Rebuild the on-screen question from refreshed
+        // cards (unless already answered — settle resets it).
+        if (!mcAnswered && !learn.done) {
+          learnQuestion = learn.question() || learnQuestion;
+          queue = [learn.current]; index = 0;
+        }
+      }
       // v3.10.0 busy同真: process EVERY pending flag in
       // one pass.  The old early returns meant typed+test
       // busy together settled only the first and left the
