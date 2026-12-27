@@ -3345,7 +3345,7 @@ def animator_omega(duration_ms) -> float:
     """
     try:
         seconds = float(duration_ms) / 1000.0
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         seconds = 0.3
     if not math.isfinite(seconds) or seconds <= 0:
         seconds = 0.3

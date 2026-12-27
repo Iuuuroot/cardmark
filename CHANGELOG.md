@@ -2,6 +2,23 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.9.6] - 2026-12-28
+
+Hardening pass: the pending-commit deferral now has
+dedicated tests for stacked overlays (closing one of two
+still defers) and Esc / backdrop dismissal, the desktop
+Animator omega survives absurd durations (huge integers no
+longer raise OverflowError), and release notes in both
+workflows are asserted in sync with the current version so
+they cannot silently stall behind again.
+Only the Show-answer button reveals.
+強化版：pending commit 延後補上專屬測試（雙 overlay 只關
+一個仍延後、Esc／backdrop 關閉情境）；桌面 Animator
+omega 面對荒謬 duration 不再爆 OverflowError（超大整數
+也安全）；兩個 workflow 的 release notes 加上與目前版號
+同步的斷言，不再默默停在舊版。
+只有「顯示答案」按鈕顯示答案。
+
 ## [3.9.5] - 2026-12-28
 
 Pending-commit deferral, truly: when a non-game overlay
