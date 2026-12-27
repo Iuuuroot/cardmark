@@ -2,6 +2,27 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.7.4] - 2026-12-27
+
+Minimal interface （介面極簡化）: the crowded 16-button footer is
+gone. Mobile keeps only two actions — More and ＋ Add card — with
+import/image and everything else grouped in a frosted-glass More
+sheet; scope chips move into the mode sheet behind one Modes
+button; hint/speak/next become a small icon row; grades appear
+only after the answer is shown. Desktop likewise trims to
+Add / More. No feature removed; formats backwards compatible;
+only the Show-answer button reveals. More is a real grouped menu
+(icon chip + label + chevron rows) with iOS Fluid motion:
+sliding segmented capsule, spring switch, press rebound,
+reduced-motion fallback.
+手機下方只剩「⋯ 更多」與「＋ 新增卡」兩顆，匯入/圖片與其餘
+功能收進分組毛玻璃「更多」sheet；範圍選擇收進模式 sheet，
+主畫面只留單一「練習模式」按鈕；提示/朗讀/下一題改小圖示列；
+評分 1–4 只在顯示答案後出現。桌面同步極簡。功能全保留、
+格式向後相容，只有「顯示答案」按鈕顯示答案。「更多」為正式
+分組選單（圖示＋名稱＋右箭頭），套用 iOS Fluid 動效：滑動
+膠囊、彈性開關、按壓回彈、減少動態降級。
+
 ## [3.7.3] - 2026-12-27
 
 Final polish round （最終打磨輪）: session resume, accessibility

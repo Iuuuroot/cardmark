@@ -641,6 +641,13 @@ STRINGS: dict[str, dict[str, str]] = {
         "start": "開始",
         "adjust": "調整",
         "more": "更多",
+        "import_deck": "匯入",
+        "more_group_import_export": "匯入匯出",
+        "more_group_tools": "工具",
+        "more_export_csv": "匯出 CSV",
+        "more_export_anki": "匯出 Anki",
+        "more_start": "開始練習",
+        "more_open_folder": "開啟資料夾",
         "reveal": "顯示答案",
         "grade_again": "1 再來一次",
         "grade_hard": "2 困難",
@@ -1145,6 +1152,13 @@ STRINGS: dict[str, dict[str, str]] = {
         "start": "Start",
         "adjust": "Adjust",
         "more": "More",
+        "import_deck": "Import",
+        "more_group_import_export": "Import & export",
+        "more_group_tools": "Tools",
+        "more_export_csv": "Export CSV",
+        "more_export_anki": "Export Anki",
+        "more_start": "Start session",
+        "more_open_folder": "Open folder",
         "reveal": "Show answer",
         "grade_again": "1 Again",
         "grade_hard": "2 Hard",
@@ -3533,11 +3547,63 @@ ICONS: dict[str, tuple] = {
                            (8, 14.5), (4, 14.5), (4, 9.5)), 0),
                 ("arc", (13.5, 8.5, 5, 7, -55, 110), 1),
                 ("arc", (15, 6, 7, 12, -55, 110), 1)),
+    "ellipsis": (("dot", (5.5, 12, 1.6), 0),
+                 ("dot", (12, 12, 1.6), 0),
+                 ("dot", (18.5, 12, 1.6), 0)),
     "moon": (("curve", ((19.5, 15.5), (15.8, 18.6), (10.8, 18.9),
                          (6.9, 15.6), (4.9, 11.3), (6.4, 6.7),
                          (10.2, 4.2), (13.8, 4.3), (11.4, 7.2),
                          (11.2, 11.2), (13.6, 14.6), (16.8, 15.4),
                          (19.5, 15.5)), 0),),
+    "tray_import": (("line", ((12, 4), (12, 14)), 0),
+                    ("line", ((7, 9.5), (12, 14.5), (17, 9.5)), 0),
+                    ("line", ((4, 15.5), (4, 19.5), (20, 19.5),
+                              (20, 15.5)), 1)),
+    "pencil": (("line", ((4.5, 19.5), (5.5, 15.7), (16.2, 5),
+                         (19, 7.8), (8.3, 18.5), (4.5, 19.5)), 0),
+               ("line", ((14.5, 6.7), (17.3, 9.5)), 1)),
+    "trash": (("line", ((4, 7), (20, 7)), 0),
+              ("line", ((9.5, 7), (9.5, 4), (14.5, 4), (14.5, 7)), 1),
+              ("line", ((6, 7), (6.8, 19.5), (17.2, 19.5),
+                        (18, 7)), 0),
+              ("line", ((10, 11), (10, 16.5)), 1),
+              ("line", ((14, 11), (14, 16.5)), 1)),
+    "calendar": (("rect", (3.5, 5, 17, 15.5, 2.5), 0),
+                 ("line", ((3.5, 10), (20.5, 10)), 1),
+                 ("line", ((8, 3), (8, 7)), 0),
+                 ("line", ((16, 3), (16, 7)), 0),
+                 ("dot", (8.2, 14.2, 1.0), 1),
+                 ("dot", (12, 14.2, 1.0), 1),
+                 ("dot", (15.8, 14.2, 1.0), 1)),
+    "table": (("rect", (3.5, 4.5, 17, 15, 2), 0),
+              ("line", ((3.5, 9.5), (20.5, 9.5)), 1),
+              ("line", ((3.5, 14.5), (20.5, 14.5)), 1),
+              ("line", ((9.2, 4.5), (9.2, 19.5)), 1),
+              ("line", ((15, 4.5), (15, 19.5)), 1)),
+    "printer": (("line", ((7, 8), (7, 3.5), (17, 3.5), (17, 8)), 1),
+                ("rect", (3.5, 8, 17, 8, 2), 0),
+                ("line", ((7, 13.5), (17, 13.5), (17, 20.5),
+                          (7, 20.5), (7, 13.5)), 1),
+                ("dot", (17.5, 11, 0.9), 0)),
+    "drive": (("rect", (4, 6, 16, 12, 2.5), 0),
+              ("line", ((4, 12), (20, 12)), 1),
+              ("dot", (7, 15, 0.95), 0)),
+    "link": (("curve", ((10, 14), (12, 16.5), (15, 16.5),
+                        (17.5, 14), (19.5, 11.5), (19.5, 8.5),
+                        (17, 6), (14, 6.5), (12.5, 8)), 0),
+             ("curve", ((14, 10), (12, 7.5), (9, 7.5),
+                        (6.5, 10), (4.5, 12.5), (4.5, 15.5),
+                        (7, 18), (10, 17.5), (11.5, 16)), 0)),
+    "list": (("line", ((9, 6), (20, 6)), 0),
+             ("line", ((9, 12), (20, 12)), 0),
+             ("line", ((9, 18), (20, 18)), 0),
+             ("dot", (4.8, 6, 1.1), 1),
+             ("dot", (4.8, 12, 1.1), 1),
+             ("dot", (4.8, 18, 1.1), 1)),
+    "folder_open": (("line", ((3, 18.5), (5, 10), (21, 10),
+                              (19, 18.5), (3, 18.5)), 0),
+                    ("line", ((3, 10), (3, 6), (9, 6),
+                              (11.5, 9)), 1)),
 }
 
 # Which glyph each control wears — one registry, no ad-hoc choices.
@@ -3546,7 +3612,7 @@ CONTROL_ICONS = {
     "image": "camera", "photo_capture": "camera",
     "image_upload": "image",
     "image_upload_many": "stack_images", "image_paste": "paste",
-    "load_examples": "book", "start": "restart",
+    "load_examples": "bulb", "start": "restart",
     "mode_all": "stack", "mode_due": "clock", "mode_missed": "missed",
     "tag": "tag", "language": "globe",
     "shuffle": "shuffle", "reverse": "reverse",
@@ -3556,7 +3622,8 @@ CONTROL_ICONS = {
     "grade_good": "grade_good", "grade_easy": "grade_easy",
     "stats": "chart", "export_csv": "export", "export_anki": "export",
     "check": "shield", "check_answer": "checkmark",
-    "adjust": "sliders",
+    "adjust": "sliders", "more": "ellipsis",
+    "import_deck": "tray_import",
     "question": "question", "answer": "bulb",
     "streak": "flame", "accuracy": "target",
     "progress": "cards", "session_done": "complete",
@@ -3568,22 +3635,38 @@ CONTROL_ICONS = {
     "hint": "bulb", "next_card": "arrow_right",
     "speak_question": "speaker", "speak_answer": "speaker",
     "decks": "stack", "multiple_choice": "target", "exam": "clock",
-     "backup_export": "export", "backup_import": "doc",
+     "backup_export": "drive", "backup_import": "undo",
     "mode_leeches": "missed", "mode_mistakes": "missed",
-    "library": "cards", "browser": "search",
+    "library": "cards", "browser": "list",
     "learn": "complete", "match": "cards",
     "write": "keyboard", "spell": "speaker", "dictation": "speaker",
     "shortcuts": "keyboard",
     "test": "doc", "blocks": "stack",
-    "edit_card": "paste", "delete_card": "missed",
-    "import_csv": "doc", "print_export": "export",
+    "edit_card": "pencil", "delete_card": "trash",
+    "import_csv": "table", "print_export": "printer",
     "daily_goal": "target",
-    "folders": "folder", "import_quizlet": "doc",
-    "study_plan": "target", "share_pack": "export",
+    "folders": "folder", "folder_open": "folder_open",
+    "examples_book": "book", "import_quizlet": "cards",
+    "study_plan": "calendar", "share_pack": "link",
     "sprint": "keyboard", "today": "flame", "cover": "cards",
     "folder_practice": "stack",
 }
 
+# iOS Settings-style colored squircle behind each More-menu glyph:
+# one distinct colour per row so items read at a glance.
+MORE_CHIP_COLORS = {
+    "decks": "#5e5ce6", "search": "#8e8e93", "folders": "#0a84ff",
+    "import_deck": "#0a84ff", "image": "#30b0c7",
+    "open_folder": "#64d2ff", "load_examples": "#ffd60a",
+    "import_csv": "#30d158", "import_quizlet": "#bf5af2",
+    "export_csv": "#30d158", "export_anki": "#5e5ce6",
+    "start": "#ff9f0a", "adjust": "#636366", "stats": "#ff453a",
+    "check": "#30d158", "shortcuts": "#8e8e93",
+    "edit_card": "#ff9f0a", "delete_card": "#ff3b30",
+    "browser": "#5e5ce6", "study_plan": "#ff453a",
+    "share_pack": "#ff6482", "print_export": "#636366",
+    "backup_export": "#8e8e93", "backup_import": "#30d158",
+}
 
 # The image popover, in order: taking/uploading a phone photo leads
 # (it is the headline action), then generic image upload, batch
@@ -3757,7 +3840,9 @@ class AnimatedButton(tk.Canvas if tk is not None else object):  # type: ignore[m
                  icon_color: Optional[str] = None,
                  bg: Optional[str] = None,
                  align: str = "center",
-                 badge: Optional[str] = None) -> None:
+                 badge: Optional[str] = None,
+                 chevron: bool = False,
+                 chip_color: Optional[str] = None) -> None:
         self.animator = animator
         self.command = command
         self.fill = fill or COLORS["panel"]
@@ -3779,6 +3864,8 @@ class AnimatedButton(tk.Canvas if tk is not None else object):  # type: ignore[m
         self._icon_color = icon_color
         self._align = align
         self._badge = badge
+        self._chevron = chevron
+        self._chip_color = chip_color
         self._icon_scale = 1.0
         self._focused = False
         self._key = f"btn-{id(self)}"
@@ -3951,15 +4038,31 @@ class AnimatedButton(tk.Canvas if tk is not None else object):  # type: ignore[m
                              fill=dot, outline="")
         if self._icon:
             text_w = _text_width(self, self._text, self._font)
-            icon_cx = w / 2 - text_w / 2 - 4 - self._icon_size / 2
+            icon_cx = (ix + 30 if self._align == "left"
+                       else w / 2 - text_w / 2 - 4
+                       - self._icon_size / 2)
             if self._dot:
                 icon_cx -= 7
             colour = COLORS["faint"] if disabled else \
                 (self._icon_color or fg)
+            if self._chip_color and not disabled:
+                # iOS Settings squircle: saturated chip, white glyph.
+                chip = 34.0
+                _round_rect(self, icon_cx - chip / 2, h / 2 - chip / 2,
+                            chip, chip, 10,
+                            fill=self._chip_color, outline="")
+                self.create_line(icon_cx - chip / 2 + 7,
+                                 h / 2 - chip / 2 + 1,
+                                 icon_cx + chip / 2 - 7,
+                                 h / 2 - chip / 2 + 1,
+                                 fill=lerp_color(self._chip_color,
+                                                 "#ffffff", 0.35),
+                                 width=1)
+                colour = "#ffffff"
             # The glyph rides the press scale — one physical object.
             draw_icon(self, self._icon, icon_cx, h / 2, self._icon_size,
                       colour,
-                      secondary=lerp_color(colour, fill, 0.45),
+                      secondary=lerp_color(colour, self._chip_color or fill, 0.45),
                       scale=self._scale * self._icon_scale)
         if self._badge:
             # MC option card: circular letter badge + left-aligned
@@ -3978,10 +4081,15 @@ class AnimatedButton(tk.Canvas if tk is not None else object):  # type: ignore[m
                              width=max(40, w - 2 * ix - 80),
                              justify="left")
         elif self._align == "left":
-            self.create_text(ix + 18, h / 2, text=self._text, fill=fg,
+            tx = ix + (58 if self._icon else 18)
+            self.create_text(tx, h / 2, text=self._text, fill=fg,
                              font=self._font, anchor="w",
-                             width=max(40, w - 2 * ix - 36),
+                             width=max(40, w - tx - ix - 30),
                              justify="left")
+            if self._chevron:
+                self.create_text(w - ix - 18, h / 2, text="›",
+                                 fill=COLORS["faint"],
+                                 font=(FONT_SEMIBOLD, 16))
         else:
             self.create_text(text_x, h / 2, text=self._text, fill=fg,
                              font=self._font)
@@ -5086,6 +5194,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self._folder_edit_dialog = None
         self._quizlet_dialog = None
         self._shortcuts_dialog = None  # v3.6.2 ? sheet
+        self._more_dialog = None  # v3.7.4 toolbar overflow sheet
         # v3.7.0 study plan / share pack / typing sprint
         self._plan_dialog = None
         self._share_dialog = None
@@ -5364,46 +5473,29 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             deco.create_line(x1, y1, x2, y2, fill=COLORS["muted"], width=1.25,
                              capstyle="round")
 
-        # One slim toolbar: open / photo-image / adjust / start.  Else
-        # lives in the collapsible adjust panel below, so the main
-        # screen is header, card, answer, grades, progress — nothing
-        # competing with the card.
+        # v3.7.4 slim toolbar: only the everyday actions stay —
+        # new card / import / photo-image — plus a More (⋯) overflow
+        # on the right.  Search, decks, stats, adjust and start
+        # live grouped in the custom More sheet (_open_more), and
+        # the rest stays in the collapsible adjust panel, so the
+        # main screen is header, card, answer, grades, progress —
+        # nothing competing with the card.
         toolbar = ttk.Frame(self, padding=(page, 24, page, 0))
         toolbar.pack(fill="x")
-        self.btn_open = AnimatedButton(
-            toolbar, anim, command=self._open_files, height=38,
-            radius=RADIUS["pill"], icon=CONTROL_ICONS["open_files"])
-        self.btn_open.pack(side="left", padx=(0, SPACE["item"]))
-        self.btn_image = AnimatedButton(
-            toolbar, anim, command=self._show_image_menu, height=38,
-            radius=RADIUS["pill"], icon=CONTROL_ICONS["image"])
-        self.btn_image.pack(side="left", padx=(0, SPACE["item"]))
-        self.btn_photo = self.btn_image  # v2.8 name, kept as alias
-        self.btn_search = AnimatedButton(
-            toolbar, anim, command=self._open_search, height=38,
-            radius=RADIUS["pill"], icon=CONTROL_ICONS["search"])
-        self.btn_search.pack(side="left", padx=(0, SPACE["item"]))
+        self.toolbar = toolbar
         self.btn_new_card = AnimatedButton(
             toolbar, anim, command=self._open_new_card, height=38,
             radius=RADIUS["pill"], icon=CONTROL_ICONS["new_card"])
         self.btn_new_card.pack(side="left", padx=(0, SPACE["item"]))
-        self.btn_decks = AnimatedButton(
-            toolbar, anim, command=self._open_decks, height=38,
-            radius=RADIUS["pill"], icon=CONTROL_ICONS["decks"])
-        self.btn_decks.pack(side="left", padx=(0, SPACE["item"]))
-        self.btn_stats_page = AnimatedButton(
-            toolbar, anim, command=self._open_stats_page, height=38,
-            radius=RADIUS["pill"], icon=CONTROL_ICONS["stats"])
-        self.btn_stats_page.pack(side="left", padx=(0, SPACE["item"]))
-        self.btn_adjust = AnimatedButton(
-            toolbar, anim, command=self._toggle_adjust, height=38,
-            radius=RADIUS["pill"], icon=CONTROL_ICONS["adjust"])
-        self.btn_adjust.pack(side="left")
-        self.btn_start = AnimatedButton(
-            toolbar, anim, command=lambda: self._start_session("slide", 1),
-            bold=True, height=38, radius=RADIUS["pill"],
-            icon=CONTROL_ICONS["start"])
-        self.btn_start.pack(side="right")
+        self.btn_more = AnimatedButton(
+            toolbar, anim, command=self._open_more, height=38,
+            radius=RADIUS["pill"], icon=CONTROL_ICONS["more"])
+        self.btn_more.pack(side="right")
+        # v3.7.4 minimal pass 2: import / image moved into the
+        # More sheet; aliases keep popover anchors working.
+        self.btn_open = self.btn_more
+        self.btn_image = self.btn_more
+        self.btn_photo = self.btn_more
 
         # One quiet summary line: current mode + active options, so the
         # collapsed state still says exactly how the session is set up.
@@ -5898,17 +5990,15 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self.btn_reveal.pack(fill="x", pady=(0, 10))
         hint_row = ttk.Frame(actions)
         self._hint_row = hint_row
-        hint_row.pack(fill="x", pady=(0, 10))
+        hint_row.pack(anchor="center", pady=(0, 10))
         self.btn_hint = AnimatedButton(
             hint_row, anim, command=self._show_hint, height=44,
             radius=RADIUS["pill"], icon=CONTROL_ICONS["hint"])
-        self.btn_hint.pack(side="left", fill="x", expand=True,
-                           padx=(0, 12))
+        self.btn_hint.pack(side="left", padx=(0, 10))
         self.btn_next = AnimatedButton(
             hint_row, anim, command=self._next_card, height=44,
             radius=RADIUS["pill"], icon=CONTROL_ICONS["next_card"])
-        self.btn_next.pack(side="left", fill="x", expand=True,
-                           padx=(0, 12))
+        self.btn_next.pack(side="left", padx=(0, 10))
         self.btn_speak_q = AnimatedButton(
             hint_row, anim, command=lambda: self._speak("question"),
             height=44, radius=RADIUS["pill"],
@@ -5919,10 +6009,12 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             hint_row, anim, command=lambda: self._speak("answer"),
             height=44, radius=RADIUS["pill"],
             icon=CONTROL_ICONS["speak_answer"])
-        self.btn_speak_a.pack(side="left", fill="x", expand=True)
+        self.btn_speak_a.pack(side="left")
         grade_row = ttk.Frame(actions)
         self._grade_row = grade_row
+        # v3.7.4 minimal: grades appear only after reveal.
         grade_row.pack(fill="x")
+        grade_row.pack_forget()
         self.grade_buttons: list[AnimatedButton] = []
         grade_tints = [COLORS["red"], COLORS["orange"],
                        COLORS["green"], COLORS["teal"]]
@@ -6150,18 +6242,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 widget.pack(anchor="w",
                             pady=(2, 0) if name == "lbl_status"
                             else 0)
-        # Narrow windows: decks/stats (also in Adjust) yield so
-        # the Start pill is never cut off.
-        narrow = self.winfo_width() < 880
-        for name in ("btn_decks", "btn_stats_page"):
-            widget = getattr(self, name, None)
-            if widget is None:
-                continue
-            if narrow and widget.winfo_ismapped():
-                widget.pack_forget()
-            elif not narrow and not widget.winfo_ismapped():
-                widget.pack(side="left", padx=(0, SPACE["item"]),
-                            before=self.btn_adjust)
+        # v3.7.4: the slim toolbar (new card / import / image /
+        # more) fits narrow windows as-is; nothing yields.
         bottom = getattr(self, "bottom", None)
         if bottom is not None:
             if self.winfo_height() < 800 \
@@ -6194,8 +6276,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         page = SPACE["page"]
         width = max(320, self.winfo_width() - 2 * page)
         try:
-            y = (self.btn_adjust.winfo_rooty() - self.winfo_rooty()
-                 + self.btn_adjust.winfo_height() + 54)
+            y = (self.btn_more.winfo_rooty() - self.winfo_rooty()
+                 + self.btn_more.winfo_height() + 54)
         except Exception:
             y = 210
         height = min(self.ADJUST_HEIGHT,
@@ -6347,8 +6429,6 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
     def _apply_language(self, transition: Optional[str] = None,
                         direction: int = 1) -> None:
         self.title(self._t("title"))
-        self.btn_open.configure(text=self._t("open_files"))
-        self.btn_image.configure(text=self._t("image"))
         self.btn_folder.configure(text=self._t("open_folder"))
         self.btn_examples.configure(text=self._t("load_examples"))
         self.seg_mode.set_options(
@@ -6356,11 +6436,10 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
              for m in MODES], selected=self._mode_index)
         self.badge_mode.set_icon(
             CONTROL_ICONS[f"mode_{MODES[self._mode_index]}"])
-        self.btn_adjust.configure(text=self._t("adjust"))
         self.btn_theme.configure(
             text=self._t(f"theme_{self.theme}"),
             icon=CONTROL_ICONS[f"theme_{self.theme}"])
-        self.btn_search.configure(text=self._t("search"))
+        self.btn_more.configure(text=self._t("more"))
         self.btn_new_card.configure(text=self._t("new_card"))
         self.btn_undo.configure(text=self._t("undo"))
         self.btn_summary_again.configure(text=self._t("summary_again"))
@@ -6389,13 +6468,12 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 text=text,
                 font=(text_font_family(text, FONT_MEDIUM, FONT_CJK),
                       TYPE_SCALE["body"]))
-        self.btn_start.configure(text=self._t("start"))
         self.btn_reveal.configure(text=letterspace(self._t("reveal")))
-        self.btn_hint.configure(text=self._t("hint"))
-        self.btn_next.configure(text=self._t("next_card"))
-        self.btn_decks.configure(text=self._t("decks"))
-        self.btn_speak_q.configure(text=self._t("speak_question"))
-        self.btn_speak_a.configure(text=self._t("speak_answer"))
+        # v3.7.4 minimal: icon-only card actions.
+        self.btn_hint.configure(text="")
+        self.btn_next.configure(text="")
+        self.btn_speak_q.configure(text="")
+        self.btn_speak_a.configure(text="")
         self.btn_mc.configure(text=self._t("multiple_choice"))
         self.btn_exam.configure(text=self._t("exam"))
         self.btn_learn.configure(text=self._t("learn"))
@@ -6445,7 +6523,6 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                              "grade_good", "grade_easy")):
             btn.configure(text=self._t(key))
         self.btn_stats.configure(text=self._t("stats"))
-        self.btn_stats_page.configure(text=self._t("stats"))
         self.btn_export_csv.configure(text=self._t("export_csv"))
         self.btn_export_anki.configure(text=self._t("export_anki"))
         self.btn_check.configure(text=self._t("check"))
@@ -6600,6 +6677,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                      "_test_dialog", "_blocks_dialog",
                      "_folders_dialog", "_folder_edit_dialog",
                      "_quizlet_dialog", "_shortcuts_dialog",
+                     "_more_dialog",
                      "_plan_dialog", "_share_dialog",
                      "_sprint_dialog", "_notice_dialog",
                      "_cover_dialog"):
@@ -7852,6 +7930,13 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                        else "disabled")
         for btn in self.grade_buttons:
             btn.configure(state=grade_state)
+        if hasattr(self, "_grade_row"):
+            if active and session.revealed:
+                if not self._grade_row.winfo_ismapped():
+                    self._grade_row.pack(fill="x",
+                                         after=self._hint_row)
+            else:
+                self._grade_row.pack_forget()
         card = session.current if session is not None else None
         fav = bool(card is not None and self.state.is_favorite(card))
         self.btn_favorite.configure(
@@ -7916,10 +8001,9 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                     self.btn_hint.configure(state="disabled")
                     self.btn_speak_a.configure(state="disabled")
             elif hasattr(self, "btn_speak_a"):
-                self.btn_hint.configure(text=self._t("hint"))
-                self.btn_speak_q.configure(
-                    text=self._t("speak_question"))
-                self.btn_speak_a.configure(text=self._t("speak_answer"))
+                self.btn_hint.configure(text="")
+                self.btn_speak_q.configure(text="")
+                self.btn_speak_a.configure(text="")
 
     def _typing(self, event) -> bool:
         widget = getattr(event, "widget", None)
@@ -8243,6 +8327,115 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             except Exception:
                 pass
 
+    # -- v3.7.4 More (⋯) overflow sheet -------------------------------
+    def _open_more(self) -> None:
+        """Custom grouped sheet behind the toolbar More (⋯) pill.
+
+        Everything that left the slim toolbar lives here, grouped
+        as deck management / import & export / tools, in the same
+        sheet style as the shortcuts sheet (never a native menu).
+        Every row calls the exact callback its old toolbar or
+        adjust-panel button called; the sheet closes first so the
+        target sheet/panel never opens underneath it.
+        """
+        existing = getattr(self, "_more_dialog", None)
+        if existing is not None:
+            try:
+                existing.lift()
+                return
+            except Exception:
+                self._more_dialog = None
+        window, body, header = self._sheet_dialog("more", "560x720")
+        self._more_dialog = window
+        badge = IconBadge(header, self.animator,
+                          CONTROL_ICONS["more"], bg=COLORS["panel"])
+        badge.pack(side="left", padx=(0, 12))
+        groups = (
+            ("decks_title", (
+                ("decks", "decks", self._open_decks),
+                ("search", "search", self._open_search),
+                ("folders", "folders", self._open_folders),
+            )),
+            ("more_group_import_export", (
+                ("import_deck", "import_deck", self._open_files),
+                ("image", "image", self._show_image_menu),
+                ("more_open_folder", "folder_open",
+                 self._open_folder),
+                ("load_examples", "load_examples",
+                 self._load_examples),
+                ("import_csv", "import_csv", self._import_csv),
+                ("import_quizlet", "import_quizlet",
+                 self._open_quizlet_import),
+                ("more_export_csv", "export_csv",
+                 lambda: self._export("csv")),
+                ("more_export_anki", "export_anki",
+                 lambda: self._export("anki")),
+            )),
+            ("more_group_tools", (
+                ("more_start", "start",
+                 lambda: self._start_session("slide", 1)),
+                ("adjust", "adjust", self._toggle_adjust),
+                ("stats", "stats", self._open_stats_page),
+                ("check", "check", self._show_check),
+                ("shortcuts_title", "shortcuts",
+                 self._open_shortcuts),
+            )),
+        )
+        self._more_buttons = []
+        for group_key, items in groups:
+            title = self._t(group_key)
+            tk.Label(
+                body, text=letterspace(title), bg=COLORS["panel"],
+                fg=COLORS["muted"],
+                font=(text_font_family(title, FONT_SEMIBOLD,
+                                       FONT_CJK),
+                      TYPE_SCALE["label"],
+                      "bold" if contains_cjk(title)
+                      else "normal")).pack(anchor="w",
+                                           pady=(18, 8))
+            # A real menu: one grouped rounded card, full-width
+            # rows (icon + label + chevron), like iOS Settings.
+            card = RoundedPanel(body, radius=20,
+                                bg=COLORS["panel"], inset=6)
+            card.pack(fill="x")
+            for label_key, icon_key, command in items:
+                def run(cmd=command):
+                    self._close_more()
+                    cmd()
+                btn = AnimatedButton(
+                    card.inner, self.animator,
+                    text=self._t(label_key), command=run,
+                    height=50, radius=14, align="left",
+                    chevron=True, font_size=12,
+                    fill=COLORS["card"], bg=COLORS["panel"],
+                    icon=CONTROL_ICONS.get(icon_key, icon_key),
+                    chip_color=MORE_CHIP_COLORS.get(icon_key))
+                btn.pack(fill="x", pady=2)
+                self._more_buttons.append((label_key, btn))
+        close_btn = AnimatedButton(
+            body, self.animator, text=self._t("cancel"),
+            command=self._close_more, height=44, bold=True,
+            radius=RADIUS["pill"], fill=COLORS["accent"],
+            fg=COLORS["accent_fg"], bg=COLORS["panel"])
+        close_btn.pack(fill="x", side="bottom", pady=(16, 0))
+        window.bind("<Escape>", lambda _e: self._close_more())
+        window.protocol("WM_DELETE_WINDOW", self._close_more)
+        window.bind("<Destroy>", lambda _e: setattr(
+            self, "_more_dialog", None)
+            if getattr(self, "_more_dialog", None) is window
+            else None)
+        if self._more_buttons:
+            self._more_buttons[0][1].focus_set()
+
+    def _close_more(self) -> None:
+        window = getattr(self, "_more_dialog", None)
+        self._more_dialog = None
+        if window is not None:
+            try:
+                window.destroy()
+            except Exception:
+                pass
+
     def _check_typed(self) -> None:
         if self.practice_kind in ("write", "spell", "dictation") \
                 and self.typed is not None:
@@ -8513,7 +8706,9 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             if not self.btn_reveal.winfo_ismapped():
                 self.btn_reveal.pack(fill="x", pady=(0, 10),
                                      before=self._hint_row)
-            if not self._grade_row.winfo_ismapped():
+            if (self.session is not None
+                    and self.session.revealed
+                    and not self._grade_row.winfo_ismapped()):
                 self._grade_row.pack(fill="x", after=self._hint_row)
 
     def _answer_mc(self, index: int) -> None:
