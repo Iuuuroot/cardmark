@@ -118,7 +118,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import unquote as _url_unquote
 
-__version__ = "3.9.0"
+__version__ = "3.9.1"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 
@@ -7991,10 +7991,19 @@ def parse_backup(data) -> dict:
         raise ValueError(_bilingual(
             "backup stats are damaged",
             "備份裡的學習進度已損壞，請改用其他備份"))
+    # v3.9.1: present-but-damaged daily rejects the backup
+    # (mobile parity) — healing it to {} and choosing
+    # overwrite silently erased the daily history.  An absent
+    # daily (older backups) still defaults to {}.
+    if "daily" in data and not isinstance(data.get("daily"), dict):
+        raise ValueError(_bilingual(
+            "backup daily history is damaged",
+            "備份裡的每日紀錄已損壞，請改用其他備份"))
     return {
         "stats": data.get("stats") or {},
-        # v3.7.2: junk daily/settings heal to {} — a string settings
+        # v3.7.2: junk settings heal to {} — a string settings
         # used to reach the UIs and crash key lookups on restore.
+        # (Junk daily rejects above since v3.9.1.)
         "daily": data.get("daily")
         if isinstance(data.get("daily"), dict) else {},
         "settings": data.get("settings")

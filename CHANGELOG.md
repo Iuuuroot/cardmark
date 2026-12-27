@@ -2,6 +2,53 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.9.1] - 2026-12-28
+
+Data-safety and answer-rule audit fixes (round 1): damaged
+local data whose quarantine copy cannot be written is held
+in memory — normal saves stay blocked instead of overwriting
+the original, and the recovery banner offers exporting the
+damaged data before an explicit reset. State whose decks or
+cards all clean away to nothing is quarantined instead of
+silently replaced by the sample deck. Backup restore renames
+same-named decks instead of dropping them, rejects backups
+with damaged decks/stats/daily fields, and the confirm sheet
+shows deck/card/progress counts. Match/Blocks/Sprint can no
+longer be opened mid-assessment or mid-Learn/MC (no peeking
+at answers, no stuck pending commit), slow-replay speech
+shares the prompt-only rule (Learn reverse questions never
+speak the correct option), typed modes truly disable
+hint/next/speak-answer, and a closing sheet intercepts taps
+instead of letting them fall through. Polish: reveal/grade
+slot input lock, sheet entrance scoped to the sheets that
+only faded plus scrim fades, button transition properties
+restored, sheet drag catches the entrance transform,
+reduced-motion scale leftovers, service-worker precache
+bypasses the HTTP cache, import file-size limits, impossible
+due dates heal to due, and vh fallbacks before dvh. Smoothness:
+quantized sheet-drag scrim, sheets reopen scrolled to top,
+height-morph guard for scrollable sheets, no keyboard-stealing
+autofocus, and rounded-font preload. Only the
+Show-answer button reveals.
+資料安全與答案規則全面檢查修復（第一輪）：本機資料損壞且隔離
+副本寫不進去時，原文保留在記憶體、一般存檔封鎖不再覆寫，
+恢復橫幅提供先匯出損壞資料、再明確重置。牌組或卡片全部
+清洗成空的狀態改走隔離，不再被範例牌組靜默取代。備份還原
+同名牌組自動改名保留、不再整副丟棄；decks/stats/daily
+欄位損壞的備份直接拒絕，確認畫面顯示牌組/卡片/進度筆數。
+測驗、打字、Learn、選擇題進行中不能再開配對/方塊/競速
+偷看答案，也不會卡住待結算的作答；慢速重播與朗讀共用
+「只唸題目」規則，Learn 反向題不唸出正確選項；打字模式
+真正 disable 提示/下一題/唸答案；sheet 關閉淡出期間攔截
+點擊不再穿透。精修：顯示答案/評分共用槽位輸入鎖、sheet
+進場只套原本只有淡入者並補 scrim 淡入、按鈕 transition
+屬性補回、sheet 拖曳接住進場位移、減少動態漏網縮放、
+SW 預快取繞過 HTTP 快取、匯入檔案大小上限、不存在的
+到期日視為到期、dvh 前補 vh fallback。順暢度：sheet 拖曳
+scrim 量化、sheet 重開捲回頂部、可捲動 sheet 不做高度 morph、
+不搶鍵盤焦點、粉圓字體 preload。只有「顯示答案」
+按鈕顯示答案。
+
 ## [3.9.0] - 2026-12-27
 
 iOS Fluid Interfaces pass （蘋果流體介面精修）: every sheet
