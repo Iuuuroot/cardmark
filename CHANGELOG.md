@@ -2,6 +2,36 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.9.5] - 2026-12-28
+
+Pending-commit deferral, truly: when a non-game overlay
+(mode sheet, statistics, shortcuts…) is open during the
+feedback pause after answering, the commit now waits until
+the overlay closes instead of advancing, focusing, or
+speaking underneath it — switching mode while deferred
+still cancels the stale commit. The damaged-data recovery
+banner can be reopened from More after dismissal (export /
+reset stay reachable all session), and a successful
+quarantine retry dismisses the banner by itself. Desktop:
+CJK punctuation (U+3000–303F) uses the rounded font while
+halfwidth katakana no longer forces it, interrupted tweens
+settle in about their requested duration (omega = 9.2 / T,
+measured), popover hover repaints only the two rows that
+changed, inactive selection keeps the soft badge colour,
+and dead selection-styling code is removed.
+Only the Show-answer button reveals.
+Pending commit 延後真修：作答後的回饋停頓期間若非遊戲
+overlay（模式表、統計、快捷鍵…）開著，結算會等 overlay
+關閉才進行，不再在底下推進、搶焦點或朗讀；延後期間切換
+模式仍會取消過期結算。損壞資料救援 banner 關閉後可從
+「更多」重新開啟（匯出／重置整段 session 都找得到），
+隔離重試成功時 banner 自動消失。桌面：CJK 標點
+（U+3000–303F）改用粉圓字體、半形片假名不再強制粉圓；
+動畫中斷後約在指定 duration 內 settle（omega = 9.2 / T，
+實測校準）；popover hover 只重繪變動的兩列；非作用中
+選取維持柔和 badge 色；移除無人呼叫的選取樣式死碼。
+只有「顯示答案」按鈕顯示答案。
+
 ## [3.9.4] - 2026-12-28
 
 P2 D–G polish: a sheet still pending its entrance frame

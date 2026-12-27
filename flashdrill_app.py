@@ -3115,16 +3115,22 @@ def autohide_scrollbar(widget, scrollbar,
 
 
 def selection_colors() -> dict:
-    """One soft selection palette for Entry/Text/Listbox (v3.9.2)."""
+    """One soft selection palette for Entry/Text/Listbox (v3.9.2).
+
+    Entry-safe: Tk Entry has no inactiveselectbackground.
+    """
     return {"selectbackground": COLORS["badge"],
             "selectforeground": COLORS["fg"]}
 
 
-def style_selection(widget) -> None:
-    try:
-        widget.configure(**selection_colors())
-    except Exception:
-        pass
+def inactive_selection_colors() -> dict:
+    """Selection palette for Text (v3.9.5): inactive
+    selection keeps the same badge colour instead of Tk's
+    grey/blue fallback once focus leaves the widget.
+    Entry/Listbox reject the option, so they keep the base
+    palette above."""
+    return {**selection_colors(),
+            "inactiveselectbackground": COLORS["badge"]}
 
 
 def style_listbox(listbox) -> None:
@@ -3324,13 +3330,18 @@ def press_inset(scale: float, width: float, height: float):
 
 
 def animator_omega(duration_ms) -> float:
-    """Spring omega for an interrupted tween (v3.9.4).
+    """Spring omega for an interrupted tween (v3.9.5).
 
-    Settles in about ``duration_ms`` (omega = 7 / T for a
-    critically damped spring), but finite and capped: a
-    junk duration (nan/inf/negative) or a very short one
-    (80 ms press) must not produce an unbounded stiffness
-    that explodes the integrator or snaps in one frame.
+    Omega = 9.2 / T: a critically damped spring's residual
+    (1 + wt)e^-wt reaches the settle epsilon (0.1% of travel)
+    at wt ~= 9.23, so it settles in about ``duration_ms``
+    (measured 1.02-1.18x T uncapped; the old 7 / T took
+    1.34-1.48x).  The caller's easing is deliberately not
+    replayed — the spring keeps live value + velocity, which
+    is what makes the redirect feel continuous.  Finite and
+    capped at 60: a junk duration (nan/inf/negative) or a
+    very short one (80 ms press) must not produce an
+    unbounded stiffness that explodes the integrator.
     """
     try:
         seconds = float(duration_ms) / 1000.0
@@ -3338,7 +3349,7 @@ def animator_omega(duration_ms) -> float:
         seconds = 0.3
     if not math.isfinite(seconds) or seconds <= 0:
         seconds = 0.3
-    return min(60.0, 7.0 / max(0.016, seconds))
+    return min(60.0, 9.2 / max(0.016, seconds))
 
 
 class Animator:
@@ -4617,15 +4628,20 @@ _FONT_FAMILIES_RESOLVED = False
 def contains_cjk(text: str) -> bool:
     """True for CJK ideograph/kana/hangul/Bopomofo/fullwidth.
 
-    Bopomofo (注音 U+3100-312F, extended U+31A0-31BF) and
-    fullwidth forms (U+FF00-FFEF, e.g. ＡＢＣ１２３，。) need
-    the rounded CJK font too (v3.9.2); CJK ext-B+ included.
+    Bopomofo (注音 U+3100-312F, extended U+31A0-31BF),
+    fullwidth forms (U+FF00-FFEF, e.g. ＡＢＣ１２３，。) and
+    CJK punctuation (U+3000-303F: 。、・「」) need the
+    rounded CJK font too (v3.9.2, v3.9.5); CJK ext-B+
+    included.  Halfwidth katakana (U+FF61-FFDC) is carved
+    back out: the rounded font has no glyphs for it, so it
+    must not force the whole string onto that family.
     """
     return any("\u3400" <= ch <= "\u9fff" or "\uf900" <= ch <= "\ufaff"
-               or "\u3040" <= ch <= "\u30ff" or "\uac00" <= ch <= "\ud7a3"
+               or "\u3000" <= ch <= "\u30ff" or "\uac00" <= ch <= "\ud7a3"
                or "\u3100" <= ch <= "\u312f"
                or "\u31a0" <= ch <= "\u31bf"
-               or "\uff00" <= ch <= "\uffef"
+               or "\uff00" <= ch <= "\uff60"
+               or "\uffdd" <= ch <= "\uffef"
                or "\U00020000" <= ch <= "\U0002fa1f"
                for ch in text or "")
 
@@ -5314,7 +5330,7 @@ def _scaled_icon_primitives(name: str, size: float, scale: float):
 
 def draw_icon(canvas, name: str, cx: float, cy: float, size: float,
               color: str, secondary: Optional[str] = None,
-              scale: float = 1.0) -> None:
+              scale: float = 1.0, tags=None) -> None:
     """Draw one glyph centred at (cx, cy) with the shared stroke."""
     if secondary is None:
         secondary = icon_secondary(color, COLORS["bg"])
@@ -5325,29 +5341,29 @@ def draw_icon(canvas, name: str, cx: float, cy: float, size: float,
             points = [v for x, y in coords for v in (cx + x, cy + y)]
             canvas.create_line(
                 points, fill=paint, width=width, capstyle=ICON_CAP,
-                joinstyle=ICON_JOIN, smooth=(kind == "curve"))
+                joinstyle=ICON_JOIN, smooth=(kind == "curve"), tags=tags)
         elif kind == "fill":
             points = [v for x, y in coords for v in (cx + x, cy + y)]
             canvas.create_polygon(points, fill=paint, outline=paint,
-                                  joinstyle=ICON_JOIN)
+                                  joinstyle=ICON_JOIN, tags=tags)
         elif kind == "rect":
             x, y, w, h, r = coords
             _round_rect(canvas, cx + x, cy + y, w, h, r,
-                        fill="", outline=paint, width=width)
+                        fill="", outline=paint, width=width, tags=tags)
         elif kind == "oval":
             x, y, w, h = coords
             canvas.create_oval(cx + x, cy + y, cx + x + w, cy + y + h,
-                               outline=paint, width=width)
+                               outline=paint, width=width, tags=tags)
         elif kind == "arc":
             x, y, w, h, start, extent = coords
             canvas.create_arc(cx + x, cy + y, cx + x + w, cy + y + h,
                               start=start, extent=extent, style="arc",
-                              outline=paint, width=width)
+                              outline=paint, width=width, tags=tags)
         elif kind == "dot":
             x, y, r = coords
             canvas.create_oval(cx + x - r, cy + y - r,
                                cx + x + r, cy + y + r,
-                               fill=paint, outline="")
+                               fill=paint, outline="", tags=tags)
 
 
 class IconBadge(tk.Canvas if tk is not None else object):  # type: ignore[misc]
@@ -7026,6 +7042,57 @@ class RoundedPopover(tk.Canvas if tk is not None else object):  # type: ignore[m
         if not self._closed:
             self._draw()
 
+    def _draw_row(self, index, rx, ry, rw, rh, scale) -> None:
+        """One menu row, tagged ``row-<index>`` (v3.9.5) so a
+        hover change repaints only the two affected rows
+        instead of deleting and redrawing the whole popover
+        (backdrop, shadow, every row) per mouse move."""
+        canvas = self.canvas
+        tag = f"row-{index}"
+        label, icon, shortcut, _cmd = self.items[index]
+        cy = ry + rh / 2.0
+        if index == self.hover:
+            _round_rect(canvas, rx, ry + 2 * scale, rw,
+                        rh - 4 * scale,
+                        menu_row_radius() * UI_SCALE * scale,
+                        fill=COLORS["track"], outline="", tags=tag)
+        # Icon badge, concentric micro-container.
+        badge = ICON_BADGE_SIZE * UI_SCALE * scale
+        bx = rx + scaled_px(10) * scale
+        by = cy - badge / 2.0
+        _round_rect(canvas, bx, by, badge, badge,
+                    icon_badge_radius() * UI_SCALE * scale,
+                    fill=COLORS["panel"] if index == self.hover
+                    else COLORS["badge"],
+                    outline=COLORS["hairline"], tags=tag)
+        draw_icon(canvas, icon, bx + badge / 2.0, cy,
+                  18 * UI_SCALE * scale, COLORS["fg"],
+                  secondary=icon_secondary(COLORS["fg"],
+                                           COLORS["panel"]),
+                  tags=tag)
+        font = self.app._ui_font(label, max(9, round(12 * scale)),
+                                 semibold=index == 0)
+        canvas.create_text(bx + badge + scaled_px(12) * scale, cy,
+                           text=label, anchor="w",
+                           fill=COLORS["fg"], font=font, tags=tag)
+        if index == self.selected:
+            draw_icon(canvas, "checkmark",
+                      rx + rw - scaled_px(20) * scale, cy,
+                      16 * UI_SCALE * scale, COLORS["fg"], tags=tag)
+        elif shortcut:
+            canvas.create_text(rx + rw - scaled_px(14) * scale, cy,
+                               text=shortcut, anchor="e",
+                               fill=COLORS["faint"],
+                               font=(FONT_MEDIUM,
+                                     max(9, round(11 * scale))),
+                               tags=tag)
+        if index in self.separator_after:
+            sy = ry + rh + 4.5 * scale
+            canvas.create_line(rx + 12 * scale, sy,
+                               rx + rw - 12 * scale, sy,
+                               fill=COLORS["hairline"], width=1,
+                               tags=tag)
+
     def _draw(self) -> None:
         if self._closed:
             return
@@ -7050,45 +7117,7 @@ class RoundedPopover(tk.Canvas if tk is not None else object):  # type: ignore[m
                            x + w - radius * 0.8, y + 1.5,
                            fill=COLORS["specular"], width=1)
         for index, rx, ry, rw, rh in self._row_rects(scale):
-            label, icon, shortcut, _cmd = self.items[index]
-            cy = ry + rh / 2.0
-            if index == self.hover:
-                _round_rect(canvas, rx, ry + 2 * scale, rw,
-                            rh - 4 * scale, menu_row_radius() * UI_SCALE * scale,
-                            fill=COLORS["track"], outline="")
-            # Icon badge, concentric micro-container.
-            badge = ICON_BADGE_SIZE * UI_SCALE * scale
-            bx = rx + scaled_px(10) * scale
-            by = cy - badge / 2.0
-            _round_rect(canvas, bx, by, badge, badge,
-                        icon_badge_radius() * UI_SCALE * scale,
-                        fill=COLORS["panel"] if index == self.hover
-                        else COLORS["badge"],
-                        outline=COLORS["hairline"])
-            draw_icon(canvas, icon, bx + badge / 2.0, cy,
-                      18 * UI_SCALE * scale, COLORS["fg"],
-                      secondary=icon_secondary(COLORS["fg"],
-                                               COLORS["panel"]))
-            font = self.app._ui_font(label, max(9, round(12 * scale)),
-                                     semibold=index == 0)
-            canvas.create_text(bx + badge + scaled_px(12) * scale, cy,
-                               text=label, anchor="w",
-                               fill=COLORS["fg"], font=font)
-            if index == self.selected:
-                draw_icon(canvas, "checkmark",
-                          rx + rw - scaled_px(20) * scale, cy,
-                          16 * UI_SCALE * scale, COLORS["fg"])
-            elif shortcut:
-                canvas.create_text(rx + rw - scaled_px(14) * scale, cy,
-                                   text=shortcut, anchor="e",
-                                   fill=COLORS["faint"],
-                                   font=(FONT_MEDIUM,
-                                         max(9, round(11 * scale))))
-            if index in self.separator_after:
-                sy = ry + rh + 4.5 * scale
-                canvas.create_line(rx + 12 * scale, sy,
-                                   rx + rw - 12 * scale, sy,
-                                   fill=COLORS["hairline"], width=1)
+            self._draw_row(index, rx, ry, rw, rh, scale)
         if not self.items:
             canvas.create_text(
                 x + w / 2, y + h / 2, text="—",
@@ -7116,14 +7145,28 @@ class RoundedPopover(tk.Canvas if tk is not None else object):  # type: ignore[m
         """Move the highlight (mouse, keyboard, and smoke tests).
 
         Guard (v3.9.2): closed popovers and no-change motion
-        must not redraw — Motion fires per pixel.
+        must not redraw — Motion fires per pixel.  A real
+        change repaints only the old and new rows (v3.9.5);
+        scrolling or a mid-entrance scale still redraws all.
         """
         if self._closed or index == self.hover:
             return
         if 0 <= index < len(self.items):
+            previous = self.hover
+            scroll_before = self._scroll
             self.hover = index
             self._ensure_visible(index)
-            self._draw()
+            scale = 0.92 + 0.08 * clamp(self._progress)
+            if (self._scroll != scroll_before
+                    or self._progress < 0.999):
+                self._draw()
+                return
+            rects = {i: (rx, ry, rw, rh) for i, rx, ry, rw, rh
+                     in self._row_rects(scale)}
+            for changed in (previous, index):
+                if changed in rects:
+                    self.canvas.delete(f"row-{changed}")
+                    self._draw_row(changed, *rects[changed], scale)
 
     def _move(self, delta: int) -> None:
         if not self.items:
@@ -8429,7 +8472,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             self.card_outer, wrap="word",
             font=(FONT_DISPLAY, TYPE_SCALE["card_question"]),
             bg=COLORS["card"], fg=COLORS["fg"],
-            **selection_colors(),
+            **inactive_selection_colors(),
             insertbackground=COLORS["fg"], relief="flat",
             padx=38, pady=16, spacing1=2, spacing2=5, spacing3=4,
             state="disabled", takefocus=0,
@@ -10122,7 +10165,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         text = scrolledtext.ScrolledText(
             inner, wrap="word", font=self._ui_font(body, 13),
             bg=COLORS["card"], fg=COLORS["fg"], relief="flat",
-            **selection_colors(),
+            **inactive_selection_colors(),
             padx=14, pady=12, highlightthickness=0, bd=0,
             takefocus=0)
         text.pack(fill="both", expand=True, pady=(0, 12))
@@ -12941,7 +12984,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         review = scrolledtext.ScrolledText(
             body, wrap="word", height=14, bg=COLORS["card"],
             fg=COLORS["fg"], relief="flat", highlightthickness=0,
-            **selection_colors(),
+            **inactive_selection_colors(),
             bd=0, padx=18, pady=14, spacing2=4)
         review.pack(fill="both", expand=True, pady=(0, 12))
         review.vbar.configure(
@@ -15373,7 +15416,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             text = tk.Text(body, height=height, wrap="word",
                            font=(FONT_CJK, 14), bg=COLORS["card"],
                            fg=COLORS["fg"], relief="flat", bd=0,
-                           **selection_colors(),
+                           **inactive_selection_colors(),
                            highlightthickness=1,
                            highlightbackground=COLORS["hairline"],
                            highlightcolor=focus_ring_color(),
@@ -16132,7 +16175,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         text_box = tk.Text(
             body, height=7, wrap="word", font=(FONT_CJK, 13),
             bg=COLORS["card"], fg=COLORS["fg"],
-            **selection_colors(),
+            **inactive_selection_colors(),
             insertbackground=COLORS["fg"], relief="flat", bd=0,
             highlightthickness=1,
             highlightbackground=COLORS["hairline"],
@@ -17528,7 +17571,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             sheet.inner, wrap="word",
             font=self._ui_font(body, TYPE_SCALE["body"]),
             bg=COLORS["panel"], fg=COLORS["fg"], relief="flat",
-            **selection_colors(),
+            **inactive_selection_colors(),
             padx=14, pady=12, highlightthickness=0, bd=0)
         text.pack(fill="both", expand=True, padx=6, pady=6)
         text.vbar.configure(takefocus=0)
