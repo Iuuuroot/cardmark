@@ -17,12 +17,12 @@ CSS = (ROOT / "mobile" / "style.css").read_text(encoding="utf-8")
 
 class ResponsiveLayoutTests(unittest.TestCase):
     def test_version(self):
-        self.assertEqual(flashdrill.__version__, "3.8.8")
-        self.assertIn("cardmark-v3.8.8",
+        self.assertEqual(flashdrill.__version__, "3.8.9")
+        self.assertIn("cardmark-v3.8.9",
                       (ROOT / "mobile" / "sw.js").read_text(encoding="utf-8"))
 
     def test_no_horizontal_shift(self):
-        self.assertIn("html,body{overflow-x:hidden", CSS)
+        self.assertIn("html,body{overflow-x:clip", CSS)
         self.assertIn("box-sizing:border-box", CSS)
         self.assertIn("min-width:0", CSS)
 
