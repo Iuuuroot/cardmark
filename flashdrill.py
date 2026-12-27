@@ -119,7 +119,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import unquote as _url_unquote
 
-__version__ = "3.10.3"
+__version__ = "3.10.4"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 
@@ -900,11 +900,17 @@ def parse_text(text: str, source: str = "<text>") -> tuple[list[Card], list[Issu
                     f"{question.splitlines()[0][:60]!r}",
                     "這張卡缺答案，補上 A: 答案那一行")))
         else:
+            # v3.10.4: Markdown decks clean like imported
+            # fields (mobile parseDeck parity).
+            clean_tags = [_display_safe(t) for t in tags]
             cards.append(Card(
-                question=question, answer=answer,
-                tags=sorted(set(tags)) if len(tags) > 1 else tags,
-                hint=(hint_lines[0] if len(hint_lines) == 1
-                      else "\n".join(hint_lines)).strip(),
+                question=_display_safe(question),
+                answer=_display_safe(answer),
+                tags=(sorted(set(clean_tags))
+                      if len(clean_tags) > 1 else clean_tags),
+                hint=_display_safe(
+                    (hint_lines[0] if len(hint_lines) == 1
+                     else "\n".join(hint_lines)).strip()),
                               source=source,
                               line=card_line, cloze=is_cloze))
         reset()
@@ -7016,8 +7022,11 @@ def parse_share_pack(data) -> dict:
         "name": (raw_name or "CardMark deck")[:120],
         "cards": cards, "images": images,
         "card_count": len(cards),
-        "exported_at": _scalar_text(data.get("exported_at")),
-        "app_version": _scalar_text(data.get("app_version")),
+        # v3.10.4: backup metadata cleans like card text.
+        "exported_at": _display_safe(
+            _scalar_text(data.get("exported_at"))),
+        "app_version": _display_safe(
+            _scalar_text(data.get("app_version"))),
         "image_note": _scalar_text(data.get("image_note"))
         or SHARE_IMAGE_NOTE,
         "truncated": bool(overflow_cards or truncated_cards
@@ -8058,8 +8067,11 @@ def parse_backup(data) -> dict:
         if isinstance(data.get("daily"), dict) else {},
         "settings": data.get("settings")
         if isinstance(data.get("settings"), dict) else {},
-        "exported_at": _scalar_text(data.get("exported_at")),
-        "app_version": _scalar_text(data.get("app_version")),
+        # v3.10.4: backup metadata cleans like card text.
+        "exported_at": _display_safe(
+            _scalar_text(data.get("exported_at"))),
+        "app_version": _display_safe(
+            _scalar_text(data.get("app_version"))),
     }
 
 

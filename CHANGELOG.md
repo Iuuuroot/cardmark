@@ -2,6 +2,34 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.4] - 2026-12-28
+
+Hardening pass: Markdown deck parsing (mobile parseDeck,
+desktop parse_text) and backup restore (mobile parseBackup,
+desktop parse_backup) now clean display-unsafe control /
+bidi-override characters the same way imported fields
+already did — question, answer, hint, tags, deck and folder
+names, and backup metadata can no longer smuggle invisible
+direction overrides into rendered cards. Tab and newline
+stay. The release workflows no longer inline the whole
+release-notes history in the workflow body (which crossed
+GitHub's 21,000-character expression limit and broke the
+APK publish step): notes are generated into a file at build
+time and passed with body_path, keeping the bilingual
+history without the limit.
+Only the Show-answer button reveals.
+強化版：Markdown 牌組解析（手機 parseDeck、桌面
+parse_text）與備份還原（手機 parseBackup、桌面
+parse_backup）現在和匯入欄位一樣清掉不安全的控制／
+bidi override 字元——題目、答案、提示、標籤、牌組與
+資料夾名稱、備份 metadata 都不能再把看不見的方向覆寫
+字元偷渡進顯示的卡片。tab 與換行保留。發布 workflow
+不再把整段 release notes 歷史內嵌在 workflow body
+（已超過 GitHub 21,000 字元 expression 上限、弄壞 APK
+發布步驟）：改為建置時產生 notes 檔案並以 body_path
+傳入，保留中英雙語歷史且不受上限影響。
+只有「顯示答案」按鈕顯示答案。
+
 ## [3.10.3] - 2026-12-28
 
 Windows fix: atomic writes now detect a symlink loop by
