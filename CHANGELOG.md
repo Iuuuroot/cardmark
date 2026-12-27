@@ -2,6 +2,16 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.8.8] - 2026-12-27
+
+More-menu icon clipping fix （更多選單圖示裁切修復）: the
+coloured icon chips in the More menu no longer touch or get
+clipped by the row/group edges — taller rows, smaller chips,
+clear breathing room on mobile and desktop. Only the
+Show-answer button reveals.
+更多選單的彩色圖示不再貼邊或被列高裁切——列高增加、圖示
+縮小，手機與桌面都有清楚留白。只有「顯示答案」按鈕顯示答案。
+
 ## [3.8.7] - 2026-12-27
 
 Scroll repair （捲動修復）: main screen could stop scrolling on

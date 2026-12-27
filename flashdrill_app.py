@@ -11617,7 +11617,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 pass
 
     # -- v3.7.4 More (⋯) overflow sheet -------------------------------
-    MORE_ROW_H = 44
+    MORE_ROW_H = 52
 
     def _open_more(self) -> None:
         """Custom grouped sheet behind the toolbar More (⋯) pill.
