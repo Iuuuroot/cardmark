@@ -105,7 +105,7 @@ class MoreSheetSourceTests(unittest.TestCase):
     def test_explicit_card_height_and_row_height(self):
         # RoundedPanel pack_propagate(False) + height=0 collapsed
         # the grouped cards to 1 px; the card height is explicit.
-        self.assertIn("MORE_ROW_H = 44", SRC)
+        self.assertIn("MORE_ROW_H = 52", SRC)
         self.assertIn(
             "height=20 + len(items) * (self.MORE_ROW_H + 4)", SRC)
 

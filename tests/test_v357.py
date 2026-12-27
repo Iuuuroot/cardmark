@@ -462,10 +462,10 @@ class UiContractTests(unittest.TestCase):
         self.assertNotIn("<select", self.html)
 
     def test_version(self):
-        self.assertEqual(flashdrill.__version__, "3.8.7")
+        self.assertEqual(flashdrill.__version__, "3.8.8")
         sw = (ROOT / "mobile" / "sw.js").read_text(encoding="utf-8")
-        self.assertIn("cardmark-v3.8.7", sw)
-        self.assertIn('app_version: "3.8.7"', self.js)
+        self.assertIn("cardmark-v3.8.8", sw)
+        self.assertIn('app_version: "3.8.8"', self.js)
         changelog = (ROOT / "CHANGELOG.md").read_text(
             encoding="utf-8")
         self.assertIn("## [3.5.7]", changelog)
