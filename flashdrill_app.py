@@ -126,6 +126,56 @@ def app_data_dir(env: Optional[dict] = None, platform: Optional[str] = None,
     return base / name
 
 
+def atomic_copy_file(source: Path, dest: Path, *,
+                     preserve_metadata: bool = False,
+                     new_file_mode: int = 0o644) -> None:
+    """Copy ``source`` to a brand-new ``dest`` atomically.
+
+    v3.9.8: legacy migration (shutil.copy2) and photo assets
+    (shutil.copyfile) used to write the destination in place,
+    so a crash / full disk left a half-copied file that later
+    runs mistook for a finished copy.  The bytes now land in
+    a temp file beside ``dest`` (fsynced), then os.link puts
+    it in place — link fails if ``dest`` appeared meanwhile,
+    so an existing file is never overwritten; filesystems
+    without hardlinks fall back to a checked os.replace.
+    ``preserve_metadata`` keeps copy2 semantics (mode +
+    timestamps); otherwise the new file gets
+    ``new_file_mode`` (assets are meant to travel with the
+    deck folder, not stay mkstemp-private).  Any failure
+    removes the temp file and propagates."""
+    source, dest = Path(source), Path(dest)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(
+        dir=str(dest.parent), prefix=dest.name + ".",
+        suffix=".tmp")
+    try:
+        with os.fdopen(fd, "wb") as out, \
+                open(source, "rb") as inp:
+            shutil.copyfileobj(inp, out)
+            out.flush()
+            os.fsync(out.fileno())
+        if preserve_metadata:
+            shutil.copystat(source, tmp_name)
+        else:
+            os.chmod(tmp_name, new_file_mode)
+        try:
+            os.link(tmp_name, dest)
+        except FileExistsError:
+            raise
+        except OSError:
+            if dest.exists():
+                raise FileExistsError(dest)
+            os.replace(tmp_name, dest)
+            tmp_name = None
+    finally:
+        if tmp_name is not None:
+            try:
+                os.unlink(tmp_name)
+            except OSError:
+                pass
+
+
 def migrate_legacy_data(env: Optional[dict] = None, **kwargs) -> list[str]:
     """Copy pre-v3.2 ``md-flashdrill`` data into the CardMark folder.
 
@@ -151,7 +201,8 @@ def migrate_legacy_data(env: Optional[dict] = None, **kwargs) -> list[str]:
             continue
         try:
             dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(item, dest)
+            atomic_copy_file(item, dest,
+                             preserve_metadata=True)
             copied.append(rel.as_posix())  # posix on every platform
         except OSError:
             continue
@@ -467,7 +518,8 @@ def load_settings(path: Optional[Path] = None) -> dict:
     return clean_settings(data)
 
 
-def atomic_write_text(path: Path, text: str) -> None:
+def atomic_write_text(path: Path, text: str, *,
+                      new_file_mode: Optional[int] = None) -> None:
     """Write via a temp file in the same folder + os.replace, so a
     crash / full disk never leaves a half-written file behind.
 
@@ -475,15 +527,27 @@ def atomic_write_text(path: Path, text: str) -> None:
     permission bits (mkstemp's 0o600 must not silently tighten a
     deck on every save) and a symlink is followed (the link stays
     a link, its target is replaced; a dangling link creates its
-    target).  A brand-new file keeps mkstemp's private mode."""
+    target).  A brand-new file keeps mkstemp's private mode
+    unless ``new_file_mode`` says otherwise (exports pass
+    0o644: a file the user asked to share must not come out
+    owner-only).  v3.9.8 side effects, decided: a read-only
+    existing file is refused with PermissionError instead of
+    being silently replaced through its writable folder;
+    setuid/setgid/sticky bits are never carried onto the
+    replacement (mode is masked to 0o777); replacing a
+    hardlinked file breaks the link — the other name keeps
+    the old content, inherent to atomic replace."""
     path = Path(path)
     target = Path(os.path.realpath(path)) if path.is_symlink() \
         else path
     target.parent.mkdir(parents=True, exist_ok=True)
     try:
-        mode = os.stat(target).st_mode & 0o7777
+        mode = os.stat(target).st_mode & 0o777
     except OSError:
         mode = None
+    if mode is not None and not mode & 0o222:
+        raise PermissionError(
+            f"{target} is read-only; refusing to replace it")
     fd, tmp_name = tempfile.mkstemp(
         dir=str(target.parent), prefix=target.name + ".",
         suffix=".tmp")
@@ -494,6 +558,8 @@ def atomic_write_text(path: Path, text: str) -> None:
             os.fsync(handle.fileno())
         if mode is not None:
             os.chmod(tmp_name, mode)
+        elif new_file_mode is not None:
+            os.chmod(tmp_name, new_file_mode)
         os.replace(tmp_name, target)
     except BaseException:
         try:
@@ -2909,7 +2975,7 @@ def save_photo_card(image_path: Path, deck_path: Path, question: str,
     assets.mkdir(parents=True, exist_ok=True)
     existing = [p.name for p in assets.iterdir()] if assets.is_dir() else []
     asset = assets / photo_asset_name(image_path.name, now, existing)
-    shutil.copyfile(image_path, asset)
+    atomic_copy_file(image_path, asset)
     try:
         block = flashdrill.format_photo_card(
             f"{PHOTO_ASSETS_DIR}/{asset.name}", question, answer,
@@ -10215,7 +10281,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         """Write an export file; failure is a recovery notice,
         never a crash (v3.8.1).  Returns True on success."""
         try:
-            atomic_write_text(Path(path), text)
+            atomic_write_text(Path(path), text,
+                              new_file_mode=0o644)
         except OSError as error:
             self._show_notice(
                 title,

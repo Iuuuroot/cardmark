@@ -2,6 +2,46 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.9.8] - 2026-12-28
+
+Cross-tab deadlock fix: if another tab saves during the
+feedback pause after answering, adopting its state used to
+cancel the pending commit while leaving the question marked
+answered (MC / Learn / Test choice) or the input busy
+(Write / Spell / Dictation / Test written) — the screen
+could never advance. The sync now resets an uncommitted
+choice so it can be answered again, and settles a written
+answer (already consumed by its session) by advancing to
+the next item; all three pending commits (MC, typed, test
+written) also carry the session-token guard. Desktop file
+safety, finished: legacy-data migration and photo assets
+copy through a temp file that is linked into place, so a
+crash never leaves a half-copied file and an existing file
+is never overwritten; the atomic writers refuse to replace
+a read-only file instead of silently overriding it, never
+carry setuid/setgid/sticky bits onto the replacement, and
+new export / CLI output files are created shareable
+(0o644) instead of private (0o600). Replacing a hardlinked
+deck still breaks the link (the other name keeps the old
+content) — that is inherent to atomic replace and now
+documented and tested.
+Only the Show-answer button reveals.
+跨分頁卡死修復：作答後的回饋停頓期間若另一分頁存檔，
+採用其狀態會取消 pending commit，卻留下「已作答」標記
+（選擇題／Learn／Test 選擇）或 busy 輸入（Write／
+Spell／Dictation／Test 書寫），畫面再也無法推進。同步
+現在會重置未結算的選擇讓它可重答，書寫答案（已被
+session 消耗）則結算推進到下一題；三條 pending commit
+（MC、typed、test written）都加上 session-token 守衛。
+桌面檔案安全收尾：legacy 資料遷移與照片 asset 改經
+暫存檔 link 就位，崩潰不留半成品、既有檔案不被覆寫；
+原子寫入拒絕取代唯讀檔案（不再默默覆寫）、不把
+setuid/setgid/sticky 特殊位帶到新檔，新匯出／CLI
+輸出檔以可分享的 0o644 建立（不再是私有的 0o600）。
+取代 hardlink 牌組仍會斷開連結（另一名稱保留舊內容）
+——這是原子取代的本質，現已文件化並有測試。
+只有「顯示答案」按鈕顯示答案。
+
 ## [3.9.7] - 2026-12-28
 
 Data-safety pass: every desktop deck write (add / edit /

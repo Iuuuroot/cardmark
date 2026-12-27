@@ -118,7 +118,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import unquote as _url_unquote
 
-__version__ = "3.9.7"
+__version__ = "3.9.8"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 
@@ -2376,7 +2376,8 @@ def load_daily(path: Path = STATS_FILE) -> dict[str, dict]:
     return _clean_daily(_read_stats_payload(path).get("daily"))
 
 
-def _atomic_write_text(path: Path, text: str) -> None:
+def _atomic_write_text(path: Path, text: str, *,
+                       new_file_mode: int | None = None) -> None:
     """Write via a temp file in the same folder + os.replace, so
     a crash / full disk never leaves a half-written file behind
     (mirrors the desktop layer's atomic_write_text; the core
@@ -2398,10 +2399,13 @@ def _atomic_write_text(path: Path, text: str) -> None:
     target = Path(os.path.realpath(path)) if path.is_symlink() \
         else path
     try:
-        mode: int | None = os.stat(target).st_mode & 0o7777
+        mode: int | None = os.stat(target).st_mode & 0o777
     except OSError:
         mode = None   # new/dangling: mkstemp below still raises
                       # for a genuinely missing parent folder
+    if mode is not None and not mode & 0o222:
+        raise PermissionError(
+            f"{target} is read-only; refusing to replace it")
     fd, tmp_name = tempfile.mkstemp(
         dir=str(target.parent), prefix=target.name + ".",
         suffix=".tmp")
@@ -2412,6 +2416,8 @@ def _atomic_write_text(path: Path, text: str) -> None:
             os.fsync(handle.fileno())
         if mode is not None:
             os.chmod(tmp_name, mode)
+        elif new_file_mode is not None:
+            os.chmod(tmp_name, new_file_mode)
         os.replace(tmp_name, target)
     except BaseException:
         try:
@@ -10068,7 +10074,7 @@ def _cli_read_text(path: Path) -> str | None:
 def _cli_write_text(path: Path, text: str) -> bool:
     """Write a CLI output file, same error shape as reading."""
     try:
-        _atomic_write_text(path, text)
+        _atomic_write_text(path, text, new_file_mode=0o644)
     except OSError as exc:
         _cli_error(f"cannot write {path}: {exc}"
                    "（無法寫入這個檔案，請確認資料夾存在"
