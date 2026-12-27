@@ -91,6 +91,7 @@ jobs:
             No Python installation is required.
 
             - Desktop GUI (English / 繁體中文) with SM-2 spaced repetition
+            - **v3.8.8 — More-menu icon clipping fix: taller rows, smaller chips, clear breathing room. v3.8.8 更多選單圖示裁切修復：列高增加、圖示縮小、清楚留白。牌組封面＋今日推薦。
             - **v3.8.7 — scroll repair: main screen scrolling restored on Android, stale scroll lock self-heals. v3.8.7 捲動修復：主畫面恢復滑動，殘留捲動鎖自動解除。牌組封面＋今日推薦。
             - **v3.8.6 — evening finale: visual consistency, copy polish, regression hardening. v3.8.6 晚間收尾：視覺一致、文案打磨、回歸強化。牌組封面＋今日推薦。
             - **v3.8.5 — speed & scale: 20,000-card decks stay fluid everywhere. v3.8.5 速度與規模：20,000 張卡全程流暢。牌組封面＋今日推薦。
