@@ -4,31 +4,63 @@
 // tests/test_v360.py + tests/test_mobile.mjs cross-check this
 // list against mobile/ on disk and OFFLINE_SHELL in app.js, so
 // a new asset can never silently miss the precache.
-const CACHE = "cardmark-v3.7.4";
+const CACHE = "cardmark-v3.8.6";
 const SHELL = ["./", "index.html", "style.css", "app.js",
                "manifest.json", "icon-192.png", "icon-512.png",
                "icon.svg", "fonts/jf-openhuninn-2.1.woff2",
                "fonts/OFL-openhuninn.txt"];
+// The shell trio the app cannot boot without.  Icons, the
+// manifest and the font degrade gracefully; these do not.
+const CORE = ["index.html", "style.css", "app.js"];
 
 self.addEventListener("install", (e) => {
   // Cache each asset on its own: one missing file must not sink
   // the whole precache (addAll is all-or-nothing), but failures
-  // are logged so they are visible in DevTools.
+  // are logged so they are visible in DevTools.  If a CORE
+  // asset failed, do not skipWaiting: the old worker keeps
+  // serving its complete shell instead of this partial one
+  // taking over (and its activate deleting the old cache).
+  // The partial cache stays, so runtime fetches can fill the
+  // gaps and a later update can complete the shell.
   e.waitUntil(
     caches.open(CACHE).then((cache) => Promise.all(
-      SHELL.map((url) => cache.add(url).catch((err) => {
-        console.warn("CardMark precache failed:", url, err);
-      }))))
-      .then(() => self.skipWaiting()));
+      SHELL.map((url) => cache.add(url).then(
+        () => null,
+        (err) => {
+          console.warn("CardMark precache failed:", url, err);
+          return url;
+        }))))
+      .then((failed) => {
+        const coreFailed = failed.filter(
+          (url) => url && CORE.includes(url));
+        if (!coreFailed.length) return self.skipWaiting();
+        console.warn("CardMark core precache incomplete, " +
+                     "keeping previous worker:", coreFailed);
+        return null;
+      }));
 });
 
 self.addEventListener("activate", (e) => {
   // v3.7.2 QA: only ever delete our own cardmark-* caches;
-  // other apps on the same origin keep theirs.
-  e.waitUntil(caches.keys().then((keys) => Promise.all(
-    keys.filter((k) => k.startsWith("cardmark-") && k !== CACHE)
-      .map((k) => caches.delete(k))))
-    .then(() => self.clients.claim()));
+  // other apps on the same origin keep theirs.  And only
+  // delete them once this cache provably holds the whole
+  // core shell — a worker that activates with a partial
+  // precache (tabs closed while it waited) must not destroy
+  // the previous complete shell; caches.match() searches
+  // every cache, so keeping the old one keeps offline working
+  // until a later version completes its precache.
+  e.waitUntil(
+    caches.open(CACHE)
+      .then((cache) => Promise.all(
+        CORE.map((url) => cache.match(url))))
+      .then((hits) => {
+        if (hits.some((hit) => !hit)) return null;
+        return caches.keys().then((keys) => Promise.all(
+          keys.filter((k) => k.startsWith("cardmark-") &&
+                              k !== CACHE)
+            .map((k) => caches.delete(k))));
+      })
+      .then(() => self.clients.claim()));
 });
 
 self.addEventListener("fetch", (e) => {

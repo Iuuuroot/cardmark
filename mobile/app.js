@@ -382,7 +382,11 @@ function cleanStats(raw) {
   if (!raw || typeof raw !== "object") return out;
   for (const [key, rec] of Object.entries(raw)) {
     const healed = cleanRecord(rec);
-    if (healed) setOwn(out, String(key), healed);
+    // Stronger record wins a key collision, never just the
+    // later one (v3.7.6, mirrors _clean_stats).
+    if (healed && String(key)) {
+      keepStronger(out, String(key), healed);
+    }
   }
   return out;
 }
@@ -392,10 +396,7 @@ function cleanDaily(raw) {
   for (const [day, entry] of Object.entries(raw)) {
     if (!entry || typeof entry !== "object") continue;
     // v3.6.1: junk date keys no longer pollute streak/heatmap.
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(day)) ||
-        Number.isNaN(Date.parse(day + "T00:00:00Z")) ||
-        new Date(day + "T00:00:00Z").toISOString()
-          .slice(0, 10) !== String(day)) continue;
+    if (!validDayKey(String(day))) continue;
     setOwn(out, String(day), { reviewed: safeNum(entry.reviewed),
                          correct: safeNum(entry.correct) });
   }
@@ -510,6 +511,7 @@ function healState(raw) {
   state.theme = raw.theme === "night" ? "night" : "light";
   state.mode = cleanScope(raw.mode);
   state.shuffle = !!raw.shuffle;
+  state.haptics = cleanHaptics(raw.haptics);
   state.decks = cleanDecks(raw.decks);
   if (!state.decks.length) {
     state.decks = [{ id: "deck-1",
@@ -570,28 +572,71 @@ function planMdImport(existingNames, parsed) {
 const RECENT_RESULTS_MAX = 10;  // v3.6.1 mistake-book window
 const GRADES = { 1: 0, 2: 3, 3: 4, 4: 5 };
 function sm2Update(rec, grade, today = new Date()) {
-  const quality = GRADES[grade] ?? GRADES[3];  // unknown -> Good
+  // v3.7.6 (mirrors flashdrill.sm2_update): a junk grade throws
+  // and leaves rec untouched — it never silently becomes Good.
+  // Same-day repeats do not inflate the schedule: only the
+  // day's first review moves reps/interval/ease.  A same-day
+  // repeat still counts as practice (right/wrong,
+  // recent_results), and a same-day Again still resets the
+  // schedule, but repeated Again presses do not keep tanking
+  // the ease either.
+  if (typeof grade !== "number" || !Number.isInteger(grade) ||
+      !(grade in GRADES)) {
+    throw new Error("invalid grade: " + String(grade) +
+      " (expected int 1-4: 1 Again, 2 Hard, 3 Good, 4 Easy)");
+  }
+  const quality = GRADES[grade];
   // v3.6.2: legacy mistake-book cards demote on first correct,
   // not graduate instantly (seed the historical miss below).
   const legacyInBook = !recentResults(rec).length &&
     mistakeScore(rec) > 0;
-  let ease = Math.min(10, Math.max(1.3,
-    safeEase(rec.ease ?? 2.5) +
-    (0.1 - (5 - quality) * (0.08 + (5 - quality) * 0.02))));
+  const todayKey = localDayKey(today);
+  const sameDay = rec.last_reviewed === todayKey ||
+    rec.last === todayKey;
+  const oldReps = safeNum(rec.reps);
+  const oldInterval = safeNum(rec.interval);
+  let ease = safeEase(rec.ease ?? 2.5);
+  // Ease moves on the day's first review; a same-day Again that
+  // resets a progressed schedule also moves it (once — after
+  // the reset reps/interval are 0/1, so further presses do not).
+  if (!sameDay || (quality < 3 &&
+                    (oldReps > 0 || oldInterval > 1))) {
+    ease = Math.min(10, Math.max(1.3, ease +
+      (0.1 - (5 - quality) * (0.08 + (5 - quality) * 0.02))));
+  }
   rec.ease = Math.round(ease * 1000) / 1000;
+  const dueIn = (days) => {
+    const due = new Date(today);
+    due.setDate(due.getDate() + days);
+    return localDayKey(due);
+  };
   if (quality < 3) {
-    rec.reps = 0; rec.interval = 1; rec.wrong = safeNum(rec.wrong) + 1;
+    rec.reps = 0; rec.interval = 1;
+    rec.wrong = safeNum(rec.wrong) + 1;
+    rec.due = dueIn(1);
+  } else if (sameDay) {
+    // Freeze the schedule: keep reps/interval/due as the day's
+    // first review set them.  A record with no progression yet
+    // (reps 0, e.g. after an Again earlier today) takes the
+    // first step only, never more.
+    rec.reps = oldReps > 0 ? oldReps : 1;
+    rec.interval = Math.min(36500, Math.max(1, oldInterval));
+    if (!(typeof rec.due === "string" && isIsoDay(rec.due) &&
+          rec.due > todayKey)) {
+      rec.due = dueIn(rec.interval);
+    }
+    rec.right = safeNum(rec.right) + 1;
   } else {
-    rec.reps = safeNum(rec.reps) + 1;
+    rec.reps = oldReps + 1;
     rec.interval = rec.reps === 1 ? 1
       : rec.reps === 2 ? 6
-      : Math.min(36500, Math.max(1,
-          Math.round(safeNum(rec.interval || 6) * ease)));
+      : Math.min(36500, Math.max(1, Math.round(
+          ("interval" in rec ? oldInterval : 6) * ease)));
     rec.right = safeNum(rec.right) + 1;
+    rec.due = dueIn(rec.interval);
   }
-  const due = new Date(today); due.setDate(due.getDate() + rec.interval);
-  rec.due = localDayKey(due);
-  rec.last = localDayKey(today);
+  rec.last_reviewed = todayKey;
+  rec.last = todayKey;
   // v3.6.1: feed the mistake book (mirrors flashdrill.sm2_update).
   const recent = recentResults(rec);
   if (!recent.length && legacyInBook) recent.push(0);
@@ -602,40 +647,61 @@ function sm2Update(rec, grade, today = new Date()) {
 }
 
 function isDue(rec, today = new Date()) {
-  if (!rec || !rec.due) return true;
-  // v3.7.2: junk due values heal to due (mirrors desktop is_due);
-  // a shaped-but-impossible day (2026-13-99) is junk too.
-  const due = String(rec.due);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(due)) return true;
-  const month = Number(due.slice(5, 7)), day = Number(due.slice(8, 10));
-  if (month < 1 || month > 12 || day < 1 || day > 31) return true;
-  return due <= localDayKey(today);
+  // v3.7.2: junk due values heal to due (mirrors desktop
+  // is_due); a shaped-but-impossible day (2026-13-99) is
+  // junk too.  v3.8.5: string compare via dueDayKey, and
+  // bulk callers use isDueOn with one shared today key.
+  return isDueOn(rec, localDayKey(today));
 }
 
-function searchCards(cards, query) {
-  const tokens = String(query || "").toLowerCase().split(/\s+/).filter(Boolean);
-  if (!tokens.length) return cards.slice();
-  return cards.filter((c) => {
-    const tagsKey = (c.tags || []).join("\0");
+function searchMatcher(query) {
+  const tokens = String(query || "").toLowerCase()
+    .split(/\s+/).filter(Boolean);
+  if (!tokens.length) return null;
+  return (c) => {
+    const tags = c.tags || [];
+    const tagsKey = tags.length ? tags.join("\0") : "";
     let hit = _searchCache.get(c);
     if (!hit || hit.q !== c.q || hit.a !== c.a ||
         hit.hint !== (c.hint || "") || hit.tags !== tagsKey) {
       const hay = (c.q + " " + c.a + " " + (c.hint || "") + " " +
-        (c.tags || []).map((t) => "#" + t).join(" ") + " " +
-        (c.tags || []).join(" "))
+        tags.map((t) => "#" + t).join(" ") + " " +
+        tags.join(" "))
         .replace(/!\[[^\]]*\]\([^)]*\)/g, "").toLowerCase();
       hit = { q: c.q, a: c.a, hint: c.hint || "",
               tags: tagsKey, hay };
       _searchCache.set(c, hit);
     }
     return tokens.every((t) => hit.hay.includes(t));
-  });
+  };
+}
+function searchCards(cards, query) {
+  const match = searchMatcher(query);
+  if (!match) return cards.slice();
+  return cards.filter(match);
+}
+// v3.8.5: the search box shows 30 rows but must announce the
+// true total; counting matches in the same single scan
+// avoids materialising a 20,000-row result array per query.
+function searchCardsLimited(cards, query, limit) {
+  const cap = Number.isFinite(limit) && limit > 0
+    ? Math.floor(limit) : Infinity;
+  const match = searchMatcher(query);
+  const shown = [];
+  let total = 0;
+  for (const card of cards || []) {
+    if (match && !match(card)) continue;
+    total++;
+    if (shown.length < cap) shown.push(card);
+  }
+  return { shown, total, hidden: total - shown.length };
 }
 
 function filterCards(cards, stats, mode) {
+  const todayKey = mode === "due" ? localDayKey() : "";
   return cards.filter((c) => {
     const rec = stats[cardId(c)];
-    if (mode === "due") return isDue(rec);
+    if (mode === "due") return isDueOn(rec, todayKey);
     if (mode === "missed") {
       // safeNum: junk string counters must not string-compare.
       return !!rec && safeNum(rec.wrong) > 0 &&
@@ -727,8 +793,9 @@ function mistakeScore(rec) {
   return 0;
 }
 function inMistakeBook(rec) { return mistakeScore(rec) > 0; }
-function mistakeCards(cards, stats) {
+function scanMistakes(cards, stats, limit, wantIds) {
   const seen = new Set(), ranked = [];
+  let total = 0;
   (cards || []).forEach((card, index) => {
     const id = cardId(card);
     if (seen.has(id)) return;
@@ -736,20 +803,32 @@ function mistakeCards(cards, stats) {
     const rec = (stats || {})[id];
     const score = mistakeScore(rec);
     if (score <= 0) return;
+    total++;
     ranked.push({ card, index, score,
-                  lastWrong: String((rec || {}).last_wrong || "") });
+      // Junk last_wrong dates sort last, never first
+      // (v3.6.2).  v3.8.5: validated once per card here —
+      // the comparator used to Date.parse + toISOString
+      // on every one of O(n log n) comparisons.
+      lastWrong: validDayKey(
+        String((rec || {}).last_wrong || "")) || "" });
   });
-  const validDay = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d) &&
-    !Number.isNaN(Date.parse(d + "T00:00:00Z")) &&
-    new Date(d + "T00:00:00Z").toISOString().slice(0, 10) === d;
-  ranked.sort((a, b) => b.score - a.score ||
-    // Junk last_wrong dates sort last, never first (v3.6.2).
-    ((validDay(b.lastWrong) ? b.lastWrong : "") <
-     (validDay(a.lastWrong) ? a.lastWrong : "") ? -1 :
-     (validDay(b.lastWrong) ? b.lastWrong : "") >
-     (validDay(a.lastWrong) ? a.lastWrong : "") ? 1 : 0) ||
-    a.index - b.index);
-  return ranked.map((r) => r.card);
+  const cmp = (a, b) => b.score - a.score ||
+    (b.lastWrong < a.lastWrong ? -1 :
+     b.lastWrong > a.lastWrong ? 1 : 0) ||
+    a.index - b.index;
+  const picked = Number.isFinite(limit)
+    ? topK(ranked, limit, cmp)
+    : ranked.sort(cmp);
+  return { cards: picked.map((r) => r.card), total,
+           ids: wantIds ? new Set(ranked.map((r) => cardId(r.card)))
+                        : null };
+}
+function mistakeCards(cards, stats, limit) {
+  return scanMistakes(cards, stats, limit).cards;
+}
+function mistakeTop(cards, stats, limit) {
+  const { cards: top, total } = scanMistakes(cards, stats, limit);
+  return { cards: top, total };
 }
 function mistakeSummary(cards, stats) {
   const unique = new Map();
@@ -816,8 +895,23 @@ function longestStreakDays(daily) {
   const days = new Set();
   for (const day of Object.keys(daily || {})) {
     if (dailyEntry(daily, day).reviewed <= 0) continue;
-    const parsed = Date.parse(day + "T00:00:00Z");
-    if (!Number.isNaN(parsed)) days.add(parsed / 86400000);
+    // Strict day -> civil ordinal (Howard Hinnant's
+    // algorithm), no Date.parse per key; junk keys that
+    // Date.parse used to roll over (2026-02-31) no longer
+    // invent a study day.
+    const key = validDayKey(day);
+    if (!key) continue;
+    let year = Number(key.slice(0, 4));
+    const month = Number(key.slice(5, 7));
+    const dom = Number(key.slice(8, 10));
+    year -= month <= 2 ? 1 : 0;
+    const era = Math.floor(year / 400);
+    const yoe = year - era * 400;
+    const mp = (month + 9) % 12;
+    const doy = Math.floor((153 * mp + 2) / 5) + dom - 1;
+    const doe = yoe * 365 + Math.floor(yoe / 4) -
+      Math.floor(yoe / 100) + doy;
+    days.add(era * 146097 + doe);
   }
   let best = 0, run = 0, previous = null;
   for (const ordinal of [...days].sort((a, b) => a - b)) {
@@ -866,38 +960,114 @@ function normalizeChoice(text) {
   return speechText(text).toLowerCase()
     .replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim();
 }
+// v3.8.5: per-card speech/normalised text, cached in a
+// WeakMap verified against current q/a (edits never serve
+// stale text).  Pool scans (MC distractors, Learn ranking,
+// Match/Blocks/Test eligibility, browser sort) used to run
+// 6+ regex passes over every card's q and a on every call;
+// at 20,000 cards that was the dominant scan cost.  Typed
+// normalisation and the browser question key fill lazily.
+const _cardSpeechCache = new WeakMap();
+function cardSpeech(card) {
+  const hit = card && typeof card === "object"
+    ? _cardSpeechCache.get(card) : null;
+  if (hit && hit.q === card.q && hit.a === card.a) return hit;
+  const qSpeech = speechText(card && card.q);
+  const aSpeech = speechText(card && card.a);
+  const entry = {
+    q: card && card.q, a: card && card.a,
+    qSpeech, aSpeech,
+    qKey: normalizeChoice(card && card.q),
+    aKey: normalizeChoice(card && card.a),
+    typedQ: null, typedA: null, questionKey: null,
+  };
+  if (card && typeof card === "object") {
+    _cardSpeechCache.set(card, entry);
+  }
+  return entry;
+}
+function cardTypedKeys(card) {
+  const entry = cardSpeech(card);
+  if (entry.typedQ === null) {
+    entry.typedQ = normalizeTypedAnswer(card.q);
+    entry.typedA = normalizeTypedAnswer(card.a);
+  }
+  return entry;
+}
+function cardQuestionKey(card) {
+  const entry = cardSpeech(card);
+  if (entry.questionKey === null) {
+    entry.questionKey = normalizeQuestion(card.q);
+  }
+  return entry.questionKey;
+}
 
 function makeMultipleChoice(card, pool, rng = Math.random,
-                            reverse = false) {
+                            reverse = false, options = 4) {
   // reverse: prompt is the answer, options are questions (Learn
-  // level 1+).  Mirrors flashdrill.make_multiple_choice.
+  // level 1+).  Mirrors flashdrill.make_multiple_choice,
+  // including its options edges (v3.7.9): options counts the
+  // correct answer too; fewer than 2 is not a choice at all,
+  // so it returns null immediately (the no-distractor fallback)
+  // instead of a one-option question; junk (bool / null /
+  // non-numeric) heals to the default 4, floats truncate, and
+  // the count caps at 10.
+  if (typeof options === "boolean" || options == null ||
+      (typeof options !== "number" &&
+       typeof options !== "string") ||
+      (typeof options === "string" && !options.trim())) {
+    options = 4;
+  } else {
+    options = Math.trunc(Number(options));
+    if (!Number.isFinite(options)) options = 4;
+  }
+  if (options < 2) return null;
+  options = Math.min(options, 10);
   const correctRaw = reverse ? card.q : card.a;
-  const correct = speechText(correctRaw) ||
+  const correctSpeech = cardSpeech(card);
+  const correct = (reverse ? correctSpeech.qSpeech
+                   : correctSpeech.aSpeech) ||
     String(correctRaw || "").trim();
-  const seen = new Set([normalizeChoice(correctRaw)]);
+  const seen = new Set([reverse ? correctSpeech.qKey
+                                : correctSpeech.aKey]);
+  const cardTags = new Set(card.tags || []);
+  const selfId = cardId(card);
   const sameTag = [], other = [];
   for (const c of pool || []) {
-    if (cardId(c) === cardId(card)) continue;
-    const raw = reverse ? c.q : c.a;
-    const clean = speechText(raw) || String(raw || "").trim();
-    const key = normalizeChoice(raw);
+    if (cardId(c) === selfId) continue;
+    const speech = cardSpeech(c);
+    const clean = (reverse ? speech.qSpeech : speech.aSpeech) ||
+      String((reverse ? c.q : c.a) || "").trim();
+    const key = reverse ? speech.qKey : speech.aKey;
     if (!clean || !key || seen.has(key)) continue;
     seen.add(key);
-    ((c.tags || []).some((t) => (card.tags || []).includes(t))
-      ? sameTag : other).push(clean);
+    // v3.8.5: only options-1 distractors are ever shown, so
+    // rank by (length distance, random tie-break) and keep a
+    // bounded heap instead of shuffling + sorting the whole
+    // 20,000-card pool twice per question.  Same-tag cards
+    // still all outrank other-tag cards, as before.
+    const entry = { clean,
+      diff: Math.abs(clean.length - correct.length),
+      tie: rng() };
+    ((c.tags || []).some((t) => cardTags.has(t))
+      ? sameTag : other).push(entry);
   }
   if (!sameTag.length && !other.length) return null;
-  const ranked = (items) => items.slice()
-    .sort(() => rng() - 0.5)
-    .sort((x, y) => Math.abs(x.length - correct.length) -
-                    Math.abs(y.length - correct.length));
-  const options = [...ranked(sameTag), ...ranked(other)].slice(0, 3);
-  options.push(correct);
-  for (let i = options.length - 1; i > 0; i--) {
-    const j = Math.floor(rng() * (i + 1));
-    [options[i], options[j]] = [options[j], options[i]];
+  const byFit = (x, y) => x.diff - y.diff || x.tie - y.tie;
+  const need = options - 1;
+  const choices = topK(sameTag, need, byFit)
+    .map((e) => e.clean);
+  if (choices.length < need) {
+    choices.push(...topK(other, need - choices.length, byFit)
+      .map((e) => e.clean));
   }
-  return { options, correctIndex: options.indexOf(correct), correct };
+  choices.push(correct);
+  for (let i = choices.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [choices[i], choices[j]] = [choices[j], choices[i]];
+  }
+  return { options: choices,
+           correctIndex: choices.indexOf(correct), correct };
 }
 
 function examReport(total, results, elapsedSeconds, limitSeconds) {
@@ -942,25 +1112,33 @@ function learnQueue(cards, stats, limit = LEARN_ROUND_SIZE,
                     today = new Date()) {
   const seen = new Set();
   const ranked = [];
+  const todayKey = localDayKey(today);
   (cards || []).forEach((card, index) => {
     const id = cardId(card);
     if (seen.has(id)) return;
     seen.add(id);
-    if (!speechText(card.q) || !speechText(card.a)) return;
+    const speech = cardSpeech(card);
+    if (!speech.qSpeech || !speech.aSpeech) return;
     const rec = (stats || {})[id];
     const accuracy = cardAccuracy(rec);
     ranked.push({ card, index, key: [
-      masteryLevel(rec), isDue(rec, today) ? 0 : 1,
+      masteryLevel(rec), isDueOn(rec, todayKey) ? 0 : 1,
       accuracy === null ? -1 : accuracy,
       -Math.max(0, (rec || {}).wrong || 0)] });
   });
-  ranked.sort((a, b) => {
+  // v3.8.5: a 20-card round keeps a 20-row heap, not a
+  // 20,000-row sort; the prefix is identical (index ties).
+  const cmp = (a, b) => {
     for (let i = 0; i < a.key.length; i++) {
       if (a.key[i] !== b.key[i]) return a.key[i] - b.key[i];
     }
     return a.index - b.index;
-  });
-  return ranked.slice(0, Math.max(0, limit)).map((r) => r.card);
+  };
+  const cap = Math.max(0, limit);
+  const picked = Number.isFinite(cap) && cap < ranked.length
+    ? topK(ranked, cap, cmp)
+    : ranked.sort(cmp).slice(0, cap);
+  return picked.map((r) => r.card);
 }
 
 function createLearnSession(cards, pool, target = LEARN_TARGET,
@@ -1015,6 +1193,7 @@ function createLearnSession(cards, pool, target = LEARN_TARGET,
       if (!queue.length) return null;
       const id = queue.shift();
       const s = state.get(id);
+      const levelBefore = s.level;
       attempts++;
       let masteredNow = false, grade = null;
       if (correct) {
@@ -1022,7 +1201,9 @@ function createLearnSession(cards, pool, target = LEARN_TARGET,
         s.correct++; s.level++;
         if (s.level >= session.target) {
           s.mastered = true; masteredNow = true;
-          grade = s.wrong === 0 ? 3 : 2;
+          // v3.7.8: two or more wrongs is a lapse (Again),
+          // one wrong Hard, clean Good.
+          grade = s.wrong >= 2 ? 1 : s.wrong === 1 ? 2 : 3;
         } else {
           queue.splice(Math.min(queue.length, 4), 0, id);
         }
@@ -1031,8 +1212,15 @@ function createLearnSession(cards, pool, target = LEARN_TARGET,
         queue.splice(Math.min(queue.length, 2), 0, id);
       }
       if (session.done && finishedAt === null) finishedAt = clock();
+      // v3.7.8: expected (correct side for the prompt just
+      // answered) is revealed only on the mastering event;
+      // while the card is still in the round it stays "".
+      const expected = masteredNow
+        ? speechText(levelBefore >= 1 ? s.card.q : s.card.a) ||
+          String(levelBefore >= 1 ? s.card.q : s.card.a).trim()
+        : "";
       return { card: s.card, correct: !!correct, level: s.level,
-               masteredNow, grade, done: session.done,
+               masteredNow, grade, done: session.done, expected,
                mastered: session.masteredCount, total: state.size };
     },
     elapsed() {
@@ -1060,23 +1248,31 @@ function createLearnSession(cards, pool, target = LEARN_TARGET,
 function matchBoard(cards, pairs = MATCH_PAIRS, rng = Math.random) {
   const seenQ = new Set(), seenA = new Set(), candidates = [];
   for (const card of cards || []) {
-    const question = speechText(card.q);
-    const answer = speechText(card.a);
+    const speech = cardSpeech(card);
+    const question = speech.qSpeech;
+    const answer = speech.aSpeech;
     if (!question || !answer) continue;
     if (question.length > MATCH_MAX_TEXT ||
         answer.length > MATCH_MAX_TEXT) continue;
-    const qKey = normalizeChoice(question);
-    const aKey = normalizeChoice(answer);
+    const qKey = speech.qKey;
+    const aKey = speech.aKey;
     if (!qKey || !aKey || qKey === aKey) continue;
     if (seenQ.has(qKey) || seenA.has(aKey)) continue;
     seenQ.add(qKey); seenA.add(aKey);
     candidates.push({ card, question, answer });
   }
-  for (let i = candidates.length - 1; i > 0; i--) {
-    const j = Math.floor(rng() * (i + 1));
-    [candidates[i], candidates[j]] = [candidates[j], candidates[i]];
+  // v3.8.5: partial Fisher-Yates — only the first `pairs`
+  // picks are used, so shuffle that prefix (uniform subset
+  // and order) instead of all 20,000 candidates.
+  const take = Math.min(candidates.length,
+                        Math.max(0, pairs));
+  for (let i = 0; i < take; i++) {
+    const j = i + Math.floor(
+      rng() * (candidates.length - i));
+    [candidates[i], candidates[j]] =
+      [candidates[j], candidates[i]];
   }
-  const chosen = candidates.slice(0, Math.max(0, pairs));
+  const chosen = candidates.slice(0, take);
   const tiles = [];
   for (const { card, question, answer } of chosen) {
     const id = cardId(card);
@@ -1185,8 +1381,8 @@ function dictationPlan(card) {
   const question = speechText(card.q);
   const answer = speechText(card.a);
   if (!question || !answer) return null;
-  if (normalizeTypedAnswer(question) ===
-      normalizeTypedAnswer(answer)) return null;
+  if (normalizeTypedAnswer(card.q) ===
+      normalizeTypedAnswer(card.a)) return null;
   if (String(card.q).includes("[...]")) {
     const parts = answer.split(/[;；]/).map((x) => x.trim())
       .filter(Boolean);
@@ -1214,34 +1410,293 @@ function dictationPlan(card) {
   return null;
 }
 function dictationHint(expected) {
-  const display = speechText(expected) ||
+  const display = typedSourceText(expected) ||
     String(expected || "").trim();
   const first = [...display].find(
     (ch) => /[\p{L}\p{N}]/u.test(ch)) || "";
   return { first,
-           characters: normalizeTypedAnswer(display)
-             .replace(/ /g, "").length,
+           characters: [...normalizeTypedAnswer(display)
+             .replace(/ /g, "")].length,
            words: display.split(/\s+/).filter(Boolean).length };
 }
 
-function normalizeTypedAnswer(text) {
-  return speechText(stripBom(text).normalize("NFKC")).toLowerCase()
-    .replace(/['\u2019]/g, "")
-    .replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim();
+/* v3.7.6 (mirrors flashdrill.py): typed answers keep their
+   math/code symbols.  The old normalizer turned every
+   punctuation mark into a space, so "-5" matched "5", "C++"
+   matched "c", "3.14" matched "3 14" and "1/2" matched "1 2"
+   — wrong answers graded correct.  Symbols that carry meaning
+   now survive canonicalization (spacing around them does not
+   matter: "a + b" == "a+b"), while ordinary English tolerance
+   is unchanged: case, apostrophes (don't == dont), hyphens
+   between words (well-known == well known), sentence
+   punctuation and markdown are still forgiven. */
+const TYPED_KEEP_SYMBOLS = new Set(
+  [..."+/%^=<>*#~|$€£¥°≤≥≠±√∞&@[]′"]);
+const SUPERSCRIPT_MAP = { "⁰": "0", "¹": "1", "²": "2", "³": "3",
+  "⁴": "4", "⁵": "5", "⁶": "6", "⁷": "7", "⁸": "8", "⁹": "9",
+  "⁺": "+", "⁻": "-", "ⁿ": "n", "ⁱ": "i", "ˣ": "x" };
+// Placeholders shielding math uses of Markdown characters from
+// speechText (which strips # > * ~ | as markup): C#, a>b, 2*3.
+const TYPED_SHIELD = { "#": "\ue100", ">": "\ue101",
+  "*": "\ue102", "~": "\ue103", "|": "\ue104", "[": "\ue105",
+  "]": "\ue106" };
+const TYPED_UNSHIELD = Object.fromEntries(
+  Object.entries(TYPED_SHIELD).map(([k, v]) => [v, k]));
+
+function typedSourceText(text) {
+  // speechText that keeps math symbols Markdown would eat.
+  // C# / a>b / 2*3 / ~5 / |x| / [1,2] survive; headings,
+  // quotes, emphasis, strikethrough and table pipes are still
+  // stripped as markup.  A */>/~ only counts as math with math
+  // on both sides (or a digit after ~), ** between operands is
+  // a power, and # only when attached to a word/digit (C#, #1)
+  // — never a heading.
+  text = String(text || "");
+  if (!/[#>*~|[\]]/.test(text)) return speechText(text);
+  const shielded = [...text];
+  const intervalSpans = [...text.matchAll(
+    /\[[0-9\s,.+\-/%^=<>]{1,64}\]/g)]
+    .map((m) => [m.index, m.index + m[0].length]);
+  const isAlnum = (ch) => !!ch && /[\p{L}\p{N}]/u.test(ch);
+  const neighbour = (index, step) => {
+    let pos = index + step;
+    while (pos >= 0 && pos < text.length &&
+           /\s/.test(text[pos])) pos += step;
+    return pos >= 0 && pos < text.length ? text[pos] : "";
+  };
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === "[" || ch === "]") {
+      if (intervalSpans.some(([s, e]) => s <= i && i < e)) {
+        shielded[i] = TYPED_SHIELD[ch];
+      }
+      continue;
+    }
+    if (!"#>*~|".includes(ch)) continue;
+    const prev = i ? text[i - 1] : "";
+    const nxt = i + 1 < text.length ? text[i + 1] : "";
+    const prevNs = neighbour(i, -1), nextNs = neighbour(i, 1);
+    let math = false;
+    if (ch === "#") {
+      math = isAlnum(prev) || /[0-9]/.test(nxt);
+    } else if (ch === ">") {
+      math = !!prevNs && (isAlnum(prevNs) ||
+        "=<>" .includes(prevNs)) &&
+        (isAlnum(nextNs) || nextNs === "=");
+    } else if (ch === "*") {
+      if (prev === "*") continue;  // decided with the first
+      if (nxt === "*") {
+        // ** glued between operands is a power (2**3 ==
+        // 2^3); spaced **bold** in a sentence is markup.
+        const after = i + 2 < text.length ? text[i + 2] : "";
+        if (isAlnum(prev) && isAlnum(after)) {
+          shielded[i] = "^";
+          shielded[i + 1] = "";
+        }
+        continue;
+      }
+      math = (isAlnum(prevNs) || prevNs === ")") &&
+        (isAlnum(nextNs) || nextNs === "(");
+    } else if (ch === "~") {
+      math = prev !== "~" && nxt !== "~" &&
+        ((/[0-9]/.test(nextNs) &&
+          ["", "=", "(", "<", ">"].includes(prevNs)) ||
+         (isAlnum(prevNs) && isAlnum(nextNs)));
+    } else if (ch === "|") {
+      math = isAlnum(prev) || isAlnum(nxt);
+    }
+    if (math) shielded[i] = TYPED_SHIELD[ch];
+  }
+  return speechText(shielded.join(""))
+    .replace(/[\ue100-\ue106]/g, (c) => TYPED_UNSHIELD[c]);
 }
+
+function normalizeTypedAnswer(text) {
+  // Canonical form for typed answers (v3.7.6): NFKC
+  // (full-width folds to half-width), case-folded, images/
+  // markdown dropped, whitespace collapsed — and math/code
+  // symbols kept: -5 != 5, C++ != c, 3.14 != 314/3 14,
+  // 1/2 != 12/1 2, 10% != 10, x^2 == x².  English tolerance
+  // stays: don't == dont, well-known == well known,
+  // Paris. == paris, 3,952 == 3952.
+  let s = stripBom(text);
+  if (/[^\x00-\x7F]/.test(s)) {
+    // Superscripts become powers before NFKC flattens them
+    // (x² -> x^2, not x2); subscripts flatten as before
+    // (H₂O -> H2O).  ½ NFKC-folds to 1⁄2, then ⁄ -> /.
+    s = s.replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻ⁿⁱˣ]+/g,
+      (m) => "^" + [...m].map((c) => SUPERSCRIPT_MAP[c])
+        .join(""));
+    s = s.normalize("NFKC")
+      .replaceAll("\u2212", "-").replaceAll("×", "*")
+      .replaceAll("÷", "/").replaceAll("⁄", "/")
+      .replaceAll("∕", "/");
+  }
+  s = typedSourceText(s).toLowerCase().replaceAll("ß", "ss")
+    .replace(/['\u2019]/g, "");
+  const chars = [...s];
+  const isAlnum = (ch) => /[\p{L}\p{N}]/u.test(ch);
+  const isDigit = (ch) => !!ch && /\p{Nd}/u.test(ch);
+  const isAlpha = (ch) => !!ch && /\p{L}/u.test(ch);
+  const neighbour = (index, step) => {
+    let pos = index + step;
+    while (pos >= 0 && pos < chars.length &&
+           /\s/.test(chars[pos])) pos += step;
+    return pos >= 0 && pos < chars.length ? chars[pos] : "";
+  };
+  const tokenLen = (index, step) => {
+    let pos = index + step;
+    while (pos >= 0 && pos < chars.length &&
+           /\s/.test(chars[pos])) pos += step;
+    let length = 0;
+    while (pos >= 0 && pos < chars.length &&
+           isAlpha(chars[pos])) {
+      length++;
+      pos += step;
+    }
+    return length;
+  };
+  const out = [];
+  for (let i = 0; i < chars.length; i++) {
+    const ch = chars[i];
+    if (isAlnum(ch) || TYPED_KEEP_SYMBOLS.has(ch)) {
+      out.push(ch);
+    } else if ("-–—".includes(ch)) {
+      const prev = neighbour(i, -1), nxt = neighbour(i, 1);
+      // Minus, not hyphen: -5, 3-5, x-1, a-b, -x.  A hyphen
+      // inside a word (well-known, covid-19, e-mail) is a
+      // space, as before.
+      if ((isDigit(nxt) && (!prev || isDigit(prev) ||
+             "=<>+-*/^([".includes(prev) ||
+             tokenLen(i, -1) === 1 ||
+             // "temperature -5": a spaced minus before a
+             // digit is a sign.
+             (i > 0 && /\s/.test(chars[i - 1])))) ||
+          (tokenLen(i, 1) === 1 &&
+           (!prev || isDigit(prev) ||
+            "=<>+-*/^([".includes(prev) ||
+            tokenLen(i, -1) === 1))) {
+        out.push("-");
+      } else out.push(" ");
+    } else if (ch === ".") {
+      // Decimal point / version dot only before a digit and
+      // not glued to a word ("end. 5" is a sentence, ".5"
+      // and "3.14" are numbers); other periods are spaces.
+      const prev = neighbour(i, -1);
+      out.push(isDigit(neighbour(i, 1)) &&
+        (!prev || isDigit(prev) ||
+         "=<>+-*/^([{".includes(prev) ||
+         (i > 0 && /\s/.test(chars[i - 1]))) ? "." : " ");
+    } else if (ch === ":") {
+      const prev = neighbour(i, -1), nxt = neighbour(i, 1);
+      const adjacent = chars[i - 1] === ":" ||
+        chars[i + 1] === ":";
+      out.push((isDigit(prev) && isDigit(nxt)) || adjacent
+        ? ":" : " ");
+    } else if (ch === "!") {
+      // Factorial (5!, (3+2)!, n!) and != keep; a sentence
+      // exclamation ("answer0!", "wow!") does not.
+      let pos = i - 1;
+      while (pos >= 0 && i - pos <= 64 &&
+             (isDigit(chars[pos]) ||
+              ".+-*/^()".includes(chars[pos]))) pos--;
+      let factorial = isDigit(neighbour(i, -1)) &&
+        (pos < 0 || /\s/.test(chars[pos]) ||
+         "=<>".includes(chars[pos]) || i - pos > 64);
+      factorial = factorial || (tokenLen(i, -1) === 1 &&
+        (i < 2 || /\s/.test(chars[i - 2]) ||
+         "=<>+-*/^(["
+           .includes(chars[i - 2])));
+      out.push(factorial || neighbour(i, 1) === "="
+        ? "!" : " ");
+    } else if (ch === ",") {
+      // Thousands separator vanishes (3,952 == 3952); a list
+      // comma ([1,2], "apples, oranges") is a space.  Only
+      // the exact ,NNN group shape counts as thousands.
+      const prev = i ? chars[i - 1] : "";
+      const group = chars.slice(i + 1, i + 4);
+      const after = i + 4 < chars.length ? chars[i + 4] : "";
+      out.push(isDigit(prev) && group.length === 3 &&
+        group.every(isDigit) && !isDigit(after) ? "" : " ");
+    } else if (ch === "·") {
+      out.push(isDigit(neighbour(i, -1)) &&
+        isDigit(neighbour(i, 1)) ? "*" : " ");
+    } else out.push(" ");
+  }
+  let result = out.join("").split(/\s+/).filter(Boolean)
+    .join(" ");
+  // Spacing around kept symbols is not meaning: a + b == a+b,
+  // C ++ == c++, 1 / 2 == 1/2, $ 5 == $5, 10 % == 10%.
+  result = result.replace(
+    /\s*([+\/%^=<>*#~|$€£¥°≤≥≠±√∞&@[\]′.:!-])\s*/g, "$1");
+  // .5 and 0.5 are the same number typed two ways.
+  result = result.replace(/(^|[^0-9])\.([0-9])/g,
+    (m, pre, digit) => pre + "0." + digit);
+  return result;
+}
+
+function stripParentheticals(text) {
+  // Remove (...) / （...） notes, linear time.
+  if (!text.includes("(") && !text.includes("（")) return text;
+  const out = [];
+  let pos = 0;
+  while (pos < text.length) {
+    const starts = [text.indexOf("(", pos),
+                    text.indexOf("（", pos)]
+      .filter((i) => i >= 0);
+    if (!starts.length) break;
+    const start = Math.min(...starts);
+    const ends = [text.indexOf(")", start + 1),
+                  text.indexOf("）", start + 1)]
+      .filter((i) => i >= 0);
+    if (!ends.length) break;
+    out.push(text.slice(pos, start), " ");
+    pos = Math.min(...ends) + 1;
+  }
+  out.push(text.slice(pos));
+  return out.join("");
+}
+
+function slashAlternatives(part) {
+  // "/" alternatives, only when they really are alternatives:
+  // every segment a pure text phrase (letters/spaces/hyphens/
+  // apostrophes, at least two letters) — colour/color and
+  // apple / 蘋果 qualify; fractions (1/2), dates, units
+  // (km/h) and and/or do not.  Null means: not alternatives.
+  if (!part.includes("/")) return null;
+  const segments = part.split("/").map((s) => s.trim());
+  if (segments.length < 2) return null;
+  for (const seg of segments) {
+    const letters = [...seg].filter(
+      (ch) => /\p{L}/u.test(ch));
+    if (letters.length < 2) return null;
+    if ([...seg].some((ch) => !(/\p{L}/u.test(ch) ||
+        /\s/.test(ch) || "-'’".includes(ch)))) return null;
+    if (["and", "or"].includes(seg.toLowerCase())) return null;
+  }
+  return segments;
+}
+
 function typedVariants(expected) {
-  const display = speechText(expected);
+  // Acceptable normalized forms: the full text, the text
+  // without parenthetical notes, each ";" alternative, and
+  // each "/" alternative when the slash really separates
+  // alternatives (see slashAlternatives).
+  const display = typedSourceText(expected);
   const variants = [];
   const add = (raw) => {
     const key = normalizeTypedAnswer(raw);
     if (key && !variants.includes(key)) variants.push(key);
   };
-  const noParen = (s) => s.replace(/[（(][^）)]*[）)]/g, " ");
   add(display);
-  add(noParen(display));
-  for (const part of display.split(/[/;；]/)) {
+  add(stripParentheticals(display));
+  for (const part of display.split(/[;；]/)) {
     add(part);
-    add(noParen(part));
+    add(stripParentheticals(part));
+    for (const alt of slashAlternatives(part) || []) {
+      add(alt);
+      add(stripParentheticals(alt));
+    }
   }
   return variants;
 }
@@ -1287,7 +1742,7 @@ function nearThreshold(length) {
   return 3;
 }
 function checkTypedAnswer(typed, expected) {
-  const display = speechText(expected) || String(expected || "").trim();
+  const display = typedSourceText(expected) || String(expected || "").trim();
   const guess = normalizeTypedAnswer(typed);
   if (!guess) {
     return { result: "empty", correct: false, near: false,
@@ -1309,7 +1764,7 @@ function checkTypedAnswer(typed, expected) {
            distance, expected: display };
 }
 function spellHint(expected, typed = "", reveals = 0) {
-  const display = speechText(expected) || String(expected || "").trim();
+  const display = typedSourceText(expected) || String(expected || "").trim();
   let masked = "", shown = 0, letters = 0;
   for (const ch of display) {
     if (/[\p{L}\p{N}]/u.test(ch)) {
@@ -1332,12 +1787,12 @@ function spellHint(expected, typed = "", reveals = 0) {
 }
 function typedEligible(card, mode) {
   if (mode === "dictation") return dictationPlan(card) !== null;
-  const question = speechText(card.q);
-  const answer = speechText(card.a);
+  const speech = cardSpeech(card);
+  const question = speech.qSpeech;
+  const answer = speech.aSpeech;
   if (!question || !answer) return false;
-  if (normalizeTypedAnswer(question) === normalizeTypedAnswer(answer)) {
-    return false;
-  }
+  const typed = cardTypedKeys(card);
+  if (typed.typedQ === typed.typedA) return false;
   const limit = mode === "spell" ? SPELL_MAX_ANSWER : WRITE_MAX_ANSWER;
   if (answer.length > limit) return false;
   return /[\p{L}\p{N}]/u.test(answer);
@@ -1349,9 +1804,13 @@ function typedQueue(cards, stats, mode = "write", limit = null,
       : mode === "dictation" ? DICTATION_ROUND_SIZE
       : WRITE_ROUND_SIZE;
   }
-  const ranked = learnQueue(cards, stats, (cards || []).length, today);
-  return ranked.filter((c) => typedEligible(c, mode))
-    .slice(0, Math.max(0, limit));
+  // v3.8.5: eligibility first, then the bounded Learn
+  // ranking over the eligible subset only (ranking keys are
+  // per-card, so the relative order is unchanged) — was a
+  // full 20,000-card sort to keep 20 rows.
+  const eligible = (cards || []).filter(
+    (c) => typedEligible(c, mode));
+  return learnQueue(eligible, stats, Math.max(0, limit), today);
 }
 function createTypedSession(cards, mode = "write",
                             clock = () => Date.now() / 1000) {
@@ -1434,7 +1893,8 @@ function createTypedSession(cards, mode = "write",
         phase: finishedCard ? "done" : s.phase,
         expected: (result === "copy_wrong" ||
                    result === "copy_correct" || result === "correct" ||
-                   (result === "wrong" && s.phase === "copying"))
+                   ((result === "wrong" || result === "near") &&
+                    s.phase === "copying"))
           ? checked.expected : "",
         distance: checked.distance, grade, finishedCard,
         done: session.done, completed: session.completed,
@@ -1463,6 +1923,13 @@ function createTypedSession(cards, mode = "write",
         }
       } else if (result === "near") {
         s.near++;
+        if (mode === "spell") {
+          // v3.7.8: a near miss reveals a letter too — once
+          // every letter is showing it becomes the copy step
+          // (answer shown, graded Again), like the wrong path.
+          const letters = spellHint(card.a).letters;
+          if (s.wrong + s.near >= letters) s.phase = "copying";
+        }
       } else {
         s.wrong++;
         if (mode === "spell") {
@@ -1474,8 +1941,9 @@ function createTypedSession(cards, mode = "write",
         } else s.phase = "copying";
       }
       if (finishedCard) {
-        grade = s.wrong && (mode !== "dictation" || s.wrong >= 2 ||
-                            s.phase === "copying") ? 1
+        grade = s.phase === "copying" ||
+                (s.wrong && mode !== "dictation") ||
+                s.wrong >= 2 ? 1
           : (s.near || s.hintUsed || s.wrong) ? 2 : 3;
         s.done = true; s.grade = grade;
         queue.shift();
@@ -1525,11 +1993,25 @@ const KEYBOARD_SHORTCUTS = [
 ];
 function shortcutAction(key, opts = {}) {
   const { ctrl = false, meta = false, shift = false, alt = false,
-          typing = false, optionsVisible = false } = opts;
+          typing = false, optionsVisible = false,
+          composing = false, repeat = false } = opts;
+  // v3.8.2 keyboard parity: an IME composition owns every key
+  // (Esc cancels the composition, it must not close a sheet),
+  // and one physical press is one action — holding a key down
+  // never grades/skips/toggles repeatedly, exactly like one
+  // swipe grades once and one tap clicks once.
+  if (composing || repeat) return null;
   if (alt) return null;
-  const raw = String(key || "");
+  // Fullwidth keys (１-４, ａ-ｄ, ／, fullwidth space) from a
+  // Chinese IME/keyboard resolve like their ASCII twins.
+  const raw = String(key || "").replace(/[\u3000\uff01-\uff5e]/g,
+    (c) => c === "\u3000" ? " "
+      : String.fromCharCode(c.charCodeAt(0) - 0xfee0));
   const lowered = raw.toLowerCase();
   if (ctrl || meta) {
+    // Ctrl+Shift+Z/N/F belong to the browser, not to undo /
+    // new-card / search; Ctrl+Shift+/ is still the ? sheet.
+    if (shift && lowered !== "/") return null;
     return { z: "undo", f: "search", n: "new_card",
              "/": "shortcuts" }[lowered] || null;
   }
@@ -1539,6 +2021,11 @@ function shortcutAction(key, opts = {}) {
     return { r: "read_slow", t: "theme",
              l: "language" }[lowered];
   }
+  // Shift+letter is not the plain shortcut the ? sheet lists
+  // (Shift+N must not skip a card); Caps Lock still works,
+  // since it reports shift=false.  Shift symbols that ARE the
+  // listed keys (? and *) fall through below.
+  if (shift && /^[a-z]$/.test(lowered)) return null;
   if (optionsVisible && "abcd".includes(lowered) &&
       lowered.length === 1) {
     return "option_" + (lowered.charCodeAt(0) - 97);
@@ -1588,46 +2075,100 @@ function cleanTestCount(count) {
   return Math.max(1, Math.min(TEST_MAX_COUNT,
     Number.isFinite(value) ? value : TEST_DEFAULT_COUNT));
 }
-function distinctAnswers(card, pool) {
-  const seen = new Set([normalizeChoice(card.a)]);
-  const answers = [];
+// v3.8.5: one answer index per pool scan.  Eligibility used
+// to call distinctAnswers() — a full pool scan with regex
+// normalisation — for every card and every kind, which is
+// O(n^2) (~400M card visits at 20,000 cards) when the test
+// sheet opens.  The index holds each distinct normalised
+// answer once; "a distractor exists" is then O(1).
+function answerIndex(pool) {
+  const keys = new Set(), answers = [];
   for (const other of pool || []) {
-    if (cardId(other) === cardId(card)) continue;
-    const clean = speechText(other.a) || String(other.a || "").trim();
-    const key = normalizeChoice(other.a);
-    if (clean && key && !seen.has(key)) {
-      seen.add(key);
-      answers.push(clean);
+    const speech = cardSpeech(other);
+    const clean = speech.aSpeech ||
+      String(other.a || "").trim();
+    const key = speech.aKey;
+    if (clean && key && !keys.has(key)) {
+      keys.add(key);
+      answers.push({ key, clean });
     }
   }
-  return answers;
+  return { keys, answers };
 }
-function testEligible(card, kind, pool) {
-  const question = speechText(card.q);
-  const answer = speechText(card.a);
+function distinctCount(index, card) {
+  const key = cardSpeech(card).aKey;
+  return index.answers.length - (index.keys.has(key) ? 1 : 0);
+}
+function distinctAnswers(card, pool, index) {
+  const idx = index || answerIndex(pool);
+  const key = cardSpeech(card).aKey;
+  return idx.answers
+    .filter((a) => a.key !== key)
+    .map((a) => a.clean);
+}
+// Pick up to `need` distinct answers outside seenKeys
+// without copying/shuffling a 20,000-entry list: rejection
+// sampling (at most seenKeys.size entries are excluded, by
+// distinctness) with a scan fallback when few remain.
+function sampleDistinctAnswers(index, seenKeys, need, rng) {
+  const answers = index.answers;
+  let excluded = 0;
+  for (const key of seenKeys) {
+    if (index.keys.has(key)) excluded++;
+  }
+  const available = answers.length - excluded;
+  if (available <= 0 || need <= 0) return [];
+  if (available <= need) {
+    return answers.filter((a) => !seenKeys.has(a.key))
+      .map((a) => a.clean);
+  }
+  const picked = [], pickedKeys = new Set();
+  while (picked.length < need) {
+    const entry = answers[Math.floor(rng() * answers.length)];
+    if (seenKeys.has(entry.key) || pickedKeys.has(entry.key)) {
+      continue;
+    }
+    pickedKeys.add(entry.key);
+    picked.push(entry.clean);
+  }
+  return picked;
+}
+function testEligible(card, kind, pool, index) {
+  const speech = cardSpeech(card);
+  const question = speech.qSpeech;
+  const answer = speech.aSpeech;
   if (!question || !answer) return false;
-  if (normalizeTypedAnswer(question) ===
-      normalizeTypedAnswer(answer)) return false;
-  if (kind === "choice") return distinctAnswers(card, pool).length > 0;
+  const typed = cardTypedKeys(card);
+  if (typed.typedQ === typed.typedA) return false;
+  if (kind === "choice") {
+    return distinctCount(index || answerIndex(pool), card) > 0;
+  }
   if (kind === "matching") {
     return question.length <= MATCH_MAX_TEXT &&
       answer.length <= MATCH_MAX_TEXT &&
-      distinctAnswers(card, pool).length > 0;
+      distinctCount(index || answerIndex(pool), card) > 0;
   }
   if (kind === "written") return typedEligible(card, "write");
+  // One card can still serve true/false, degraded: selection
+  // treats it as a last resort and the false side negates the
+  // answer (see buildTestPaper, v3.7.9).
   return kind === "truefalse";
 }
 function testKindCounts(cards, pool) {
   pool = pool || cards || [];
-  const seen = new Set(), unique = [];
+  const index = answerIndex(pool);
+  const seen = new Set();
+  const counts = { choice: 0, truefalse: 0,
+                   matching: 0, written: 0 };
+  // One pass over unique cards counting every kind (was one
+  // filter pass per kind, each rescanning the pool).
   for (const card of cards || []) {
     const id = cardId(card);
-    if (!seen.has(id)) { seen.add(id); unique.push(card); }
-  }
-  const counts = {};
-  for (const kind of TEST_KINDS) {
-    counts[kind] = unique.filter((c) =>
-      testEligible(c, kind, pool)).length;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    for (const kind of TEST_KINDS) {
+      if (testEligible(card, kind, pool, index)) counts[kind]++;
+    }
   }
   return counts;
 }
@@ -1638,11 +2179,31 @@ function shuffleInPlace(items, rng) {
   }
   return items;
 }
+function falseStatement(correct) {
+  // A false version of `correct` for a degraded true/false
+  // (v3.7.9, mirrors flashdrill._false_statement): a number in
+  // the answer is bumped by one (1945 -> 1946); anything else
+  // is negated in its own language (not Paris / 不是巴黎).
+  // Either way the normalized statement differs from the
+  // correct answer, so the pairing is genuinely false.
+  const match = /\d+(?:\.\d+)?/.exec(correct);
+  if (match) {
+    const number = match[0];
+    const bumped = number.includes(".")
+      ? String(parseFloat(number) + 1)
+      : String(parseInt(number, 10) + 1);
+    return correct.slice(0, match.index) + bumped +
+      correct.slice(match.index + number.length);
+  }
+  if (/[\u4e00-\u9fff]/.test(correct)) return "不是" + correct;
+  return "not " + correct;
+}
 function buildTestPaper(cards, count = TEST_DEFAULT_COUNT, kinds = null,
                         pool = null, rng = Math.random) {
   const picked = cleanTestKinds(kinds);
   if (!picked.length) return [];
   pool = pool || cards || [];
+  const index = answerIndex(pool);
   const seen = new Set(), unique = [];
   for (const card of cards || []) {
     const id = cardId(card);
@@ -1654,21 +2215,40 @@ function buildTestPaper(cards, count = TEST_DEFAULT_COUNT, kinds = null,
   let cursor = 0;
   for (const card of unique) {
     if (selected.length >= cleanTestCount(count)) break;
-    for (let offset = 0; offset < cycle.length; offset++) {
-      const kind = cycle[(cursor + offset) % cycle.length];
-      if (testEligible(card, kind, pool)) {
-        selected.push({ card, kind });
-        cursor += offset + 1;
-        break;
+    // A true/false with no distinct answer to pair against is
+    // degraded (v3.7.9, mirrors flashdrill.build_test_paper):
+    // its statement can only be the correct answer (or a
+    // synthetic negation), so it is the last resort for a
+    // card — any other picked kind the card can serve wins
+    // first, whatever the cycle order.  A one-card deck
+    // therefore tests as written, not as a coin that always
+    // lands True.  It still serves when it is the only kind
+    // picked/eligible, so testKindCounts keeps counting it.
+    const degradedTf = cycle.includes("truefalse") &&
+      distinctCount(index, card) === 0;
+    for (const lastResort of [false, true]) {
+      let pickedKind = false;
+      for (let offset = 0; offset < cycle.length; offset++) {
+        const kind = cycle[(cursor + offset) % cycle.length];
+        if (degradedTf && kind === "truefalse" &&
+            !lastResort) continue;
+        if (testEligible(card, kind, pool, index)) {
+          selected.push({ card, kind });
+          cursor += offset + 1;
+          pickedKind = true;
+          break;
+        }
       }
+      if (pickedKind) break;
     }
   }
   const matchingAnswers = selected
     .filter((s) => s.kind === "matching")
-    .map((s) => speechText(s.card.a));
+    .map((s) => cardSpeech(s.card));
   const items = [];
   for (const { card, kind } of selected) {
-    const correct = speechText(card.a) || String(card.a || "").trim();
+    const correct = cardSpeech(card).aSpeech ||
+      String(card.a || "").trim();
     const item = { kind, card, prompt: card.q, correct, options: [],
                    correctIndex: null, statement: "", isTrue: null };
     if (kind === "choice") {
@@ -1678,31 +2258,42 @@ function buildTestPaper(cards, count = TEST_DEFAULT_COUNT, kinds = null,
       item.correctIndex = built.correctIndex;
       item.correct = built.correct;
     } else if (kind === "matching") {
-      const seenKeys = new Set([normalizeChoice(correct)]);
+      const seenKeys = new Set([cardSpeech(card).aKey]);
       let distractors = [];
-      for (const answer of matchingAnswers) {
-        const key = normalizeChoice(answer);
-        if (key && !seenKeys.has(key)) {
-          seenKeys.add(key);
-          distractors.push(answer);
+      for (const speech of matchingAnswers) {
+        if (speech.aKey && !seenKeys.has(speech.aKey)) {
+          seenKeys.add(speech.aKey);
+          distractors.push(speech.aSpeech);
         }
       }
       distractors = shuffleInPlace(distractors, rng).slice(0, 3);
+      // The sampled extras must not repeat a matching answer
+      // already offered (seenKeys) or the correct answer.
+      for (const d of distractors) {
+        seenKeys.add(normalizeChoice(d));
+      }
       if (distractors.length < 3) {
-        const extra = shuffleInPlace(
-          distinctAnswers(card, pool).filter(
-            (a) => !seenKeys.has(normalizeChoice(a))), rng);
         distractors = distractors.concat(
-          extra.slice(0, 3 - distractors.length));
+          sampleDistinctAnswers(index, seenKeys,
+            3 - distractors.length, rng));
       }
       item.options = shuffleInPlace(distractors.concat([correct]), rng);
       item.correctIndex = item.options.indexOf(correct);
     } else if (kind === "truefalse") {
-      const others = distinctAnswers(card, pool);
-      const isTrue = !others.length || rng() < 0.5;
+      const others = distinctCount(index, card);
+      // No distinct answer to pair against (one-card deck, or
+      // every answer identical): the statement used to always
+      // be the correct answer, so True always won (v3.7.9).
+      // Flip the coin anyway and negate the answer for the
+      // false side — judging "not Paris" still requires
+      // recalling that Paris is right.
+      const isTrue = rng() < 0.5;
       item.isTrue = isTrue;
       item.statement = isTrue ? correct
-        : others[Math.floor(rng() * others.length)];
+        : others > 0
+          ? sampleDistinctAnswers(index,
+              new Set([cardSpeech(card).aKey]), 1, rng)[0]
+          : falseStatement(correct);
       item.options = [true, false];
       item.correctIndex = isTrue ? 0 : 1;
     }
@@ -1806,13 +2397,14 @@ function createTestSession(items, clock = () => Date.now() / 1000) {
   return session;
 }
 function blocksEligible(card) {
-  const question = speechText(card.q);
-  const answer = speechText(card.a);
+  const speech = cardSpeech(card);
+  const question = speech.qSpeech;
+  const answer = speech.aSpeech;
   if (!question || !answer) return false;
   if (question.length > BLOCKS_MAX_QUESTION ||
       answer.length > BLOCKS_MAX_ANSWER) return false;
-  if (normalizeTypedAnswer(question) ===
-      normalizeTypedAnswer(answer)) return false;
+  const typed = cardTypedKeys(card);
+  if (typed.typedQ === typed.typedA) return false;
   return /[\p{L}\p{N}]/u.test(answer);
 }
 function blocksPool(cards) {
@@ -1852,10 +2444,10 @@ function createBlocksGame(cards, rng = Math.random,
       if (game.done) {
         game.current = null; game.y = 1;
         if (finishedAt === null) finishedAt = clock();
-        return event("game_over", card);
+        return event("game_over", card, 0, true);
       }
       spawn();
-      return event("landed", card);
+      return event("landed", card, 0, true);
     },
     submit(typed) {
       if (game.done || !game.current) return event("done", null);
@@ -1871,7 +2463,7 @@ function createBlocksGame(cards, rng = Math.random,
         game.cleared++; game.streak++;
         game.bestStreak = Math.max(game.bestStreak, game.streak);
         spawn();
-        return event("cleared", card, points);
+        return event("cleared", card, points, true);
       }
       if (checked.result === "wrong") game.streak = 0;
       return event(checked.result, card);
@@ -1895,13 +2487,15 @@ function createBlocksGame(cards, rng = Math.random,
                pool: pool.length };
     },
   };
-  function event(result, card, points = 0) {
+  function event(result, card, points = 0, reveal = false) {
+    // v3.7.8: expected only once settled (cleared / landed /
+    // game over); falling / empty / near / wrong stay "".
     return { result, card, points, score: game.score,
              lives: game.lives, level: game.level,
              speed: game.speed, y: game.y, cleared: game.cleared,
              missed: game.missed, streak: game.streak,
              done: game.done,
-             expected: card ? speechText(card.a) : "" };
+             expected: card && reveal ? speechText(card.a) : "" };
   }
   function spawn() {
     if (game.done) { game.current = null; return; }
@@ -1945,15 +2539,16 @@ function makeBackup(state, exportedAt) {
       if (entry.question == null) entry.question = card.q;
       if (entry.answer == null) entry.answer = card.a;
     }
-    setOwn(stats, key, entry);
+    if (key) keepStronger(stats, key, entry);
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.7.4",
+    app_version: "3.8.6",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
                 mode: state.mode, shuffle: !!state.shuffle,
+                haptics: state.haptics !== false,
                 daily_goal: cleanDailyGoal(state.dailyGoal),
                 folders: cleanFolders(state.folders),
                 study_plan: cleanStudyPlan(state.studyPlan),
@@ -2010,9 +2605,53 @@ function parseBackup(data) {
 }
 
 function recordStrength(rec) {
-  if (!rec || typeof rec !== "object") return [-1, ""];
+  // v3.7.6 (mirrors flashdrill._record_strength): more reviews
+  // wins, then more recent; interval/reps/right/ease break
+  // remaining ties so two records with the same count and day
+  // still keep the more progressed schedule.
+  if (!rec || typeof rec !== "object") {
+    return [-1, "", 0, 0, 0, 0];
+  }
+  const last = rec.last_reviewed || rec.last || "";
   return [safeNum(rec.right) + safeNum(rec.wrong),
-          String(rec.last_reviewed || rec.last || "")];
+          typeof last === "string" || typeof last === "number"
+            ? String(last) : "",
+          safeNum(rec.interval), safeNum(rec.reps),
+          safeNum(rec.right), safeEase(rec.ease ?? 2.5)];
+}
+function compareStrength(a, b) {
+  const sa = recordStrength(a), sb = recordStrength(b);
+  for (let i = 0; i < sa.length; i++) {
+    if (sa[i] < sb[i]) return -1;
+    if (sa[i] > sb[i]) return 1;
+  }
+  return 0;
+}
+function keepStronger(store, key, entry) {
+  // Store entry under key unless a stronger record is already
+  // there; the favourite star is ORed either way.  Used
+  // wherever two records can land on the same key (backup
+  // re-keying collisions) so the weaker duplicate never
+  // silently overwrites the stronger (v3.7.6).
+  const old = Object.prototype.hasOwnProperty.call(store, key)
+    ? store[key] : null;
+  if (!old || compareStrength(entry, old) >= 0) {
+    if (old && old.favorite) entry.favorite = true;
+    setOwn(store, key, entry);
+  } else if (entry.favorite) {
+    old.favorite = true;
+  }
+}
+function clampDaily(daily) {
+  // Daily counts with correct <= reviewed, always: per-field
+  // maxima of two daily maps (or a hand-edited backup) could
+  // otherwise read as >100% accuracy everywhere (v3.7.6).
+  const out = {};
+  for (const [day, entry] of Object.entries(daily || {})) {
+    setOwn(out, day, { reviewed: entry.reviewed,
+      correct: Math.min(entry.correct, entry.reviewed) });
+  }
+  return out;
 }
 
 function mergeBackupData(current, backup, mode = "merge") {
@@ -2027,26 +2666,19 @@ function mergeBackupData(current, backup, mode = "merge") {
     const id = (entry.question != null && entry.answer != null)
       ? cardId({ q: String(entry.question), a: String(entry.answer) })
       : key;
-    setOwn(incoming, id, entry);
+    // v3.7.6: two incoming records re-keying to the same card
+    // keep the stronger one, never just the later one.
+    if (id) keepStronger(incoming, id, entry);
   }
   let stats, daily;
   if (mode === "overwrite") {
     stats = incoming;
-    daily = cleanDaily(backup.daily);
+    daily = clampDaily(cleanDaily(backup.daily));
   } else {
     stats = cleanStats(
       JSON.parse(JSON.stringify(current.stats || {})));
     for (const [id, entry] of Object.entries(incoming)) {
-      const old = Object.prototype.hasOwnProperty.call(stats, id)
-        ? stats[id] : null;
-      const [en, ed] = recordStrength(entry);
-      const [on, od] = old ? recordStrength(old) : [-1, ""];
-      if (!old || en > on || (en === on && ed >= od)) {
-        if (old && old.favorite) entry.favorite = true;
-        setOwn(stats, id, entry);
-      } else if (entry.favorite) {
-        old.favorite = true;
-      }
+      keepStronger(stats, id, entry);
     }
     daily = cleanDaily(
       JSON.parse(JSON.stringify(current.daily || {})));
@@ -2060,6 +2692,7 @@ function mergeBackupData(current, backup, mode = "merge") {
         reviewed: Math.max(old.reviewed, fresh.reviewed),
         correct: Math.max(old.correct, fresh.correct) });
     }
+    daily = clampDaily(daily);
   }
   const decks = Array.isArray(backup.decks)
     ? cleanDecks(backup.decks) : null;
@@ -2080,20 +2713,160 @@ function mergeBackupData(current, backup, mode = "merge") {
    (right = Good, left = Again) only after the answer is already
    showing; swiping before revealing does nothing.  Scrolls,
    drags, taps and long presses are all inert. */
-function classifyCardGesture(dx, dy, durationMs) {
-  if (durationMs > 600) return null;
-  if (Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.5) {
-    return dx > 0 ? "swipe-right" : "swipe-left";
+// v3.8.2: one threshold everywhere.  With a card width the
+// distance bar scales with the card (clamped so small phones
+// and tablets feel the same); without one the historic 48px
+// bar applies.  A fast flick grades on velocity instead of
+// distance, and a slow deliberate drag past the bar grades
+// however long it took — the card follows the finger and the
+// badge arms at the bar, so release is never a surprise.
+// Vertical-dominant movement is always a scroll, never a grade.
+const SWIPE_FLICK_MIN_PX = 28;
+const SWIPE_FLICK_MIN_VELOCITY = 0.45;  // px per ms
+function swipeThreshold(cardWidth) {
+  const width = Number(cardWidth);
+  if (!Number.isFinite(width) || width <= 0) return 48;
+  return Math.round(Math.min(96, Math.max(56, width * 0.18)));
+}
+function classifyCardGesture(dx, dy, durationMs, opts = {}) {
+  const x = Number(dx), y = Number(dy);
+  const duration = Number(durationMs);
+  if (!Number.isFinite(x) || !Number.isFinite(y) ||
+      !Number.isFinite(duration) || duration < 0) return null;
+  if (Math.abs(x) <= Math.abs(y) * 1.5) return null;
+  const direction = x > 0 ? "swipe-right" : "swipe-left";
+  if (Math.abs(x) >= swipeThreshold(opts && opts.width)) {
+    return direction;
+  }
+  // Flick: short but fast, and the recent velocity must agree
+  // with the travel direction (a drag back toward centre at
+  // release is a change of mind, not a grade).
+  const reported = opts && Number(opts.velocityX);
+  const velocity = Number.isFinite(reported) && reported !== 0
+    ? reported : (duration > 0 ? x / duration : 0);
+  if (Math.abs(x) >= SWIPE_FLICK_MIN_PX && duration <= 350 &&
+      Math.sign(velocity) === Math.sign(x) &&
+      Math.abs(velocity) >= SWIPE_FLICK_MIN_VELOCITY) {
+    return direction;
   }
   return null;
+}
+// Drag-follow geometry for the revealed card: an 8px dead zone
+// (taps stay perfectly still), 1:1 tracking up to the bar,
+// rubber-band resistance past it, and a hard cap so the card
+// never leaves the column.  Returns null while the movement
+// is still a scroll/tap, so the card does not move at all.
+function swipeDragOffset(dx, dy, cardWidth) {
+  const x = Number(dx), y = Number(dy);
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+  if (Math.abs(x) < 8 || Math.abs(x) <= Math.abs(y) * 1.2) {
+    return null;
+  }
+  const width = Number(cardWidth);
+  const threshold = swipeThreshold(cardWidth);
+  const cap = Number.isFinite(width) && width > 0
+    ? Math.min(180, width * 0.42) : 140;
+  const past = Math.abs(x) - threshold;
+  const travelled = past <= 0 ? Math.abs(x)
+    : threshold + past * 0.35;
+  const offset = Math.sign(x) * Math.min(cap, travelled);
+  return { x: offset,
+           rotation: Math.max(-3, Math.min(3,
+             offset / (Number.isFinite(width) && width > 0
+               ? width : 360) * 4)),
+           progress: Math.min(1, Math.abs(x) / threshold),
+           armed: Math.abs(x) >= threshold,
+           direction: x > 0 ? "right" : "left" };
+}
+
+/* ---- v3.8.2: adaptive card typography ----
+   Long questions/answers step down through len-md/lg/xl
+   instead of shouting at display size; short cards keep the
+   editorial size.  The measure is visible text only: image
+   syntax and fenced code (which has its own size/scroll) do
+   not shrink the prose, link labels count but URLs do not,
+   CJK glyphs weigh a full unit and Latin about half, and a
+   long unbroken token (URL, identifier) or many short lines
+   bump the tier even when the total is small. */
+function cardTextTier(text, kind = "question") {
+  const raw = String(text || "");
+  let images = 0, hasCode = false;
+  const visible = raw
+    .replace(/```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)/g,
+      () => { hasCode = true; return "\n"; })
+    .replace(/!\[[^\]]*\]\([^)]*\)/g,
+      () => { images++; return " "; })
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/\{\{([^}]*)\}\}/g, "$1")
+    .replace(/[*_`~#>]/g, "")
+    .replace(/^\s*(?:[-+]|\d+[.)])\s+/gm, "");
+  let units = 0, longest = 0, token = 0;
+  for (const ch of visible) {
+    const code = ch.codePointAt(0);
+    const weight = ch === "\n" ? 0
+      : /\s/.test(ch) ? 0.3
+      : (code >= 0x2e80 || (code >= 0xff00 && code <= 0xff65))
+        ? 1 : 0.55;
+    units += weight;
+    // Only non-CJK runs count as an unbroken token: CJK text
+    // wraps between glyphs, a URL/identifier does not.
+    if (/\s/.test(ch) || weight === 1) {
+      longest = Math.max(longest, token);
+      token = 0;
+    } else token += weight;
+  }
+  longest = Math.max(longest, token);
+  const lines = visible.split("\n")
+    .filter((line) => line.trim()).length;
+  const score = units + Math.max(0, lines - 1) * 6;
+  const bars = kind === "answer" || kind === "hint"
+    ? [36, 90, 200] : [28, 60, 120];
+  let tier = score <= bars[0] ? 0
+    : score <= bars[1] ? 1 : score <= bars[2] ? 2 : 3;
+  if (lines > 12) tier = Math.max(tier, 3);
+  else if (lines > 6) tier = Math.max(tier, 2);
+  if (longest > 40) tier = Math.max(tier, 2);
+  else if (longest > 24) tier = Math.max(tier, 1);
+  return { tier,
+           className: ["", "len-md", "len-lg", "len-xl"][tier],
+           units: Math.round(units * 10) / 10,
+           lines, longest: Math.round(longest * 10) / 10,
+           images, hasCode };
 }
 
 function deckSummary(deck, stats) {
   const cards = (deck && deck.cards) || [];
-  return { name: (deck && deck.name) || "—", cards: cards.length,
-           due: cards.filter((c) => isDue((stats || {})[cardId(c)])).length,
+  // v3.8.5: one pass for due + mastery (was a due filter
+  // plus a mastery pass, each re-hashing every card, on
+  // every render's deck header).  Due counts duplicate ids
+  // per occurrence; mastery dedupes — both as before.
+  const todayKey = localDayKey();
+  const counts = { unseen: 0, learning: 0, mastered: 0 };
+  const seen = new Set();
+  let due = 0;
+  for (const card of cards) {
+    const id = cardId(card);
+    const rec = (stats || {})[id];
+    if (isDueOn(rec, todayKey)) due++;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    counts[masteryBucket(rec)]++;
+  }
+  const total = counts.unseen + counts.learning + counts.mastered;
+  const fractions = {};
+  for (const bucket of MASTERY_BUCKETS) {
+    fractions[bucket] = total ? counts[bucket] / total : 0;
+  }
+  return { name: (deck && deck.name) || "—",
+           cards: cards.length, due,
            favorite: !!(deck && deck.favorite),
-           mastery: masterySummary(cards, stats) };
+           mastery: { total, unseen: counts.unseen,
+             learning: counts.learning,
+             mastered: counts.mastered, fractions,
+             masteredFraction: fractions.mastered,
+             progress: total
+               ? (counts.mastered + 0.5 * counts.learning) / total
+               : 0 } };
 }
 
 /* ---- v3.5.8: folders, mastery overview, Quizlet import ----
@@ -2147,10 +2920,12 @@ const ACHIEVEMENT_BADGES = [
 function achievementBadges(cards, stats, daily, matchBestSeconds,
                            today = new Date()) {
   stats = stats || {}; daily = daily || {};
-  const unique = new Map();
-  for (const card of cards || []) unique.set(cardId(card), card);
+  const seen = new Set();
   let cardAnswers = 0, mastered = 0;
-  for (const id of unique.keys()) {
+  for (const card of cards || []) {
+    const id = cardId(card);
+    if (seen.has(id)) continue;
+    seen.add(id);
     const rec = stats[id] || {};
     cardAnswers += safeNum(rec.right) + safeNum(rec.wrong);
     if (masteryBucket(stats[id]) === "mastered") mastered++;
@@ -2158,10 +2933,7 @@ function achievementBadges(cards, stats, daily, matchBestSeconds,
   let dailyAnswers = 0;
   for (const day of Object.keys(daily)) {
     // v3.6.2: junk date keys cannot unlock answer badges.
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(day) ||
-        Number.isNaN(Date.parse(day + "T00:00:00Z")) ||
-        new Date(day + "T00:00:00Z").toISOString()
-          .slice(0, 10) !== day) continue;
+    if (!validDayKey(day)) continue;
     dailyAnswers += dailyEntry(daily, day).reviewed;
   }
   const answers = Math.max(cardAnswers, dailyAnswers);
@@ -2222,9 +2994,21 @@ function cleanFolders(raw) {
 }
 function createFolder(folders, name, deckKeys) {
   const cleaned = cleanFolders(folders);
-  // v3.7.2 QA: enforce the cap at creation time (cleanFolders
-  // would otherwise silently drop the new folder on save).
-  if (cleaned.length >= MAX_FOLDERS) {
+  // A bare string is ONE deck key, never split into characters.
+  const decks = [];
+  for (const key of typeof deckKeys === "string"
+       ? [deckKeys] : deckKeys || []) {
+    const k = String(key || "").trim();
+    if (k && !decks.includes(k)) decks.push(k);
+  }
+  // v3.7.6 (mirrors flashdrill.create_folder): at the limit
+  // (MAX_FOLDERS folders, or more than MAX_FOLDER_DECKS decks
+  // for the new one) report failure as folder: null with the
+  // list unchanged — never append/truncate and let the
+  // overflow silently vanish on the next cleanFolders.
+  // Callers must check for null and tell the user.
+  if (cleaned.length >= MAX_FOLDERS ||
+      decks.length > MAX_FOLDER_DECKS) {
     return { folders: cleaned, folder: null };
   }
   const used = new Set(cleaned.map((f) => f.id));
@@ -2232,12 +3016,7 @@ function createFolder(folders, name, deckKeys) {
   while (used.has("folder-" + n)) n++;
   const folder = { id: "folder-" + n,
     name: String(name || "").trim().slice(0, 60) || "Folder",
-    decks: [] };
-  for (const key of deckKeys || []) {
-    const k = String(key || "").trim();
-    if (k && !folder.decks.includes(k)) folder.decks.push(k);
-    if (folder.decks.length >= MAX_FOLDER_DECKS) break;
-  }
+    decks };
   return { folders: cleaned.concat([folder]), folder };
 }
 function renameFolder(folders, folderId, name) {
@@ -2304,24 +3083,57 @@ function folderCards(folder, decks) {
   }
   return merged;
 }
-function folderSummary(folder, decks, stats) {
+function folderSummary(folder, decks, stats, deckIndex) {
   const keys = (Array.isArray(folder && folder.decks)
     ? folder.decks : []).map(String);
-  const present = new Set((decks || [])
-    .filter((d) => d && d.key != null).map((d) => String(d.key)));
-  const cards = folderCards(folder, decks);
+  const index = deckIndex || new Map((decks || [])
+    .filter((d) => d && d.key != null)
+    .map((d) => [String(d.key), d]));
+  // v3.8.5: count in place over the member decks (deduped
+  // by card id, folder order) instead of materialising the
+  // merged 20,000-card array plus due/mastery passes for
+  // every folder on every folder-sheet open.
+  const todayKey = localDayKey();
+  const counts = { unseen: 0, learning: 0, mastered: 0 };
+  const seen = new Set();
+  let due = 0, present = 0;
+  for (const key of keys) {
+    const deck = index.get(key);
+    if (!deck) continue;
+    present++;
+    for (const card of deck.cards || []) {
+      const id = cardId(card);
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const rec = (stats || {})[id];
+      if (isDueOn(rec, todayKey)) due++;
+      counts[masteryBucket(rec)]++;
+    }
+  }
+  const total = seen.size;
+  const fractions = {};
+  for (const bucket of MASTERY_BUCKETS) {
+    fractions[bucket] = total ? counts[bucket] / total : 0;
+  }
   return { id: (folder && folder.id) || "",
            name: (folder && folder.name) || "Folder",
-           deckCount: keys.filter((k) => present.has(k)).length,
-           missing: keys.filter((k) => !present.has(k)).length,
-           cards: cards.length,
-           due: cards.filter(
-             (c) => isDue((stats || {})[cardId(c)])).length,
-           mastery: masterySummary(cards, stats) };
+           deckCount: present,
+           missing: keys.length - present,
+           cards: total, due,
+           mastery: { total, unseen: counts.unseen,
+             learning: counts.learning,
+             mastered: counts.mastered, fractions,
+             masteredFraction: fractions.mastered,
+             progress: total
+               ? (counts.mastered + 0.5 * counts.learning) / total
+               : 0 } };
 }
 function folderSummaries(folders, decks, stats) {
+  const index = new Map((decks || [])
+    .filter((d) => d && d.key != null)
+    .map((d) => [String(d.key), d]));
   return cleanFolders(folders).map(
-    (folder) => folderSummary(folder, decks, stats));
+    (folder) => folderSummary(folder, decks, stats, index));
 }
 function decodeSeparator(value, kind) {
   const named = kind === "card" ? { newline: "\n" }
@@ -2460,13 +3272,21 @@ function statsSummary(cards, stats, daily, goal, today = new Date()) {
   // flashdrill.statistics_page_data.
   stats = stats || {}; daily = daily || {};
   // v3.6.1: duplicate card ids count once (folder decks).
-  const unique = new Map();
-  for (const c of cards || []) unique.set(cardId(c), c);
-  cards = [...unique.values()];
-  const right = cards.reduce(
-    (n, c) => n + safeNum((stats[cardId(c)] || {}).right), 0);
-  const wrong = cards.reduce(
-    (n, c) => n + safeNum((stats[cardId(c)] || {}).wrong), 0);
+  // v3.8.5: right/wrong/due/total in that same single pass
+  // (was a unique Map plus three more full passes).
+  const seen = new Set();
+  const todayKey = localDayKey(today);
+  let right = 0, wrong = 0, due = 0, totalCards = 0;
+  for (const c of cards || []) {
+    const id = cardId(c);
+    if (seen.has(id)) continue;
+    seen.add(id);
+    totalCards++;
+    const rec = stats[id] || {};
+    right += safeNum(rec.right);
+    wrong += safeNum(rec.wrong);
+    if (isDueOn(stats[id], todayKey)) due++;
+  }
   const goalInfo = dailyGoalProgress(daily, goal, today);
   const week = [];
   for (let offset = 6; offset >= 0; offset--) {
@@ -2492,10 +3312,9 @@ function statsSummary(cards, stats, daily, goal, today = new Date()) {
     totalReviewed: Object.keys(daily).reduce(
       (n, day) => n + (isIsoDay(day)
         ? dailyEntry(daily, day).reviewed : 0), 0),
-    totalCards: cards.length,
+    totalCards,
     accuracy: (right + wrong) ? right / (right + wrong) : 0,
-    right, wrong,
-    due: cards.filter((c) => isDue(stats[cardId(c)], today)).length,
+    right, wrong, due,
     heatmap: heatmapData(daily, 12, today), week,
   };
 }
@@ -2519,33 +3338,51 @@ function cardAccuracy(rec) {
   const total = safeNum(rec.right) + safeNum(rec.wrong);
   return total ? safeNum(rec.right) / total : null;
 }
-function sortCards(cards, stats, sort = "added") {
-  const indexed = (cards || []).map((c, i) => [i, c]);
-  if (sort === "question") {
-    indexed.sort((a, b) => normalizeQuestion(a[1].q)
-      .localeCompare(normalizeQuestion(b[1].q)));
-  } else if (sort === "accuracy") {
-    indexed.sort((a, b) => {
-      const aa = cardAccuracy((stats || {})[cardId(a[1])]);
-      const bb = cardAccuracy((stats || {})[cardId(b[1])]);
-      if (aa === null && bb === null) return a[0] - b[0];
-      if (aa === null) return 1;
-      if (bb === null) return -1;
-      return aa - bb || a[0] - b[0];
-    });
-  } else if (sort === "due") {
-    indexed.sort((a, b) => {
-      const da = ((stats || {})[cardId(a[1])] || {}).due || "";
-      const db = ((stats || {})[cardId(b[1])] || {}).due || "";
-      if (!da && !db) return a[0] - b[0];
-      if (!da) return -1;
-      if (!db) return 1;
-      return da.localeCompare(db) || a[0] - b[0];
-    });
-  } else {
-    indexed.sort((a, b) => b[0] - a[0]);  // added: newest first
+function sortCards(cards, stats, sort = "added", limit) {
+  // v3.7.9: keys are computed once per card, never inside the
+  // comparator — normalizeQuestion/cardId per comparison made
+  // a 5000-card question sort take ~140ms.  Order (including
+  // stable ties) is unchanged.  v3.8.5: an optional limit
+  // keeps a bounded heap (the browser shows 100 rows), and
+  // the question key is cached per card.
+  const list = cards || [];
+  const cap = Number.isFinite(limit) && limit > 0
+    ? Math.floor(limit) : Infinity;
+  if (sort !== "question" && sort !== "accuracy" &&
+      sort !== "due") {
+    // added: newest first — a reverse, never a sort.
+    const out = [];
+    for (let i = list.length - 1;
+         i >= 0 && out.length < cap; i--) {
+      out.push(list[i]);
+    }
+    return out;
   }
-  return indexed.map(([, c]) => c);
+  const keyOf = sort === "question"
+    ? (c) => cardQuestionKey(c)
+    : sort === "accuracy"
+      ? (c) => cardAccuracy((stats || {})[cardId(c)])
+      : (c) => ((stats || {})[cardId(c)] || {}).due || "";
+  const indexed = list.map((c, i) => [i, c, keyOf(c)]);
+  const cmp = sort === "question"
+    ? (a, b) => a[2].localeCompare(b[2]) || a[0] - b[0]
+    : sort === "accuracy"
+      ? (a, b) => {
+          if (a[2] === null && b[2] === null) return a[0] - b[0];
+          if (a[2] === null) return 1;
+          if (b[2] === null) return -1;
+          return a[2] - b[2] || a[0] - b[0];
+        }
+      : (a, b) => {
+          if (!a[2] && !b[2]) return a[0] - b[0];
+          if (!a[2]) return -1;
+          if (!b[2]) return 1;
+          return a[2].localeCompare(b[2]) || a[0] - b[0];
+        };
+  const picked = cap < indexed.length
+    ? topK(indexed, cap, cmp)
+    : indexed.sort(cmp);
+  return picked.map(([, c]) => c);
 }
 function parseCsvRows(text, delimiter) {
   const rows = [];
@@ -2574,14 +3411,65 @@ function parseCsvRows(text, delimiter) {
 const IMPORT_HEADERS = { question: "q", front: "q", q: "q", "題目": "q",
   "問題": "q", answer: "a", back: "a", a: "a", "答案": "a",
   tags: "tags", tag: "tags", "標籤": "tags", hint: "hint", "提示": "hint" };
+/* v3.7.6 CSV (mirrors flashdrill.py): hint column last on
+   export, and formula-injection escaping on every cell.  A
+   cell starting (after whitespace a spreadsheet trims) with
+   =, +, - or @ would run as a formula in Excel/Sheets when a
+   shared deck is opened — except a plain signed number (-5,
+   +3.14), which is just a number and stays readable as one.
+   The leading apostrophe is the spreadsheet text marker; our
+   own import strips it back off, so export -> import
+   round-trips exactly (a genuine leading apostrophe before a
+   formula gets one more, and also round-trips). */
+const PLAIN_NUMBER_RE =
+  /^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?%?$/;
+function isFormulaCell(text) {
+  const stripped = String(text || "").replace(/^[ \t\r\n]+/, "");
+  if (!stripped || !"=+-@".includes(stripped[0])) return false;
+  return !PLAIN_NUMBER_RE.test(stripped);
+}
+function csvEscapeCell(text) {
+  text = typeof text === "string" ? text : String(text ?? "");
+  if (isFormulaCell(text) ||
+      (text.startsWith("'") && isFormulaCell(text.slice(1)))) {
+    return "'" + text;
+  }
+  return text;
+}
+function csvUnescapeCell(text) {
+  text = String(text || "");
+  if (text.startsWith("'") && (isFormulaCell(text.slice(1)) ||
+      (text[1] === "'" && isFormulaCell(text.slice(2))))) {
+    return text.slice(1);
+  }
+  return text;
+}
+function exportCardsCsv(cards) {
+  const cell = (value) => {
+    const escaped = csvEscapeCell(value);
+    return /[",\r\n]/.test(escaped)
+      ? '"' + escaped.replaceAll('"', '""') + '"' : escaped;
+  };
+  const rows = [["question", "answer", "tags", "source",
+                 "hint"]];
+  for (const card of cards || []) {
+    rows.push([card.q, card.a, (card.tags || []).join(";"),
+               card.source || "", card.hint || ""]);
+  }
+  return rows.map((row) => row.map(cell).join(","))
+    .join("\r\n") + "\r\n";
+}
 function cleanImportField(text) {
-  return stripBom(text)
+  // Also undoes the CSV formula-escape apostrophe our own
+  // export adds ('=SUM(...) -> =SUM(...)); a genuine leading
+  // apostrophe before anything else is untouched.
+  return csvUnescapeCell(stripBom(text)
     .replace(/<br\s*\/?>/gi, "\n")
     .replace(/<\/(?:div|p|li)>/gi, "\n")
     .replace(/<[^>]+>/g, "")
     .replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
     .replace(/&quot;/g, '"').replace(/&#39;/g, "'")
-    .trim();
+    .trim()).trim();
 }
 function parseImportText(text, fmt, existing) {
   let separator = null, columns = null;
@@ -2641,7 +3529,7 @@ function parseImportText(text, fmt, existing) {
     question = question.replace(/(?<!\S)#[A-Za-z0-9][\w\-/]*/g, "")
       .replace(/[ \t]{2,}/g, " ").trim();
     const tags = [...new Set([...inlineTags,
-      ...fields.tags.split(/[;,\s]+/)
+      ...csvUnescapeCell(fields.tags.trim()).split(/[;,\s]+/)
         .map((t) => t.replace(/^#/, "").toLowerCase()).filter(Boolean)])]
       .sort();
     const key = normalizeQuestion(question);
@@ -2679,7 +3567,8 @@ function markdownToHtml(text) {
       const rawSrc = src.replace(/&amp;/g, "&");
       if (/^(?:https?:\/\/|data:image\/)/i.test(rawSrc) ||
           !/^[a-z][a-z0-9+.-]*:/i.test(rawSrc)) {
-        return `<img class="card-img" alt="${alt}" src="${src}">`;
+        return `<img class="card-img" alt="${alt}" src="${src}"` +
+          ` decoding="async" draggable="false">`;
       }
       return m;
     });
@@ -2831,12 +3720,22 @@ function studyPlanForecast(cards, stats, daily, plan,
   daily = daily || {}; stats = stats || {};
   const cleaned = cleanStudyPlan(plan);
   const todayDate = addDays(today, 0);
-  const unique = new Map();
-  for (const c of cards || []) unique.set(cardId(c), c);
-  let unseen = 0, learning = 0, mastered = 0;
+  const todayKey = localDayKey(todayDate);
+  const targetKey = cleaned && cleaned.target_date
+    ? cleaned.target_date : "";
+  // v3.8.5: ISO day strings compare lexicographically, so
+  // the per-card scan needs no Date construction/formatting
+  // (parseDayKey built one per seen card, every render).
+  const seen = new Set();
+  let total = 0, unseen = 0, learning = 0, mastered = 0;
   let dueToday = 0, overdue = 0;
-  const dueBuckets = new Map(), seenDue = [];
-  for (const cid of unique.keys()) {
+  let dueBeforeTarget = 0, beyondTarget = 0;
+  const dueBuckets = new Map();
+  for (const c of cards || []) {
+    const cid = cardId(c);
+    if (seen.has(cid)) continue;
+    seen.add(cid);
+    total++;
     const rec = (stats[cid] &&
                  typeof stats[cid] === "object")
       ? stats[cid] : {};
@@ -2844,23 +3743,26 @@ function studyPlanForecast(cards, stats, daily, plan,
     if (right + wrong === 0) { unseen++; continue; }
     if (masteryBucket(rec) === "mastered") mastered++;
     else learning++;
-    const dueDay = parseDayKey(rec.due) || todayDate;
-    seenDue.push(dueDay);
-    if (dueDay <= todayDate) {
+    const dueKey = validDayKey(rec.due) || todayKey;
+    if (targetKey) {
+      if (dueKey <= targetKey) dueBeforeTarget++;
+      else beyondTarget++;
+    }
+    if (dueKey <= todayKey) {
       dueToday++;
-      if (dueDay < todayDate) overdue++;
-      const key = localDayKey(todayDate);
-      dueBuckets.set(key, (dueBuckets.get(key) || 0) + 1);
+      if (dueKey < todayKey) overdue++;
+      dueBuckets.set(todayKey,
+        (dueBuckets.get(todayKey) || 0) + 1);
     } else {
-      const key = localDayKey(dueDay);
-      dueBuckets.set(key, (dueBuckets.get(key) || 0) + 1);
+      dueBuckets.set(dueKey,
+        (dueBuckets.get(dueKey) || 0) + 1);
     }
   }
   const info = {
     active: cleaned !== null, plan: cleaned,
     targetDate: cleaned ? cleaned.target_date : "",
     daysLeft: null, studyDays: null,
-    total: unique.size, unseen, learning, mastered,
+    total, unseen, learning, mastered,
     dueToday, overdue, dueBeforeTarget: dueToday,
     beyondTarget: 0,
     dailyNew: cleaned ? cleaned.daily_new : 0,
@@ -2880,10 +3782,8 @@ function studyPlanForecast(cards, stats, daily, plan,
     info.daysLeft = Math.round((target - todayDate) / 86400000);
     info.studyDays = target >= todayDate
       ? info.daysLeft + 1 : 0;
-    info.dueBeforeTarget =
-      seenDue.filter((d) => d <= target).length;
-    info.beyondTarget =
-      seenDue.filter((d) => d > target).length;
+    info.dueBeforeTarget = dueBeforeTarget;
+    info.beyondTarget = beyondTarget;
   }
   if (info.studyDays) {
     info.requiredNew = ceilDiv(unseen, info.studyDays);
@@ -3030,7 +3930,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   }
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.7.4",
+    share_version: SHARE_VERSION, app_version: "3.8.6",
     name: String(name || "").trim().slice(0, 120) ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -3261,14 +4161,14 @@ function createSprintGame(cards, seconds = SPRINT_DEFAULT_SECONDS,
         game.wrong++; game.combo = 0; result = "wrong";
       }
       spawn();
-      return event(result, card, points);
+      return event(result, card, points, true);
     },
     skip() {
       if (game.done || !game.current) return event("done", null);
       const card = game.current;
       game.skipped++; game.combo = 0;
       spawn();
-      return event("skipped", card);
+      return event("skipped", card, 0, true);
     },
     report() {
       const settled = game.correct + game.near + game.wrong;
@@ -3299,7 +4199,9 @@ function createSprintGame(cards, seconds = SPRINT_DEFAULT_SECONDS,
     game.current = queue.pop();
     lastId = cardId(game.current);
   }
-  function event(result, card, points = 0) {
+  function event(result, card, points = 0, reveal = false) {
+    // v3.7.8: expected only once settled (correct / near /
+    // wrong / skipped); an empty attempt stays "".
     return { result, card, points, score: game.score,
              combo: game.combo, bestCombo: game.bestCombo,
              correct: game.correct, near: game.near,
@@ -3307,7 +4209,7 @@ function createSprintGame(cards, seconds = SPRINT_DEFAULT_SECONDS,
              attempts: game.attempts,
              remaining: Math.round(game.remaining * 10) / 10,
              done: game.done,
-             expected: card ? speechText(card.a) : "" };
+             expected: card && reveal ? speechText(card.a) : "" };
   }
   spawn();
   return game;
@@ -3316,10 +4218,10 @@ function checkTypedForCard(typed, expected, cloze = false) {
   // v3.7.0 regression: multi-blank cloze ("France; Germany")
   // accepted just one part via the alternatives splitter.
   if (!cloze) return checkTypedAnswer(typed, expected);
-  const parts = String(speechText(expected) || "")
+  const parts = String(typedSourceText(expected) || "")
     .split(/[;；]/).map(normalizeTypedAnswer).filter(Boolean);
   if (parts.length < 2) return checkTypedAnswer(typed, expected);
-  const display = speechText(expected) ||
+  const display = typedSourceText(expected) ||
     String(expected || "").trim();
   const guess = normalizeTypedAnswer(typed);
   if (!guess) {
@@ -3393,8 +4295,9 @@ function cleanDeckCovers(raw) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     return covers;
   }
+  let kept = 0;
   for (const [key, value] of Object.entries(raw)) {
-    if (Object.keys(covers).length >= DECK_COVER_MAX) break;
+    if (kept >= DECK_COVER_MAX) break;
     const deckKey = String(key || "").trim().slice(0, 512);
     if (!deckKey || !value || typeof value !== "object") continue;
     const color = String(value.color || "");
@@ -3402,14 +4305,21 @@ function cleanDeckCovers(raw) {
     if (DECK_COVER_COLORS.some(([name]) => name === color) &&
         DECK_COVER_ICONS.includes(icon)) {
       setOwn(covers, deckKey, { color, icon });
+      kept++;
     }
   }
   return covers;
 }
 function deckCoverFor(covers, deckKey) {
-  const cleaned = cleanDeckCovers(covers);
-  return cleanDeckCover(cleaned[String(deckKey || "")],
-                        String(deckKey || ""));
+  // v3.8.5: look up the one cover (cleanDeckCover validates
+  // it) instead of re-cleaning the whole covers map for
+  // every deck row on every render.
+  const key = String(deckKey || "");
+  const raw = covers && typeof covers === "object" &&
+    !Array.isArray(covers)
+    ? (covers[key] ?? covers[key.trim().slice(0, 512)])
+    : null;
+  return cleanDeckCover(raw, key);
 }
 function setDeckCover(covers, deckKey, color, icon) {
   const cleaned = cleanDeckCovers(covers);
@@ -3425,15 +4335,22 @@ function setDeckCover(covers, deckKey, color, icon) {
 }
 const TODAY_DEFAULT_REVIEW = 40, TODAY_DEFAULT_NEW = 10;
 const TODAY_MAX_SESSION = 200;
-function smartShuffle(cards, seed = "") {
+function smartShuffle(cards, seed = "", limit) {
   // Precompute hash keys once (a comparator re-hashing per
-  // comparison made 5000-card shuffles crawl).
-  return (cards || [])
+  // comparison made 5000-card shuffles crawl).  v3.8.5: an
+  // optional limit keeps only that prefix in a bounded heap
+  // (today's picks need <=200 of a 20,000-card shuffle);
+  // the prefix is identical to the full shuffle's.
+  const entries = (cards || [])
     .map((card) => ({ card, id: cardId(card),
-                      key: coverHash(seed + "\0" + cardId(card)) }))
-    .sort((a, b) => a.key - b.key ||
-      (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
-    .map((entry) => entry.card);
+                      key: coverHash(seed + "\0" + cardId(card)) }));
+  const cmp = (a, b) => a.key - b.key ||
+    (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  const picked = Number.isFinite(limit) &&
+      limit < entries.length
+    ? topK(entries, Math.max(0, limit), cmp)
+    : entries.sort(cmp);
+  return picked.map((entry) => entry.card);
 }
 function todayRecommendation(cards, stats, daily, plan,
                              today = new Date()) {
@@ -3446,27 +4363,57 @@ function todayRecommendation(cards, stats, daily, plan,
                                      reviewQuota));
   newQuota = Math.max(0, Math.min(TODAY_MAX_SESSION - reviewQuota,
                                   newQuota));
-  const unique = new Map();
-  for (const card of cards || []) {
-    const id = cardId(card);
-    if (!unique.has(id)) unique.set(id, card);
-  }
-  const mistakes = mistakeCards([...unique.values()], stats);
-  const mistakeIds = new Set(mistakes.map((c) => cardId(c)));
-  const due = [], fresh = [];
-  for (const card of unique.values()) {
-    if (mistakeIds.has(cardId(card))) continue;
-    const rec = stats[cardId(card)] || {};
-    const seen = safeNum(rec.right) + safeNum(rec.wrong) > 0;
-    if (!seen) fresh.push(card);
-    else if (isDue(rec, today)) due.push(card);
-  }
-  const seed = localDayKey(today);
-  const dueShuffled = smartShuffle(due, seed + ":due");
-  const newShuffled = smartShuffle(fresh, seed + ":new");
+  // v3.8.5: one classification pass over unique cards, then
+  // bounded picks — this runs on every render (today card),
+  // and used to build a unique Map, sort every mistake, and
+  // fully shuffle the due and fresh pools (20,000 cards) to
+  // show a count and pick at most 200.
   const mistakeCap = reviewQuota
     ? Math.max(1, Math.ceil(reviewQuota / 2)) : 0;
-  const pickedM = mistakes.slice(0, mistakeCap);
+  // Backfill can draw review cards up to the whole target
+  // when fresh cards run short, so bound pools by target.
+  // Mistake ranking and due/fresh classification share this
+  // one pass (a mistake card is never also due/fresh).
+  const rankedMistakes = [];
+  let mistakeTotal = 0;
+  const due = [], fresh = [];
+  const seen = new Set();
+  const todayKey = localDayKey(today);
+  let uniqueIndex = 0;
+  for (const card of cards || []) {
+    const id = cardId(card);
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const index = uniqueIndex++;
+    const rec = stats[id];
+    const score = mistakeScore(rec);
+    if (score > 0) {
+      mistakeTotal++;
+      rankedMistakes.push({ card, index, score,
+        lastWrong: validDayKey(
+          String((rec || {}).last_wrong || "")) || "" });
+      continue;
+    }
+    const seenCard = rec &&
+      safeNum(rec.right) + safeNum(rec.wrong) > 0;
+    if (!seenCard) fresh.push(card);
+    else if (isDueOn(rec, todayKey)) due.push(card);
+  }
+  const mistakeCmp = (a, b) => b.score - a.score ||
+    (b.lastWrong < a.lastWrong ? -1 :
+     b.lastWrong > a.lastWrong ? 1 : 0) ||
+    a.index - b.index;
+  const mistakes = {
+    cards: topK(rankedMistakes, reviewQuota + newQuota,
+                mistakeCmp).map((r) => r.card),
+    total: mistakeTotal,
+  };
+  const seed = todayKey;
+  const dueShuffled = smartShuffle(due, seed + ":due",
+                                   reviewQuota + newQuota);
+  const newShuffled = smartShuffle(fresh, seed + ":new",
+                                   newQuota);
+  const pickedM = mistakes.cards.slice(0, mistakeCap);
   const pickedD = dueShuffled.slice(
     0, Math.max(0, reviewQuota - pickedM.length));
   const pickedN = newShuffled.slice(0, newQuota);
@@ -3475,7 +4422,9 @@ function todayRecommendation(cards, stats, daily, plan,
   if (picked.length < target) {
     const chosen = new Set(picked.map((c) => cardId(c)));
     // New cards never backfill past their quota (mirrors desktop).
-    for (const [pool, bucket] of [[mistakes, pickedM],
+    // mistakes.cards / dueShuffled hold the top `target`,
+    // which bounds any backfill.
+    for (const [pool, bucket] of [[mistakes.cards, pickedM],
                                   [dueShuffled, pickedD]]) {
       for (const card of pool) {
         if (picked.length >= target) break;
@@ -3498,7 +4447,7 @@ function todayRecommendation(cards, stats, daily, plan,
   return { cards: session, total: session.length,
            mistakes: pickedM.length, due: pickedD.length,
            new: pickedN.length,
-           availableMistakes: mistakes.length,
+           availableMistakes: mistakes.total,
            availableDue: due.length,
            availableNew: fresh.length,
            reviewQuota, newQuota, planActive: info.active,
@@ -3516,7 +4465,8 @@ function todayRecommendation(cards, stats, daily, plan,
    a half-true (or, for exams, cheat-able) session. ---- */
 const SESSION_PERSIST_VERSION = 1;
 const SESSION_MAX_AGE_MS = 24 * 60 * 60 * 1000;
-const SESSION_MAX_QUEUE = 10000;
+const SESSION_MAX_QUEUE = 50000;  // v3.8.5: a 20k deck
+// resumes its whole queue (was truncated at 10,000)
 const SESSION_PERSIST_KINDS = ["normal", "mc"];
 function cleanSessionCount(value) {
   const n = Math.floor(Number(value));
@@ -3537,7 +4487,8 @@ function makePersistedSession(input, now = Date.now()) {
   }
   const savedAt = Number(now);
   if (!Number.isFinite(savedAt) || savedAt <= 0) return null;
-  const reviewed = cleanSessionCount(input.reviewed);
+  const counts = clampSessionCounts(
+    input.reviewed, input.correct, queueIds.length);
   return { v: SESSION_PERSIST_VERSION,
            deckId: typeof input.deckId === "string" &&
                    input.deckId.trim()
@@ -3551,9 +4502,8 @@ function makePersistedSession(input, now = Date.now()) {
            // Revealed is never persisted: after a reload the
            // answer stays hidden until 顯示答案 is pressed.
            revealed: false,
-           reviewed,
-           correct: Math.min(reviewed,
-                             cleanSessionCount(input.correct)),
+           reviewed: counts.reviewed,
+           correct: counts.correct,
            savedAt };
 }
 // Silent-drop parser: corrupt JSON, wrong version, a non-
@@ -3614,11 +4564,15 @@ function validatePersistedSession(session, decks, now = Date.now()) {
     queueIds.push(id);
   });
   if (!cards.length || index < 0) return null;
+  // Cards deleted since saving shrink the queue; the counters
+  // shrink with it instead of restoring impossible progress.
+  const counts = clampSessionCounts(
+    clean.reviewed, clean.correct, cards.length);
   return { deckIndex, deckId: deck.id || clean.deckId,
            deckName: deck.name || clean.deckName,
            mode: clean.mode, practiceKind: clean.practiceKind,
            queueIds, cards, index, revealed: false,
-           reviewed: clean.reviewed, correct: clean.correct,
+           reviewed: counts.reviewed, correct: counts.correct,
            savedAt: clean.savedAt };
 }
 // Focus-trap arithmetic: given the focusable count, the index
@@ -3636,12 +4590,659 @@ function focusTrapTarget(count, currentIndex, shiftKey) {
   if (!shiftKey && at === n - 1) return 0;
   return null;
 }
-// Exam lock gate for search / card browser: while an exam is
-// running neither may surface answer content.
+// Unified assessment lock: while an exam, a generated test, or
+// a typed (write/spell/dictation) session is running, nothing
+// outside the answer path may surface answer content — search,
+// the card browser, edit, export, backup, share and print all
+// gate on this one predicate instead of checking exam alone.
+function assessmentLock(sessions) {
+  const s = sessions && typeof sessions === "object" ? sessions : {};
+  const kind = s.exam ? "exam" : s.test ? "test"
+    : s.typed ? "typed" : null;
+  return { locked: !!kind, kind, showAnswers: !kind };
+}
 function isExamLocked(exam) { return !!exam; }
+// Session counters can never exceed the queue they describe:
+// reviewed clamps to the queue length, correct to reviewed.
+// Forged/shrunk session records (cards deleted since saving)
+// would otherwise restore impossible progress like 99/2.
+function clampSessionCounts(reviewed, correct, queueLength) {
+  const cap = cleanSessionCount(queueLength);
+  const done = Math.min(cap, cleanSessionCount(reviewed));
+  return { reviewed: done,
+           correct: Math.min(done, cleanSessionCount(correct)) };
+}
+// Cross-tab sync guard: does every queued card still belong to
+// the (new) active deck?  An empty queue trivially belongs; the
+// caller decides whether an empty queue should be rebuilt.
+function queueBelongsToCards(queueCards, deckCards) {
+  const ids = new Set((Array.isArray(deckCards) ? deckCards : [])
+    .filter((c) => c && typeof c === "object")
+    .map((c) => cardId(c)));
+  return (Array.isArray(queueCards) ? queueCards : [])
+    .every((c) => c && typeof c === "object" &&
+                  ids.has(cardId(c)));
+}
 function examLockGate(exam) {
   const locked = isExamLocked(exam);
   return { locked, showAnswers: !locked };
+}
+// Motion polish: practice modes in mode-sheet order ("normal"
+// is the home flashcard mode the tiles toggle back to), so a
+// switch can slide in the direction of travel through the
+// sheet instead of always sliding the same way.  Scope chips
+// reuse PRACTICE_SCOPES order the same way.
+const PRACTICE_MODE_ORDER = ["normal", "learn", "mc", "write",
+  "spell", "dictation", "test", "exam", "match", "blocks",
+  "sprint"];
+function modeSlideDirection(order, from, to) {
+  const list = Array.isArray(order) ? order : [];
+  const a = list.indexOf(from), b = list.indexOf(to);
+  if (a < 0 || b < 0 || a === b) return 0;
+  return b > a ? 1 : -1;
+}
+// Keyframes for the directional micro-slide.  A fresh switch
+// enters from the side it is travelling towards (+1: from the
+// right); an interrupted switch (currentX given) retargets
+// from exactly where the previous slide had reached, so rapid
+// mode hopping never snaps.  Transform/opacity only.
+function modeSlideKeyframes(direction, currentX, currentOpacity) {
+  const dir = direction > 0 ? 1 : direction < 0 ? -1 : 0;
+  if (!dir) return null;
+  const running = Number.isFinite(currentX);
+  const fromX = running
+    ? Math.max(-24, Math.min(24, currentX)) : dir * 16;
+  const opacity = Number.isFinite(currentOpacity)
+    ? Math.max(0, Math.min(1, currentOpacity)) : 1;
+  return [
+    { transform: "translate3d(" + fromX + "px,0,0)",
+      opacity: Math.round(opacity * 45) / 100 },
+    { transform: "translate3d(0,0,0)", opacity: 1 },
+  ];
+}
+// Sheet height morph plan: content that grows/shrinks while a
+// sheet is open animates the card height instead of jumping.
+// Never morph on open (no real previous height), on close, on
+// rotation/width change, or under reduced motion.
+function sheetMorphPlan(plan) {
+  const p = plan && typeof plan === "object" ? plan : {};
+  if (!p.open || p.reducedMotion) return null;
+  const from = Number(p.fromHeight), to = Number(p.toHeight);
+  if (!Number.isFinite(from) || !Number.isFinite(to)) return null;
+  if (from < 48 || to <= 0 || Math.abs(to - from) <= 1.5) {
+    return null;
+  }
+  const fromW = Number(p.fromWidth), toW = Number(p.toWidth);
+  if (Number.isFinite(fromW) && Number.isFinite(toW) &&
+      Math.abs(toW - fromW) > 1) return null;
+  return { from: Math.round(from), to: Math.round(to) };
+}
+/* ---- v3.8.3: sheet drag physics ----
+   Pure decisions first (Node-pinned); the DOM layer only
+   paints transform + scrim.  Dragging down tracks 1:1,
+   dragging up rubber-bands to a small cap so the sheet
+   never lifts off the bottom edge.  Release closes on
+   distance, on a downward flick, or on the projected
+   landing point (offset + velocity carry); an upward
+   flick is a change of mind and snaps back unless the
+   sheet is already most of the way out. */
+const SHEET_DRAG_FLICK_VELOCITY = 0.55;  // px per ms
+function sheetDragOffset(dy) {
+  const y = Number(dy);
+  if (!Number.isFinite(y)) return 0;
+  if (y >= 0) return y;
+  return -26 * (1 - Math.exp(y / 72));
+}
+// Scrim strength while dragging: 1 at rest, 0 once the card
+// has travelled most of its own height (min span so short
+// sheets still fade gradually instead of blinking out).
+function sheetScrimFactor(offset, cardHeight) {
+  const y = Math.max(0, Number(offset) || 0);
+  const h = Number(cardHeight);
+  const span = Number.isFinite(h) && h > 0
+    ? Math.max(220, h * 0.85) : 280;
+  return Math.round(Math.max(0, Math.min(1, 1 - y / span))
+    * 1000) / 1000;
+}
+function sheetDragRelease(input) {
+  const o = input && typeof input === "object" ? input : {};
+  const offset = Math.max(0, Number(o.offset) || 0);
+  const velocity = Number.isFinite(Number(o.velocityY))
+    ? Number(o.velocityY) : 0;
+  const h = Number(o.cardHeight);
+  const threshold = Number.isFinite(h) && h > 0
+    ? Math.round(Math.min(260, Math.max(110, h * 0.34))) : 150;
+  const projected = offset + Math.max(0, velocity) * 160;
+  let close = offset >= threshold ||
+    (velocity >= SHEET_DRAG_FLICK_VELOCITY && offset >= 18) ||
+    (velocity > 0.25 && projected >= threshold);
+  if (velocity <= -0.45 &&
+      !(Number.isFinite(h) && h > 0 && offset >= h * 0.6)) {
+    close = false;  // flicked back up: snap home
+  }
+  return { close, threshold,
+           projected: Math.round(projected) };
+}
+// Gesture intent once the finger has moved: a downward,
+// vertical-dominant move drags the sheet only from the
+// grabber/header or when the card is scrolled to its top;
+// anything else stays a scroll/tap and the sheet is still.
+function sheetDragIntent(input) {
+  const o = input && typeof input === "object" ? input : {};
+  const dx = Number(o.dx), dy = Number(o.dy);
+  if (!Number.isFinite(dx) || !Number.isFinite(dy)) return null;
+  if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return null;
+  if (dy > 6 && dy > Math.abs(dx) * 1.2 &&
+      (o.fromHandle || !(Number(o.scrollTop) > 0))) {
+    return "drag";
+  }
+  return "scroll";
+}
+// One spring integration step (semi-implicit Euler, substeps
+// capped at ~120Hz so 60Hz and 120Hz displays trace the
+// same curve).  Velocity is px/s; the release velocity from
+// the finger seeds it, so a flick carries through instead
+// of restarting from rest.  Damping ratio < 1 overshoots a
+// touch on snap-back (iOS rebound), 1 settles dead-on for
+// the close travel.  Junk input settles immediately.
+function sheetSpringStep(state, target, dtMs, opts) {
+  const o = opts && typeof opts === "object" ? opts : {};
+  let x = Number(state && state.x);
+  let v = Number(state && state.v);
+  const goal = Number(target);
+  if (!Number.isFinite(x) || !Number.isFinite(goal)) {
+    return { x: Number.isFinite(goal) ? goal : 0, v: 0,
+             done: true };
+  }
+  if (!Number.isFinite(v)) v = 0;
+  const stiffness = Number(o.stiffness) > 0
+    ? Number(o.stiffness) : 210;
+  const ratio = Number(o.dampingRatio) > 0
+    ? Number(o.dampingRatio) : 0.86;
+  const damping = 2 * ratio * Math.sqrt(stiffness);
+  let dt = Number(dtMs);
+  dt = Number.isFinite(dt) ? Math.min(50, Math.max(1, dt))
+    : 16.7;
+  const steps = Math.max(1, Math.ceil(dt / 8.34));
+  const h = dt / steps / 1000;
+  for (let i = 0; i < steps; i++) {
+    v += (-stiffness * (x - goal) - damping * v) * h;
+    x += v * h;
+  }
+  const done = Math.abs(x - goal) < 0.5 && Math.abs(v) < 14;
+  return { x: done ? goal : x, v: done ? 0 : v, done };
+}
+// WCAG contrast ratio for #rgb/#rrggbb pairs, so the theme
+// tokens (secondary text, chips, status colours) stay
+// verifiably readable in both light and night.
+function contrastRatio(fg, bg) {
+  const lum = (hex) => {
+    const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i
+      .exec(String(hex || "").trim());
+    if (!m) return null;
+    let h = m[1];
+    if (h.length === 3) h = h.split("").map((c) => c + c).join("");
+    const chan = [0, 2, 4].map((i) => {
+      const c = parseInt(h.slice(i, i + 2), 16) / 255;
+      return c <= 0.03928 ? c / 12.92
+        : Math.pow((c + 0.055) / 1.055, 2.4);
+    });
+    return 0.2126 * chan[0] + 0.7152 * chan[1] +
+      0.0722 * chan[2];
+  };
+  const a = lum(fg), b = lum(bg);
+  if (a === null || b === null) return NaN;
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+}
+
+/* ---- v3.8.4 accessibility & motion completeness ----
+   Pure reduced-motion decisions (Node-pinned); the DOM layer
+   only applies them.  Reduced motion never changes a state
+   machine: sheets still open/close, Blocks still lands on
+   the same deadline, scrolling still lands on the card —
+   only the travel between states is removed. */
+function reducedMotionScrollBehavior(reduced) {
+  return reduced ? "auto" : "smooth";
+}
+function sheetHideDelay(reduced) {
+  return reduced ? 0 : 220;
+}
+// Blocks fall is continuous motion, so under reduced motion
+// the block waits at the top (danger tint still warns as the
+// deadline nears) and lands exactly when it always did.
+function blocksDrawRatio(y, reduced) {
+  const v = Number(y);
+  if (reduced || !Number.isFinite(v)) return 0;
+  return Math.max(0, Math.min(1, v));
+}
+
+/* ---- v3.8.5 speed & scale (20,000-card frame budget) ----
+   Pure helpers the DOM layer and the big pure scans share:
+   - due checks compare ISO day strings against ONE today key
+     (was: a regex + localDayKey() Date format per card, in
+     every summary pass of every render);
+   - topK keeps only the k best rows in a bounded heap, so a
+     20-card Learn round / 30 search rows / 100 browser rows
+     never sort 20,000 entries (exact prefix of the full
+     sort whenever the comparator breaks ties by index);
+   - persist/frame schedulers coalesce bursts (rapid grading)
+     into one write / one aggregate refresh, off the tap frame,
+     with a bounded delay and a synchronous flush for
+     pagehide, so nothing is lost on close;
+   - the persisted state drops the top-level cards alias
+     (healState re-derives it from the active deck), halving
+     the JSON a photo/20k deck serialises, writes and parses. */
+function dueDayKey(rec) {
+  // The shaped due string, or null for junk (junk heals to
+  // due, v3.7.2).  Manual digit checks: no regex, no Date.
+  const due = rec && rec.due != null ? String(rec.due) : "";
+  if (due.length !== 10 || due[4] !== "-" || due[7] !== "-") {
+    return null;
+  }
+  for (const i of [0, 1, 2, 3, 5, 6, 8, 9]) {
+    const c = due.charCodeAt(i);
+    if (c < 48 || c > 57) return null;
+  }
+  const month = Number(due.slice(5, 7));
+  const day = Number(due.slice(8, 10));
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+  return due;
+}
+function isDueOn(rec, todayKey) {
+  const due = dueDayKey(rec);
+  return due === null || due <= todayKey;
+}
+function validDayKey(key) {
+  // Strict calendar day (2026-02-31 is junk), Date-free:
+  // the daily/achievement/forecast scans used to build two
+  // Dates per key just to validate it.
+  const due = dueDayKey({ due: key });
+  if (due === null) return null;
+  const year = Number(due.slice(0, 4));
+  const month = Number(due.slice(5, 7));
+  const day = Number(due.slice(8, 10));
+  const leap = year % 4 === 0 &&
+    (year % 100 !== 0 || year % 400 === 0);
+  const days = [31, leap ? 29 : 28, 31, 30, 31, 30,
+                31, 31, 30, 31, 30, 31][month - 1];
+  return day <= days ? due : null;
+}
+function topK(items, limit, cmp) {
+  const list = items || [];
+  const cap = Math.floor(Number(limit));
+  if (!Number.isFinite(cap) || cap <= 0) return [];
+  if (cap >= list.length) return list.slice().sort(cmp);
+  // Bounded max-heap (worst kept row at the root): each new
+  // row costs one comparison unless it earns a heap slot,
+  // so comparisons stay O(n + k log k), never O(n log n).
+  const heap = [];
+  const swap = (a, b) => {
+    const t = heap[a]; heap[a] = heap[b]; heap[b] = t;
+  };
+  for (const item of list) {
+    if (heap.length < cap) {
+      heap.push(item);
+      let at = heap.length - 1;
+      while (at > 0) {
+        const parent = (at - 1) >> 1;
+        if (cmp(heap[at], heap[parent]) <= 0) break;
+        swap(at, parent); at = parent;
+      }
+    } else if (cmp(item, heap[0]) < 0) {
+      heap[0] = item;
+      let at = 0;
+      for (;;) {
+        const left = at * 2 + 1, right = left + 1;
+        let worst = at;
+        if (left < heap.length &&
+            cmp(heap[left], heap[worst]) > 0) worst = left;
+        if (right < heap.length &&
+            cmp(heap[right], heap[worst]) > 0) worst = right;
+        if (worst === at) break;
+        swap(at, worst); at = worst;
+      }
+    }
+  }
+  return heap.sort(cmp);
+}
+function persistedState(state) {
+  // state.cards aliases decks[activeDeck].cards in memory;
+  // writing both copies doubled the stored JSON (and the
+  // boot parse).  healState rebuilds the alias from the
+  // decks, so only a deck-less legacy state keeps cards.
+  if (!state || typeof state !== "object" ||
+      !Array.isArray(state.decks) || !state.decks.length ||
+      !("cards" in state)) {
+    return state;
+  }
+  const { cards, ...rest } = state;
+  return rest;
+}
+function serializeState(state) {
+  return JSON.stringify(persistedState(state));
+}
+// Coalescing scheduler: the FIRST schedule arms the timer
+// (later calls only swap in the newest work, never extend
+// the deadline, so continuous grading still writes within
+// the bound); flush() runs pending work synchronously
+// (pagehide), cancel() drops it (state adopted elsewhere).
+function createCoalescingScheduler(wait, timers) {
+  const setT = (timers && timers.setTimeout) || setTimeout;
+  const clearT = (timers && timers.clearTimeout) || clearTimeout;
+  let id = null, pendingFn = null;
+  const run = () => {
+    const fn = pendingFn;
+    id = null; pendingFn = null;
+    if (fn) fn();
+  };
+  return {
+    schedule(fn) {
+      pendingFn = fn;
+      if (id === null) id = setT(run, wait);
+    },
+    flush() {
+      if (id === null) return false;
+      clearT(id);
+      run();
+      return true;
+    },
+    cancel() {
+      if (id !== null) clearT(id);
+      id = null; pendingFn = null;
+    },
+    get pending() { return id !== null; },
+  };
+}
+// Frame scheduler: same coalescing, one animation frame out,
+// so aggregate counts repaint after the card itself.  The
+// latest arguments win; flush() runs now (sheet opens).
+function createFrameScheduler(requestFrame, cancelFrame) {
+  const request = requestFrame ||
+    ((cb) => requestAnimationFrame(cb));
+  const cancel = cancelFrame ||
+    ((id) => cancelAnimationFrame(id));
+  let id = null, pendingFn = null;
+  const run = () => {
+    const fn = pendingFn;
+    id = null; pendingFn = null;
+    if (fn) fn();
+  };
+  return {
+    schedule(fn) {
+      pendingFn = fn;
+      if (id === null) id = request(run);
+    },
+    flush() {
+      if (id === null) return false;
+      cancel(id);
+      run();
+      return true;
+    },
+    cancel() {
+      if (id !== null) cancel(id);
+      id = null; pendingFn = null;
+    },
+    get pending() { return id !== null; },
+  };
+}
+
+/* ---- v3.7.9 mobile polish: haptics, empty states, search
+   pacing.  Pure decisions live here so Node tests pin them;
+   the DOM layer only applies them. ---- */
+// Light-touch patterns (ms): a correct answer is one short
+// double-tick, a miss is a longer double buzz, grades scale
+// with the button (Again strongest, Hard lightest).  Nothing
+// here ever exceeds ~90ms of motor time.
+const HAPTIC_PATTERNS = {
+  tap: [8], gradeHard: [10], near: [8, 30, 8],
+  correct: [12, 40, 18], gradeEasy: [12, 40, 24],
+  wrong: [24, 40, 24], gradeAgain: [28, 40, 28],
+};
+function cleanHaptics(value) { return value !== false; }
+// Returns a copy of the pattern, or null when haptics are off
+// in settings, the OS asks for reduced motion, or the kind is
+// unknown — the caller then simply does not vibrate.
+function hapticPattern(kind, opts) {
+  const o = opts || {};
+  if (o.enabled === false || o.reducedMotion) return null;
+  const pattern = HAPTIC_PATTERNS[kind];
+  return pattern ? pattern.slice() : null;
+}
+function gradeHapticKind(grade) {
+  return { 1: "gradeAgain", 2: "gradeHard",
+           3: "correct", 4: "gradeEasy" }[grade] || null;
+}
+// Search pacing: keystrokes coalesce for SEARCH_DEBOUNCE_MS and
+// only the first SEARCH_RESULT_LIMIT rows ever reach the DOM
+// (the card browser gets a larger cap: it is a bulk-select
+// list, and its rows are cheaper than search result buttons).
+const SEARCH_DEBOUNCE_MS = 120;
+const SEARCH_RESULT_LIMIT = 30;
+const BROWSER_RESULT_LIMIT = 100;
+function limitResults(results, limit) {
+  const list = Array.isArray(results) ? results : [];
+  const cap = Number.isFinite(limit) && limit > 0
+    ? Math.floor(limit) : list.length;
+  return { shown: list.slice(0, cap), total: list.length,
+           hidden: Math.max(0, list.length - cap) };
+}
+// Debouncer with injectable timers for tests.  schedule()
+// keeps only the latest arguments; flush() runs a pending
+// call now (search Enter), cancel() drops it (query cleared).
+function createDebouncer(fn, wait, timers) {
+  const setT = (timers && timers.setTimeout) || setTimeout;
+  const clearT = (timers && timers.clearTimeout) || clearTimeout;
+  let id = null, pendingArgs = null;
+  const run = () => {
+    const args = pendingArgs;
+    id = null; pendingArgs = null;
+    if (args) fn(...args);
+  };
+  return {
+    schedule(...args) {
+      pendingArgs = args;
+      if (id !== null) clearT(id);
+      id = setT(run, wait);
+    },
+    flush() {
+      if (id === null) return false;
+      clearT(id);
+      run();
+      return true;
+    },
+    cancel() {
+      if (id !== null) clearT(id);
+      id = null; pendingArgs = null;
+    },
+    get pending() { return id !== null; },
+  };
+}
+// Keyboard flow for the search box.  IME composition never
+// triggers an action (Enter confirms the candidate first).
+function searchKeyAction(key, opts) {
+  const o = opts || {};
+  if (o.composing) return null;
+  if (key === "Enter") return o.count > 0 ? "open-first" : null;
+  if (key === "ArrowDown") {
+    return o.count > 0 ? "focus-first" : null;
+  }
+  if (key === "Escape") return o.hasValue ? "clear" : "blur";
+  return null;
+}
+// Arrow navigation inside the result list: returns the index
+// to focus, -1 for "back to the search box", or null to leave
+// the key alone.  Movement clamps at both ends (no wrap).
+function resultNavIndex(key, index, count) {
+  if (!count || count < 1) return null;
+  if (key === "ArrowDown") {
+    return Math.min(count - 1, Math.max(0, index) + 1);
+  }
+  if (key === "ArrowUp") return index <= 0 ? -1 : index - 1;
+  return null;
+}
+// One empty-state design everywhere: icon chip + title + hint.
+// Specs only name i18n keys; the DOM layer translates.
+const EMPTY_STATE_SPECS = {
+  deck: { icon: "\u{1F5C2}", titleKey: "emptyDeckTitle",
+          hintKey: "emptyDeckHint" },
+  scope: { icon: "\u25CE", titleKey: "empty",
+           hintKey: "emptyScopeHint" },
+  favorites: { icon: "\u2606", titleKey: "starredEmpty",
+               hintKey: "emptyScopeHint" },
+  mistakes: { icon: "\u2713", titleKey: "mistakesEmpty",
+              hintKey: "emptyScopeHint" },
+  search: { icon: "\u2315", titleKey: "noResult",
+            hintKey: "emptySearchHint" },
+  browser: { icon: "\u2630", titleKey: "noResult",
+             hintKey: "emptySearchHint" },
+  stats: { icon: "\u25D4", titleKey: "statsEmptyTitle",
+           hintKey: "statsEmptyHint" },
+  folder: { icon: "\u{1F4C1}", titleKey: "folderEmpty",
+            hintKey: null },
+};
+function emptyStateSpec(kind) {
+  return EMPTY_STATE_SPECS[kind] || EMPTY_STATE_SPECS.scope;
+}
+
+/* ---- v3.8.1 mobile polish: stats / mode / exam / import /
+   recovery decisions.  Pure helpers first (Node-pinned); the
+   DOM layer only translates and paints.  Reveal rules, SM-2
+   and every stored format are untouched. ---- */
+// One-line stats insight: what the last 7 days actually look
+// like, so the page answers "how am I doing?" at a glance
+// instead of only showing raw counters.  Junk-proof: counts
+// go through safeNum, a missing week reads as an empty week.
+function statsInsight(summary) {
+  const s = summary && typeof summary === "object" ? summary : {};
+  const week = Array.isArray(s.week) ? s.week : [];
+  let weekTotal = 0, activeDays = 0, best = null;
+  for (const day of week) {
+    const reviewed = safeNum(day && day.reviewed);
+    weekTotal += reviewed;
+    if (reviewed > 0) activeDays++;
+    if (!best || reviewed > best.reviewed) {
+      best = { reviewed,
+               weekday: Number.isInteger(day && day.weekday)
+                 ? day.weekday : null,
+               date: typeof (day && day.date) === "string"
+                 ? day.date : "" };
+    }
+  }
+  const right = safeNum(s.right), wrong = safeNum(s.wrong);
+  const totalReviewed = safeNum(s.totalReviewed);
+  return {
+    weekTotal, activeDays, bestDay: best,
+    todayReviewed: safeNum(s.todayReviewed),
+    goalRemaining: safeNum(s.goalRemaining),
+    due: safeNum(s.due),
+    accuracyPercent: (right + wrong)
+      ? Math.round(100 * right / (right + wrong)) : null,
+    state: !totalReviewed && !weekTotal ? "empty"
+      : s.goalReached ? "goal-reached" : "in-progress",
+  };
+}
+// Every scope's card count in ONE pass (unique card ids, the
+// same de-dupe starred/mistake summaries use), so the mode
+// sheet can label each chip and dim empty scopes without six
+// filterCards walks per render.  Mirrors filterCards exactly.
+function scopeCounts(cards, stats, today = new Date()) {
+  const counts = { all: 0, due: 0, missed: 0, favorites: 0,
+                   leeches: 0, mistakes: 0 };
+  const seen = new Set();
+  const todayKey = localDayKey(today);
+  for (const card of cards || []) {
+    if (!card || typeof card !== "object") continue;
+    const id = cardId(card);
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const rec = (stats || {})[id];
+    counts.all++;
+    if (isDueOn(rec, todayKey)) counts.due++;
+    if (rec && safeNum(rec.wrong) > 0 &&
+        safeNum(rec.wrong) >= safeNum(rec.right)) counts.missed++;
+    if (rec && rec.favorite) counts.favorites++;
+    if (isLeech(rec)) counts.leeches++;
+    if (inMistakeBook(rec)) counts.mistakes++;
+  }
+  return counts;
+}
+// Exam bar state: elapsed fraction for the progress track,
+// question position, answered count and an urgency step the
+// CSS colours (calm > 60s, warning <= 60s, critical <= 10s).
+// All inputs clamp, so a forged/shrunk queue cannot paint a
+// bar past 100% or a position past the last question.
+function examProgress(input) {
+  const o = input && typeof input === "object" ? input : {};
+  const total = Math.max(0, Math.floor(safeNum(o.total)));
+  const limit = Math.max(0, safeNum(o.limitSeconds));
+  const remaining = Math.min(limit,
+    Math.max(0, safeNum(o.remainingSeconds)));
+  const answered = Math.min(total,
+    Math.max(0, Math.floor(safeNum(o.answered))));
+  const index = total
+    ? Math.min(total - 1, Math.max(0, Math.floor(safeNum(o.index))))
+    : 0;
+  return {
+    total, answered, unanswered: total - answered,
+    position: total ? index + 1 : 0,
+    remainingSeconds: remaining,
+    elapsedRatio: limit ? 1 - remaining / limit : 1,
+    answeredRatio: total ? answered / total : 0,
+    urgency: remaining <= 10 ? "critical"
+      : remaining <= 60 ? "warning" : "calm",
+  };
+}
+// Import feedback: progress fraction for multi-file reads,
+// a classified warning tally (duplicate / blank / other) so
+// the result summary can explain skips in the UI language
+// instead of leaking raw English parser warnings, and an
+// error kind the DOM maps to a friendly explanation.
+function importProgress(done, total) {
+  const cap = Math.max(0, Math.floor(safeNum(total)));
+  const at = Math.min(cap, Math.max(0, Math.floor(safeNum(done))));
+  return { done: at, total: cap,
+           percent: cap ? Math.round(100 * at / cap) : 100,
+           complete: at >= cap };
+}
+function summarizeImportWarnings(warnings) {
+  const out = { total: 0, duplicates: 0, blanks: 0, other: 0 };
+  for (const warning of warnings || []) {
+    const text = String(warning || "").toLowerCase();
+    out.total++;
+    if (text.includes("duplicate")) out.duplicates++;
+    else if (text.includes("empty") || text.includes("blank") ||
+             text.includes("skipped")) out.blanks++;
+    else out.other++;
+  }
+  return out;
+}
+function importErrorKind(error) {
+  const name = String((error && error.name) || "");
+  const message = String(
+    (error && error.message) || error || "").toLowerCase();
+  if (name === "NotReadableError" || name === "SecurityError" ||
+      message.includes("could not be read") ||
+      message.includes("permission")) return "read";
+  if (message.includes("json") || message.includes("unexpected") ||
+      message.includes("parse") || message.includes("kind") ||
+      message.includes("backup") || message.includes("share") ||
+      message.includes("separator") ||
+      message.includes("format")) return "format";
+  if (message.includes("quota") || message.includes("storage") ||
+      message.includes("full")) return "storage";
+  return "unknown";
+}
+// Recovery notice decision: which banner (if any) a boot /
+// runtime problem earns.  Corrupt data and storage-full are
+// persistent-but-dismissible; a stray runtime error gets one
+// calm notice with a reload path — never a white screen and
+// never a notice storm (the DOM dedupes by kind).
+function recoveryNoticeKind(input) {
+  const o = input && typeof input === "object" ? input : {};
+  if (o.stateRecovered) return "corrupt";
+  if (o.storageFull) return "storage";
+  if (o.runtimeError) return "runtime";
+  return null;
 }
 
 if (typeof module !== "undefined" && module.exports) {
@@ -3649,10 +5250,13 @@ if (typeof module !== "undefined" && module.exports) {
                      searchCards, filterCards, formatDeck, streakDays, hintFor,
                      speechText, detectSpeechLanguage, makeMultipleChoice,
                      examReport, makeBackup, parseBackup, mergeBackupData,
-                     deckSummary, classifyCardGesture, isLeech, cleanDailyGoal,
+                     deckSummary, classifyCardGesture, swipeThreshold,
+                     swipeDragOffset, cardTextTier, isLeech, cleanDailyGoal,
                      dailyGoalProgress, heatmapData, statsSummary, normalizeQuestion,
                      duplicateQuestions, cardAccuracy, sortCards,
-                     parseImportText, escapeHtml, markdownToHtml,
+                     parseImportText, exportCardsCsv,
+                     isFormulaCell, csvEscapeCell,
+                     csvUnescapeCell, escapeHtml, markdownToHtml,
                      printableHtml, masteryLevel, learnQueue,
                      createLearnSession, matchBoard, createMatchGame,
                      LEARN_TARGET, LEARN_ROUND_SIZE, MATCH_PAIRS,
@@ -3665,6 +5269,7 @@ if (typeof module !== "undefined" && module.exports) {
                      KEYBOARD_SHORTCUTS, shortcutAction,
                      BACKUP_KIND,
                      cleanTestKinds, cleanTestCount, testKindCounts,
+                     falseStatement,
                      buildTestPaper, createTestSession, blocksPool,
                      createBlocksGame, TEST_KINDS, BLOCKS_LIVES,
                      MASTERY_BUCKETS, masteryBucket, masterySummary,
@@ -3702,7 +5307,31 @@ if (typeof module !== "undefined" && module.exports) {
                      SESSION_MAX_QUEUE, SESSION_PERSIST_KINDS,
                      makePersistedSession, parsePersistedSession,
                      validatePersistedSession, focusTrapTarget,
-                     isExamLocked, examLockGate };
+                     isExamLocked, examLockGate, assessmentLock,
+                     clampSessionCounts, queueBelongsToCards,
+                     PRACTICE_MODE_ORDER, modeSlideDirection,
+                     modeSlideKeyframes, sheetMorphPlan,
+                     SHEET_DRAG_FLICK_VELOCITY, sheetDragOffset,
+                     sheetScrimFactor, sheetDragRelease,
+                     sheetDragIntent, sheetSpringStep,
+                     contrastRatio, HAPTIC_PATTERNS, cleanHaptics,
+                     hapticPattern, gradeHapticKind,
+                     SEARCH_DEBOUNCE_MS, SEARCH_RESULT_LIMIT,
+                     BROWSER_RESULT_LIMIT, limitResults,
+                     createDebouncer, searchKeyAction,
+                     resultNavIndex, EMPTY_STATE_SPECS,
+                     emptyStateSpec, statsInsight, scopeCounts,
+                     examProgress, importProgress,
+                     summarizeImportWarnings, importErrorKind,
+                     recoveryNoticeKind,
+                     reducedMotionScrollBehavior,
+                     sheetHideDelay, blocksDrawRatio,
+                     dueDayKey, isDueOn, validDayKey, topK,
+                     persistedState, serializeState,
+                     createCoalescingScheduler,
+                     createFrameScheduler, searchCardsLimited,
+                     mistakeTop, cardSpeech, answerIndex,
+                     distinctCount };
 }
 
 /* ---------------- browser UI ---------------- */
@@ -3712,6 +5341,15 @@ if (typeof document !== "undefined") {
     zh: { due: "今日到期", total: "總卡數", acc: "正確率", streak: "連續學習",
       days: "天", all: "全部", dueM: "到期", missed: "錯題", fav: "收藏",
       shuffle: "洗牌", search: "搜尋題目 / 答案 / #標籤", noResult: "找不到符合的卡片",
+      haptics: "觸感回饋",
+      emptyDeckTitle: "這個牌組還沒有卡片",
+      emptyDeckHint: "點下方「＋ 新增卡」，或從「更多」匯入牌組。",
+      emptyScopeHint: "換個練習範圍，或先新增幾張卡。",
+      emptySearchHint: "換個關鍵字，或用 #標籤搜尋。",
+      statsEmptyTitle: "還沒有學習紀錄",
+      statsEmptyHint: "完成第一張卡後，這裡會出現連續天數、正確率與熱力圖。",
+      searchMore: "還有 {n} 筆 — 輸入更精確的關鍵字縮小範圍",
+      browserMore: "僅顯示前 {shown} 筆（共 {total} 筆）— 搜尋縮小範圍",
       reveal: "顯示答案", grades: ["1 再來一次", "2 困難", "3 良好", "4 簡單"],
       question: "題目", answer: "答案", progress: "第 {i} / {n} 張",
       import: "匯入 .md", export: "匯出 .md", add: "＋ 新增卡", photo: "拍照",
@@ -3813,7 +5451,7 @@ if (typeof document !== "undefined") {
       examStart: "開始考試", examBar: "⏱ 剩 {time} · 第 {i}/{n} 題",
       examDone: "考試成績單：分數 {score} · 答對 {c}/{n}（{acc}）· 用時 {time}",
       examTimeUp: "時間到，自動交卷。", examMissed: "錯題 {n} 張",
-      examLocked: "🔒 考試進行中，搜尋與卡片瀏覽已鎖定，交卷後自動解鎖",
+      examLocked: "🔒 評量進行中，搜尋、瀏覽、編輯與匯出已鎖定，結束後自動解鎖",
       sessionRestored: "✓ 已恢復上次進度（第 {i} / {n} 張）",
       retryMissed: "重練錯題",
       deckMeta: "{cards} 張 · 到期 {due}", sampleDeck: "範例牌組",
@@ -3867,7 +5505,55 @@ if (typeof document !== "undefined") {
       folderDeckLimit: "⚠ 一個資料夾最多放 {n} 個牌組",
       importRenamed: "同名牌組已保留，匯入的改名為「{names}」",
       storageSynced: "✓ 已同步其他分頁的更新",
+      storageExamEnded: "⚠ 其他分頁更新了牌組，進行中的考試／評量已結束，請重新開始",
+      moreNoCard: "目前沒有可編輯或刪除的卡片 — 先新增卡或匯入牌組，再回來操作。",
+      shuffleOn: "🔀 洗牌已開啟，順序已重新打亂",
+      shuffleOff: "洗牌已關閉，依牌組順序練習",
+      starOn: "★ 已收藏這張卡", starOff: "☆ 已取消收藏",
+      deckSwitched: "✓ 已切換到「{name}」· {n} 張",
+      scopeStarted: "{mode} · {n} 張",
+      continueTitle: "繼續上次",
+      continueMix: "第 {i} / {n} 張 · 已複習 {reviewed} 張，點這裡接著練",
+      ariaContinue: "繼續上次進度",
+      ariaTodayStart: "一鍵開始今日推薦",
       stateRecovered: "⚠ 本機資料損壞，已隔離備份並重置（範例牌組）",
+      recoveryCorruptTitle: "本機資料已損壞，已安全重置",
+      recoveryCorruptBody: "損壞的原始資料已隔離保留、沒有被覆寫；目前先用範例牌組開啟，不會白屏。若你有備份檔，可從「更多 → 匯入備份」還原牌組與進度。",
+      recoveryStorageTitle: "儲存空間不足",
+      recoveryStorageBody: "這次變更可能沒有存下來。先從「更多」匯出備份，再刪掉不用的牌組或照片卡，釋出空間後繼續練習。",
+      recoveryRuntimeTitle: "出了點小問題，資料還在",
+      recoveryRuntimeBody: "畫面沒有消失，你的牌組與進度仍在本機。可以先繼續使用；若某個按鈕沒反應，重新整理一次通常就好。",
+      recoveryDismiss: "知道了", recoveryReload: "重新整理",
+      statsInsightWeek: "近 7 天共複習 {total} 張 · 活躍 {days} 天 · 單日最佳 {best} 張",
+      statsInsightEmpty: "完成第一張卡後，這裡會整理近 7 天的節奏與最佳一天。",
+      statsInsightGoal: "今日目標已達成 🎉 近 7 天共 {total} 張，繼續保持這個節奏。",
+      statsAccuracyDetail: "答對 {right} · 答錯 {wrong}",
+      statsDueHint: "今天還有 {due} 張到期，先清到期卡最划算。",
+      statsDueClear: "今天沒有到期卡，可以預習新卡或休息。",
+      ariaStatsGoal: "今日目標進度 {percent}%",
+      heatCellTitle: "{date} · 複習 {n} 張",
+      weekDayTitle: "{date} · 複習 {n} 張",
+      modeSummary: "目前範圍「{scope}」有 {n} 張可練 · 牌組共 {total} 張",
+      modeSummaryEmpty: "目前範圍「{scope}」沒有卡片，換個範圍就能開始。",
+      modeScopeCount: "{label}（{n}）",
+      examHint: "目前範圍有 {available} 張可出題；將抽 {count} 題、限時 {minutes} 分鐘，平均每題約 {seconds} 秒。考試中搜尋與編輯會鎖定。",
+      examBarDetail: "⏱ 剩 {time} · 第 {i}/{n} 題 · 已答 {answered}",
+      examUnanswered: "未答 {n} 張",
+      examWarning: "剩不到 1 分鐘",
+      examCritical: "最後 10 秒",
+      importReading: "正在匯入 {done}/{total}（{percent}%）：{name}",
+      importReadingOne: "正在讀取「{name}」…",
+      importSummaryDecks: "✓ 已匯入 {decks} 個牌組、共 {n} 張卡到「{name}」",
+      importSummaryFailed: "{failed} 個檔案沒有匯入",
+      importSkippedDetail: "跳過 {n} 列（重複 {duplicates} · 空白 {blanks} · 其他 {other}）",
+      importErrorRead: "讀不到這個檔案，可能已被移動或權限不足；重新選一次檔案再試。",
+      importErrorFormat: "檔案格式看不懂：請確認是 CardMark 匯出的備份／分享包，或題目與答案欄位正確。",
+      importErrorStorage: "儲存空間不足，匯入可能沒有存下來；先匯出備份並清出空間再試。",
+      importErrorUnknown: "匯入時出了問題，原本的牌組沒有被改動；換個檔案或重新選一次再試。",
+      backupReading: "正在讀取備份「{name}」…",
+      shareReading: "正在讀取分享包「{name}」…",
+      quizletReading: "正在讀取「{name}」，讀完會自動預覽…",
+      quizletReadDone: "✓ 已讀取「{name}」，預覽可匯入 {n} 張",
       folderStarted: "📁 資料夾「{name}」· {cards} 張合併練習",
       folderPickDecks: "勾選要放入這個資料夾的牌組",
       folderReadonly: "資料夾合併練習中：先切回單一牌組再編輯卡片",
@@ -3887,11 +5573,11 @@ if (typeof document !== "undefined") {
       quizletNone: "⚠ 沒有可匯入的卡片，請檢查分隔方式（重複或空白已跳過）",
       quizletDone: "✓ 已匯入 {n} 張卡到「{name}」",
       modesTitle: "練習模式", modesCurrent: "目前：{mode}",
-      modesScopeHint: "目前範圍會套用到所有模式；選「★ 收藏」就只練星號卡。",
-      starredPractice: "星號專練",
-      starredCount: "只練星號卡 · {n} 張",
-      starredEmpty: "還沒有星號卡，先點 ☆ 收藏幾張再來專練。",
-      starredStarted: "★ 星號專練 · {n} 張（所有模式都只出星號卡）",
+      modesScopeHint: "目前範圍會套用到所有模式；選「★ 收藏」就只練收藏卡。",
+      starredPractice: "收藏專練",
+      starredCount: "只練收藏卡 · {n} 張",
+      starredEmpty: "還沒有收藏卡，先點 ☆ 收藏幾張再來專練。",
+      starredStarted: "★ 收藏專練 · {n} 張（所有模式都只出收藏卡）",
       scopeEmpty: "這個範圍沒有卡片，換個範圍試試。",
       mistakes: "錯題本",
       mistakesPractice: "錯題本專練",
@@ -3993,13 +5679,13 @@ if (typeof document !== "undefined") {
       shortcut_option: "選擇題選項 A–D",
       shortcut_next: "下一題（不評分）",
       shortcut_hint: "提示（聽寫：首字提示）",
-      shortcut_favorite: "收藏／取消星號",
+      shortcut_favorite: "收藏或取消收藏",
       shortcut_read_aloud: "朗讀／重播",
       shortcut_read_slow: "慢速重播（聽寫）",
       shortcut_scope_prev: "上一個練習範圍",
       shortcut_scope_next: "下一個練習範圍",
       shortcut_mistakes: "錯題本專練",
-      shortcut_starred: "星號專練",
+      shortcut_starred: "收藏專練",
       shortcut_learn: "學習模式", shortcut_write: "書寫模式",
       shortcut_spell: "拼字模式", shortcut_dictation: "聽寫模式",
       shortcut_choice: "選擇題模式", shortcut_test: "測驗產生器",
@@ -4018,6 +5704,12 @@ if (typeof document !== "undefined") {
       ariaTheme: "切換淺色／夜晚主題",
       ariaLanguage: "切換語言", ariaSearch: "搜尋卡片",
       ariaTyped: "輸入你的答案", ariaHeatmap: "近 12 週學習熱力圖",
+      ariaGrades: "評分", ariaMcOptions: "選擇題選項",
+      ariaCardSheet: "卡片",
+      ariaTermSepCustom: "自訂詞彙／定義分隔符",
+      ariaCardSepCustom: "自訂卡片分隔符",
+      gradeAnnounce: "已評分：{grade} · 第 {i} / {n} 張",
+      searchResultsAnnounce: "找到 {n} 張卡片",
       ariaBadges: "成就徽章列表", badgeUnlocked: "已解鎖",
       badgeLocked: "未解鎖",
       offlineReady: "✓ 已可離線使用",
@@ -4027,6 +5719,15 @@ if (typeof document !== "undefined") {
     en: { due: "Due today", total: "Total", acc: "Accuracy", streak: "Streak",
       days: "days", all: "All", dueM: "Due", missed: "Missed", fav: "Starred",
       shuffle: "Shuffle", search: "Search question / answer / #tag",
+      haptics: "Haptic feedback",
+      emptyDeckTitle: "This deck has no cards yet",
+      emptyDeckHint: "Tap \u201c+ New card\u201d below, or import a deck from More.",
+      emptyScopeHint: "Try another practice scope, or add a few cards first.",
+      emptySearchHint: "Try another keyword, or search by #tag.",
+      statsEmptyTitle: "No study history yet",
+      statsEmptyHint: "Finish your first card and streak, accuracy and the heatmap will appear here.",
+      searchMore: "{n} more \u2014 type a more specific keyword to narrow it down",
+      browserMore: "Showing first {shown} of {total} \u2014 search to narrow it down",
       noResult: "No cards match", reveal: "Show answer",
       grades: ["1 Again", "2 Hard", "3 Good", "4 Easy"],
       question: "Question", answer: "Answer", progress: "Card {i} / {n}",
@@ -4140,7 +5841,7 @@ if (typeof document !== "undefined") {
       examDone: "Exam report: score {score} · {c}/{n} correct ({acc}) · {time}",
       examTimeUp: "Time is up — handed in automatically.",
       examMissed: "{n} missed", retryMissed: "Retry missed",
-      examLocked: "🔒 Exam in progress — search and the card browser are locked until you hand in",
+      examLocked: "🔒 Assessment in progress — search, browsing, editing and export are locked until it ends",
       sessionRestored: "✓ Resumed where you left off (card {i} / {n})",
       deckMeta: "{cards} cards · {due} due", sampleDeck: "Sample deck",
       myDeck: "My deck", deckStarred: "★ Deck starred",
@@ -4195,7 +5896,55 @@ if (typeof document !== "undefined") {
       folderDeckLimit: "⚠ A folder holds at most {n} decks",
       importRenamed: "Existing deck kept; import renamed to \u201c{names}\u201d",
       storageSynced: "✓ Synced changes from another tab",
+      storageExamEnded: "⚠ Another tab changed the deck — the exam/assessment in progress has ended; please start again",
+      moreNoCard: "No card to edit or delete right now — add a card or import a deck first.",
+      shuffleOn: "🔀 Shuffle on — order reshuffled",
+      shuffleOff: "Shuffle off — deck order",
+      starOn: "★ Starred", starOff: "☆ Star removed",
+      deckSwitched: "✓ Switched to \u201c{name}\u201d · {n} cards",
+      scopeStarted: "{mode} · {n} cards",
+      continueTitle: "Continue",
+      continueMix: "Card {i} / {n} · {reviewed} reviewed — tap to pick up where you left off",
+      ariaContinue: "Continue where you left off",
+      ariaTodayStart: "Start today's picks in one tap",
       stateRecovered: "⚠ Saved data was damaged; it was quarantined and reset",
+      recoveryCorruptTitle: "Saved data was damaged and safely reset",
+      recoveryCorruptBody: "The damaged original was quarantined, not overwritten. CardMark opened with the sample deck instead of a blank screen. If you have a backup file, restore decks and progress from More → Import backup.",
+      recoveryStorageTitle: "Storage is full",
+      recoveryStorageBody: "This change may not have been saved. Export a backup from More first, then remove unused decks or photo cards to free space.",
+      recoveryRuntimeTitle: "Something hiccuped — your data is still here",
+      recoveryRuntimeBody: "The screen did not disappear and your decks and progress are still on this device. Keep going, or reload once if a button stops responding.",
+      recoveryDismiss: "Got it", recoveryReload: "Reload",
+      statsInsightWeek: "{total} reviews in the last 7 days · {days} active days · best day {best}",
+      statsInsightEmpty: "Finish your first card and this will summarise your last 7 days and best day.",
+      statsInsightGoal: "Today's goal reached 🎉 {total} reviews in the last 7 days — keep the rhythm.",
+      statsAccuracyDetail: "{right} right · {wrong} wrong",
+      statsDueHint: "{due} cards are due today — clearing due cards first pays off most.",
+      statsDueClear: "Nothing due today — preview new cards or take a break.",
+      ariaStatsGoal: "Today's goal progress {percent}%",
+      heatCellTitle: "{date} · {n} reviews",
+      weekDayTitle: "{date} · {n} reviews",
+      modeSummary: "{n} cards ready in \u201c{scope}\u201d · {total} in the deck",
+      modeSummaryEmpty: "No cards in \u201c{scope}\u201d — pick another scope to start.",
+      modeScopeCount: "{label} ({n})",
+      examHint: "{available} cards are available in this scope. The exam draws {count} questions in {minutes} minutes (about {seconds}s each); search and editing lock during the exam.",
+      examBarDetail: "⏱ {time} left · Q {i}/{n} · {answered} answered",
+      examUnanswered: "{n} unanswered",
+      examWarning: "Under a minute left",
+      examCritical: "Last 10 seconds",
+      importReading: "Importing {done}/{total} ({percent}%): {name}",
+      importReadingOne: "Reading \u201c{name}\u201d…",
+      importSummaryDecks: "✓ Imported {decks} decks, {n} cards into \u201c{name}\u201d",
+      importSummaryFailed: "{failed} file(s) were not imported",
+      importSkippedDetail: "Skipped {n} rows ({duplicates} duplicates · {blanks} blank · {other} other)",
+      importErrorRead: "That file could not be read — it may have moved or permission was denied. Pick it again and retry.",
+      importErrorFormat: "That file format was not recognised: check it is a CardMark backup/share pack, or that question and answer columns are present.",
+      importErrorStorage: "Storage is full, so the import may not have saved. Export a backup and free space, then retry.",
+      importErrorUnknown: "Something went wrong while importing; your existing decks were not changed. Try another file or pick it again.",
+      backupReading: "Reading backup \u201c{name}\u201d…",
+      shareReading: "Reading share pack \u201c{name}\u201d…",
+      quizletReading: "Reading \u201c{name}\u201d — preview will update when done…",
+      quizletReadDone: "✓ Read \u201c{name}\u201d — {n} cards ready to import",
       folderStarted: "📁 Folder \u201c{name}\u201d · {cards} cards merged",
       folderPickDecks: "Tick the decks that belong in this folder",
       folderReadonly: "Folder practice: switch back to one deck to edit cards",
@@ -4353,6 +6102,13 @@ if (typeof document !== "undefined") {
       ariaLanguage: "Switch language", ariaSearch: "Search cards",
       ariaTyped: "Type your answer",
       ariaHeatmap: "Study heatmap, last 12 weeks",
+      ariaGrades: "Grade this card",
+      ariaMcOptions: "Multiple-choice options",
+      ariaCardSheet: "Card",
+      ariaTermSepCustom: "Custom term/definition separator",
+      ariaCardSepCustom: "Custom card separator",
+      gradeAnnounce: "Graded {grade} \u00b7 card {i} of {n}",
+      searchResultsAnnounce: "{n} cards found",
       ariaBadges: "Achievement badges",
       badgeUnlocked: "unlocked", badgeLocked: "locked",
       offlineReady: "\u2713 Ready to use offline",
@@ -4417,6 +6173,10 @@ if (typeof document !== "undefined") {
     document.documentElement.dataset.theme = state.theme;
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.content = state.theme === "night" ? "#0b0b0f" : "#ffffff";
+    // Tiny side key for the head script: reading the theme on
+    // the next boot must not JSON.parse megabytes of state.
+    try { localStorage.setItem("cardmark.theme.v1", state.theme); }
+    catch (e) { /* blocked storage: head falls back to state */ }
   }
   applyTheme();
   let queue = [], index = 0, revealed = false, reviewed = 0, correct = 0;
@@ -4443,6 +6203,7 @@ if (typeof document !== "undefined") {
   // v3.4 practice kinds
   let practiceKind = "normal";  // normal | mc | exam | learn
   let mcCurrent = null, mcAnswered = false, mcFeedback = "";
+  let mcAnsweredIndex = null;  // chosen option, survives re-render
   let exam = null, examTimer = null, pendingBackup = null;
   let learn = null, learnQuestion = null;  // v3.5.5 Learn round
   let match = null, matchTimer = null;     // v3.5.5 Match game
@@ -4471,7 +6232,72 @@ if (typeof document !== "undefined") {
   const testChipKey = (kind) =>
     "testChip" + kind[0].toUpperCase() + kind.slice(1);
   let lastSavedJson = null;
-  function save() {
+  let saveToastShown = false;  // storage-full toast: once only
+  let recoveryKindShown = null;  // v3.8.1 recovery banner
+  const recoveryDismissed = new Set();
+  let chromeSaveTimer = null;
+  // v3.7.9 startup + v3.8.5 frame budget: serialising a
+  // 20,000-card / photo deck and synchronously writing
+  // megabytes to localStorage inside the grade tap was the
+  // largest single frame cost.  save() now only schedules
+  // the write (idle, bounded at 900ms, first deadline wins
+  // so rapid grading coalesces into one write); pagehide /
+  // tab-hide flush it synchronously, so closing or
+  // backgrounding the app never loses the last grades.
+  let deferBootSave = true;    // first save() not seen yet
+  const persistScheduler = createCoalescingScheduler(900, {
+    setTimeout: (cb) => typeof requestIdleCallback === "function"
+      ? requestIdleCallback(cb, { timeout: 900 })
+      : setTimeout(cb, 900),
+    clearTimeout: (id) => {
+      if (typeof cancelIdleCallback === "function") {
+        cancelIdleCallback(id);
+      }
+      clearTimeout(id);
+    },
+  });
+  function flushBootSave() {
+    const neverSaved = deferBootSave;
+    deferBootSave = false;
+    if (persistScheduler.flush()) return;
+    // No save was ever scheduled (pagehide during boot):
+    // heal fixes still deserve their one write.
+    if (neverSaved) writeStateNow();
+  }
+  // Only write text that actually changed: re-setting the same
+  // textContent still replaces the node and dirties layout on
+  // every render (language/theme switches touch every label).
+  function setText(el, text) {
+    const value = String(text);
+    if (el && el.textContent !== value) el.textContent = value;
+  }
+  function save(chromeOnly) {
+    // Language/theme switch: only those two fields changed
+    // since the last save, so serialising a photo deck (and
+    // rewriting megabytes to localStorage) on every toggle is
+    // pure waste.  Coalesce rapid toggles into one deferred
+    // full save; any real save, pagehide, or tab hide flushes
+    // it synchronously, so the choice still persists.
+    if (chromeOnly && lastSavedJson !== null) {
+      const mb = (lastSavedJson.length / 1048576).toFixed(2);
+      setText($("storage"), t("storage", { mb }));
+      if (!chromeSaveTimer) {
+        chromeSaveTimer = setTimeout(() => {
+          chromeSaveTimer = null;
+          save();
+        }, 600);
+      }
+      return;
+    }
+    deferBootSave = false;
+    persistScheduler.schedule(writeStateNow);
+  }
+  function writeStateNow() {
+    if (chromeSaveTimer) {
+      clearTimeout(chromeSaveTimer);
+      chromeSaveTimer = null;
+    }
+    deferBootSave = false;
     ensureDeckIds(state);
     state.folders = cleanFolders(state.folders);
     state.deckCovers = cleanDeckCovers(state.deckCovers);
@@ -4482,19 +6308,52 @@ if (typeof document !== "undefined") {
         state.decks[state.activeDeck]) {
       state.decks[state.activeDeck].cards = state.cards;
     }
-    // v3.6.0 perf: render() calls save() on every interaction and
-    // photo decks make state megabytes — serialize once (was
-    // twice) and skip the localStorage write when nothing changed.
-    const json = JSON.stringify(state);
+    // Serialize once and skip the localStorage write when
+    // nothing changed.  serializeState drops the top-level
+    // cards alias (v3.8.5), halving a large deck's JSON.
+    const json = serializeState(state);
     if (json !== lastSavedJson) {
       try {
         localStorage.setItem(KEY, json);
         lastSavedJson = json;
-      } catch (e) { toast("⚠ localStorage full / 儲存空間不足"); }
+        saveToastShown = false;  // recovered: may warn again later
+        recoveryDismissed.delete("storage");
+      } catch (e) {
+        // Warn once per failure episode instead of toasting
+        // every tap (the write is coalesced now, but a full
+        // disk would otherwise warn on every idle flush).
+        if (!saveToastShown) {
+          saveToastShown = true;
+          toast("\u26a0 " + t("recoveryStorageTitle"));
+          showRecoveryNotice("storage");
+        }
+      }
     }
     const mb = (json.length / 1048576).toFixed(2);
-    $("storage").textContent = t("storage", { mb });
+    setText($("storage"), t("storage", { mb }));
   }
+  function flushChromeSave() {
+    if (!chromeSaveTimer) {
+      persistScheduler.flush();
+      return;
+    }
+    clearTimeout(chromeSaveTimer);
+    chromeSaveTimer = null;
+    persistScheduler.cancel();
+    writeStateNow();
+  }
+  window.addEventListener("pagehide", () => {
+    flushBootSave();
+    flushChromeSave();
+    flushPersistSession();
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") {
+      flushBootSave();
+      flushChromeSave();
+      flushPersistSession();
+    }
+  });
   let toastTimer = null;
   function toast(msg) {
     $("toast").textContent = msg;
@@ -4503,32 +6362,210 @@ if (typeof document !== "undefined") {
     toastTimer = setTimeout(() => $("toast").classList.remove("show"),
       Math.min(8000, 2600 + String(msg).length * 70));
   }
+  // Screen-reader-only announcements for results that have
+  // no visual toast (grading, search counts).  Clearing first
+  // makes a repeated identical message announce again.
+  let announceToken = 0;
+  function announce(msg) {
+    const el = $("sr-announcer");
+    if (!el || !msg) return;
+    const token = ++announceToken;
+    el.textContent = "";
+    requestAnimationFrame(() => {
+      if (token === announceToken) el.textContent = msg;
+    });
+  }
+  // Reveal/grade swap the focused button for its counterpart;
+  // without this the focus falls to <body> and keyboard/SR
+  // users restart from the top of the page every card.
+  function focusStudyFlow() {
+    const reveal = $("reveal");
+    if (reveal && !reveal.hidden) {
+      reveal.focus({ preventScroll: true });
+      return true;
+    }
+    const again = $("again");
+    if (again && !$("done").hidden) {
+      again.focus({ preventScroll: true });
+      return true;
+    }
+    return false;
+  }
+  // v3.8.1 error-recovery UX: a dismissible banner (not just a
+  // vanishing toast) explains what happened and the next step.
+  // Corrupt boot data, storage-full and stray runtime errors
+  // all land here; the app underneath stays usable, so a bad
+  // record or a hiccup never becomes a white screen.  Each
+  // kind shows once until dismissed (storage may re-warn after
+  // a successful save clears the dismissal in save()).
+  function showRecoveryNotice(kind) {
+    if (!kind || recoveryDismissed.has(kind)) return false;
+    const banner = $("recovery-banner");
+    if (!banner) return false;
+    const keys = { corrupt: ["recoveryCorruptTitle",
+                             "recoveryCorruptBody"],
+                   storage: ["recoveryStorageTitle",
+                             "recoveryStorageBody"],
+                   runtime: ["recoveryRuntimeTitle",
+                             "recoveryRuntimeBody"] }[kind];
+    if (!keys) return false;
+    recoveryKindShown = kind;
+    setText($("recovery-title"), t(keys[0]));
+    setText($("recovery-body"), t(keys[1]));
+    setText($("recovery-dismiss"), t("recoveryDismiss"));
+    setText($("recovery-reload"), t("recoveryReload"));
+    $("recovery-reload").hidden = kind !== "runtime";
+    banner.hidden = false;
+    return true;
+  }
+  function refreshRecoveryNotice() {
+    // Language switch while the banner is up: re-translate it.
+    if (recoveryKindShown && !$("recovery-banner").hidden) {
+      const kind = recoveryKindShown;
+      recoveryKindShown = null;
+      showRecoveryNotice(kind);
+    }
+  }
+  $("recovery-dismiss").addEventListener("click", () => {
+    if (recoveryKindShown) recoveryDismissed.add(recoveryKindShown);
+    recoveryKindShown = null;
+    $("recovery-banner").hidden = true;
+  });
+  $("recovery-reload").addEventListener("click", () => {
+    try { location.reload(); } catch (e) { /* stay put */ }
+  });
+  // Last-resort net: an unexpected throw after boot surfaces
+  // the calm runtime notice instead of silently dead buttons.
+  // ResizeObserver loop noise is a browser quirk, not an app
+  // failure, and never earns a banner.
+  window.addEventListener("error", (event) => {
+    const message = String((event && event.message) || "");
+    if (message.includes("ResizeObserver loop")) return;
+    showRecoveryNotice(recoveryNoticeKind({ runtimeError: true }));
+  });
+  window.addEventListener("unhandledrejection", () => {
+    showRecoveryNotice(recoveryNoticeKind({ runtimeError: true }));
+  });
+  // v3.8.1 import feedback helpers: every import path reports
+  // progress while reading, a result summary when done, and a
+  // plain-language reason (UI language) when it cannot.
+  function importErrorText(error) {
+    const kind = importErrorKind(error);
+    return t("importError" +
+      kind[0].toUpperCase() + kind.slice(1));
+  }
+  function importSkippedText(warnings) {
+    const skipped = summarizeImportWarnings(warnings);
+    return skipped.total
+      ? t("importSkippedDetail", { n: skipped.total,
+          duplicates: skipped.duplicates, blanks: skipped.blanks,
+          other: skipped.other })
+      : "";
+  }
+  function toastImportProgress(done, total, name) {
+    const progress = importProgress(done, total);
+    toast(t("importReading", { done: progress.done,
+      total: progress.total, percent: progress.percent, name }));
+    return progress;
+  }
+  // v3.7.9 haptics: light navigator.vibrate ticks for grades
+  // and right/wrong answers.  Off in settings (More sheet) or
+  // under prefers-reduced-motion; unsupported devices (iOS
+  // Safari has no vibrate) silently skip.
+  function haptic(kind) {
+    const pattern = hapticPattern(kind, {
+      enabled: state.haptics !== false,
+      reducedMotion: prefersReducedMotion() });
+    if (!pattern || typeof navigator === "undefined" ||
+        typeof navigator.vibrate !== "function") return false;
+    try { return navigator.vibrate(pattern); }
+    catch (e) { return false; }
+  }
+  function refreshHapticsRow() {
+    const row = $("haptics-toggle");
+    if (!row) return;
+    const on = state.haptics !== false;
+    row.classList.toggle("on", on);
+    row.setAttribute("aria-checked", String(on));
+    setText(row, t("haptics") + (on ? " \u2713" : ""));
+  }
+  // One empty-state design (icon chip + title + hint) for the
+  // empty deck/scope, search, browser, stats and folders.
+  function makeEmptyState(kind, compact) {
+    const spec = emptyStateSpec(kind);
+    const box = document.createElement("div");
+    box.className = "empty-state" + (compact ? " compact" : "");
+    const icon = document.createElement("span");
+    icon.className = "empty-icon";
+    icon.setAttribute("aria-hidden", "true");
+    icon.textContent = spec.icon;
+    const title = document.createElement("strong");
+    title.className = "empty-title";
+    title.textContent = t(spec.titleKey);
+    box.append(icon, title);
+    if (spec.hintKey) {
+      const hint = document.createElement("p");
+      hint.className = "empty-hint";
+      hint.textContent = t(spec.hintKey);
+      box.appendChild(hint);
+    }
+    return box;
+  }
   function esc(s) {
     return s.replace(/[&<>"']/g, (c) =>
       ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   }
+  // Markdown memo: photo cards carry a data-URI in q/a, so
+  // re-rendering (theme/language, reveal, grade) must not
+  // re-scan and re-escape megabytes of base64 every time.
+  // Long strings only, bounded, oldest evicted first.
+  const richCache = new Map();
   function renderRich(text) {
-    return markdownToHtml(text);  // escaped first, safe subset
+    const key = typeof text === "string" ? text : "";
+    if (key.length < 120) return markdownToHtml(text);
+    const hit = richCache.get(key);
+    if (hit !== undefined) return hit;
+    const html = markdownToHtml(text);  // escaped, safe subset
+    if (richCache.size >= 48) {
+      richCache.delete(richCache.keys().next().value);
+    }
+    richCache.set(key, html);
+    return html;
   }
-  function dashboard() {
+  let lastDashCounts = null;  // {cards, due, total, acc, streak}
+  function dashboard(chromeOnly) {
     // v3.6.0 perf: one pass, cardId hashed once per card
     // (was three passes / three hashes per render).
-    let right = 0, wrong = 0, due = 0;
-    const seen = new Set();  // v3.6.1: duplicate ids count once
-    for (const c of state.cards) {
-      const id = cardId(c);
-      if (seen.has(id)) continue;
-      seen.add(id);
-      const rec = state.stats[id] || {};
-      right += safeNum(rec.right);
-      wrong += safeNum(rec.wrong);
-      if (isDue(rec)) due++;
+    // Language/theme cannot change the counts: reuse them and
+    // only re-label (streak unit, plan/today text below).
+    let counts = chromeOnly && lastDashCounts &&
+      lastDashCounts.cards === state.cards &&
+      lastDashCounts.day === localDayKey()
+      ? lastDashCounts : null;
+    if (!counts) {
+      let right = 0, wrong = 0, due = 0;
+      const seen = new Set();  // v3.6.1: duplicate ids count once
+      const todayKey = localDayKey();
+      for (const c of state.cards) {
+        const id = cardId(c);
+        if (seen.has(id)) continue;
+        seen.add(id);
+        const rec = state.stats[id] || {};
+        right += safeNum(rec.right);
+        wrong += safeNum(rec.wrong);
+        if (isDueOn(rec, todayKey)) due++;
+      }
+      counts = { cards: state.cards, day: localDayKey(),
+        due, total: seen.size,
+        acc: (right + wrong)
+          ? Math.round(100 * right / (right + wrong)) + "%" : "—",
+        streak: streakDays(state.daily) };
+      lastDashCounts = counts;
     }
-    $("m-due").textContent = due;
-    $("m-total").textContent = seen.size;
-    $("m-acc").textContent =
-      (right + wrong) ? Math.round(100 * right / (right + wrong)) + "%" : "—";
-    $("m-streak").textContent = streakDays(state.daily) + " " + t("days");
+    setText($("m-due"), counts.due);
+    setText($("m-total"), counts.total);
+    setText($("m-acc"), counts.acc);
+    setText($("m-streak"), counts.streak + " " + t("days"));
     renderPlanCard();
     renderTodayCard();
   }
@@ -4550,6 +6587,38 @@ if (typeof document !== "undefined") {
     again.onclick = null;
     again.textContent = t("again");
   }
+  /* v3.8.3 sheet drag state, shared by showSheet/hideSheet
+     (cancel on programmatic open/close) and the drag
+     installer near the Esc dispatch (which owns closing).  One drag at a time; phase runs
+     pending -> dragging -> settling|closing.  The click a
+     captured pointer fires after pointerup must never read
+     as a backdrop tap, so a finished/cancelled drag arms a
+     one-shot click swallow for its sheet. */
+  let sheetDragState = null;
+  let sheetDragClickSwallow = null;  // {id, until}
+  function clearSheetDragStyles(sheet) {
+    if (!sheet) return;
+    sheet.classList.remove("sheet-dragging", "sheet-settling");
+    sheet.style.removeProperty("--sheet-scrim");
+    const card = sheet.querySelector(".sheet-card");
+    if (card) card.style.transform = "";
+  }
+  function cancelSheetDrag(sheet) {
+    if (!sheetDragState || sheetDragState.sheet !== sheet) {
+      clearSheetDragStyles(sheet);
+      return;
+    }
+    if (sheetDragState.phase === "dragging" ||
+        sheetDragState.phase === "settling") {
+      sheetDragClickSwallow = { id: sheet.id,
+        until: Date.now() + 400 };
+    }
+    if (sheetDragState.raf) {
+      cancelAnimationFrame(sheetDragState.raf);
+    }
+    sheetDragState = null;
+    clearSheetDragStyles(sheet);
+  }
   /* v3.7.3 a11y focus trap, shared by every sheet/page.
      showSheet/hideSheet hook it synchronously (token guard
      untouched); sheets toggled via hidden= directly are caught
@@ -4562,12 +6631,20 @@ if (typeof document !== "undefined") {
   const TRAP_SELECTOR = '[id$="-sheet"], #sheet, #stats-page,' +
     " #match-page, #blocks-page, #sprint-page";
   const sheetFocusStack = [];  // [{id, returnFocus}]
+  // Body scroll lock: any sheet/page actually open (not merely
+  // fading out) pins the page behind it; the last close frees it.
+  function syncBodyScrollLock() {
+    const open = [...document.querySelectorAll(TRAP_SELECTOR)]
+      .some((el) => !el.hidden && !el.classList.contains("closing"));
+    document.body.classList.toggle("sheet-open", open);
+  }
   function focusableIn(root) {
     return [...root.querySelectorAll(
       'button, input, textarea, select, a[href], ' +
       '[tabindex]:not([tabindex="-1"])')]
       .filter((el) => !el.disabled && el.type !== "hidden" &&
-              !el.closest("[hidden]"));
+              !el.closest("[hidden]") &&
+              !el.closest(".closing") && !el.closest("[inert]"));
   }
   function focusIntoSheet(id) {
     const sheet = $(id);
@@ -4581,7 +6658,7 @@ if (typeof document !== "undefined") {
     }
     card.focus();
   }
-  function activateFocusTrap(id) {
+  function activateFocusTrap(id, returnFocusOverride) {
     const sheet = $(id);
     if (!sheet || sheet.hidden) return;
     const at = sheetFocusStack.findIndex((e) => e.id === id);
@@ -4594,7 +6671,7 @@ if (typeof document !== "undefined") {
       focusIntoSheet(id);
       return;
     }
-    const opener = document.activeElement;
+    const opener = returnFocusOverride || document.activeElement;
     sheetFocusStack.push({ id,
       returnFocus: opener && opener !== document.body &&
                    !sheet.contains(opener) ? opener : null });
@@ -4606,17 +6683,53 @@ if (typeof document !== "undefined") {
     const [entry] = sheetFocusStack.splice(at, 1);
     if (at !== sheetFocusStack.length) return;  // not top: keep focus
     const back = entry.returnFocus;
-    if (back && document.contains(back) && !back.closest("[hidden]")) {
+    if (back && document.contains(back) &&
+        !back.closest("[hidden]") && !back.closest(".closing")) {
       back.focus();
       return;
     }
     // Opener gone or inside a now-closed sheet: land in the
     // sheet still open underneath, if any.
     const top = sheetFocusStack[sheetFocusStack.length - 1];
-    if (top) focusIntoSheet(top.id);
+    if (top) { focusIntoSheet(top.id); return; }
+    // More -> Image (and friends): the opener row sits inside
+    // an already-closed sheet, so return focus to the button
+    // that started the chain instead of dropping it to <body>
+    // (cover picker from the deck list, test report from the
+    // mode sheet, folder/quizlet/share from More, ...).
+    const host = back && back.closest
+      ? back.closest('[id$="-sheet"], #sheet') : null;
+    if (host && (host.id === "more-sheet" ||
+                 host.id === "image-sheet")) {
+      $("more-open").focus();
+      return;
+    }
+    const hostFocus = {
+      "folder-sheet": "more-open",
+      "folder-edit-sheet": "more-open",
+      "quizlet-sheet": "more-open", "plan-sheet": "more-open",
+      "share-sheet": "more-open",
+      "share-preview-sheet": "more-open",
+      "browser-sheet": "more-open",
+      "backup-sheet": "more-open", "sheet": "add",
+      "deck-sheet": "deck-open", "cover-sheet": "deck-open",
+      "mode-sheet": "modes-open", "test-sheet": "modes-open",
+      "test-report-sheet": "modes-open",
+      "exam-sheet": "modes-open",
+    }[host && host.id];
+    if (hostFocus && $(hostFocus)) $(hostFocus).focus();
   }
   document.addEventListener("keydown", (e) => {
-    if (e.key !== "Tab" || !sheetFocusStack.length) return;
+    if (e.key !== "Tab") return;
+    // Fallback for WebViews without inert: never Tab into a
+    // sheet that is fading out.
+    const ae = document.activeElement;
+    if (ae && ae.closest && ae.closest(".closing")) {
+      e.preventDefault();
+      ae.blur();
+      return;
+    }
+    if (!sheetFocusStack.length) return;
     const top = sheetFocusStack[sheetFocusStack.length - 1];
     const sheet = $(top.id);
     if (!sheet || sheet.hidden) return;
@@ -4638,21 +6751,121 @@ if (typeof document !== "undefined") {
         if (!el.id) continue;
         if (el.hidden) deactivateFocusTrap(el.id);
         else activateFocusTrap(el.id);
+        if (!sheetDragState || sheetDragState.sheet !== el) {
+          clearSheetDragStyles(el);
+        }
+        syncBodyScrollLock();
       }
     });
     document.querySelectorAll(TRAP_SELECTOR).forEach((el) =>
       trapObserver.observe(el,
         { attributes: true, attributeFilter: ["hidden"] }));
   }
+  /* Sheet height morph: when an open sheet's content grows or
+     shrinks (list rebuild, hint row, photo preview, language
+     switch) the card height animates to the new size instead
+     of jumping.  A ResizeObserver sees the new natural height;
+     WAAPI replays from the previous height, bottom-anchored,
+     so the top edge glides.  Interruptible: a content change
+     mid-morph cancels and re-aims from the height reached.
+     Open/close/rotation/reduced-motion never morph (see
+     sheetMorphPlan).  Sheets toggled via hidden= directly are
+     covered too: hidden reports height 0, which resets the
+     baseline so reopening never morphs from a stale size. */
+  const sheetMorphState = new WeakMap();
+  const prefersReducedMotion = () =>
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  function resetSheetMorph(sheet) {
+    const card = sheet && sheet.querySelector(".sheet-card");
+    if (!card) return;
+    const st = sheetMorphState.get(card);
+    if (st && st.anim) st.anim.cancel();
+    sheetMorphState.set(card,
+      { h: 0, w: 0, anim: null, pendingFrom: null });
+    card.classList.remove("sheet-morphing");
+  }
+  function onSheetCardResize(card) {
+    const sheet = card.closest('[id$="-sheet"], #sheet');
+    if (!sheet) return;
+    let st = sheetMorphState.get(card);
+    if (!st) {
+      st = { h: 0, w: 0, anim: null, pendingFrom: null };
+      sheetMorphState.set(card, st);
+    }
+    if (st.anim) return;  // echoes of our own height animation
+    const rect = card.getBoundingClientRect();
+    const open = !sheet.hidden &&
+      !sheet.classList.contains("closing");
+    const fromHeight = st.pendingFrom !== null
+      ? st.pendingFrom : st.h;
+    const plan = sheetMorphPlan({ open,
+      reducedMotion: prefersReducedMotion(),
+      fromHeight, toHeight: rect.height,
+      fromWidth: st.w, toWidth: rect.width });
+    st.pendingFrom = null;
+    st.h = rect.height;
+    st.w = rect.width;
+    if (!plan || typeof card.animate !== "function") return;
+    card.classList.add("sheet-morphing");
+    const anim = card.animate(
+      [{ height: plan.from + "px" },
+       { height: plan.to + "px" }],
+      { duration: 340, easing: "cubic-bezier(.22,1,.36,1)" });
+    st.anim = anim;
+    const done = () => {
+      if (st.anim !== anim) return;
+      st.anim = null;
+      card.classList.remove("sheet-morphing");
+    };
+    anim.onfinish = done;
+    anim.oncancel = done;
+  }
+  if (typeof ResizeObserver !== "undefined") {
+    const sheetResizeObserver = new ResizeObserver((entries) => {
+      for (const entry of entries) onSheetCardResize(entry.target);
+    });
+    document.querySelectorAll(".sheet-card").forEach((card) => {
+      sheetMorphState.set(card,
+        { h: 0, w: 0, anim: null, pendingFrom: null });
+      sheetResizeObserver.observe(card);
+      // Content changed mid-morph: the animated height hides
+      // the new natural height from the ResizeObserver, so
+      // cancel and let it re-measure from the reached height.
+      if (typeof MutationObserver !== "undefined") {
+        new MutationObserver((records) => {
+          const st = sheetMorphState.get(card);
+          if (!st || !st.anim) return;
+          if (!records.some((r) => r.target !== card)) return;
+          st.pendingFrom = card.getBoundingClientRect().height;
+          st.anim.cancel();
+        }).observe(card, { childList: true, subtree: true,
+          characterData: true, attributes: true,
+          attributeFilter: ["hidden", "class"] });
+      }
+    });
+  }
   // v3.6.2: sheet show/hide race guard — rapid close→reopen
   // must not let the close timer hide the reopened sheet.
-  function showSheet(id) {
+  function showSheet(id, returnFocus) {
     const sheet = $(id);
+    cancelSheetDrag(sheet);  // no stale drag transform/scrim
+    resetSheetMorph(sheet);  // opening size is the baseline
     sheet.dataset.sheetToken =
       String(Number(sheet.dataset.sheetToken || 0) + 1);
     const token = sheet.dataset.sheetToken;
+    sheet.classList.remove("closing");
+    sheet.inert = false;
+    sheet.removeAttribute("aria-hidden");
     sheet.hidden = false;
-    activateFocusTrap(id);
+    activateFocusTrap(id, returnFocus);
+    syncBodyScrollLock();
+    if (prefersReducedMotion()) {
+      // No slide to start: land in the shown state at once
+      // instead of one invisible frame.
+      sheet.classList.add("show");
+      return;
+    }
     requestAnimationFrame(() => {
       if (sheet.dataset.sheetToken === token) {
         sheet.classList.add("show");
@@ -4661,19 +6874,38 @@ if (typeof document !== "undefined") {
   }
   function hideSheet(id) {
     const sheet = $(id);
+    // A drag-close already travelled the card off-screen:
+    // keep its inline transform through the fade (clearing
+    // it would flash the card back).  Any other hide (Esc,
+    // button) cancels a live drag/spring first.
+    if (!(sheetDragState && sheetDragState.sheet === sheet &&
+          sheetDragState.phase === "closing")) {
+      cancelSheetDrag(sheet);
+    }
+    resetSheetMorph(sheet);  // no morph while fading out
     sheet.dataset.sheetToken =
       String(Number(sheet.dataset.sheetToken || 0) + 1);
     const token = sheet.dataset.sheetToken;
     sheet.classList.remove("show");
+    // Synchronously dead to taps and Tab while it fades; the
+    // .closing layer also drops below any sheet opened next.
+    sheet.classList.add("closing");
+    sheet.inert = true;
+    sheet.setAttribute("aria-hidden", "true");
     deactivateFocusTrap(id);
+    syncBodyScrollLock();
     setTimeout(() => {
-      if (sheet.dataset.sheetToken === token) sheet.hidden = true;
-    }, 220);
+      if (sheet.dataset.sheetToken === token) {
+        sheet.hidden = true;
+        syncBodyScrollLock();
+      }
+    }, sheetHideDelay(prefersReducedMotion()));
   }
   function openModeSheet() {
     refreshModeSheet();
-    syncSegIndicator();
     showSheet("mode-sheet");
+    // Measure after unhiding: hidden chips report offsetWidth 0.
+    syncSegIndicator(true);
     $("modes-open").setAttribute("aria-expanded", "true");
   }
   function closeModeSheet() {
@@ -4690,6 +6922,7 @@ if (typeof document !== "undefined") {
   let imageSheetOpen = false;
   function openMoreSheet() {
     moreSheetOpen = true;
+    syncAssessmentLockRows(currentAssessmentLock().locked);
     showSheet("more-sheet");
     $("more-open").setAttribute("aria-expanded", "true");
   }
@@ -4701,7 +6934,7 @@ if (typeof document !== "undefined") {
   }
   function openImageSheet() {
     imageSheetOpen = true;
-    showSheet("image-sheet");
+    showSheet("image-sheet", $("more-open"));
     $("image-open").setAttribute("aria-expanded", "true");
   }
   function closeImageSheet() {
@@ -4710,27 +6943,64 @@ if (typeof document !== "undefined") {
     hideSheet("image-sheet");
     $("image-open").setAttribute("aria-expanded", "false");
   }
-  function refreshModeSheet() {
-    const summary = starredSummary(state.cards, state.stats);
-    $("starred-count").textContent =
-      t("starredCount", { n: summary.starred });
-    $("starred-practice").classList.toggle(
-      "on", state.mode === "favorites");
-    const book = mistakeSummary(state.cards, state.stats);
-    $("mistakes-count").textContent =
-      t("mistakesCount", { n: book.mistakes });
-    $("mistakes-practice").classList.toggle(
-      "on", state.mode === "mistakes");
+  let lastScopeCounts = null;  // {cards, ...scopeCounts}
+  function refreshModeSheet(chromeOnly) {
+    // Scope counts cannot change on a language or theme
+    // switch: reuse them, only the labels re-translate.
+    // Otherwise one scopeCounts pass labels every chip, the
+    // starred/mistake banners and the summary line together.
+    let counts = chromeOnly && lastScopeCounts &&
+      lastScopeCounts.cards === state.cards
+      ? lastScopeCounts : null;
+    if (!counts) {
+      counts = { cards: state.cards,
+                 ...scopeCounts(state.cards, state.stats) };
+      lastScopeCounts = counts;
+    }
     const kindKeys = { mc: "mcMode", exam: "examMode",
       learn: "learnMode", write: "writeMode", spell: "spellMode",
       dictation: "dictationMode", test: "testMode" };
     const scopeKeys = { all: "all", due: "dueM",
       missed: "missed", favorites: "fav", leeches: "leeches",
       mistakes: "mistakes" };
-    const label = t(kindKeys[practiceKind] ||
-                    scopeKeys[cleanScope(state.mode)]);
-    $("modes-open-current").textContent =
-      t("modesCurrent", { mode: label });
+    setText($("starred-count"),
+      t("starredCount", { n: counts.favorites }));
+    $("starred-practice").classList.toggle(
+      "on", state.mode === "favorites");
+    $("starred-practice").classList.toggle(
+      "is-empty", !counts.favorites);
+    $("starred-practice").setAttribute(
+      "aria-pressed", String(state.mode === "favorites"));
+    setText($("mistakes-count"),
+      t("mistakesCount", { n: counts.mistakes }));
+    $("mistakes-practice").classList.toggle(
+      "on", state.mode === "mistakes");
+    $("mistakes-practice").classList.toggle(
+      "is-empty", !counts.mistakes);
+    $("mistakes-practice").setAttribute(
+      "aria-pressed", String(state.mode === "mistakes"));
+    // Chip labels carry their counts ("到期（3）") and empty
+    // scopes dim — still tappable, so the empty-scope toast
+    // can explain instead of a dead disabled chip.
+    SCOPE_NODES.forEach((chip) => {
+        const scope = cleanScope(chip.dataset.mode);
+        const n = counts[scope] || 0;
+        setText(chip, t("modeScopeCount",
+          { label: t(scopeKeys[scope]), n }));
+        chip.classList.toggle("is-empty", !n);
+        // Still tappable (the toast explains the empty
+        // scope), so it must not read as disabled to AT.
+        chip.removeAttribute("aria-disabled");
+      });
+    const scope = cleanScope(state.mode);
+    const scopeLabel = t(scopeKeys[scope]);
+    setText($("mode-summary"), counts[scope]
+      ? t("modeSummary", { scope: scopeLabel,
+          n: counts[scope], total: counts.all })
+      : t("modeSummaryEmpty", { scope: scopeLabel }));
+    const label = t(kindKeys[practiceKind] || scopeKeys[scope]);
+    setText($("modes-open-current"),
+      t("modesCurrent", { mode: label }));
   }
   function start(jumpTo, keepKind, cardsOverride) {
     bumpSession();  // v3.7.2: undo/pending MC die with session
@@ -4745,9 +7015,10 @@ if (typeof document !== "undefined") {
       $("learn-bar").hidden = true;
       $("typed-bar").hidden = true;
       $("test-bar").hidden = true;
+      $("exam-bar").hidden = true;
       if (examTimer) { clearInterval(examTimer); examTimer = null; }
     }
-    mcCurrent = null; mcAnswered = false; mcFeedback = "";
+    mcCurrent = null; mcAnswered = false; mcAnsweredIndex = null; mcFeedback = "";
     queue = cardsOverride ? cardsOverride.slice() : practiceCards();
     if (state.shuffle && !cardsOverride) {
       for (let i = queue.length - 1; i > 0; i--) {
@@ -4774,43 +7045,109 @@ if (typeof document !== "undefined") {
      done screen) clears the record instead. */
   const SESSION_KEY = "cardmark.mobile.session.v1";
   let lastPersistedCore;  // undefined = unknown (boot)
+  let lastPersistKey = null;
+  let queueIdsCache = null;  // {queue, length, epoch, ids}
+  const sessionScheduler = createCoalescingScheduler(900, {
+    setTimeout: (cb) => typeof requestIdleCallback === "function"
+      ? requestIdleCallback(cb, { timeout: 900 })
+      : setTimeout(cb, 900),
+    clearTimeout: (id) => {
+      if (typeof cancelIdleCallback === "function") {
+        cancelIdleCallback(id);
+      }
+      clearTimeout(id);
+    },
+  });
+  function flushPersistSession() {
+    sessionScheduler.flush();
+  }
   function clearPersistedSession() {
     lastPersistedCore = null;
+    lastPersistKey = null;
+    sessionScheduler.cancel();
     try { localStorage.removeItem(SESSION_KEY); }
     catch (e) { /* blocked storage: session just won't resume */ }
   }
   function persistSession() {
+    // Non-persistable states clear synchronously (an exam or
+    // finished queue must never resurrect after a reload);
+    // the record computation + write coalesce to idle, so a
+    // grade tap pays O(1) here.  pagehide flushes it.
+    if (folderPractice || exam || doneScreen ||
+        (practiceKind !== "normal" && practiceKind !== "mc") ||
+        !queue.length || index >= queue.length) {
+      if (lastPersistedCore !== null ||
+          sessionScheduler.pending) {
+        clearPersistedSession();
+      }
+      return;
+    }
+    sessionScheduler.schedule(computePersistSession);
+  }
+  function computePersistSession() {
     if (folderPractice || exam || doneScreen) {
       if (lastPersistedCore !== null) clearPersistedSession();
       return;
     }
     ensureDeckIds(state);
     const deck = state.decks[state.activeDeck] || {};
+    // Identity memo before hashing the whole queue: the queue
+    // array, position, counts, scope/kind, deck and edit epoch
+    // decide the record, so an unchanged render (theme/lang,
+    // reveal, hint) neither re-hashes nor rewrites storage
+    // nor extends the 24h expiry.
+    const persistKey = [queue, queue.length, index, reviewed,
+      correct, state.mode, practiceKind, state.activeDeck,
+      deck.id || "", deckListEpoch, queue[index] || null];
+    if (memoKeyHit(lastPersistKey, persistKey)) return;
+    lastPersistKey = persistKey;
+    // v3.8.5: queue ids are cached per queue identity (a
+    // grade used to re-map 20,000 ids, rebuild a 20,000-entry
+    // deck Set, and stringify the record twice — per tap).
+    // The write itself coalesces to idle like save(), with
+    // a synchronous pagehide flush.
+    if (!queueIdsCache || queueIdsCache.queue !== queue ||
+        queueIdsCache.length !== queue.length ||
+        queueIdsCache.epoch !== deckListEpoch) {
+      queueIdsCache = { queue, length: queue.length,
+        epoch: deckListEpoch,
+        ids: queue.map((c) => cardId(c)) };
+    }
     const session = makePersistedSession({
       deckId: deck.id, deckName: deck.name, mode: state.mode,
-      practiceKind, queueIds: queue.map((c) => cardId(c)),
+      practiceKind, queueIds: queueIdsCache.ids,
       index, reviewed, correct, exam: !!exam });
     if (!session) {
       if (lastPersistedCore !== null) clearPersistedSession();
       return;
     }
-    // Compare without savedAt: re-renders that change nothing
-    // (language/theme) neither rewrite storage nor extend the
-    // 24h expiry — it runs from the last real progress change.
-    const { savedAt, ...core } = session;
-    const coreJson = JSON.stringify(core);
-    if (coreJson === lastPersistedCore) return;
     // A queue that no longer belongs to the active deck (e.g.
     // state replaced by another tab's sync) must not be saved
-    // against this deck.
-    const deckIds = new Set(state.cards.map((c) => cardId(c)));
-    if (!session.queueIds.every((id) => deckIds.has(id))) {
+    // against this deck.  Validated once per queue identity,
+    // not per grade.
+    if (!queueIdsCache.validatedFor ||
+        queueIdsCache.validatedFor !== state.cards) {
+      const deckIds = new Set(state.cards.map((c) => cardId(c)));
+      queueIdsCache.valid =
+        session.queueIds.every((id) => deckIds.has(id));
+      queueIdsCache.validatedFor = state.cards;
+    }
+    if (!queueIdsCache.valid) {
       clearPersistedSession();
       return;
     }
+    // Compare without savedAt: re-renders that change nothing
+    // (language/theme) neither rewrite storage nor extend the
+    // 24h expiry — it runs from the last real progress change.
+    const core = [session.deckId, session.mode,
+      session.practiceKind, session.index, session.reviewed,
+      session.correct, queueIdsCache.ids];
+    const sameCore = (other) => !!other &&
+      core.every((value, i) => value === other[i]);
+    if (sameCore(lastPersistedCore)) return;
     try {
       localStorage.setItem(SESSION_KEY, JSON.stringify(session));
-      lastPersistedCore = coreJson;
+      lastPersistedCore = core;
     } catch (e) { /* full/blocked: degrade to no resume */ }
   }
   function restoreSession() {
@@ -4844,17 +7181,72 @@ if (typeof document !== "undefined") {
     hintShown = false;
     reviewed = restored.reviewed;
     correct = restored.correct;
-    mcCurrent = null; mcAnswered = false; mcFeedback = "";
+    mcCurrent = null; mcAnswered = false; mcAnsweredIndex = null; mcFeedback = "";
     render();
     toast(t("sessionRestored",
             { i: index + 1, n: queue.length }));
     return true;
   }
-  /* v3.7.3 exam lock: while exam != null, search and the card
-     browser show the lock notice and never answer content.
-     render() refreshes on lock-state change only, so starting,
-     finishing, timing out, or leaving an exam for another mode
-     all lock/unlock automatically. */
+  /* Unified assessment lock: while an exam, test, or typed
+     session runs, every answer-revealing surface gates on
+     assessmentLock() — search, card browser, and the More rows
+     for edit / export / backup / share / print (disabled in
+     the menu, and each handler re-checks so no path around
+     the disabled row can leak answers).  render() refreshes
+     on lock-state change, so starting, finishing, timing
+     out, or leaving for another mode locks/unlocks itself. */
+  const ASSESSMENT_LOCKED_ROWS = ["browser", "edit-card",
+    "export", "backup-export", "share-open", "print-export"];
+  function currentAssessmentLock() {
+    return assessmentLock({
+      exam,
+      test: test && practiceKind === "test" ? test : null,
+      typed: typed && TYPED_MODES.includes(practiceKind)
+        ? typed : null });
+  }
+  // Handler guard: true (and a lock toast) when the action
+  // must not run during an assessment.
+  function assessmentBlocked() {
+    if (!currentAssessmentLock().locked) return false;
+    toast(t("examLocked"));
+    return true;
+  }
+  // Empty state: with no current card (empty deck / scope, or
+  // a finished queue) edit/delete have nothing to act on, so
+  // the rows disable and the sheet explains why instead of
+  // silently doing nothing on tap.
+  function syncMoreCardRows(locked) {
+    const empty = !current();
+    for (const id of ["edit-card", "delete-card"]) {
+      const el = $(id);
+      el.disabled = locked || empty;
+      el.setAttribute("aria-disabled",
+                      String(locked || empty));
+    }
+    const note = $("more-no-card");
+    if (note) {
+      note.hidden = !empty;
+      note.textContent = t("moreNoCard");
+    }
+  }
+  function syncAssessmentLockRows(locked) {
+    for (const id of ASSESSMENT_LOCKED_ROWS) {
+      const el = $(id);
+      el.disabled = locked;
+      el.setAttribute("aria-disabled", String(locked));
+    }
+    syncMoreCardRows(locked);
+    // Backup import is a <label> for a file input: no disabled
+    // attribute, so dim it, drop it from Tab order, and let
+    // the change handler refuse while locked.
+    const label = document.querySelector(
+      'label[for="backup-file"]');
+    if (label) {
+      label.classList.toggle("row-locked", locked);
+      label.setAttribute("aria-disabled", String(locked));
+      label.tabIndex = locked ? -1 : 0;
+    }
+  }
   let lastExamLocked = false;
   function showExamLockResults() {
     const box = $("results");
@@ -4866,7 +7258,8 @@ if (typeof document !== "undefined") {
     box.hidden = false;
   }
   function refreshExamLock() {
-    const locked = isExamLocked(exam);
+    const locked = currentAssessmentLock().locked;
+    syncAssessmentLockRows(locked);
     if (locked === lastExamLocked) {
       // Keep a visible lock notice in the current language.
       if (locked) document.querySelectorAll(".exam-locked")
@@ -4889,12 +7282,83 @@ if (typeof document !== "undefined") {
   // Static shell nodes never change identity; cache the lists
   // instead of re-querying the DOM on every render (v3.6.0).
   const I18N_NODES = document.querySelectorAll("[data-i18n]");
+  const I18N_ARIA_NODES =
+    document.querySelectorAll("[data-i18n-aria]");
   const SCOPE_NODES = document.querySelectorAll(".mode.scope");
   const GRADE_NODES = document.querySelectorAll(".grade");
+  const MODE_TILE_NODES = document.querySelectorAll(".mode-tile");
+  const MAIN_NODE = document.querySelector("main");
+  const BAR_NODE = document.querySelector(".bar");
+  // Memo keys are compared element-wise with ===, so photo
+  // data-URI strings compare by reference, never by copying
+  // or hashing megabytes of base64.
+  function memoKeyHit(last, next) {
+    return !!last && last.length === next.length &&
+      next.every((value, i) => value === last[i]);
+  }
+  /* Directional mode switch: render() is the single update
+     point, so a practice-kind or scope change is detected
+     here once and the main column micro-slides in from the
+     side the mode order travels towards, fading in.
+     Interruptible: a switch mid-slide retargets from the
+     transform/opacity reached (modeSlideKeyframes), never
+     queues and never snaps.  Transform/opacity only; the
+     card itself stays inert on tap as before. */
+  let lastRenderedKind = null, lastRenderedScope = null;
+  let modeSlideAnim = null;
+  function slideForModeChange() {
+    const kind = practiceKind, scope = cleanScope(state.mode);
+    const prevKind = lastRenderedKind, prevScope = lastRenderedScope;
+    lastRenderedKind = kind;
+    lastRenderedScope = scope;
+    if (prevKind === null) return;  // boot: page-slide covers it
+    const direction = kind !== prevKind
+      ? modeSlideDirection(PRACTICE_MODE_ORDER, prevKind, kind)
+      : modeSlideDirection(PRACTICE_SCOPES, prevScope, scope);
+    if (!direction || !MAIN_NODE ||
+        typeof MAIN_NODE.animate !== "function" ||
+        prefersReducedMotion()) return;
+    let currentX = null, currentOpacity = 1;
+    if (modeSlideAnim) {
+      const style = getComputedStyle(MAIN_NODE);
+      const matrix = style.transform && style.transform !== "none"
+        ? new DOMMatrixReadOnly(style.transform) : null;
+      currentX = matrix ? matrix.m41 : 0;
+      currentOpacity = parseFloat(style.opacity);
+      modeSlideAnim.cancel();
+      modeSlideAnim = null;
+    }
+    const frames = modeSlideKeyframes(
+      direction, currentX, currentOpacity);
+    if (!frames) return;
+    MAIN_NODE.style.willChange = "transform, opacity";
+    const anim = MAIN_NODE.animate(frames,
+      { duration: 300, easing: "cubic-bezier(.22,1,.36,1)" });
+    modeSlideAnim = anim;
+    const done = () => {
+      if (modeSlideAnim !== anim) return;
+      modeSlideAnim = null;
+      MAIN_NODE.style.willChange = "";
+    };
+    anim.onfinish = done;
+    anim.oncancel = done;
+  }
   // iOS segmented control: one sliding capsule indicator,
   // retargetable mid-flight (transition re-aims, never queues).
-  function syncSegIndicator() {
-    document.querySelectorAll(".modes").forEach((nav) => {
+  let segNavs = null;  // static shell: query once, not per render
+  let lastSegKey = null;
+  function syncSegIndicator(force) {
+    // Scope + language + viewport decide chip geometry; when
+    // none changed the capsule is already placed, so skip the
+    // offset* layout reads (they forced a reflow after every
+    // render's DOM writes).  Opening the sheet forces a sync:
+    // hidden chips measured 0 and never recorded a key.
+    const key = cleanScope(state.mode) + "|" + state.lang +
+      "|" + window.innerWidth;
+    if (!force && key === lastSegKey) return;
+    if (!segNavs) segNavs = document.querySelectorAll(".modes");
+    let measured = false;
+    segNavs.forEach((nav) => {
       let ind = nav.querySelector(".seg-indicator");
       if (!ind) {
         ind = document.createElement("span");
@@ -4903,45 +7367,100 @@ if (typeof document !== "undefined") {
         nav.prepend(ind);
       }
       const on = nav.querySelector(".mode.scope.on");
-      if (!on) { ind.style.opacity = "0"; return; }
+      if (!on || !on.offsetWidth) {
+        if (!on) ind.style.opacity = "0";
+        return;  // hidden sheet: keep the last good transform
+      }
+      measured = true;
       ind.style.opacity = "1";
-      ind.style.width = on.offsetWidth + "px";
+      // Fixed 72px capsule (see .seg-indicator): width morphs
+      // via scaleX so the slide stays transform-only, and
+      // offsetTop puts it on the chip's own row when the
+      // scope chips wrap to a second line.
       ind.style.transform =
-        "translate3d(" + on.offsetLeft + "px,0,0)";
+        "translate3d(" + on.offsetLeft + "px," +
+        on.offsetTop + "px,0) scaleX(" +
+        (on.offsetWidth / 72) + ")";
+    });
+    if (measured) lastSegKey = key;
+  }
+  let segResizeQueued = false;
+  window.addEventListener("resize", () => {
+    if (segResizeQueued) return;
+    segResizeQueued = true;
+    requestAnimationFrame(() => {
+      segResizeQueued = false;
+      syncSegIndicator(true);
+    });
+  });
+  let lastCardHtmlKey = null;
+  // v3.8.5 frame budget: the aggregate surfaces (dashboard
+  // metrics, plan/today cards, scope counts, stats page)
+  // each scan the deck; running them inside the grade tap
+  // delayed the next card's paint.  They now refresh one
+  // animation frame later, coalesced — rapid grading pays
+  // one aggregate pass per frame at most, and the card
+  // itself paints first.  A pending full refresh is never
+  // downgraded to chrome-only by a language/theme toggle
+  // landing in the same frame.  Sheets that show counts
+  // (mode/stats/deck) still refresh synchronously on open.
+  const aggregateScheduler = createFrameScheduler();
+  let aggregateChromeOnly = true;
+  function scheduleAggregateRefresh(chromeOnly) {
+    aggregateChromeOnly = aggregateChromeOnly && !!chromeOnly;
+    aggregateScheduler.schedule(() => {
+      const chrome = aggregateChromeOnly;
+      aggregateChromeOnly = true;
+      dashboard(chrome);
+      if (!$("stats-page").hidden) renderStats();
+      refreshModeSheet(chrome);
     });
   }
-  window.addEventListener("resize", syncSegIndicator);
-  function render() {
-    dashboard();
-    if (!$("stats-page").hidden) renderStats();
-    I18N_NODES.forEach((el) => {
-      el.textContent = t(el.dataset.i18n);
+  function render(opts) {
+    // chromeOnly: language/theme switch.  Counts, deck list,
+    // card HTML and the save serialisation are memoised on
+    // this path; every visible label still re-translates.
+    const chromeOnly = !!(opts && opts.chromeOnly);
+    scheduleAggregateRefresh(chromeOnly);
+    refreshRecoveryNotice();
+    I18N_NODES.forEach((el) => setText(el, t(el.dataset.i18n)));
+    I18N_ARIA_NODES.forEach((el) => {
+      const label = t(el.dataset.i18nAria);
+      if (el.getAttribute("aria-label") !== label) {
+        el.setAttribute("aria-label", label);
+      }
     });
-    document.querySelectorAll("[data-i18n-aria]").forEach((el) =>
-      el.setAttribute("aria-label", t(el.dataset.i18nAria)));
     document.documentElement.lang =
       state.lang === "en" ? "en" : "zh-Hant";
     $("search").placeholder = t("search");
     SCOPE_NODES.forEach((b) => {
       const on = b.dataset.mode === state.mode;
       b.classList.toggle("on", on);
+      b.setAttribute("aria-pressed", String(on));
       if (on) b.setAttribute("aria-current", "true");
       else b.removeAttribute("aria-current");
     });
-    refreshModeSheet();
     syncSegIndicator();
     $("shuffle").classList.toggle("on", !!state.shuffle);
     $("shuffle").setAttribute("aria-checked",
                               String(!!state.shuffle));
-    $("lang").textContent = state.lang === "zh" ? "English" : "繁體中文";
-    $("theme").textContent =
-      t(state.theme === "night" ? "themeNight" : "themeLight");
+    setText($("lang"), state.lang === "zh" ? "English" : "繁體中文");
+    setText($("theme"),
+      t(state.theme === "night" ? "themeNight" : "themeLight"));
+    $("theme").setAttribute("aria-pressed",
+                            String(state.theme === "night"));
     const card = current();
     const finished = !card && queue.length > 0;
     $("empty").hidden = !!card || finished;
-    $("empty").textContent = t(state.mode === "favorites"
-      ? "starredEmpty" : state.mode === "mistakes"
-      ? "mistakesEmpty" : "empty");
+    const emptySpec = emptyStateSpec(!state.cards.length
+      ? "deck" : state.mode === "favorites" ? "favorites"
+      : state.mode === "mistakes" ? "mistakes" : "scope");
+    setText($("empty-icon"), emptySpec.icon);
+    setText($("empty-title"), t(emptySpec.titleKey));
+    setText($("empty-hint"),
+            emptySpec.hintKey ? t(emptySpec.hintKey) : "");
+    $("empty-hint").hidden = !emptySpec.hintKey;
+    refreshHapticsRow();
     $("done").hidden = !finished;
     $("card-wrap").hidden = !card;
     // v3.7.4 minimal: grades appear only after the answer is
@@ -4957,7 +7476,7 @@ if (typeof document !== "undefined") {
     }
     if (card) {
       const rec = state.stats[cardId(card)] || {};
-      $("star").textContent = rec.favorite ? "★" : "☆";
+      setText($("star"), rec.favorite ? "★" : "☆");
       $("star").classList.toggle("on", !!rec.favorite);
       $("star").setAttribute("aria-checked",
                              String(!!rec.favorite));
@@ -4990,56 +7509,85 @@ if (typeof document !== "undefined") {
             ? `<div class="test-statement">${esc(
                 t("testStatement", { a: testItem.statement }))}</div>`
             : "") : "";
-      $("card").innerHTML =
+      // Card HTML memo: theme switches (and any render where
+      // nothing on the card changed) must not rebuild the
+      // card DOM — a photo card would re-create its <img>
+      // from a megabyte data-URI and re-decode it.  The key
+      // holds references, so comparison is O(1) per field.
+      const cardHtmlKey = [card, card.q, card.a, card.hint || "",
+        card.tags.join(" "), revealed, hintShown, state.lang,
+        practiceKind, learnQ ? learnQ.level : -1,
+        learnQ ? !!learnQ.reverse : false,
+        learnQ ? learnQ.prompt : "",
+        typed && practiceKind === "dictation" ? typed.prompt : "",
+        pips, typedChip, dictationFirst, testChip, isLeech(rec)];
+      if (!memoKeyHit(lastCardHtmlKey, cardHtmlKey)) {
+        lastCardHtmlKey = cardHtmlKey;
+        const promptText = learnQ ? learnQ.prompt
+          : typed && practiceKind === "dictation"
+            ? typed.prompt : card.q;
+        const qTier = cardTextTier(promptText, "question").className;
+        const hintText = hintShown && !revealed
+          ? hintFor(card, state.lang) : "";
+        const hintTier = hintText
+          ? cardTextTier(hintText, "hint").className : "";
+        const aTier = revealed
+          ? cardTextTier(card.a, "answer").className : "";
+        $("card").innerHTML =
         `<div class="label">${learnQ && learnQ.reverse
           ? t("learnReverse") : t("question")}</div>` +
-        `<div class="q">${renderRich(learnQ ? learnQ.prompt
-          : typed && practiceKind === "dictation"
-            ? typed.prompt : card.q)}</div>` +
+        `<div class="q${qTier ? " " + qTier : ""}">${
+          renderRich(promptText)}</div>` +
         pips + typedChip + dictationFirst + testChip +
         (card.tags.length
           ? `<div class="tags">${card.tags.map((x) => "#" + esc(x.toUpperCase())).join("  ")}</div>` : "") +
         (isLeech(rec) ? `<div><span class="leech">${t("leechBadge")}</span></div>` : "") +
         (hintShown && !revealed
           ? `<div class="label answer-label">${t("hint")}</div>` +
-            `<div class="hint-text">${renderRich(hintFor(card, state.lang))}</div>` : "") +
+            `<div class="hint-text${
+              hintTier ? " " + hintTier : ""}">${
+              renderRich(hintText)}</div>` : "") +
         (revealed
           ? `<div class="label answer-label">${t("answer")}</div>` +
-            `<div class="a">${renderRich(card.a)}</div>` : "");
+            `<div class="a${aTier ? " " + aTier : ""}">${
+              renderRich(card.a)}</div>` : "");
+      }
       GRADE_NODES.forEach((b, i) => {
-        b.textContent = t("grades")[i];
+        setText(b, t("grades")[i]);
         b.disabled = !revealed;
       });
     }
     const total = queue.length;
+    let progressFrac = 0;
     if (practiceKind === "learn" && learn) {
-      $("bar-fill").style.width = (100 * learn.progress) + "%";
-      $("progress").textContent =
-        learn.masteredCount + " / " + learn.total;
+      progressFrac = learn.progress;
+      setText($("progress"),
+        learn.masteredCount + " / " + learn.total);
       const rep = learn.report();
-      $("session-acc").textContent = rep.attempts
-        ? Math.round(100 * rep.accuracy) + "%" : "";
+      setText($("session-acc"), rep.attempts
+        ? Math.round(100 * rep.accuracy) + "%" : "");
       $("learn-bar").hidden = false;
       $("learn-bar").textContent = t("learnBar",
         { m: learn.masteredCount, n: learn.total });
     } else if (test && practiceKind === "test") {
-      $("bar-fill").style.width = (100 * test.progress) + "%";
+      progressFrac = test.progress;
       const at = Math.min(
         test.answered + (testBusy ? 0 : 1), test.total);
-      $("progress").textContent =
-        Math.max(1, at) + " / " + test.total;
-      $("session-acc").textContent = test.answered
+      setText($("progress"),
+        Math.max(1, at) + " / " + test.total);
+      setText($("session-acc"), test.answered
         ? Math.round(100 * test.correctCount / test.answered) + "%"
-        : "";
+        : "");
       $("test-bar").hidden = false;
       $("test-bar").textContent = t("testBar", {
         i: Math.max(1, at), n: test.total, c: test.correctCount });
     } else if (typed && TYPED_MODES.includes(practiceKind)) {
-      $("bar-fill").style.width = (100 * typed.progress) + "%";
-      $("progress").textContent = typed.completed + " / " + typed.total;
+      progressFrac = typed.progress;
+      setText($("progress"),
+        typed.completed + " / " + typed.total);
       const rep2 = typed.report();
-      $("session-acc").textContent = rep2.attempts
-        ? Math.round(100 * rep2.accuracy) + "%" : "";
+      setText($("session-acc"), rep2.attempts
+        ? Math.round(100 * rep2.accuracy) + "%" : "");
       $("typed-bar").hidden = false;
       $("typed-bar").textContent = t(
         practiceKind === "spell" ? "spellBar"
@@ -5047,12 +7595,11 @@ if (typeof document !== "undefined") {
         : "writeBar",
         { m: typed.completed, n: typed.total });
     } else {
-      $("bar-fill").style.width =
-        (total ? 100 * Math.min(index, total) / total : 0) + "%";
-      $("progress").textContent = total
-        ? t("progress", { i: Math.min(index + 1, total), n: total }) : "";
-      $("session-acc").textContent =
-        reviewed ? Math.round(100 * correct / reviewed) + "%" : "";
+      progressFrac = total ? Math.min(index, total) / total : 0;
+      setText($("progress"), total
+        ? t("progress", { i: Math.min(index + 1, total), n: total }) : "");
+      setText($("session-acc"),
+        reviewed ? Math.round(100 * correct / reviewed) + "%" : "");
     }
     renderDecks();
     renderMc();
@@ -5064,15 +7611,17 @@ if (typeof document !== "undefined") {
     $("dictation-mode").classList.toggle(
       "on", practiceKind === "dictation");
     $("test-mode").classList.toggle("on", practiceKind === "test");
-    document.querySelectorAll(".mode-tile").forEach((b) => {
+    MODE_TILE_NODES.forEach((b) => {
+      b.setAttribute("aria-pressed",
+                     String(b.classList.contains("on")));
       if (b.classList.contains("on")) {
         b.setAttribute("aria-current", "true");
       } else b.removeAttribute("aria-current");
     });
-    const barPct = parseFloat($("bar-fill").style.width) || 0;
-    document.querySelector(".bar").setAttribute(
-      "aria-valuenow", String(Math.round(
-        Math.min(100, Math.max(0, barPct)))));
+    progressFrac = Math.min(1, Math.max(0, progressFrac || 0));
+    $("bar-fill").style.transform = "scaleX(" + progressFrac + ")";
+    BAR_NODE.setAttribute(
+      "aria-valuenow", String(Math.round(100 * progressFrac)));
     renderTyped();
     if (practiceKind === "learn" || practiceKind === "test") {
       // Options/typing are the answer path: no hint/skip bypass.
@@ -5113,19 +7662,21 @@ if (typeof document !== "undefined") {
       $("mc-feedback").hidden = true;
       $("done-text").textContent = doneScreen.text();
       $("done-text").style.whiteSpace = "pre-line";
-      $("bar-fill").style.width = "100%";
+      $("bar-fill").style.transform = "scaleX(1)";
       const again = $("again");
       again.textContent = doneScreen.againLabel();
       again.onclick = doneScreen.again;
     }
     persistSession();
     refreshExamLock();
-    save();
+    slideForModeChange();
+    save(chromeOnly);
   }
-  function grade(g) {
+  function grade(g, opts) {
     const card = current();
     if (practiceKind === "test") return;  // test grades itself
     if (!card || !revealed) return;
+    if (!opts || !opts.silentHaptic) haptic(gradeHapticKind(g));
     const undoDay = localDayKey();
     lastGradeUndo = {
       token: sessionToken,  // v3.7.2: undo is session-bound
@@ -5158,9 +7709,15 @@ if (typeof document !== "undefined") {
         { today: goalNow.today, goal: goalNow.goal }));
     }
     index++; revealed = false; hintShown = false;
+    if (practiceKind === "normal" || practiceKind === "exam") {
+      announce(t("gradeAnnounce", {
+        grade: t("grades")[g - 1],
+        i: Math.min(index + 1, queue.length),
+        n: queue.length }));
+    }
     // v3.7.2 QA (M1): feedback belongs to the answered card;
     // clear it so the next question never shows the last result.
-    mcCurrent = null; mcAnswered = false; mcFeedback = "";
+    mcCurrent = null; mcAnswered = false; mcAnsweredIndex = null; mcFeedback = "";
     if (exam && index >= queue.length) { finishExam(false); return; }
     render();
   }
@@ -5182,10 +7739,23 @@ if (typeof document !== "undefined") {
       } else exam.results[snap.id] = snap.examResult;
     }
     render();
+    if (!$("grades").hidden && GRADE_NODES[0] &&
+        !GRADE_NODES[0].disabled) {
+      GRADE_NODES[0].focus({ preventScroll: true });
+    }
   }
+  let lastStatsDomKey = null;
   function renderStats() {
     const data = statsSummary(state.cards, state.stats, state.daily,
                               state.dailyGoal);
+    const statsEmpty = $("stats-empty");
+    if (statsEmpty) {
+      const spec = emptyStateSpec("stats");
+      statsEmpty.hidden = data.totalReviewed > 0;
+      setText($("stats-empty-icon"), spec.icon);
+      setText($("stats-empty-title"), t(spec.titleKey));
+      setText($("stats-empty-hint"), t(spec.hintKey));
+    }
     const weekdays = state.lang === "en"
       ? t("weekdays").split(" ") : [...t("weekdays")];
     $("stats-date").textContent =
@@ -5199,6 +7769,13 @@ if (typeof document !== "undefined") {
                            goal: data.dailyGoal })
       : t("statsGoalRemaining", { count: data.goalRemaining });
     $("stats-percent").textContent = data.goalPercent + "%";
+    const ringWrap = $("stats-ring-wrap");
+    if (ringWrap) {
+      ringWrap.setAttribute("aria-valuenow",
+        String(Math.min(100, data.goalPercent)));
+      ringWrap.setAttribute("aria-label", t("ariaStatsGoal",
+        { percent: Math.min(100, data.goalPercent) }));
+    }
     const ring = $("stats-ring-fill");
     const circumference = 2 * Math.PI * 52;
     ring.style.strokeDasharray = circumference;
@@ -5210,29 +7787,66 @@ if (typeof document !== "undefined") {
     $("s-acc").textContent = (data.right + data.wrong)
       ? Math.round(data.accuracy * 100) + "%" : "—";
     $("s-due").textContent = data.due;
+    // v3.8.1 insight strip: last-7-days rhythm + what to do
+    // next, plus the raw right/wrong behind the accuracy %.
+    const insight = statsInsight(data);
+    setText($("stats-insight-main"),
+      insight.state === "empty" ? t("statsInsightEmpty")
+      : insight.state === "goal-reached"
+        ? t("statsInsightGoal", { total: insight.weekTotal })
+        : t("statsInsightWeek", { total: insight.weekTotal,
+            days: insight.activeDays,
+            best: insight.bestDay ? insight.bestDay.reviewed : 0 }));
+    setText($("stats-insight-sub"), data.due
+      ? t("statsDueHint", { due: data.due })
+      : t("statsDueClear"));
+    setText($("s-acc-detail"), (data.right + data.wrong)
+      ? t("statsAccuracyDetail",
+          { right: data.right, wrong: data.wrong }) : "");
+    // Heatmap (84 cells) + week + badges rebuilt on every
+    // render while stats was open (theme/lang toggles too).
+    // Their inputs are all in this key; text/ring above stay
+    // live, the heavy DOM only rebuilds when data changes.
+    const badges = achievementBadges(state.cards, state.stats,
+      state.daily, matchBestSeconds());
+    const statsDomKey = [state.lang, data.year, data.month,
+      data.day, data.totalReviewed,
+      data.heatmap.map((d) => d.reviewed).join(","),
+      data.week.map((d) => d.reviewed).join(","),
+      badges.map((b) => b.current + (b.unlocked ? "u" : ""))
+        .join(",")].join("|");
+    if (statsDomKey === lastStatsDomKey) return;
+    lastStatsDomKey = statsDomKey;
     const heat = $("heatmap");
     heat.innerHTML = "";
+    const heatFrag = document.createDocumentFragment();
     for (const day of data.heatmap) {
       const cell = document.createElement("div");
       cell.className = "heat-cell l" + day.level +
         (day.isToday ? " today" : "");
-      cell.title = day.date + " · " + day.reviewed;
-      heat.appendChild(cell);
+      cell.title = t("heatCellTitle",
+        { date: day.date, n: day.reviewed });
+      heatFrag.appendChild(cell);
     }
+    heat.appendChild(heatFrag);
     const weekEl = $("stats-week");
     weekEl.innerHTML = "";
+    const weekFrag = document.createDocumentFragment();
     const peak = Math.max(1, ...data.week.map((d) => d.reviewed));
     for (const day of data.week) {
       const col = document.createElement("div");
       col.className = "week-col" + (day.isToday ? " today" : "");
+      col.title = t("weekDayTitle",
+        { date: day.date, n: day.reviewed });
       const pct = Math.round(100 * day.reviewed / peak);
       col.innerHTML = `<span class="week-count">${day.reviewed}</span>` +
         `<div class="week-bar-track"><div class="week-bar" ` +
-        `style="height:${Math.max(day.reviewed ? 8 : 3, pct)}%"></div></div>` +
+        `style="transform:scaleY(${Math.max(day.reviewed ? 8 : 3, pct) / 100})"></div></div>` +
         `<span class="week-day">${esc(weekdays[day.weekday] || "")}</span>`;
-      weekEl.appendChild(col);
+      weekFrag.appendChild(col);
     }
-    renderBadges();
+    weekEl.appendChild(weekFrag);
+    renderBadges(badges);
   }
   function matchBestSeconds() {
     let best = null;
@@ -5244,16 +7858,17 @@ if (typeof document !== "undefined") {
     }
     return best;
   }
-  function renderBadges() {
+  function renderBadges(badges) {
     // v3.6.1 achievement badges: unlocked in colour, locked dim
     // with a progress bar toward the target.
-    const badges = achievementBadges(state.cards, state.stats,
+    badges = badges || achievementBadges(state.cards, state.stats,
       state.daily, matchBestSeconds());
     const summary = achievementSummary(badges);
     $("badges-count").textContent = t("badgesCount",
       { unlocked: summary.unlocked, total: summary.total });
     const grid = $("badges-grid");
     grid.innerHTML = "";
+    const badgeFrag = document.createDocumentFragment();
     for (const badge of badges) {
       const cell = document.createElement("div");
       cell.className = "badge-cell" +
@@ -5271,12 +7886,14 @@ if (typeof document !== "undefined") {
         t(badge.unlocked ? "badgeUnlocked" : "badgeLocked"));
       cell.innerHTML =
         `<span class="badge-icon" aria-hidden="true">${badge.icon}</span>` +
-        `<span class="badge-name">${esc(t("badge_" + badge.id))}</span>` +
-        `<span class="badge-detail">${esc(detail)}</span>` +
-        `<span class="badge-bar"><i style="width:` +
-        `${Math.round(100 * badge.progress)}%"></i></span>`;
-      grid.appendChild(cell);
+        `<span class="badge-name" aria-hidden="true">${esc(t("badge_" + badge.id))}</span>` +
+        `<span class="badge-detail" aria-hidden="true">${esc(detail)}</span>` +
+        `<span class="badge-bar" aria-hidden="true"><i style="transform:scaleX(` +
+        `${Math.min(1, Math.max(0, badge.progress || 0))})">` +
+        `</i></span>`;
+      badgeFrag.appendChild(cell);
     }
+    grid.appendChild(badgeFrag);
   }
   function openStats() {
     renderStats();
@@ -5295,9 +7912,12 @@ if (typeof document !== "undefined") {
   }
   function masteryBarHtml(mastery) {
     const f = mastery.fractions;
+    // Full-width segments, transform-only: learning scales
+    // from the left, mastered translates past it then scales,
+    // preserving the original left-to-right segment order.
     return `<span class="mastery-bar" aria-hidden="true">` +
-      `<i class="mb-learning" style="width:${(100 * f.learning).toFixed(1)}%"></i>` +
-      `<i class="mb-mastered" style="width:${(100 * f.mastered).toFixed(1)}%"></i>` +
+      `<i class="mb-learning" style="transform:scaleX(${Math.min(1, f.learning).toFixed(3)})"></i>` +
+      `<i class="mb-mastered" style="transform:translateX(${(100 * f.learning).toFixed(1)}%) scaleX(${Math.min(1, f.mastered).toFixed(3)})"></i>` +
       `</span>`;
   }
   function deckEntries() {
@@ -5305,31 +7925,81 @@ if (typeof document !== "undefined") {
     return state.decks.map((d) => ({ key: d.id, name: d.name,
                                      cards: d.cards }));
   }
-  function renderDecks() {
+  let deckListMemo = null;  // {sig, lang, header}
+  let deckListEpoch = 0;  // bumped when a card edit re-ids it
+  function renderDecks(force) {
     // v3.5.1: custom in-app deck sheet — no native <select> popup.
-    const active = state.decks[state.activeDeck];
-    if (folderPractice) {
-      $("deck-name").textContent =
-        "📁 " + folderPractice.name + ` (${state.cards.length})`;
-      $("deck-meta").textContent = masteryLine(
-        masterySummary(state.cards, state.stats));
-    } else {
-      $("deck-name").textContent =
-        (active.favorite ? "★ " : "") + active.name +
-        ` (${active.cards.length})`;
-      const sum = deckSummary(active, state.stats);
-      $("deck-meta").textContent =
-        t("deckMeta", { cards: sum.cards, due: sum.due });
-    }
+    // Memoised: render() runs on every tap, and rebuilding the
+    // (hidden) deck list plus per-deck summaries each time is
+    // the main render cost on photo decks.  The signature
+    // covers everything the list shows except language; a
+    // language switch while the sheet is hidden just leaves
+    // the list stale until openDeckSheet forces a rebuild,
+    // and the visible header below always re-labels.
     ensureDeckIds(state);
+    const active = state.decks[state.activeDeck];
+    let statsPrint = 0, statsRight = 0, statsWrong = 0;
+    for (const id in state.stats) {
+      const rec = state.stats[id];
+      if (!rec || typeof rec !== "object") continue;
+      statsPrint++;
+      statsRight += safeNum(rec.right) + safeNum(rec.reps) * 7 +
+        (rec.favorite ? 13 : 0);
+      statsWrong += safeNum(rec.wrong);
+    }
+    const sig = [localDayKey(), deckListEpoch, state.activeDeck,
+      folderPractice
+        ? folderPractice.name + "|" + state.cards.length : "",
+      statsPrint, statsRight, statsWrong,
+      state.decks.map((d) => {
+        const cover = deckCoverFor(state.deckCovers, d.id);
+        return [d.id, d.name, d.favorite ? 1 : 0,
+          d.cards.length, cover.color, cover.icon].join("|");
+      }).join(";")].join("#");
+    const memoHit = !force && deckListMemo &&
+      deckListMemo.sig === sig &&
+      (deckListMemo.lang === state.lang ||
+       $("deck-sheet").hidden);
+    let header = memoHit ? deckListMemo.header : null;
+    if (!header) {
+      header = folderPractice
+        ? { mastery: masterySummary(state.cards, state.stats) }
+        : deckSummary(active, state.stats);
+    }
+    if (folderPractice) {
+      setText($("deck-name"),
+        "📁 " + folderPractice.name + ` (${state.cards.length})`);
+      setText($("deck-meta"), masteryLine(header.mastery));
+    } else {
+      setText($("deck-name"),
+        (active.favorite ? "★ " : "") + active.name +
+        ` (${active.cards.length})`);
+      setText($("deck-meta"),
+        t("deckMeta", { cards: header.cards, due: header.due }));
+    }
+    $("deck-open").setAttribute("aria-label",
+      t("deckTitle") + "\uFF1A" + (folderPractice
+        ? folderPractice.name : active.name));
     const activeCover = deckCoverFor(state.deckCovers, active.id);
     const coverEl = $("deck-cover");
-    coverEl.textContent = activeCover.glyph;
+    setText(coverEl, activeCover.glyph);
     coverEl.style.background = activeCover.colorHex;
-    $("deck-star").textContent = active.favorite ? "★" : "☆";
+    setText($("deck-star"), active.favorite ? "★" : "☆");
     $("deck-star").classList.toggle("on", !!active.favorite);
+    $("deck-star").setAttribute("aria-pressed",
+                                String(!!active.favorite));
+    if (memoHit) return;  // hidden list unchanged: keep its DOM
+    if (!force && $("deck-sheet").hidden) {
+      // v3.7.9 startup: building the hidden list (per-deck
+      // summaries + DOM for every deck) was pure first-paint
+      // cost.  The header above is live; openDeckSheet forces
+      // a fresh list, exactly like a stale-language list.
+      deckListMemo = { sig, lang: state.lang, header };
+      return;
+    }
     const list = $("deck-list");
     list.innerHTML = "";
+    const deckFrag = document.createDocumentFragment();
     const order = state.decks.map((d, i) => i)
       .sort((a, b) => (state.decks[b].favorite ? 1 : 0) -
                       (state.decks[a].favorite ? 1 : 0));
@@ -5339,8 +8009,13 @@ if (typeof document !== "undefined") {
       const row = document.createElement("div");
       row.className = "deck-item" +
         (i === state.activeDeck ? " current" : "");
+      row.dataset.deckIndex = i;
       const main = document.createElement("button");
       main.className = "deck-item-main";
+      main.dataset.deckId = d.id;
+      if (i === state.activeDeck && !folderPractice) {
+        main.setAttribute("aria-current", "true");
+      }
       main.innerHTML =
         `<span class="deck-item-name">${esc(d.name)}</span>` +
         `<span class="deck-item-meta">${esc(t("deckMeta",
@@ -5352,14 +8027,20 @@ if (typeof document !== "undefined") {
         masteryBarHtml(dsum.mastery);
       main.addEventListener("click", () => {
         closeDeckSheet();
-        if (i !== state.activeDeck) switchDeck(i);
+        if (i !== state.activeDeck) {
+          switchDeck(i);
+          toast(t("deckSwitched",
+                  { name: d.name, n: d.cards.length }));
+        }
       });
       const cover = deckCoverFor(state.deckCovers, d.id);
       const coverBtn = document.createElement("button");
       coverBtn.className = "deck-item-cover";
       coverBtn.textContent = cover.glyph;
       coverBtn.style.background = cover.colorHex;
-      coverBtn.setAttribute("aria-label", t("ariaCover"));
+      coverBtn.dataset.deckId = d.id;
+      coverBtn.setAttribute("aria-label",
+        t("ariaCover") + "\uFF1A" + d.name);
       coverBtn.addEventListener("click", () => {
         closeDeckSheet();
         openCoverSheet(d.id, d.name);
@@ -5368,21 +8049,58 @@ if (typeof document !== "undefined") {
       star.className = "star deck-item-star" +
         (d.favorite ? " on" : "");
       star.textContent = d.favorite ? "★" : "☆";
-      star.setAttribute("aria-label", "star deck");
+      star.dataset.deckId = d.id;
+      star.setAttribute("aria-label",
+        t("ariaStarDeck") + "\uFF1A" + d.name);
+      star.setAttribute("aria-pressed", String(!!d.favorite));
       star.addEventListener("click", () => {
+        const hadFocus = document.activeElement === star;
         d.favorite = !d.favorite;
         if (d.favorite) toast(t("deckStarred"));
-        save(); renderDecks();
+        save();
+        // v3.8.5: update + reposition this row in place
+        // (favourites sort first, deck order within groups)
+        // instead of rebuilding every row and recomputing
+        // every deck summary over 20,000 cards per star tap.
+        star.classList.toggle("on", !!d.favorite);
+        star.textContent = d.favorite ? "★" : "☆";
+        star.setAttribute("aria-pressed",
+                          String(!!d.favorite));
+        if (i === state.activeDeck && !folderPractice) {
+          setText($("deck-star"), d.favorite ? "★" : "☆");
+          $("deck-star").classList.toggle("on", !!d.favorite);
+          $("deck-star").setAttribute("aria-pressed",
+                                      String(!!d.favorite));
+          setText($("deck-name"),
+            (d.favorite ? "★ " : "") + d.name +
+            ` (${d.cards.length})`);
+        }
+        const rows = [...list.querySelectorAll(".deck-item")];
+        const before = rows.find((other) => {
+          if (other === row) return false;
+          const otherDeck =
+            state.decks[Number(other.dataset.deckIndex)];
+          const otherFav = !!(otherDeck && otherDeck.favorite);
+          if (d.favorite && !otherFav) return true;
+          return otherFav === !!d.favorite &&
+            Number(other.dataset.deckIndex) > i;
+        });
+        if (before) list.insertBefore(row, before);
+        else list.appendChild(row);
+        if (hadFocus) star.focus({ preventScroll: true });
       });
       const check = document.createElement("span");
       check.className = "deck-check";
+      check.setAttribute("aria-hidden", "true");
       check.textContent = i === state.activeDeck ? "✓" : "";
       row.append(coverBtn, main, star, check);
-      list.appendChild(row);
+      deckFrag.appendChild(row);
     }
+    list.appendChild(deckFrag);
+    deckListMemo = { sig, lang: state.lang, header };
   }
   function openDeckSheet() {
-    renderDecks();
+    renderDecks(true);  // always fresh (and in-language) on open
     showSheet("deck-sheet");
     $("deck-open").setAttribute("aria-expanded", "true");
   }
@@ -5412,11 +8130,9 @@ if (typeof document !== "undefined") {
     const summaries = folderSummaries(
       state.folders, deckEntries(), state.stats);
     if (!summaries.length) {
-      const empty = document.createElement("p");
-      empty.className = "folder-empty";
-      empty.textContent = t("folderEmpty");
-      list.appendChild(empty);
+      list.appendChild(makeEmptyState("folder", true));
     }
+    const folderFrag = document.createDocumentFragment();
     summaries.forEach((summary, index) => {
       const folder = state.folders[index];
       const item = document.createElement("div");
@@ -5463,8 +8179,9 @@ if (typeof document !== "undefined") {
       });
       actions.append(practice, edit, del);
       item.append(head, actions);
-      list.appendChild(item);
+      folderFrag.appendChild(item);
     });
+    list.appendChild(folderFrag);
   }
   function openFolders() {
     renderFolders();
@@ -5498,14 +8215,17 @@ if (typeof document !== "undefined") {
     const members = new Set(folder.decks);
     const list = $("folder-edit-list");
     list.innerHTML = "";
+    const editFrag = document.createDocumentFragment();
     for (const deck of state.decks) {
       const sum = deckSummary(deck, state.stats);
       const row = document.createElement("button");
       row.className = "folder-deck-row" +
         (members.has(deck.id) ? " on" : "");
+      row.setAttribute("aria-pressed",
+                       String(members.has(deck.id)));
       row.dataset.deckId = deck.id;
       row.innerHTML =
-        `<span class="folder-check">${members.has(deck.id)
+        `<span class="folder-check" aria-hidden="true">${members.has(deck.id)
           ? "✓" : "○"}</span>` +
         `<span class="folder-deck-main">` +
         `<span class="deck-item-name">${esc(deck.name)}</span>` +
@@ -5524,11 +8244,13 @@ if (typeof document !== "undefined") {
           return;
         }
         const on = row.classList.toggle("on");
+        row.setAttribute("aria-pressed", String(on));
         row.querySelector(".folder-check").textContent =
           on ? "✓" : "○";
       });
-      list.appendChild(row);
+      editFrag.appendChild(row);
     }
+    list.appendChild(editFrag);
     showSheet("folder-edit-sheet");
   }
   function closeFolderEdit() {
@@ -5546,12 +8268,16 @@ if (typeof document !== "undefined") {
     };
   }
   function refreshQuizletPreview() {
-    document.querySelectorAll("[data-term-sep]").forEach((b) =>
-      b.classList.toggle("on",
-        b.dataset.termSep === quizletSep.term));
-    document.querySelectorAll("[data-card-sep]").forEach((b) =>
-      b.classList.toggle("on",
-        b.dataset.cardSep === quizletSep.card));
+    document.querySelectorAll("[data-term-sep]").forEach((b) => {
+      const on = b.dataset.termSep === quizletSep.term;
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-pressed", String(on));
+    });
+    document.querySelectorAll("[data-card-sep]").forEach((b) => {
+      const on = b.dataset.cardSep === quizletSep.card;
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-pressed", String(on));
+    });
     const sep = quizletSeparators();
     const preview = quizletPreview(
       $("quizlet-text").value, sep.term, sep.card, state.cards);
@@ -5569,7 +8295,8 @@ if (typeof document !== "undefined") {
     if (preview.warnings.length) {
       const warn = document.createElement("div");
       warn.className = "quizlet-preview-warn";
-      warn.textContent = "⚠ " + preview.warnings[0];
+      warn.textContent = "⚠ " +
+        importSkippedText(preview.warnings);
       box.appendChild(warn);
     }
     if (!preview.cards.length && !preview.warnings.length) {
@@ -5601,7 +8328,8 @@ if (typeof document !== "undefined") {
     if (!cards.length) {
       // Import always gives feedback, even on failure.
       toast(t("quizletNone") +
-        (warnings.length ? " " + warnings[0] : ""));
+        (warnings.length
+          ? " " + importSkippedText(warnings) : ""));
       refreshQuizletPreview();
       return;
     }
@@ -5611,7 +8339,8 @@ if (typeof document !== "undefined") {
     closeQuizletImport();
     switchDeck(state.decks.length - 1);
     toast(t("quizletDone", { n: cards.length, name }) +
-      (warnings.length ? ` (${warnings.length} ⚠)` : ""));
+      (warnings.length
+        ? "；" + importSkippedText(warnings) : ""));
   }
   function speak(which) {
     const card = current();
@@ -5646,6 +8375,7 @@ if (typeof document !== "undefined") {
     if (!typed) return false;
     return speakRaw(typed.speakText, rate, "dictationNoTts");
   }
+  let lastMcOptionsKey = null;
   function renderMc() {
     const box = $("mc-options");
     const card = current();
@@ -5682,42 +8412,75 @@ if (typeof document !== "undefined") {
     } else if (!mcCurrent || mcCurrent.cardId !== cardId(card)) {
       const built = makeMultipleChoice(card, state.cards);
       mcCurrent = built ? { cardId: cardId(card), ...built } : null;
-      mcAnswered = false;
+      mcAnswered = false; mcAnsweredIndex = null;
       mcFeedback = "";  // v3.7.2 (M1): new question, no old result
       if (!built) { box.hidden = true; return; }
     }
+    // Options memo: option text is card content, so a theme
+    // switch (or any render with the same question/answered
+    // state) keeps the existing buttons — focus and answered
+    // styling survive untouched, only feedback re-translates
+    // below.  True/false options are translated strings, so
+    // a language switch changes the key and rebuilds them.
+    const mcKey = [practiceKind, mcCurrent.cardId,
+      mcCurrent.correctIndex, mcCurrent.testKind || "",
+      mcAnswered, mcAnsweredIndex, ...mcCurrent.options];
     box.hidden = false;
-    box.innerHTML = "";
-    mcCurrent.options.forEach((option, i) => {
-      const btn = document.createElement("button");
-      btn.className = "mc-option";
-      const badgeText = mcCurrent.testKind === "truefalse"
-        ? "✓✗"[i] : "ABCD"[i];
-      btn.setAttribute("aria-label", badgeText + ". " + option);
-      const badge = document.createElement("span");
-      badge.className = "mc-badge";
-      badge.textContent = badgeText;
-      const label = document.createElement("span");
-      label.className = "mc-label";
-      label.textContent = option;
-      btn.append(badge, label);
-      btn.disabled = mcAnswered;
-      btn.addEventListener("click", () => answerMc(i));
-      box.appendChild(btn);
-    });
+    if (!memoKeyHit(lastMcOptionsKey, mcKey)) {
+      lastMcOptionsKey = mcKey;
+      // Rebuilding must not lose keyboard focus: remember the
+      // focused option and restore it below.  Answered options
+      // use aria-disabled, not disabled, so focus can stay.
+      const focusedMcIndex = [...box.querySelectorAll(".mc-option")]
+        .indexOf(document.activeElement);
+      box.innerHTML = "";
+      mcCurrent.options.forEach((option, i) => {
+        const btn = document.createElement("button");
+        btn.className = "mc-option" + (!mcAnswered ? ""
+          : i === mcCurrent.correctIndex ? " right"
+          : i === mcAnsweredIndex ? " wrong" : "");
+        if (mcAnswered) btn.setAttribute("aria-disabled", "true");
+        const badgeText = mcCurrent.testKind === "truefalse"
+          ? "✓✗"[i] : "ABCD"[i];
+        btn.setAttribute("aria-label", badgeText + ". " + option);
+        const badge = document.createElement("span");
+        badge.className = "mc-badge";
+        badge.textContent = badgeText;
+        const label = document.createElement("span");
+        label.className = "mc-label";
+        label.textContent = option;
+        btn.append(badge, label);
+        btn.addEventListener("click", () => answerMc(i));
+        box.appendChild(btn);
+      });
+      if (focusedMcIndex >= 0) {
+        const target = box.querySelectorAll(
+          ".mc-option")[focusedMcIndex];
+        if (target) target.focus({ preventScroll: true });
+      }
+    }
+    if (mcAnswered && mcAnsweredIndex !== null) {
+      // Feedback is derived, never stored translated: a language
+      // switch re-renders it in the current language.
+      mcFeedback = mcAnsweredIndex === mcCurrent.correctIndex
+        ? t("mcCorrect")
+        : t("mcWrong", { a: mcCurrent.correct });
+    }
     const fb = $("mc-feedback");
     fb.hidden = !mcFeedback;
-    fb.textContent = mcFeedback;
+    setText(fb, mcFeedback);
   }
   function answerMc(i) {
     const card = current();
     if (!card || !mcCurrent || mcAnswered) return;
     const ok = i === mcCurrent.correctIndex;
+    haptic(ok ? "correct" : "wrong");
     mcAnswered = true;
+    mcAnsweredIndex = i;
     mcFeedback = ok ? t("mcCorrect")
                     : t("mcWrong", { a: mcCurrent.correct });
     document.querySelectorAll(".mc-option").forEach((btn, j) => {
-      btn.disabled = true;
+      btn.setAttribute("aria-disabled", "true");
       if (j === mcCurrent.correctIndex) btn.classList.add("right");
       else if (j === i) btn.classList.add("wrong");
     });
@@ -5740,7 +8503,7 @@ if (typeof document !== "undefined") {
         commitTestChoice(i); return;
       }
       revealed = true;
-      grade(ok ? 3 : 1);
+      grade(ok ? 3 : 1, { silentHaptic: true });
     }, 950);
   }
   function recordMastered(card, g) {
@@ -5780,13 +8543,13 @@ if (typeof document !== "undefined") {
     $("exam-bar").hidden = true;
     queue = [learn.current];
     index = 0; revealed = false; hintShown = false;
-    mcCurrent = null; mcAnswered = false; mcFeedback = "";
+    mcCurrent = null; mcAnswered = false; mcAnsweredIndex = null; mcFeedback = "";
     render();
   }
   function commitLearn(ok) {
     if (!learn) return;
     const event = learn.answer(ok);
-    mcCurrent = null; mcAnswered = false; mcFeedback = "";
+    mcCurrent = null; mcAnswered = false; mcAnsweredIndex = null; mcFeedback = "";
     if (event && event.grade) recordMastered(event.card, event.grade);
     if (!learn || learn.done) { finishLearn(); return; }
     learnQuestion = learn.question();
@@ -5818,9 +8581,9 @@ if (typeof document !== "undefined") {
   function renderMatchStatus() {
     if (!match) return;
     const report = match.report();
-    $("match-status").textContent = t("matchStatus", {
+    setText($("match-status"), t("matchStatus", {
       time: report.elapsedText, m: report.matched,
-      n: report.pairs, x: report.mistakes });
+      n: report.pairs, x: report.mistakes }));
   }
   function openMatch() {
     if (!practiceCards().length) { scopeEmptyToast(); return; }
@@ -5833,16 +8596,19 @@ if (typeof document !== "undefined") {
     bumpSession();
     const grid = $("match-grid");
     grid.innerHTML = "";
+    const matchFrag = document.createDocumentFragment();
     match.tiles.forEach((tile, i) => {
       const btn = document.createElement("button");
       btn.className = "match-tile";
       btn.textContent = tile.text;
       btn.dataset.tileId = tile.tileId;
+      btn.setAttribute("aria-pressed", "false");
       btn.style.animationDelay = (i * 45) + "ms";
       btn.setAttribute("aria-label", tile.text);
       btn.addEventListener("click", () => pickMatchTile(btn, tile));
-      grid.appendChild(btn);
+      matchFrag.appendChild(btn);
     });
+    grid.appendChild(matchFrag);
     $("match-done").hidden = true;
     $("match-page").hidden = false;
     document.body.classList.add("stats-open");
@@ -5863,23 +8629,29 @@ if (typeof document !== "undefined") {
       `.match-tile[data-tile-id="${CSS.escape(id)}"]`);
     if (event.result === "selected") {
       btn.classList.add("selected");
+      btn.setAttribute("aria-pressed", "true");
     } else if (event.result === "deselected") {
       btn.classList.remove("selected");
+      btn.setAttribute("aria-pressed", "false");
     } else if (event.result === "matched") {
       for (const id of [event.tileId, event.otherTileId]) {
         const el = tileEl(id);
         if (el) {
           el.classList.remove("selected");
+          el.setAttribute("aria-pressed", "false");
           el.classList.add("matched");
           el.disabled = true;
         }
       }
+      haptic(event.done ? "gradeEasy" : "correct");
       if (event.done) finishMatch();
     } else if (event.result === "wrong") {
+      haptic("wrong");
       for (const id of [event.tileId, event.otherTileId]) {
         const el = tileEl(id);
         if (!el) continue;
         el.classList.remove("selected");
+        el.setAttribute("aria-pressed", "false");
         el.classList.add("wrong");
         setTimeout(() => el.classList.remove("wrong"), 420);
       }
@@ -5943,7 +8715,7 @@ if (typeof document !== "undefined") {
     const fb = $("typed-feedback");
     const feedback = testWritten ? testFeedback : typedFeedback;
     fb.hidden = !feedback;
-    fb.textContent = feedback;
+    setText(fb, feedback);
     fb.className = "typed-feedback " +
       (testWritten ? testFeedbackKind : typedFeedbackKind);
   }
@@ -5969,7 +8741,7 @@ if (typeof document !== "undefined") {
     $("exam-bar").hidden = true;
     queue = [typed.current];
     index = 0; revealed = false; hintShown = false;
-    mcCurrent = null; mcAnswered = false; mcFeedback = "";
+    mcCurrent = null; mcAnswered = false; mcAnsweredIndex = null; mcFeedback = "";
     $("typed-input").value = "";
     render();
     $("typed-input").focus();
@@ -5990,6 +8762,7 @@ if (typeof document !== "undefined") {
     }
     if (event.grade) recordMastered(event.card, event.grade);
     if (event.result === "correct" || event.result === "copy_correct") {
+      haptic(event.result === "correct" ? "correct" : "gradeHard");
       typedFeedback = t("typedCorrect"); typedFeedbackKind = "good";
       typedBusy = true;
       render();
@@ -6010,10 +8783,12 @@ if (typeof document !== "undefined") {
       return;
     }
     // Misses: shake the input only (the card never moves).
+    haptic(event.result === "near" && typed.phase !== "copying"
+      ? "near" : "wrong");
     input.classList.remove("shake");
     void input.offsetWidth;
     input.classList.add("shake");
-    if (event.result === "near") {
+    if (event.result === "near" && typed.phase !== "copying") {
       typedFeedback = t("typedNear"); typedFeedbackKind = "near";
       // Keep the text so one letter can be fixed.
     } else if (event.result === "copy_wrong") {
@@ -6092,6 +8867,8 @@ if (typeof document !== "undefined") {
       btn.textContent = t(testKindKey(kind)) + " · " + counts[kind];
       btn.disabled = counts[kind] === 0;
       btn.classList.toggle("on", testKindsPicked.has(kind));
+      btn.setAttribute("aria-pressed",
+                       String(testKindsPicked.has(kind)));
     });
     $("test-count").value = testConfig.count;
     $("test-start").textContent = t("testStart");
@@ -6125,7 +8902,7 @@ if (typeof document !== "undefined") {
     testDisplayItem = test.current;
     queue = [test.current.card];
     index = 0; revealed = false; hintShown = false;
-    mcCurrent = null; mcAnswered = false; mcFeedback = "";
+    mcCurrent = null; mcAnswered = false; mcAnsweredIndex = null; mcFeedback = "";
     $("typed-input").value = "";
     render();
     if (test.current.kind === "written") $("typed-input").focus();
@@ -6138,7 +8915,7 @@ if (typeof document !== "undefined") {
     if (!event) return;
     // SM-2 + daily exactly once per answered item (exam policy).
     if (event.grade) recordMastered(event.card, event.grade);
-    mcCurrent = null; mcAnswered = false; mcFeedback = "";
+    mcCurrent = null; mcAnswered = false; mcAnsweredIndex = null; mcFeedback = "";
     if (test.done) { finishTest(); return; }
     showTestItem();
   }
@@ -6158,6 +8935,7 @@ if (typeof document !== "undefined") {
     testFeedback = event.correct ? t("mcCorrect")
       : t("mcWrong", { a: event.correctAnswer });
     testFeedbackKind = event.correct ? "good" : "bad";
+    haptic(event.correct ? "correct" : "wrong");
     if (!event.correct) {
       input.classList.remove("shake");
       void input.offsetWidth;
@@ -6204,6 +8982,7 @@ if (typeof document !== "undefined") {
         .join(" · ");
     const review = $("test-review");
     review.innerHTML = "";
+    const reviewFrag = document.createDocumentFragment();
     for (const record of report.items) {
       const row = document.createElement("div");
       row.className = "test-review-item " +
@@ -6225,8 +9004,9 @@ if (typeof document !== "undefined") {
           `<div class="test-review-a">${esc(
             t("testCorrectAnswer",
               { a: record.correctAnswer }))}</div>`);
-      review.appendChild(row);
+      reviewFrag.appendChild(row);
     }
+    review.appendChild(reviewFrag);
     const missedBtn = $("test-review-missed");
     missedBtn.textContent = t("testReviewMissed");
     missedBtn.disabled = !report.missedCards.length;
@@ -6263,11 +9043,11 @@ if (typeof document !== "undefined") {
     if (!blocks) return;
     const hearts = "♥".repeat(Math.max(0, blocks.lives)) +
       "♡".repeat(Math.max(0, BLOCKS_LIVES - blocks.lives));
-    $("blocks-status").textContent = t("blocksStatus", {
+    setText($("blocks-status"), t("blocksStatus", {
       score: blocks.score, lives: hearts, level: blocks.level,
       cleared: blocks.cleared }) + " · " +
       t("blocksBest", { score: Math.max(blocksBest(),
-                                         blocks.score) });
+                                         blocks.score) }));
     $("blocks-submit").textContent = t("blocksSubmit");
     $("blocks-input").placeholder = t("blocksPh");
   }
@@ -6282,11 +9062,12 @@ if (typeof document !== "undefined") {
     const block = $("blocks-block");
     if (!blocks.current) { block.hidden = true; return; }
     block.hidden = false;
-    block.textContent = speechText(blocks.prompt) || blocks.prompt;
+    setText(block, speechText(blocks.prompt) || blocks.prompt);
     const travel = Math.max(0,
       field.clientHeight - block.offsetHeight - 30);
-    block.style.transform =
-      `translate(-50%, ${Math.round(blocks.y * travel)}px)`;
+    block.style.transform = `translate(-50%, ${Math.round(
+      blocksDrawRatio(blocks.y, prefersReducedMotion()) *
+      travel)}px)`;
     block.classList.toggle("danger", blocks.y > 0.8);
   }
   function blocksTick() {
@@ -6299,6 +9080,7 @@ if (typeof document !== "undefined") {
     if (event.result === "landed" ||
         event.result === "game_over") {
       $("blocks-input").value = "";
+      haptic("wrong");
       if (event.result === "game_over") { finishBlocks(); return; }
       setBlocksFeedback(
         t("blocksLanded", { a: event.expected }), "bad");
@@ -6348,6 +9130,7 @@ if (typeof document !== "undefined") {
     if (event.result === "empty") {
       setBlocksFeedback(t("typedEmpty"), "near");
     } else if (event.result === "cleared") {
+      haptic("correct");
       input.value = "";
       setBlocksFeedback(
         t("blocksCleared", { points: event.points }), "good");
@@ -6356,11 +9139,13 @@ if (typeof document !== "undefined") {
       void block.offsetWidth;
       block.classList.add("pop");
     } else if (event.result === "near") {
+      haptic("near");
       setBlocksFeedback(t("blocksNear"), "near");
       input.classList.remove("shake");
       void input.offsetWidth;
       input.classList.add("shake");
     } else {
+      haptic("wrong");
       setBlocksFeedback(t("blocksWrong"), "bad");
       input.classList.remove("shake");
       void input.offsetWidth;
@@ -6507,6 +9292,7 @@ if (typeof document !== "undefined") {
     return makeSharePack(state.cards, deck.name || "CardMark");
   }
   function openShareSheet() {
+    if (assessmentBlocked()) return;
     const pack = currentSharePack();
     $("share-current").textContent = t("shareCurrent", {
       name: pack.name, count: pack.card_count,
@@ -6588,14 +9374,14 @@ if (typeof document !== "undefined") {
   }
   function renderSprint(feedback, kind) {
     if (!sprint) return;
-    $("sprint-status").textContent = t("sprintStatus", {
+    setText($("sprint-status"), t("sprintStatus", {
       seconds: Math.max(0, Math.ceil(sprint.remaining)),
       score: sprint.score, combo: sprint.combo,
       correct: sprint.correct }) + " · " +
       t("sprintBest",
-        { score: Math.max(sprintBest(), sprint.score) });
-    $("sprint-prompt").textContent =
-      speechText(sprint.prompt) || sprint.prompt;
+        { score: Math.max(sprintBest(), sprint.score) }));
+    setText($("sprint-prompt"),
+      speechText(sprint.prompt) || sprint.prompt);
     $("sprint-submit").textContent = t("sprintSubmit");
     $("sprint-skip").textContent = t("sprintSkip");
     $("sprint-restart").textContent = t("sprintRestart");
@@ -6651,6 +9437,8 @@ if (typeof document !== "undefined") {
       return;
     }
     input.value = "";
+    haptic(event.result === "correct" ? "correct"
+      : event.result === "near" ? "near" : "wrong");
     if (event.result === "correct") {
       renderSprint(t("sprintCorrect",
                      { points: event.points }), "good");
@@ -6696,7 +9484,7 @@ if (typeof document !== "undefined") {
     }
     queue = cards.slice(0, Math.max(1, count));
     index = 0; revealed = false; reviewed = 0; correct = 0;
-    hintShown = false; mcCurrent = null; mcAnswered = false;
+    hintShown = false; mcCurrent = null; mcAnswered = false; mcAnsweredIndex = null;
     mcFeedback = "";
     practiceKind = "exam";
     typed = null; $("typed-bar").hidden = true;
@@ -6706,21 +9494,48 @@ if (typeof document !== "undefined") {
     exam = { results: {}, startedAt: Date.now(),
              limitSeconds: Math.max(60, minutes * 60),
              total: queue.length, missed: [] };
+    lastExamBarKey = null;
     if (examTimer) clearInterval(examTimer);
     examTimer = setInterval(tickExam, 250);
     tickExam();
     render();
   }
+  let lastExamBarKey = null;
   function tickExam() {
     if (!exam) return;
     const elapsed = (Date.now() - exam.startedAt) / 1000;
     const remaining = Math.max(0, exam.limitSeconds - elapsed);
     const bar = $("exam-bar");
     bar.hidden = false;
+    const progress = examProgress({
+      total: queue.length, index,
+      answered: Object.keys(exam.results || {}).length,
+      remainingSeconds: remaining,
+      limitSeconds: exam.limitSeconds });
+    // Progress track + urgency colour update every tick
+    // (transform/opacity-friendly CSS var); the text itself
+    // only rewrites when the second/position/answered count
+    // changes, so the timer never jitters or spams AT.
+    bar.style.setProperty("--exam-progress",
+      progress.elapsedRatio.toFixed(3));
+    bar.classList.toggle("is-warning",
+      progress.urgency === "warning");
+    bar.classList.toggle("is-critical",
+      progress.urgency === "critical");
     const mm = Math.floor(remaining / 60);
     const ss = String(Math.floor(remaining % 60)).padStart(2, "0");
-    bar.textContent = t("examBar", { time: `${mm}:${ss}`,
-      i: Math.min(index + 1, queue.length), n: queue.length });
+    const key = [mm, ss, progress.position, progress.answered,
+                 progress.urgency, state.lang].join("|");
+    if (key !== lastExamBarKey) {
+      lastExamBarKey = key;
+      bar.textContent = t("examBarDetail",
+        { time: `${mm}:${ss}`, i: progress.position,
+          n: progress.total, answered: progress.answered }) +
+        (progress.urgency === "critical"
+          ? " · ⚠ " + t("examCritical")
+          : progress.urgency === "warning"
+            ? " · ⚠ " + t("examWarning") : "");
+    }
     if (remaining <= 0) finishExam(true);
   }
   function finishExam(timeUp) {
@@ -6734,6 +9549,8 @@ if (typeof document !== "undefined") {
     practiceKind = "normal";
     if (examTimer) { clearInterval(examTimer); examTimer = null; }
     $("exam-bar").hidden = true;
+    $("exam-bar").classList.remove("is-warning", "is-critical");
+    lastExamBarKey = null;
     index = queue.length;
     revealed = false;
     bumpSession();
@@ -6745,6 +9562,9 @@ if (typeof document !== "undefined") {
           acc: Math.round(report.accuracy * 100) + "%",
           time: report.elapsedText }) +
         " · " + t("examMissed", { n: missed.length }) +
+        (report.total > report.answered
+          ? " · " + t("examUnanswered",
+              { n: report.total - report.answered }) : "") +
         (missed.length ? "\n" + missed.slice(0, 8).map((c) =>
           "• " + speechText(c.q).slice(0, 40) + " → " +
           speechText(c.a).slice(0, 40)).join("\n") : ""),
@@ -6767,9 +9587,19 @@ if (typeof document !== "undefined") {
   // Scope chips only: practice-mode buttons must never reset the
   // scope (v3.5.8 bug: they shared .mode, so state.mode became
   // undefined and every action button lit up at once).
+  function scopeFeedback() {
+    if (!queue.length) { scopeEmptyToast(); return; }
+    const scopeKeys = { all: "all", due: "dueM",
+      missed: "missed", favorites: "fav", leeches: "leeches",
+      mistakes: "mistakes" };
+    toast(t("scopeStarted", {
+      mode: t(scopeKeys[cleanScope(state.mode)]),
+      n: queue.length }));
+  }
   document.querySelectorAll(".mode.scope[data-mode]").forEach((b) =>
     b.addEventListener("click", () => {
       state.mode = cleanScope(b.dataset.mode); start();
+      scopeFeedback();
     }));
   $("modes-open").addEventListener("click", openModeSheet);
   $("mode-close").addEventListener("click", closeModeSheet);
@@ -6814,11 +9644,18 @@ if (typeof document !== "undefined") {
   });
   $("shuffle").addEventListener("click", () => {
     state.shuffle = !state.shuffle; start();
+    toast(t(state.shuffle ? "shuffleOn" : "shuffleOff"));
   });
   // v3.7.2 (M4): render() re-applies doneScreen; the test
   // report sheet re-renders from lastTestReport when open.
   function refreshAfterLangTheme() {
-    render();
+    const activeId = document.activeElement &&
+      document.activeElement.id;
+    render({ chromeOnly: true });
+    if (activeId && document.activeElement === document.body) {
+      const back = $(activeId);
+      if (back) back.focus({ preventScroll: true });
+    }
     if (lastTestReport && !$("test-report-sheet").hidden) {
       renderTestReport(lastTestReport.report,
                        lastTestReport.config);
@@ -6841,11 +9678,31 @@ if (typeof document !== "undefined") {
     if (TYPED_MODES.includes(practiceKind) ||
         practiceKind === "test") return;
     revealed = true;
+    const hadFocus = document.activeElement === $("reveal") ||
+      document.activeElement === document.body;
     render();
+    // The reveal button hides itself: hand focus to the
+    // grade row (the answer itself is announced by the
+    // card live region), never drop it to <body>.
+    if (hadFocus && !$("grades").hidden) {
+      const first = GRADE_NODES[0];
+      if (first && !first.disabled) {
+        first.focus({ preventScroll: true });
+      }
+    }
   }
+  $("haptics-toggle").addEventListener("click", () => {
+    state.haptics = state.haptics === false;
+    refreshHapticsRow();
+    save();
+    if (state.haptics) haptic("tap");  // feel what you turned on
+  });
   $("reveal").addEventListener("click", revealAnswer);
-  document.querySelectorAll(".grade").forEach((b) =>
-    b.addEventListener("click", () => grade(Number(b.dataset.grade))));
+  GRADE_NODES.forEach((b) =>
+    b.addEventListener("click", () => {
+      grade(Number(b.dataset.grade));
+      focusStudyFlow();
+    }));
   $("star").addEventListener("click", () => {
     const card = current(); if (!card) return;
     const id = cardId(card);
@@ -6853,18 +9710,31 @@ if (typeof document !== "undefined") {
     rec.favorite = !rec.favorite;
     if (!rec.favorite) delete rec.favorite;
     render();
+    toast(t(rec.favorite ? "starOn" : "starOff"));
   });
-  $("again").addEventListener("click", () => start());
+  $("again").addEventListener("click", () => {
+    start();
+    focusStudyFlow();
+  });
   $("hint").addEventListener("click", () => {
     if (!current() || revealed || practiceKind === "test") return;
     hintShown = true; render();  // hint only — answer stays hidden
+    // The hint button disables itself once shown.
+    if (document.activeElement === document.body) {
+      $("reveal").focus({ preventScroll: true });
+    }
   });
   $("next").addEventListener("click", () => {
     if (!current() || practiceKind === "test") return;
     index++; revealed = false; hintShown = false;  // skip: no grading
-    mcCurrent = null; mcAnswered = false; mcFeedback = "";
-    if (exam && index >= queue.length) { finishExam(false); return; }
+    mcCurrent = null; mcAnswered = false; mcAnsweredIndex = null; mcFeedback = "";
+    if (exam && index >= queue.length) {
+      finishExam(false);
+      focusStudyFlow();
+      return;
+    }
     render();
+    if (!$("done").hidden) focusStudyFlow();
   });
   $("speak-q").addEventListener("click", () => speak("question"));
   $("speak-a").addEventListener("click", () => speak("answer"));
@@ -6885,12 +9755,25 @@ if (typeof document !== "undefined") {
     start(null, true);
     if (!mcCurrent && current()) toast(t("mcNo"));
   });
+  function refreshExamHint() {
+    const available = practiceCards().length;
+    const count = Math.min(available,
+      Math.max(1, parseInt($("exam-count").value, 10) || 20));
+    const minutes = Math.max(1,
+      parseFloat($("exam-minutes").value) || 10);
+    setText($("exam-hint"), t("examHint", { available, count,
+      minutes: Math.round(minutes * 10) / 10,
+      seconds: count ? Math.round(minutes * 60 / count) : 0 }));
+  }
+  $("exam-count").addEventListener("input", refreshExamHint);
+  $("exam-minutes").addEventListener("input", refreshExamHint);
   $("exam-mode").addEventListener("click", () => {
     if (!practiceCards().length) { scopeEmptyToast(); return; }
     $("exam-title").textContent = t("examTitle");
     $("exam-count-label").textContent = t("examCount");
     $("exam-minutes-label").textContent = t("examMinutes");
     $("exam-start").textContent = t("examStart");
+    refreshExamHint();
     $("exam-sheet").hidden = false;
   });
   $("exam-cancel").addEventListener("click", () => {
@@ -6926,6 +9809,8 @@ if (typeof document !== "undefined") {
       if (testKindsPicked.has(kind)) testKindsPicked.delete(kind);
       else testKindsPicked.add(kind);
       btn.classList.toggle("on", testKindsPicked.has(kind));
+      btn.setAttribute("aria-pressed",
+                       String(testKindsPicked.has(kind)));
       $("test-hint").hidden = true;
     }));
   $("test-cancel").addEventListener("click", closeTestSheet);
@@ -6967,6 +9852,33 @@ if (typeof document !== "undefined") {
     return todayRecommendation(state.cards, state.stats,
                                state.daily, state.studyPlan);
   }
+  // In-progress normal/MC session the user can pick straight
+  // back up (restored on reload, or simply mid-queue).  The
+  // today card surfaces it as its own one-tap target next to
+  // the today's-picks start pill — no extra toolbar button.
+  function resumeInfo() {
+    if (exam || folderPractice || doneScreen) return null;
+    if (practiceKind !== "normal" && practiceKind !== "mc") {
+      return null;
+    }
+    if (!queue.length || index <= 0 || index >= queue.length) {
+      return null;
+    }
+    return { i: index + 1, n: queue.length, reviewed };
+  }
+  function continueLast() {
+    const info = resumeInfo();
+    if (!info) { startToday(); return; }
+    closeModeSheet();
+    $("card-wrap").scrollIntoView({
+      behavior: reducedMotionScrollBehavior(
+        prefersReducedMotion()), block: "center" });
+    const reveal = $("reveal");
+    if (reveal && !reveal.hidden) {
+      reveal.focus({ preventScroll: true });
+    }
+    toast(t("sessionRestored", { i: info.i, n: info.n }));
+  }
   function renderTodayCard() {
     const rec = todayInfo();
     const deck = state.decks[state.activeDeck] || {};
@@ -6975,15 +9887,31 @@ if (typeof document !== "undefined") {
     const coverBtn = $("today-cover");
     coverBtn.textContent = cover.glyph;
     coverBtn.style.background = cover.colorHex;
-    $("today-title").textContent =
-      t("todayTitle") + (deck.name ? " · " + deck.name : "");
-    $("today-mix").textContent = rec.total
+    const resume = resumeInfo();
+    const mix = rec.total
       ? t("todayMix", { mistakes: rec.mistakes, due: rec.due,
                         new: rec.new })
       : t("todayEmpty");
+    $("today-title").textContent = resume
+      ? t("continueTitle") + (deck.name ? " · " + deck.name : "")
+      : t("todayTitle") + (deck.name ? " · " + deck.name : "");
+    $("today-mix").textContent = resume
+      ? t("continueMix", resume) + " · " + mix
+      : mix;
+    const card = document.querySelector(".today-card");
+    if (card) card.classList.toggle("has-resume", !!resume);
+    const main = $("today-main");
+    main.disabled = !resume && !rec.total;
+    // Keep the visible title/mix in the accessible name:
+    // a bare "start" label hid which deck and what mix.
+    main.setAttribute("aria-label",
+      t(resume ? "ariaContinue" : "ariaTodayStart") +
+      "\uFF1A" + $("today-title").textContent + "\uFF0C" +
+      $("today-mix").textContent);
     const startBtn = $("today-start");
     startBtn.textContent = t("todayStart", { count: rec.total });
     startBtn.disabled = !rec.total;
+    startBtn.removeAttribute("aria-label");
   }
   function startToday() {
     const rec = todayInfo();
@@ -7056,6 +9984,12 @@ if (typeof document !== "undefined") {
   }
   function closeCoverSheet() { hideSheet("cover-sheet"); }
   $("today-start").addEventListener("click", startToday);
+  // The whole title/mix area is the same one tap: continue
+  // when a session is in progress, otherwise today's picks.
+  $("today-main").addEventListener("click", () => {
+    if (resumeInfo()) continueLast();
+    else startToday();
+  });
   $("today-cover").addEventListener("click", () => {
     const deck = state.decks[state.activeDeck] || {};
     ensureDeckIds(state);
@@ -7138,6 +10072,7 @@ if (typeof document !== "undefined") {
     if (e.target === $("share-sheet")) closeShareSheet();
   });
   $("share-export").addEventListener("click", () => {
+    if (assessmentBlocked()) return;
     const pack = currentSharePack();
     if (!pack.card_count) { toast(t("shareEmpty")); return; }
     const blob = new Blob([JSON.stringify(pack, null, 2)],
@@ -7151,12 +10086,14 @@ if (typeof document !== "undefined") {
     toast(t("shareExported"));
   });
   $("share-copy-text").addEventListener("click", () => {
+    if (assessmentBlocked()) return;
     const pack = currentSharePack();
     if (!pack.card_count) { toast(t("shareEmpty")); return; }
     copyShareText(shareText(pack, state.lang),
                   "shareCopiedText");
   });
   $("share-copy-code").addEventListener("click", () => {
+    if (assessmentBlocked()) return;
     const pack = currentSharePack();
     if (!pack.card_count) { toast(t("shareEmpty")); return; }
     const code = encodeShareCode(pack);
@@ -7170,12 +10107,13 @@ if (typeof document !== "undefined") {
     const file = e.target.files[0];
     e.target.value = "";
     if (!file) return;
+    toast(t("shareReading", { name: file.name }));
     try {
       const parsed = parseSharePack(await file.text());
       closeShareSheet();
       openSharePreview(parsed);
     } catch (err) {
-      toast(t("shareBad", { e: err.message || String(err) }));
+      toast(t("shareBad", { e: importErrorText(err) }));
     }
   });
   $("share-paste-import").addEventListener("click", () => {
@@ -7184,7 +10122,7 @@ if (typeof document !== "undefined") {
       closeShareSheet();
       openSharePreview(parsed);
     } catch (err) {
-      toast(t("shareBad", { e: err.message || String(err) }));
+      toast(t("shareBad", { e: importErrorText(err) }));
     }
   });
   $("share-confirm").addEventListener("click",
@@ -7302,6 +10240,7 @@ if (typeof document !== "undefined") {
     const file = e.target.files[0];
     e.target.value = "";
     if (!file) return;
+    toast(t("quizletReading", { name: file.name }));
     try {
       const content = await file.text();
       $("quizlet-text").value = content;
@@ -7315,10 +10254,12 @@ if (typeof document !== "undefined") {
         quizletSep.card = "custom";
         $("quizlet-card-custom").value = detected.card;
       }
-      refreshQuizletPreview();
+      const preview = refreshQuizletPreview();
+      toast(t("quizletReadDone",
+        { name: file.name, n: preview.total }));
     } catch (err) {
       toast(t("importFailed",
-              { name: file.name, e: err.message || String(err) }));
+              { name: file.name, e: importErrorText(err) }));
     }
   });
   $("deck-open").addEventListener("click", openDeckSheet);
@@ -7338,20 +10279,135 @@ if (typeof document !== "undefined") {
   // Card gestures via Pointer Events: swipe-to-grade only, and
   // only once the answer is showing (revealed via the button).
   // Taps/clicks on the card are inert — no reveal, no hide, no
-  // press scale/flip animation.  MC/exam options block swipe
-  // grading so the answer can never be bypassed.
+  // press scale/flip animation, and before revealing the card
+  // does not even track the finger.  Once revealed, a decisive
+  // horizontal drag follows the finger with rubber-band
+  // resistance past the grade bar, arms a Good/Again stamp at
+  // the bar, and springs back if released short of it (or
+  // cancelled, or a second finger lands).  MC/exam options,
+  // typed modes and Test block swipe grading so the answer
+  // can never be bypassed; links and code blocks keep their
+  // own tap/scroll instead of starting a swipe.
   let press = null;
+  let swipeResetTimer = null;
   const cardEl = $("card");
+  function swipeGradeable() {
+    return revealed && !!current() &&
+      !(mcCurrent && practiceKind !== "normal") &&
+      !TYPED_MODES.includes(practiceKind) &&
+      practiceKind !== "test";
+  }
+  function clearSwipeVisual(rebound) {
+    cardEl.classList.remove("is-swiping", "is-armed");
+    delete cardEl.dataset.swipe;
+    delete cardEl.dataset.swipeLabel;
+    if (swipeResetTimer) {
+      clearTimeout(swipeResetTimer);
+      swipeResetTimer = null;
+    }
+    if (rebound && !prefersReducedMotion()) {
+      cardEl.classList.add("is-rebounding");
+      cardEl.style.setProperty("--swipe-x", "0px");
+      cardEl.style.setProperty("--swipe-rot", "0deg");
+      cardEl.style.setProperty("--swipe-progress", "0");
+      swipeResetTimer = setTimeout(() => {
+        swipeResetTimer = null;
+        cardEl.classList.remove("is-rebounding");
+        cardEl.style.removeProperty("--swipe-x");
+        cardEl.style.removeProperty("--swipe-rot");
+        cardEl.style.removeProperty("--swipe-progress");
+      }, 420);
+    } else {
+      cardEl.classList.remove("is-rebounding");
+      cardEl.style.removeProperty("--swipe-x");
+      cardEl.style.removeProperty("--swipe-rot");
+      cardEl.style.removeProperty("--swipe-progress");
+    }
+  }
+  function swipeVelocity(done, e) {
+    const now = performance.now();
+    const recent = done.samples.filter(
+      (sample) => now - sample.at <= 100);
+    if (!recent.length) return 0;
+    const first = recent[0];
+    const dt = now - first.at;
+    return dt > 0 ? (e.clientX - first.x) / dt : 0;
+  }
   cardEl.addEventListener("pointerdown", (e) => {
+    if (press) {  // second finger: cancel, spring back
+      press = null;
+      clearSwipeVisual(true);
+      return;
+    }
+    if (!e.isPrimary) return;
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    if (e.target.closest &&
+        e.target.closest("a,button,input,textarea,select,pre")) {
+      return;
+    }
+    if (!swipeGradeable()) return;  // inert until revealed
+    clearSwipeVisual(false);  // interrupt any rebound in flight
     press = { id: e.pointerId, x: e.clientX, y: e.clientY,
-              at: performance.now() };
+              at: performance.now(), locked: false,
+              armed: false, width: cardEl.clientWidth,
+              samples: [{ x: e.clientX, at: performance.now() }] };
+    try { cardEl.setPointerCapture(e.pointerId); }
+    catch (err) { /* capture is a nicety, not a requirement */ }
+  });
+  cardEl.addEventListener("pointermove", (e) => {
+    if (!press || e.pointerId !== press.id) return;
+    const now = performance.now();
+    press.samples.push({ x: e.clientX, at: now });
+    press.samples = press.samples.filter(
+      (sample) => now - sample.at <= 140);
+    const dx = e.clientX - press.x;
+    const dy = e.clientY - press.y;
+    if (!press.locked &&
+        Math.abs(dy) > 24 && Math.abs(dy) > Math.abs(dx) * 1.2) {
+      press = null;  // vertical scroll owns this gesture
+      return;
+    }
+    const drag = swipeDragOffset(dx, dy, press.width);
+    if (!drag) {
+      if (press.locked) {
+        cardEl.style.setProperty("--swipe-x", "0px");
+        cardEl.style.setProperty("--swipe-rot", "0deg");
+        cardEl.style.setProperty("--swipe-progress", "0");
+        cardEl.classList.remove("is-armed");
+        delete cardEl.dataset.swipe;
+        delete cardEl.dataset.swipeLabel;
+        press.armed = false;
+      }
+      return;
+    }
+    if (!press.locked) {
+      press.locked = true;
+      cardEl.classList.add("is-swiping");
+    }
+    e.preventDefault();
+    cardEl.style.setProperty("--swipe-x", drag.x + "px");
+    cardEl.style.setProperty("--swipe-rot",
+      (prefersReducedMotion() ? 0 : drag.rotation) + "deg");
+    cardEl.style.setProperty("--swipe-progress",
+      String(drag.progress));
+    cardEl.dataset.swipe = drag.direction;
+    cardEl.dataset.swipeLabel = t("grades")[
+      drag.direction === "right" ? 2 : 0].replace(/^\d+\s*/, "");
+    cardEl.classList.toggle("is-armed", drag.armed);
+    if (drag.armed && !press.armed) haptic("tap");
+    press.armed = drag.armed;
   });
   const endPress = (e, cancelled) => {
     if (!press || e.pointerId !== press.id) return;
-    const gesture = cancelled ? null : classifyCardGesture(
-      e.clientX - press.x, e.clientY - press.y,
-      performance.now() - press.at);
+    const done = press;
     press = null;
+    const gesture = cancelled ? null : classifyCardGesture(
+      e.clientX - done.x, e.clientY - done.y,
+      performance.now() - done.at,
+      { width: done.width, velocityX: swipeVelocity(done, e) });
+    // Grading resets instantly so the next card is clean;
+    // anything short of a grade springs back to centre.
+    clearSwipeVisual(!(gesture && swipeGradeable()));
     if (!gesture) return;               // tap/scroll/drag: inert
     if (mcCurrent && practiceKind !== "normal") return;
     if (TYPED_MODES.includes(practiceKind) ||
@@ -7361,6 +10417,14 @@ if (typeof document !== "undefined") {
   };
   cardEl.addEventListener("pointerup", (e) => endPress(e, false));
   cardEl.addEventListener("pointercancel", (e) => endPress(e, true));
+  cardEl.addEventListener("lostpointercapture", (e) => {
+    if (press && e.pointerId === press.id) endPress(e, true);
+  });
+  window.addEventListener("blur", () => {
+    if (!press) return;
+    press = null;
+    clearSwipeVisual(true);
+  });
   // File-picker labels are keyboard reachable (v3.6.2 a11y).
   document.querySelectorAll('label[for][tabindex="0"]')
     .forEach((label) => {
@@ -7371,35 +10435,136 @@ if (typeof document !== "undefined") {
         if (input) input.click();
       });
     });
-  // search
-  $("search").addEventListener("input", (e) => {
-    if (!examLockGate(exam).showAnswers) {
+  // search (v3.7.9): keystrokes debounce, only the first
+  // SEARCH_RESULT_LIMIT rows reach the DOM, Enter opens the
+  // first hit, ArrowDown/Up walk the list, Escape clears.
+  // While a search is pending the box shows skeleton rows.
+  let searchShown = [];  // cards behind the visible rows
+  function showSearchSkeleton() {
+    const box = $("results");
+    box.innerHTML = "";
+    box.hidden = false;
+    box.setAttribute("aria-busy", "true");
+    for (let i = 0; i < 3; i++) {
+      const row = document.createElement("div");
+      row.className = "skeleton-row";
+      row.setAttribute("aria-hidden", "true");
+      box.appendChild(row);
+    }
+  }
+  function runSearch() {
+    const box = $("results");
+    box.removeAttribute("aria-busy");
+    if (!currentAssessmentLock().showAnswers) {
+      searchShown = [];
       showExamLockResults();  // typed query never yields answers
       return;
     }
-    const results = searchCards(state.cards, e.target.value);
-    const box = $("results");
+    const query = $("search").value;
     box.innerHTML = "";
-    if (!e.target.value.trim()) { box.hidden = true; return; }
-    box.hidden = false;
-    if (!results.length) {
-      box.innerHTML = `<div class="result empty">${t("noResult")}</div>`;
+    if (!query.trim()) {
+      searchShown = [];
+      box.hidden = true;
       return;
     }
-    results.slice(0, 30).forEach((card) => {
+    const { shown, hidden } = searchCardsLimited(
+      state.cards, query, SEARCH_RESULT_LIMIT);
+    searchShown = shown;
+    box.hidden = false;
+    if (!shown.length) {
+      box.appendChild(makeEmptyState("search", true));
+      announce(t("noResult"));
+      return;
+    }
+    announce(t("searchResultsAnnounce",
+               { n: shown.length + hidden }));
+    const frag = document.createDocumentFragment();
+    shown.forEach((card) => {
       const div = document.createElement("button");
       div.className = "result";
-      div.textContent = card.q.replace(/!\[[^\]]*\]\([^)]*\)/g, "🖼")
-        .replace(/\n/g, " ") + " → " +
+      div.textContent = card.q.replace(/!\[[^\]]*\]\([^)]*\)/g, "\u{1F5BC}")
+        .replace(/\n/g, " ") + " \u2192 " +
         card.a.replace(/\n/g, " ") +
         (card.tags.length ? "  " + card.tags.map((x) => "#" + x).join(" ") : "");
       div.addEventListener("click", () => {
-        if (isExamLocked(exam)) { showExamLockResults(); return; }
+        if (currentAssessmentLock().locked) {
+          showExamLockResults(); return;
+        }
         box.hidden = true; $("search").value = "";
+        searchShown = [];
         state.mode = "all"; state.shuffle = false; start(card);
+        focusStudyFlow();
       });
-      box.appendChild(div);
+      frag.appendChild(div);
     });
+    if (hidden > 0) {
+      const more = document.createElement("div");
+      more.className = "result-more";
+      more.textContent = t("searchMore", { n: hidden });
+      frag.appendChild(more);
+    }
+    box.appendChild(frag);
+  }
+  const debouncedSearch = createDebouncer(runSearch,
+                                          SEARCH_DEBOUNCE_MS);
+  $("search").addEventListener("input", () => {
+    if (!currentAssessmentLock().showAnswers) {
+      debouncedSearch.cancel();
+      searchShown = [];
+      showExamLockResults();
+      return;
+    }
+    if (!$("search").value.trim()) {
+      debouncedSearch.cancel();
+      runSearch();  // clearing is instant, never debounced
+      return;
+    }
+    showSearchSkeleton();
+    debouncedSearch.schedule();
+  });
+  $("search").addEventListener("keydown", (e) => {
+    // Enter during IME composition confirms the candidate;
+    // it must never open a card.
+    const composing = e.isComposing || e.keyCode === 229;
+    if (e.key === "Enter" && !composing) {
+      debouncedSearch.flush();  // search what is typed, now
+    }
+    const action = searchKeyAction(e.key, {
+      count: searchShown.length, composing,
+      hasValue: !!$("search").value });
+    if (!action) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (action === "open-first") {
+      const first = $("results").querySelector(".result");
+      if (first) first.click();
+    } else if (action === "focus-first") {
+      const first = $("results").querySelector(".result");
+      if (first) first.focus();
+    } else if (action === "clear") {
+      debouncedSearch.cancel();
+      $("search").value = "";
+      runSearch();
+    } else if (action === "blur") {
+      $("search").blur();
+    }
+  });
+  $("results").addEventListener("keydown", (e) => {
+    const rows = [...$("results").querySelectorAll(".result")];
+    const at = rows.indexOf(document.activeElement);
+    if (at < 0) return;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      $("search").focus();
+      return;
+    }
+    const next = resultNavIndex(e.key, at, rows.length);
+    if (next === null) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (next === -1) $("search").focus();
+    else rows[next].focus();
   });
   // import / export
   $("import-file").addEventListener("change", async (e) => {
@@ -7407,7 +10572,11 @@ if (typeof document !== "undefined") {
     e.target.value = "";
     if (!files.length) return;
     const parsed = [], failures = [];
-    for (const file of files) {
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i];
+      // Progress first: a big multi-file import never looks
+      // frozen, and the final toast summarises the outcome.
+      toastImportProgress(i + 1, files.length, file.name);
       try {
         const cards = parseDeck(await file.text());
         if (!cards.length) {
@@ -7419,7 +10588,7 @@ if (typeof document !== "undefined") {
           cards });
       } catch (err) {
         failures.push(t("importFailed",
-          { name: file.name, e: err.message || String(err) }));
+          { name: file.name, e: importErrorText(err) }));
       }
     }
     // v3.7.2 QA (H5): same-named imports are auto-renamed
@@ -7434,19 +10603,26 @@ if (typeof document !== "undefined") {
       for (const deck of plan.decks) state.decks.push(deck);
       ensureDeckIds(state);
       switchDeck(firstNew);
-      toast(t("importedDeck",
-              { n: plan.total, name: plan.decks[0].name }) +
+      toast((plan.decks.length > 1 || failures.length
+          ? t("importSummaryDecks", { decks: plan.decks.length,
+              n: plan.total, name: plan.decks[0].name })
+          : t("importedDeck",
+              { n: plan.total, name: plan.decks[0].name })) +
         (plan.renamed.length
           ? "；" + t("importRenamed", {
               names: plan.renamed.map((r) => r.to).join("、") })
           : "") +
-        (failures.length ? "；" + failures.join("；") : ""));
+        (failures.length
+          ? "；" + t("importSummaryFailed",
+              { failed: failures.length }) +
+            "：" + failures[0] : ""));
     } else {
       toast(failures.join("；") ||
         t("importNoCards", { name: files[0].name }));
     }
   });
   $("backup-export").addEventListener("click", () => {
+    if (assessmentBlocked()) return;
     const blob = new Blob(
       [JSON.stringify(makeBackup(state), null, 2)],
       { type: "application/json;charset=utf-8" });
@@ -7461,11 +10637,12 @@ if (typeof document !== "undefined") {
   $("backup-file").addEventListener("change", async (e) => {
     const file = e.target.files[0];
     e.target.value = "";
-    if (!file) return;
+    if (!file || assessmentBlocked()) return;
+    toast(t("backupReading", { name: file.name }));
     try {
       pendingBackup = parseBackup(await file.text());
     } catch (err) {
-      toast(t("backupBad", { e: err.message }));
+      toast(t("backupBad", { e: importErrorText(err) }));
       return;
     }
     $("backup-title").textContent = t("backupTitle");
@@ -7482,7 +10659,7 @@ if (typeof document !== "undefined") {
     try {
       merged = mergeBackupData(state, pendingBackup, mode);
     } catch (err) {
-      toast(t("backupBad", { e: err.message || String(err) }));
+      toast(t("backupBad", { e: importErrorText(err) }));
       return;
     }
     state.stats = merged.stats;
@@ -7515,6 +10692,9 @@ if (typeof document !== "undefined") {
     if (settings.theme === "light" || settings.theme === "night") {
       state.theme = settings.theme;
       applyTheme();
+    }
+    if (typeof settings.haptics === "boolean") {
+      state.haptics = settings.haptics;
     }
     // Old backups have no folders field: keep local folders.
     if (Array.isArray(settings.folders)) {
@@ -7551,6 +10731,7 @@ if (typeof document !== "undefined") {
     $("backup-sheet").hidden = true;
   });
   $("export").addEventListener("click", () => {
+    if (assessmentBlocked()) return;
     const blob = new Blob([formatDeck(state.cards)],
       { type: "text/markdown;charset=utf-8" });
     const a = document.createElement("a");
@@ -7604,6 +10785,7 @@ if (typeof document !== "undefined") {
       const oldId = cardId(editingCard);
       editingCard.q = q;
       editingCard.a = a;
+      deckListEpoch++;  // new id: due/mastery may shift
       editingCard.hint = hint;
       editingCard.tags = tags;
       const newId = cardId(editingCard);
@@ -7657,7 +10839,7 @@ if (typeof document !== "undefined") {
   $("album-file").addEventListener("change", onPhotoFile);
   // ---- v3.5: edit/delete, browser, import, print, goal ----
   function openEditSheet(card) {
-    if (!card) return;
+    if (!card || assessmentBlocked()) return;
     editingCard = card;
     pendingPhoto = null;
     $("sheet").hidden = false;
@@ -7672,6 +10854,8 @@ if (typeof document !== "undefined") {
     $("f-tags").placeholder = t("tagsPh");
   }
   $("edit-card").addEventListener("click", () => {
+    if (assessmentBlocked()) return;
+    if (!current()) { toast(t("moreNoCard")); return; }
     if (folderPractice) { toast(t("folderReadonly")); return; }
     openEditSheet(current());
   });
@@ -7698,9 +10882,10 @@ if (typeof document !== "undefined") {
     if (action) action();
   });
   $("delete-card").addEventListener("click", () => {
+    if (assessmentBlocked()) return;
     if (folderPractice) { toast(t("folderReadonly")); return; }
     const card = current();
-    if (!card) return;
+    if (!card) { toast(t("moreNoCard")); return; }
     askConfirm(t("deleteConfirm"), () => {
       state.cards = state.cards.filter((c) => c !== card);
       toast(t("cardDeleted"));
@@ -7724,26 +10909,30 @@ if (typeof document !== "undefined") {
     const file = e.target.files[0];
     e.target.value = "";
     if (!file) return;
+    toast(t("importReadingOne", { name: file.name }));
     try {
       const ext = (file.name.split(".").pop() || "").toLowerCase();
       const { cards, warnings } = parseImportText(
         await file.text(), ext, state.cards);
       if (!cards.length) {
         toast(t("importNone") +
-          (warnings.length ? " " + warnings[0] : ""));
+          (warnings.length
+            ? " " + importSkippedText(warnings) : ""));
         return;
       }
       const name = file.name.replace(/\.(csv|tsv|txt)$/i, "");
       state.decks.push({ name, favorite: false, cards });
       switchDeck(state.decks.length - 1);
       toast(t("importedDeck", { n: cards.length, name }) +
-        (warnings.length ? ` (${warnings.length} ⚠)` : ""));
+        (warnings.length
+          ? "；" + importSkippedText(warnings) : ""));
     } catch (err) {
       toast(t("importFailed",
-        { name: file.name, e: err.message || String(err) }));
+        { name: file.name, e: importErrorText(err) }));
     }
   });
   $("print-export").addEventListener("click", () => {
+    if (assessmentBlocked()) return;
     const deck = state.decks[state.activeDeck];
     const blob = new Blob(
       [printableHtml(state.cards, deck ? deck.name : "CardMark",
@@ -7759,7 +10948,17 @@ if (typeof document !== "undefined") {
   let browserSort = "added", browserCards = [];
   let browserMastery = "";
   function renderBrowser() {
-    const locked = !examLockGate(exam).showAnswers;
+    document.querySelectorAll("[data-sort]").forEach((b) => {
+      const on = b.dataset.sort === browserSort;
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-pressed", String(on));
+    });
+    document.querySelectorAll("[data-mastery]").forEach((b) => {
+      const on = b.dataset.mastery === browserMastery;
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-pressed", String(on));
+    });
+    const locked = !currentAssessmentLock().showAnswers;
     // Lock/unlock every browser control with the list itself;
     // the close button stays live so the sheet can be dismissed.
     for (const id of ["browser-search", "browser-tag",
@@ -7771,25 +10970,35 @@ if (typeof document !== "undefined") {
       browserCards = [];
       const list = $("browser-list");
       list.innerHTML = "";
+      list.removeAttribute("aria-busy");
       const row = document.createElement("p");
       row.className = "browser-item exam-locked";
       row.textContent = t("examLocked");
       list.appendChild(row);
       return;
     }
-    browserCards = sortCards(
-      filterByMastery(
-        searchCards(state.cards, $("browser-search").value),
-        state.stats, browserMastery || null),
-      state.stats, browserSort);
-    document.querySelectorAll("[data-sort]").forEach((b) =>
-      b.classList.toggle("on", b.dataset.sort === browserSort));
-    document.querySelectorAll("[data-mastery]").forEach((b) =>
-      b.classList.toggle("on",
-        b.dataset.mastery === browserMastery));
+    const filtered = filterByMastery(
+      searchCards(state.cards, $("browser-search").value),
+      state.stats, browserMastery || null);
+    // v3.7.9: cap the rendered rows (a 5000-card deck built
+    // 5000 checkbox rows per keystroke); bulk actions work on
+    // the visible selection, the note says how to narrow down.
+    // v3.8.5: sort only the shown prefix (bounded heap) and
+    // keep the true total from the filtered list.
+    browserCards = sortCards(filtered, state.stats,
+                             browserSort, BROWSER_RESULT_LIMIT);
     const list = $("browser-list");
     list.innerHTML = "";
-    for (const card of browserCards) {
+    list.removeAttribute("aria-busy");
+    const shown = browserCards;
+    const total = filtered.length;
+    const hidden = total - shown.length;
+    if (!shown.length) {
+      list.appendChild(makeEmptyState("browser", true));
+      return;
+    }
+    const frag = document.createDocumentFragment();
+    for (const card of shown) {
       const rec = state.stats[cardId(card)] || {};
       const acc = cardAccuracy(rec);
       const row = document.createElement("label");
@@ -7807,8 +11016,16 @@ if (typeof document !== "undefined") {
           ? " " + card.tags.map((x) => "#" + x).join(" ") : "");
       row.appendChild(box);
       row.appendChild(text);
-      list.appendChild(row);
+      frag.appendChild(row);
     }
+    if (hidden > 0) {
+      const more = document.createElement("p");
+      more.className = "result-more browser-more";
+      more.textContent = t("browserMore",
+        { shown: shown.length, total });
+      frag.appendChild(more);
+    }
+    list.appendChild(frag);
   }
   function browserSelected() {
     const ids = new Set([...document.querySelectorAll(
@@ -7816,6 +11033,7 @@ if (typeof document !== "undefined") {
     return browserCards.filter((c) => ids.has(cardId(c)));
   }
   $("browser").addEventListener("click", () => {
+    if (assessmentBlocked()) return;
     $("browser-search").placeholder = t("search");
     $("browser-tag").placeholder = t("bulkTagHint");
     $("browser-sheet").hidden = false;
@@ -7824,7 +11042,34 @@ if (typeof document !== "undefined") {
   $("browser-close").addEventListener("click", () => {
     $("browser-sheet").hidden = true;
   });
-  $("browser-search").addEventListener("input", renderBrowser);
+  const debouncedBrowser = createDebouncer(renderBrowser,
+                                           SEARCH_DEBOUNCE_MS);
+  $("browser-search").addEventListener("input", () => {
+    $("browser-list").setAttribute("aria-busy", "true");
+    debouncedBrowser.schedule();
+  });
+  $("browser-search").addEventListener("keydown", (e) => {
+    const composing = e.isComposing || e.keyCode === 229;
+    if (composing) return;
+    if (e.key === "Enter" || e.key === "ArrowDown") {
+      debouncedBrowser.flush();
+      const first = $("browser-list")
+        .querySelector(".browser-item input");
+      if (first) {
+        e.preventDefault();
+        e.stopPropagation();
+        first.focus();
+      }
+    } else if (e.key === "Escape" && $("browser-search").value) {
+      // First Escape clears the query; the next closes the
+      // sheet via the global shortcut dispatch.
+      e.preventDefault();
+      e.stopPropagation();
+      debouncedBrowser.cancel();
+      $("browser-search").value = "";
+      renderBrowser();
+    }
+  });
   document.querySelectorAll("[data-sort]").forEach((b) =>
     b.addEventListener("click", () => {
       browserSort = b.dataset.sort;
@@ -7836,7 +11081,7 @@ if (typeof document !== "undefined") {
       renderBrowser();
     }));
   $("browser-fav").addEventListener("click", () => {
-    if (isExamLocked(exam)) return;
+    if (assessmentBlocked()) return;
     const cards = browserSelected();
     for (const card of cards) {
       const id = cardId(card);
@@ -7844,11 +11089,11 @@ if (typeof document !== "undefined") {
     }
     if (cards.length) toast(t("bulkDone", { n: cards.length }));
     renderBrowser();
-    dashboard();
+    scheduleAggregateRefresh(false);
     save();
   });
   $("browser-add-tag").addEventListener("click", () => {
-    if (isExamLocked(exam)) return;
+    if (assessmentBlocked()) return;
     if (folderPractice) { toast(t("folderReadonly")); return; }
     const cards = browserSelected();
     const tags = $("browser-tag").value.split(/[,\s]+/)
@@ -7863,7 +11108,7 @@ if (typeof document !== "undefined") {
     save();
   });
   $("browser-delete").addEventListener("click", () => {
-    if (isExamLocked(exam)) return;
+    if (assessmentBlocked()) return;
     if (folderPractice) { toast(t("folderReadonly")); return; }
     const cards = browserSelected();
     if (!cards.length) return;
@@ -7915,13 +11160,15 @@ if (typeof document !== "undefined") {
     return [...document.querySelectorAll(
       '[id$="-sheet"], #sheet, #stats-page, #browser-page,' +
       ' #match-page, #blocks-page, #sprint-page')]
-      .some((el) => !el.hidden);
+      .some((el) => !el.hidden &&
+                    !el.classList.contains("closing"));
   }
   function cycleScope(delta) {
     const modes = PRACTICE_SCOPES;
     const at = Math.max(0, modes.indexOf(state.mode));
     state.mode = modes[(at + delta + modes.length) % modes.length];
     start();
+    scopeFeedback();
   }
   function dispatchShortcut(action) {
     if (!action) return false;
@@ -7929,6 +11176,11 @@ if (typeof document !== "undefined") {
       // v3.7.2 QA (M9): every overlay is Esc-closable, topmost
       // first — confirm over folder, goal over stats, folder
       // edit over folder list, report over the home session.
+      // v3.8.3: sheet drag-dismiss calls this same dispatch
+      // (the dragged sheet is by construction the topmost),
+      // so drag-close means precisely what Esc means —
+      // confirm = cancel, backup drops its pending file,
+      // the assessment lock is never bypassed.
       for (const [id, close] of [
           ["confirm-sheet", closeConfirm],
           ["shortcuts-sheet", closeShortcuts],
@@ -7936,13 +11188,13 @@ if (typeof document !== "undefined") {
           ["cover-sheet", closeCoverSheet],
           ["folder-edit-sheet", closeFolderEdit],
           ["test-report-sheet",
-           () => hideSheet("test-report-sheet")],
+          () => hideSheet("test-report-sheet")],
           ["goal-sheet", () => { $("goal-sheet").hidden = true; }],
           ["browser-sheet",
-           () => { $("browser-sheet").hidden = true; }],
+          () => { $("browser-sheet").hidden = true; }],
           ["backup-sheet", () => {
-            pendingBackup = null;
-            $("backup-sheet").hidden = true;
+          pendingBackup = null;
+          $("backup-sheet").hidden = true;
           }],
           ["exam-sheet", () => { $("exam-sheet").hidden = true; }],
           ["mode-sheet", closeModeSheet],
@@ -7961,13 +11213,33 @@ if (typeof document !== "undefined") {
           ["image-sheet", closeImageSheet],
           ["more-sheet", closeMoreSheet],
           ["sheet", closeSheet]]) {
-        if (!$(id).hidden) { close(); return true; }
+        if (!$(id).hidden &&
+            !$(id).classList.contains("closing")) {
+          close(); return true;
+        }
       }
       if (document.activeElement) document.activeElement.blur();
       return true;
     }
     if (action === "shortcuts") { openShortcuts(); return true; }
-    if (anySheetOpen()) return false;
+    if (anySheetOpen()) {
+      // Desktop parity: theme/language still work over an open
+      // sheet (the sheet re-renders with it), and I toggles the
+      // stats page closed when it is the only overlay.  Every
+      // study key stays blocked so nothing grades behind a sheet.
+      if (action === "theme") { $("theme").click(); return true; }
+      if (action === "language") { $("lang").click(); return true; }
+      if (action === "stats" && !$("stats-page").hidden &&
+          ![...document.querySelectorAll(
+            '[id$="-sheet"], #sheet, #browser-page,' +
+            " #match-page, #blocks-page, #sprint-page")]
+            .some((el) => !el.hidden &&
+                          !el.classList.contains("closing"))) {
+        closeStats();
+        return true;
+      }
+      return false;
+    }
     if (action.startsWith("grade_")) {
       if (revealed) grade(Number(action.slice(-1)));
       return true;
@@ -8011,7 +11283,9 @@ if (typeof document !== "undefined") {
       stats: () => openStats(),
       search: () => {
         $("search").focus();
-        if (isExamLocked(exam)) showExamLockResults();
+        if (currentAssessmentLock().locked) {
+          showExamLockResults();
+        }
       },
       theme: () => click("theme"),
       language: () => click("lang"),
@@ -8021,7 +11295,232 @@ if (typeof document !== "undefined") {
     if (actions[action]) { actions[action](); return true; }
     return false;
   }
+  /* v3.8.3 sheet drag-dismiss: grab the grabber/header (or
+     pull the card down from its scroll top) and the sheet
+     follows the finger 1:1 while the scrim + blur fade with
+     it; release decides close vs spring-back from distance
+     and finger velocity (sheetDragRelease), and the spring
+     inherits that velocity.  Interactive children never
+     start a drag, a scrolled card scrolls first (overscroll
+     containment keeps the page behind still), and closing
+     goes through the Esc dispatch — topmost close — so
+     inert/focus return, the assessment lock and per-sheet
+     cleanup (confirm cancel, pending backup) are identical
+     however the sheet leaves.  Transform + scrim only. */
+  function paintSheetDrag(state) {
+    state.card.style.transform =
+      "translate3d(0," + state.x.toFixed(1) + "px,0)";
+    state.sheet.style.setProperty("--sheet-scrim",
+      String(sheetScrimFactor(state.x, state.height)));
+  }
+  function finishSheetDragClose(state) {
+    const sheet = state.sheet;
+    sheetDragState = null;
+    dispatchShortcut("close");
+    if (!sheet.hidden && !sheet.classList.contains("closing")) {
+      // A sheet opened above mid-spring took the close
+      // instead: this one is still open, so un-travel it
+      // rather than leaving it parked off-screen.
+      clearSheetDragStyles(sheet);
+      return;
+    }
+    // Inline travel stays through the fade-out; clear it
+    // once the sheet is actually gone (or if a reopen beat
+    // us to it, showSheet already cleared and this no-ops
+    // unless the sheet is hidden/closing again).
+    setTimeout(() => {
+      if (sheet.hidden || sheet.classList.contains("closing")) {
+        if (!sheetDragState || sheetDragState.sheet !== sheet) {
+          clearSheetDragStyles(sheet);
+        }
+      }
+    }, 320);
+  }
+  function springSheetDrag(state, close, velocityY,
+                           swallowClick = true) {
+    state.phase = close ? "closing" : "settling";
+    state.sheet.classList.remove("sheet-dragging");
+    state.sheet.classList.add("sheet-settling");
+    if (swallowClick) {
+      sheetDragClickSwallow = { id: state.sheet.id,
+        until: Date.now() + 400 };
+    }
+    if (prefersReducedMotion()) {
+      if (close) finishSheetDragClose(state);
+      else { sheetDragState = null;
+             clearSheetDragStyles(state.sheet); }
+      return;
+    }
+    const target = close ? state.height + 48 : 0;
+    let sim = { x: state.x,
+      v: Math.max(-2400, Math.min(2400, velocityY * 1000)) };
+    let last = performance.now();
+    const frame = (now) => {
+      if (sheetDragState !== state) return;  // cancelled
+      sim = sheetSpringStep(sim, target, now - last,
+        close ? { stiffness: 300, dampingRatio: 1 }
+              : { stiffness: 210, dampingRatio: 0.72 });
+      last = now;
+      state.x = sim.x;
+      paintSheetDrag(state);
+      // The close spring's tail travels off-screen: finish
+      // (and return focus) once the card is fully below the
+      // edge instead of waiting out the last invisible px.
+      if (close && sim.x >= state.height + 16) sim.done = true;
+      if (!sim.done) {
+        state.raf = requestAnimationFrame(frame);
+        return;
+      }
+      state.raf = null;
+      if (close) finishSheetDragClose(state);
+      else { sheetDragState = null;
+             clearSheetDragStyles(state.sheet); }
+    };
+    state.raf = requestAnimationFrame(frame);
+  }
+  function installSheetDrag() {
+    document.querySelectorAll('[id$="-sheet"], #sheet')
+      .forEach((sheet) => {
+      const card = sheet.querySelector(".sheet-card");
+      if (!card) return;
+      sheet.addEventListener("pointerdown", (e) => {
+        if (e.button > 0 || sheet.hidden ||
+            sheet.classList.contains("closing") || sheet.inert) {
+          return;
+        }
+        // Re-grabbing a sheet that is springing back home
+        // catches it mid-flight; one already closing (or a
+        // second finger) is left alone.
+        let baseOffset = 0;
+        if (sheetDragState) {
+          if (sheetDragState.sheet !== sheet ||
+              sheetDragState.phase !== "settling") return;
+          baseOffset = sheetDragState.x;
+          if (sheetDragState.raf) {
+            cancelAnimationFrame(sheetDragState.raf);
+          }
+          sheetDragState = null;
+        }
+        if (e.target === sheet) return;  // backdrop tap closes
+        if (e.target.closest(
+              "button,input,textarea,select,a[href],label," +
+              '[contenteditable="true"],[role="switch"],' +
+              '[role="slider"]')) return;
+        const rect = card.getBoundingClientRect();
+        let scrolled = card.scrollTop;
+        for (let el = e.target; el && el !== card;
+             el = el.parentElement) {
+          if (el.scrollTop > 0) { scrolled = el.scrollTop; break; }
+        }
+        sheetDragState = {
+          sheet, card, phase: "pending",
+          pointerId: e.pointerId,
+          startX: e.clientX, startY: e.clientY,
+          baseOffset, x: baseOffset,
+          height: rect.height,
+          scrollTop: scrolled,
+          fromHandle: !!e.target.closest(
+              ".sheet-grabber,.deck-sheet-head") ||
+            e.clientY - rect.top <= 76,
+          samples: [{ y: e.clientY, t: e.timeStamp }],
+          raf: null,
+        };
+      });
+      sheet.addEventListener("pointermove", (e) => {
+        const state = sheetDragState;
+        if (!state || state.sheet !== sheet ||
+            e.pointerId !== state.pointerId) return;
+        if (state.phase === "pending") {
+          const intent = sheetDragIntent({
+            dx: e.clientX - state.startX,
+            dy: e.clientY - state.startY,
+            scrollTop: state.scrollTop,
+            fromHandle: state.fromHandle });
+          if (intent === null) return;
+          if (intent === "scroll") {
+            // Card scrolls, sheet stays — unless this press
+            // caught a settling sheet, which springs home.
+            if (state.baseOffset) {
+              springSheetDrag(state, false, 0, false);
+            } else sheetDragState = null;
+            return;
+          }
+          state.phase = "dragging";
+          sheet.classList.remove("sheet-settling");
+          sheet.classList.add("sheet-dragging");
+          try { sheet.setPointerCapture(e.pointerId); }
+          catch (err) { /* capture is best-effort */ }
+          // Pulling the sheet away dismisses the keyboard too.
+          const ae = document.activeElement;
+          if (ae && sheet.contains(ae) &&
+              (ae.tagName === "INPUT" ||
+               ae.tagName === "TEXTAREA")) ae.blur();
+        }
+        if (state.phase !== "dragging") return;
+        state.x = sheetDragOffset(state.baseOffset +
+          e.clientY - state.startY);
+        paintSheetDrag(state);
+        state.samples.push({ y: e.clientY, t: e.timeStamp });
+        while (state.samples.length > 2 &&
+               e.timeStamp - state.samples[0].t > 120) {
+          state.samples.shift();
+        }
+      });
+      const endDrag = (e, cancelled) => {
+        const state = sheetDragState;
+        if (!state || state.sheet !== sheet ||
+            e.pointerId !== state.pointerId) return;
+        if (state.phase === "pending") {
+          if (state.baseOffset) {
+            springSheetDrag(state, false, 0, !cancelled);
+          } else sheetDragState = null;  // plain tap
+          return;
+        }
+        if (state.phase !== "dragging") return;
+        let velocityY = 0;
+        const recent = state.samples.filter(
+          (sample) => e.timeStamp - sample.t <= 100);
+        if (!cancelled && recent.length) {
+          const span = e.timeStamp - recent[0].t;
+          if (span > 0) {
+            velocityY = (e.clientY - recent[0].y) / span;
+          }
+        }
+        // Keyboard dismissal mid-drag can resize the card;
+        // the close travel must clear its current height.
+        state.height = card.getBoundingClientRect().height;
+        const release = cancelled ? { close: false }
+          : sheetDragRelease({ offset: state.x, velocityY,
+              cardHeight: state.height });
+        springSheetDrag(state, release.close,
+          cancelled ? 0 : velocityY, !cancelled);
+      };
+      sheet.addEventListener("pointerup",
+        (e) => endDrag(e, false));
+      sheet.addEventListener("pointercancel",
+        (e) => endDrag(e, true));
+    });
+    // The click trailing a captured drag lands on the sheet
+    // itself and would read as a backdrop tap (closing a
+    // sheet that just sprang back): swallow exactly that one.
+    document.addEventListener("click", (e) => {
+      const swallow = sheetDragClickSwallow;
+      if (!swallow) return;
+      sheetDragClickSwallow = null;
+      if (Date.now() > swallow.until) return;
+      const host = e.target.closest
+        ? e.target.closest('[id$="-sheet"], #sheet') : null;
+      if (host && host.id === swallow.id) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    }, true);
+  }
+  installSheetDrag();
   document.addEventListener("keydown", (e) => {
+    // IME composition owns the keyboard entirely (Esc cancels
+    // the composition, letters build it) — never a shortcut.
+    if (e.isComposing || e.keyCode === 229) return;
     const el = e.target;
     const typing = !!el && (el.tagName === "INPUT" ||
       el.tagName === "TEXTAREA" || el.tagName === "SELECT" ||
@@ -8031,6 +11530,10 @@ if (typeof document !== "undefined") {
       alt: e.altKey, typing,
       optionsVisible: !$("mc-options").hidden && !!mcCurrent });
     if (!action) return;
+    // One press, one action: a held key must not grade, skip
+    // or toggle repeatedly.  Still swallow the repeat so a
+    // held Space/arrow cannot scroll the page either.
+    if (e.repeat) { e.preventDefault(); return; }
     // Space/Enter on a focused button keeps native activation.
     if (action === "reveal" && el && el.tagName === "BUTTON") return;
     if (dispatchShortcut(action)) e.preventDefault();
@@ -8063,11 +11566,54 @@ if (typeof document !== "undefined") {
     try { healed = healState(JSON.parse(e.newValue)); }
     catch (err) { return; }  // damaged write: keep local state
     if (!healed) return;
+    const wasAssessment = currentAssessmentLock().locked;
+    const wasFolderPractice = !!folderPractice;
     state = healed;
     folderPractice = null;
+    if (chromeSaveTimer) {  // adopted state supersedes it
+      clearTimeout(chromeSaveTimer);
+      chromeSaveTimer = null;
+    }
+    // A coalesced write of the stale local state must never
+    // land after adopting the other tab's newer state.
+    persistScheduler.cancel();
+    sessionScheduler.cancel();
+    queueIdsCache = null;
+    lastDashCounts = null;
+    lastScopeCounts = null;
+    lastCardHtmlKey = null;
+    deckListMemo = null;
     bumpSession();  // undo/pending MC belonged to the old state
     applyTheme();
-    lastSavedJson = JSON.stringify(healed);
+    lastSavedJson = serializeState(healed);
+    // The other tab may have switched decks or deleted/edited
+    // cards: a queue that no longer belongs to the active deck
+    // must not keep grading cards this deck no longer has.
+    // Rebuild from scratch via start() — which also ends any
+    // exam/test/typed session and clears its timer — and say
+    // so when an assessment was cut short.  A finished screen
+    // whose retry queue went stale rebuilds the same way, and
+    // an empty queue over a now-non-empty scope refills.
+    const staleQueue = wasFolderPractice ||
+      !queueBelongsToCards(queue, state.cards);
+    if (staleQueue || (!queue.length && practiceCards().length)) {
+      if (!$("match-page").hidden) closeMatch();
+      if (!$("blocks-page").hidden) closeBlocks();
+      if (!$("sprint-page").hidden) closeSprint();
+      start();
+      toast(t(wasAssessment ? "storageExamEnded"
+                            : "storageSynced"));
+      return;
+    }
+    // Queue still belongs: refresh card objects in place so
+    // edits from the other tab (tags/hint) show immediately,
+    // keep position, and clamp the session counters.
+    const byId = new Map(state.cards.map((c) => [cardId(c), c]));
+    queue = queue.map((c) => byId.get(cardId(c)) || c);
+    const counts = clampSessionCounts(reviewed, correct,
+                                      queue.length);
+    reviewed = counts.reviewed;
+    correct = counts.correct;
     render();
     toast(t("storageSynced"));
   });
@@ -8100,6 +11646,25 @@ if (typeof document !== "undefined") {
       });
     }).catch(() => {});
   }
-  if (!restoreSession()) start();
-  if (stateRecovered) toast(t("stateRecovered"));
+  try {
+    if (!restoreSession()) start();
+  } catch (e) {
+    // A damaged session/render must not white-screen the app:
+    // fall back to a fresh queue and explain, data untouched.
+    try { start(); } catch (ignored) { /* banner below */ }
+    showRecoveryNotice(recoveryNoticeKind({ runtimeError: true }));
+  }
+  // First-screen timing (head mark -> first render done) for
+  // on-device checks; dataset only, nothing user-facing.
+  try {
+    performance.mark("cardmark:first-render");
+    const boot = performance.measure("cardmark:boot",
+      "cardmark:head", "cardmark:first-render");
+    document.documentElement.dataset.bootMs =
+      String(Math.round(boot.duration));
+  } catch (e) { /* marks unsupported: boot is unaffected */ }
+  if (stateRecovered) {
+    showRecoveryNotice(
+      recoveryNoticeKind({ stateRecovered: true }));
+  }
 }

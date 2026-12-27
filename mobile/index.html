@@ -10,21 +10,48 @@
 <style>html{background:#ffffff}
 html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
 <script>
-try {
-  var savedTheme = JSON.parse(
-    localStorage.getItem("cardmark.mobile.v1") ||
-    localStorage.getItem("mdflashdrill.mobile.v1") || "null");
-  if (savedTheme && savedTheme.theme === "night") {
-    document.documentElement.dataset.theme = "night";
-    document.querySelector('meta[name="theme-color"]')
-      .content = "#0b0b0f";
+(function () {
+  try { performance.mark("cardmark:head"); } catch (e) {}
+  // v3.7.9: a tiny side key carries the theme, so booting
+  // never JSON.parses the whole (possibly photo-heavy) state
+  // just to pick a background colour.  The full-state scan
+  // below remains as the one-time pre-upgrade fallback.
+  try {
+    var cached = localStorage.getItem("cardmark.theme.v1");
+    if (cached === "night" || cached === "light") {
+      if (cached === "night") {
+        document.documentElement.dataset.theme = "night";
+        document.querySelector('meta[name="theme-color"]')
+          .content = "#0b0b0f";
+      }
+      return;
+    }
+  } catch (e) { /* blocked storage: fall through */ }
+  var keys = ["cardmark.mobile.v1", "mdflashdrill.mobile.v1"];
+  for (var i = 0; i < keys.length; i++) {
+    var saved = null;
+    try {
+      var raw = localStorage.getItem(keys[i]);
+      if (!raw) continue;
+      saved = JSON.parse(raw);
+    } catch (e) { continue; }  // blocked/corrupt: try next key
+    if (!saved || typeof saved !== "object") continue;
+    if (saved.theme === "night") {
+      document.documentElement.dataset.theme = "night";
+      try {
+        document.querySelector('meta[name="theme-color"]')
+          .content = "#0b0b0f";
+      } catch (e) { /* meta is cosmetic; theme already set */ }
+    }
+    break;  // first readable state decides, light or night
   }
-} catch (e) { /* corrupt state heals in app.js; light is fine */ }
+})();
 </script>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png" type="image/png">
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="stylesheet" href="style.css">
+<link rel="preload" as="script" href="app.js">
 </head>
 <body>
 <header>
@@ -36,20 +63,20 @@ try {
     <button id="stats-open" class="pill ghost stats-pill" data-i18n="statsPage">統計</button>
   </div>
   <div class="header-actions">
-    <button id="theme" class="pill ghost" data-i18n-aria="ariaTheme">☾ 夜晚</button>
-    <button id="lang" class="pill ghost" data-i18n-aria="ariaLanguage">English</button>
+    <button id="theme" class="pill ghost" aria-pressed="false" data-i18n-aria="ariaTheme">☾ 夜晚</button>
+    <button id="lang" class="pill ghost">English</button>
   </div>
 </header>
 
 <section class="dashboard" data-i18n-aria="ariaDashboard">
-  <div><strong id="m-due">0</strong><span data-i18n="due">今日到期</span></div>
-  <div><strong id="m-total">0</strong><span data-i18n="total">總卡數</span></div>
+  <div><strong id="m-due">–</strong><span data-i18n="due">今日到期</span></div>
+  <div><strong id="m-total">–</strong><span data-i18n="total">總卡數</span></div>
   <div><strong id="m-acc">—</strong><span data-i18n="acc">正確率</span></div>
-  <div><strong id="m-streak">0</strong><span data-i18n="streak">連續學習</span></div>
+  <div><strong id="m-streak">–</strong><span data-i18n="streak">連續學習</span></div>
 </section>
 
 <!-- v3.7.0: today plan card (completion ring + quota) -->
-<button id="plan-card" class="plan-card" data-i18n-aria="ariaPlan">
+<button id="plan-card" class="plan-card">
   <span class="plan-ring-wrap" aria-hidden="true">
     <svg class="plan-ring" viewBox="0 0 64 64">
       <circle class="ring-track" cx="32" cy="32" r="26"></circle>
@@ -68,10 +95,10 @@ try {
 <section class="today-card" data-i18n-aria="ariaToday">
   <button id="today-cover" class="today-cover"
           data-i18n-aria="ariaCover"></button>
-  <span class="today-main">
+  <button id="today-main" class="today-main">
     <strong id="today-title"></strong>
     <small id="today-mix"></small>
-  </span>
+  </button>
   <button id="today-start" class="today-start"></button>
 </section>
 
@@ -80,7 +107,17 @@ try {
   <span id="modes-open-current" class="modes-open-current"></span>
   <span class="deck-chevron" aria-hidden="true">⌄</span>
 </button>
-<p id="offline-bar" class="offline-bar" hidden></p>
+<p id="offline-bar" class="offline-bar" role="status" hidden></p>
+<section id="recovery-banner" class="recovery-banner" role="alert" hidden>
+  <div class="recovery-copy">
+    <strong id="recovery-title"></strong>
+    <p id="recovery-body"></p>
+  </div>
+  <div class="recovery-actions">
+    <button id="recovery-reload" class="pill ghost" hidden></button>
+    <button id="recovery-dismiss" class="pill black"></button>
+  </div>
+</section>
 <div id="mode-sheet" hidden>
   <div class="sheet-card mode-card" role="dialog" aria-modal="true" data-i18n-aria="modesTitle">
     <div class="sheet-grabber" aria-hidden="true"></div>
@@ -88,15 +125,15 @@ try {
       <h2 data-i18n="modesTitle">練習模式</h2>
       <button id="mode-close" class="pill ghost" data-i18n="statsBack">← 返回</button>
     </div>
-    <button id="starred-practice" class="starred-banner">
+    <button id="starred-practice" class="starred-banner" aria-pressed="false">
       <span class="starred-banner-star" aria-hidden="true">★</span>
       <span class="starred-banner-text">
-        <strong data-i18n="starredPractice">星號專練</strong>
+        <strong data-i18n="starredPractice">收藏專練</strong>
         <small id="starred-count"></small>
       </span>
       <span class="deck-chevron" aria-hidden="true">›</span>
     </button>
-    <button id="mistakes-practice" class="starred-banner mistakes-banner">
+    <button id="mistakes-practice" class="starred-banner mistakes-banner" aria-pressed="false">
       <span class="starred-banner-star" aria-hidden="true">✗</span>
       <span class="starred-banner-text">
         <strong data-i18n="mistakesPractice">錯題本專練</strong>
@@ -107,26 +144,27 @@ try {
     <!-- v3.7.4 minimal: scope chips live inside the mode sheet;
      the main screen keeps one single Modes button. -->
 <nav class="modes" data-i18n-aria="ariaScope">
-  <button class="mode scope on" data-mode="all" data-i18n="all">全部</button>
-  <button class="mode scope" data-mode="due" data-i18n="dueM">到期</button>
-  <button class="mode scope" data-mode="missed" data-i18n="missed">錯題</button>
-  <button class="mode scope" data-mode="favorites" data-i18n="fav">★ 收藏</button>
-  <button class="mode scope" data-mode="leeches" data-i18n="leeches">困難卡</button>
-  <button class="mode scope" data-mode="mistakes" data-i18n="mistakes">錯題本</button>
+  <button class="mode scope on" data-mode="all" aria-pressed="true" data-i18n="all">全部</button>
+  <button class="mode scope" data-mode="due" aria-pressed="false" data-i18n="dueM">到期</button>
+  <button class="mode scope" data-mode="missed" aria-pressed="false" data-i18n="missed">錯題</button>
+  <button class="mode scope" data-mode="favorites" aria-pressed="false" data-i18n="fav">★ 收藏</button>
+  <button class="mode scope" data-mode="leeches" aria-pressed="false" data-i18n="leeches">困難卡</button>
+  <button class="mode scope" data-mode="mistakes" aria-pressed="false" data-i18n="mistakes">錯題本</button>
   <button id="shuffle" class="mode" role="switch" aria-checked="false" data-i18n="shuffle">洗牌</button>
 </nav>
-<p class="folder-hint" data-i18n="modesScopeHint">目前範圍會套用到所有模式；選「★ 收藏」就只練星號卡。</p>
+<p class="folder-hint" data-i18n="modesScopeHint">目前範圍會套用到所有模式；選「★ 收藏」就只練收藏卡。</p>
+    <p id="mode-summary" class="mode-summary"></p>
     <div class="mode-grid">
-      <button id="learn-mode" class="mode-tile" data-i18n="learnMode">學習模式</button>
-      <button id="mc-mode" class="mode-tile" data-i18n="mcMode">選擇題</button>
-      <button id="write-mode" class="mode-tile" data-i18n="writeMode">書寫模式</button>
-      <button id="spell-mode" class="mode-tile" data-i18n="spellMode">拼字模式</button>
-      <button id="dictation-mode" class="mode-tile" data-i18n="dictationMode">聽寫模式</button>
-      <button id="test-mode" class="mode-tile" data-i18n="testMode">測驗</button>
-      <button id="exam-mode" class="mode-tile" data-i18n="examMode">計時考試</button>
-      <button id="match-mode" class="mode-tile" data-i18n="matchMode">配對遊戲</button>
-      <button id="blocks-mode" class="mode-tile" data-i18n="blocksMode">方塊遊戲</button>
-      <button id="sprint-mode" class="mode-tile" data-i18n="sprintMode">打字競速</button>
+      <button id="learn-mode" class="mode-tile" aria-pressed="false" data-i18n="learnMode">學習模式</button>
+      <button id="mc-mode" class="mode-tile" aria-pressed="false" data-i18n="mcMode">選擇題</button>
+      <button id="write-mode" class="mode-tile" aria-pressed="false" data-i18n="writeMode">書寫模式</button>
+      <button id="spell-mode" class="mode-tile" aria-pressed="false" data-i18n="spellMode">拼字模式</button>
+      <button id="dictation-mode" class="mode-tile" aria-pressed="false" data-i18n="dictationMode">聽寫模式</button>
+      <button id="test-mode" class="mode-tile" aria-pressed="false" data-i18n="testMode">測驗</button>
+      <button id="exam-mode" class="mode-tile" aria-pressed="false" data-i18n="examMode">計時考試</button>
+      <button id="match-mode" class="mode-tile" aria-pressed="false" data-i18n="matchMode">配對遊戲</button>
+      <button id="blocks-mode" class="mode-tile" aria-pressed="false" data-i18n="blocksMode">方塊遊戲</button>
+      <button id="sprint-mode" class="mode-tile" aria-pressed="false" data-i18n="sprintMode">打字競速</button>
     </div>
   </div>
 </div>
@@ -135,11 +173,12 @@ try {
   <button id="deck-open" class="deck-open" aria-haspopup="dialog" aria-expanded="false">
     <span id="deck-cover" class="deck-cover" aria-hidden="true"></span><span id="deck-name"></span><span class="deck-chevron" aria-hidden="true">⌄</span>
   </button>
-  <button id="deck-star" class="star" data-i18n-aria="ariaStarDeck">☆</button>
+  <button id="deck-star" class="star" aria-pressed="false" data-i18n-aria="ariaStarDeck">☆</button>
   <span id="deck-meta" class="deck-meta"></span>
 </div>
 <div id="deck-sheet" hidden>
   <div class="sheet-card deck-card" role="dialog" aria-modal="true" data-i18n-aria="deckTitle">
+    <div class="sheet-grabber" aria-hidden="true"></div>
     <div class="deck-sheet-head">
       <h2 data-i18n="deckTitle">選擇牌組</h2>
       <button id="deck-close" class="pill ghost" data-i18n="statsBack">← 返回</button>
@@ -147,26 +186,30 @@ try {
     <div id="deck-list"></div>
   </div>
 </div>
-<p id="exam-bar" class="exam-bar" hidden></p>
+<p id="exam-bar" class="exam-bar" role="timer" aria-live="off" hidden></p>
 <p id="learn-bar" class="learn-bar" hidden></p>
 <p id="typed-bar" class="learn-bar typed-bar" hidden></p>
 <p id="test-bar" class="learn-bar test-bar" hidden></p>
 
 <div class="search-row">
-  <input id="search" type="search" autocomplete="off" data-i18n-aria="ariaSearch">
+  <input id="search" type="search" autocomplete="off" enterkeyhint="search" data-i18n-aria="ariaSearch">
   <button id="star" class="star" data-i18n-aria="ariaStar" aria-checked="false" role="switch">☆</button>
 </div>
 <div id="results" hidden></div>
 
 <main>
-  <div id="card-wrap"><article id="card" data-i18n-aria="ariaCard" aria-live="polite"></article></div>
-  <p id="empty" class="note" hidden></p>
-  <div id="done" hidden>
+  <div id="card-wrap"><article id="card" tabindex="-1" data-i18n-aria="ariaCard" aria-live="polite"><div class="skeleton-card" aria-hidden="true"><span class="skeleton-line w40"></span><span class="skeleton-line w85"></span><span class="skeleton-line w65"></span></div></article></div>
+  <div id="empty" class="empty-state" aria-live="polite" hidden>
+    <span id="empty-icon" class="empty-icon" aria-hidden="true"></span>
+    <strong id="empty-title" class="empty-title"></strong>
+    <p id="empty-hint" class="empty-hint"></p>
+  </div>
+  <div id="done" aria-live="polite" hidden>
     <p id="done-text" class="done-text"></p>
     <button id="again" class="pill black" data-i18n="again">再練一次</button>
   </div>
   <button id="reveal" class="pill black big" data-i18n="reveal">顯示答案</button>
-  <div id="mc-options" role="group" hidden></div>
+  <div id="mc-options" role="group" data-i18n-aria="ariaMcOptions" hidden></div>
   <p id="mc-feedback" class="mc-feedback" aria-live="polite" hidden></p>
   <div id="typed-panel" class="typed-panel" hidden>
     <p id="typed-mask" class="typed-mask" hidden></p>
@@ -187,7 +230,7 @@ try {
     <button id="speak-a" class="pill ghost icon-btn" data-i18n-aria="speakA" aria-label="朗讀答案">🔉</button>
     <button id="next" class="pill ghost icon-btn" data-i18n-aria="next" aria-label="下一題">→</button>
   </div>
-  <div id="grades">
+  <div id="grades" role="group" data-i18n-aria="ariaGrades">
     <button class="grade" data-grade="1"></button>
     <button class="grade" data-grade="2"></button>
     <button class="grade" data-grade="3"></button>
@@ -196,7 +239,7 @@ try {
   <div class="bar" role="progressbar" aria-valuemin="0"
        aria-valuemax="100" aria-valuenow="0"
        data-i18n-aria="ariaProgress"><div id="bar-fill"></div></div>
-  <div class="meta"><span id="progress" aria-live="polite"></span><span id="session-acc"></span></div>
+  <div class="meta"><span id="progress"></span><span id="session-acc"></span></div>
 </main>
 
 <!-- v3.7.4 minimal: footer keeps only More + Add; import and
@@ -212,10 +255,10 @@ try {
       <h2 data-i18n="imageTitle">圖片</h2>
       <button id="image-close" class="pill ghost" data-i18n="statsBack">← 返回</button>
     </div>
-    <div class="more-group">
-      <label class="more-row" tabindex="0" for="camera-file" data-icon="camera" data-i18n="camera">拍照</label>
+    <div class="more-group" style="--i:0">
+      <label class="more-row" tabindex="0" role="button" for="camera-file" data-icon="camera" data-i18n="camera">拍照</label>
       <input id="camera-file" type="file" accept="image/*" capture="environment" hidden>
-      <label class="more-row" tabindex="0" for="album-file" data-icon="album" data-i18n="album">選圖</label>
+      <label class="more-row" tabindex="0" role="button" for="album-file" data-icon="album" data-i18n="album">選圖</label>
       <input id="album-file" type="file" accept="image/*" hidden>
     </div>
   </div>
@@ -228,33 +271,35 @@ try {
       <button id="more-close" class="pill ghost" data-i18n="statsBack">← 返回</button>
     </div>
     <p class="more-group-title" data-i18n="moreGroupAdd">新增與匯入</p>
-    <div class="more-group">
-      <label class="more-row" tabindex="0" for="import-file" data-icon="import" data-i18n="import">匯入 .md</label>
+    <div class="more-group" style="--i:0">
+      <label class="more-row" tabindex="0" role="button" for="import-file" data-icon="import" data-i18n="import">匯入 .md</label>
       <input id="import-file" type="file" accept=".md,.markdown,.txt,text/markdown" multiple hidden>
       <button id="image-open" class="more-row" data-icon="image" aria-haspopup="dialog" aria-expanded="false" data-i18n="image">圖片</button>
     </div>
     <p class="more-group-title" data-i18n="moreGroupDeck">牌組</p>
-    <div class="more-group">
+    <div class="more-group" style="--i:1">
       <button id="browser" class="more-row" data-icon="list" data-i18n="browser">瀏覽器</button>
       <button id="edit-card" class="more-row" data-icon="pencil" data-i18n="editCard">編輯卡</button>
       <button id="delete-card" class="more-row more-danger" data-icon="trash" data-i18n="deleteCard">刪除卡</button>
+      <p id="more-no-card" class="more-no-card" hidden data-i18n="moreNoCard">目前沒有可編輯或刪除的卡片 — 先新增卡或匯入牌組，再回來操作。</p>
       <button id="folders-open" class="more-row" data-icon="folder" data-i18n="folders">資料夾</button>
       <button id="plan-open" class="more-row" data-icon="calendar" data-i18n="plan">學習計畫</button>
     </div>
     <p class="more-group-title" data-i18n="moreGroupIo">匯入匯出</p>
-    <div class="more-group">
-      <label class="more-row" tabindex="0" for="import-csv-file" data-icon="table" data-i18n="importCsv">匯入 CSV</label>
+    <div class="more-group" style="--i:2">
+      <label class="more-row" tabindex="0" role="button" for="import-csv-file" data-icon="table" data-i18n="importCsv">匯入 CSV</label>
       <input id="import-csv-file" type="file" accept=".csv,.tsv,.txt,text/csv" hidden>
       <button id="quizlet-open" class="more-row" data-icon="cards" data-i18n="importQuizlet">匯入 Quizlet</button>
       <button id="export" class="more-row" data-icon="export" data-i18n="export">匯出 .md</button>
       <button id="backup-export" class="more-row" data-icon="drive" data-i18n="backupExport">匯出備份</button>
-      <label class="more-row" tabindex="0" for="backup-file" data-icon="restore" data-i18n="backupImport">匯入備份</label>
+      <label class="more-row" tabindex="0" role="button" for="backup-file" data-icon="restore" data-i18n="backupImport">匯入備份</label>
       <input id="backup-file" type="file" accept=".json,application/json" hidden>
       <button id="share-open" class="more-row" data-icon="link" data-i18n="share">分享包</button>
       <button id="print-export" class="more-row" data-icon="printer" data-i18n="printExport">列印 HTML</button>
     </div>
     <p class="more-group-title" data-i18n="moreGroupOther">其他</p>
-    <div class="more-group">
+    <div class="more-group" style="--i:3">
+      <button id="haptics-toggle" class="more-row" data-icon="vibrate" role="switch" aria-checked="true">觸感回饋 ✓</button>
       <button id="sample" class="more-row" data-icon="bulb" data-i18n="sample">範例</button>
     </div>
     <p id="storage" class="storage"></p>
@@ -262,12 +307,13 @@ try {
 </div>
 
 <div id="sheet" hidden>
-  <div class="sheet-card" role="dialog" aria-modal="true">
+  <div class="sheet-card" role="dialog" aria-modal="true" data-i18n-aria="ariaCardSheet">
+    <div class="sheet-grabber" aria-hidden="true"></div>
     <img id="photo-preview" alt="" hidden>
-    <input id="f-q" type="text">
-    <input id="f-a" type="text">
-    <input id="f-hint" type="text">
-    <input id="f-tags" type="text">
+    <input id="f-q" type="text" data-i18n-aria="qPh">
+    <input id="f-a" type="text" data-i18n-aria="aPh">
+    <input id="f-hint" type="text" data-i18n-aria="hintPh">
+    <input id="f-tags" type="text" data-i18n-aria="tagsPh">
     <div class="sheet-actions">
       <button id="sheet-cancel" class="pill ghost" data-i18n="cancel">取消</button>
       <button id="sheet-save" class="pill black" data-i18n="save">儲存</button>
@@ -275,12 +321,14 @@ try {
   </div>
 </div>
 <div id="exam-sheet" hidden>
-  <div class="sheet-card" role="dialog" aria-modal="true">
+  <div class="sheet-card" role="dialog" aria-modal="true" aria-labelledby="exam-title">
+    <div class="sheet-grabber" aria-hidden="true"></div>
     <h2 id="exam-title"></h2>
-    <label id="exam-count-label"></label>
+    <label id="exam-count-label" for="exam-count"></label>
     <input id="exam-count" type="number" min="1" value="20">
-    <label id="exam-minutes-label"></label>
+    <label id="exam-minutes-label" for="exam-minutes"></label>
     <input id="exam-minutes" type="number" min="1" value="10">
+    <p id="exam-hint" class="folder-hint exam-hint"></p>
     <div class="sheet-actions">
       <button id="exam-cancel" class="pill ghost" data-i18n="cancel">取消</button>
       <button id="exam-start" class="pill black"></button>
@@ -288,7 +336,8 @@ try {
   </div>
 </div>
 <div id="backup-sheet" hidden>
-  <div class="sheet-card" role="dialog" aria-modal="true">
+  <div class="sheet-card" role="dialog" aria-modal="true" aria-labelledby="backup-title">
+    <div class="sheet-grabber" aria-hidden="true"></div>
     <h2 id="backup-title"></h2>
     <p id="backup-text" class="backup-text"></p>
     <div class="sheet-actions">
@@ -299,23 +348,24 @@ try {
   </div>
 </div>
 <div id="browser-sheet" hidden>
-  <div class="sheet-card browser-card" role="dialog" aria-modal="true">
-    <h2 data-i18n="browserTitle">卡片瀏覽器</h2>
-    <input id="browser-search" type="search" autocomplete="off">
+  <div class="sheet-card browser-card" role="dialog" aria-modal="true" aria-labelledby="browser-title">
+    <div class="sheet-grabber" aria-hidden="true"></div>
+    <h2 id="browser-title" data-i18n="browserTitle">卡片瀏覽器</h2>
+    <input id="browser-search" type="search" autocomplete="off" enterkeyhint="search" data-i18n-aria="ariaSearch">
     <div class="browser-sort browser-mastery">
-      <button class="pill ghost on" data-mastery="" data-i18n="masteryAll">全部掌握度</button>
-      <button class="pill ghost" data-mastery="unseen" data-i18n="masteryUnseen">未學</button>
-      <button class="pill ghost" data-mastery="learning" data-i18n="masteryLearning">學習中</button>
-      <button class="pill ghost" data-mastery="mastered" data-i18n="masteryMastered">已掌握</button>
+      <button class="pill ghost on" data-mastery="" aria-pressed="true" data-i18n="masteryAll">全部掌握度</button>
+      <button class="pill ghost" data-mastery="unseen" aria-pressed="false" data-i18n="masteryUnseen">未學</button>
+      <button class="pill ghost" data-mastery="learning" aria-pressed="false" data-i18n="masteryLearning">學習中</button>
+      <button class="pill ghost" data-mastery="mastered" aria-pressed="false" data-i18n="masteryMastered">已掌握</button>
     </div>
     <div class="browser-sort">
-      <button class="pill ghost" data-sort="due" data-i18n="sortDue">排序：到期</button>
-      <button class="pill ghost" data-sort="accuracy" data-i18n="sortAccuracy">排序：正確率</button>
-      <button class="pill ghost" data-sort="added" data-i18n="sortAdded">排序：新增</button>
-      <button class="pill ghost" data-sort="question" data-i18n="sortQuestion">排序：題目</button>
+      <button class="pill ghost" data-sort="due" aria-pressed="false" data-i18n="sortDue">排序：到期</button>
+      <button class="pill ghost" data-sort="accuracy" aria-pressed="false" data-i18n="sortAccuracy">排序：正確率</button>
+      <button class="pill ghost" data-sort="added" aria-pressed="true" data-i18n="sortAdded">排序：新增</button>
+      <button class="pill ghost" data-sort="question" aria-pressed="false" data-i18n="sortQuestion">排序：題目</button>
     </div>
     <div id="browser-list"></div>
-    <input id="browser-tag" type="text">
+    <input id="browser-tag" type="text" data-i18n-aria="bulkTagHint">
     <div class="sheet-actions">
       <button id="browser-fav" class="pill ghost" data-i18n="bulkFavorite">批量收藏</button>
       <button id="browser-add-tag" class="pill ghost" data-i18n="bulkTag">加標籤</button>
@@ -325,9 +375,10 @@ try {
   </div>
 </div>
 <div id="goal-sheet" hidden>
-  <div class="sheet-card" role="dialog" aria-modal="true">
-    <h2 data-i18n="dailyGoalTitle">每日目標（張）</h2>
-    <input id="goal-input" type="number" min="1" max="500" value="20">
+  <div class="sheet-card" role="dialog" aria-modal="true" aria-labelledby="goal-title">
+    <div class="sheet-grabber" aria-hidden="true"></div>
+    <h2 id="goal-title" data-i18n="dailyGoalTitle">每日目標（張）</h2>
+    <input id="goal-input" type="number" min="1" max="500" value="20" data-i18n-aria="dailyGoalTitle">
     <div class="sheet-actions">
       <button id="goal-cancel" class="pill ghost" data-i18n="cancel">取消</button>
       <button id="goal-save" class="pill black" data-i18n="save">儲存</button>
@@ -336,7 +387,7 @@ try {
 </div>
 <div id="confirm-sheet" hidden>
   <div class="sheet-card confirm-card" role="alertdialog"
-       aria-modal="true" aria-describedby="confirm-text">
+       aria-modal="true" aria-labelledby="confirm-text">
     <div class="sheet-grabber" aria-hidden="true"></div>
     <p id="confirm-text" class="confirm-text"></p>
     <div class="sheet-actions">
@@ -348,15 +399,16 @@ try {
 </div>
 <div id="test-sheet" hidden>
   <div class="sheet-card test-card" role="dialog" aria-modal="true" data-i18n-aria="testTitle">
+    <div class="sheet-grabber" aria-hidden="true"></div>
     <h2 data-i18n="testTitle">測驗產生器</h2>
-    <label data-i18n="testCount">題數</label>
+    <label for="test-count" data-i18n="testCount">題數</label>
     <input id="test-count" type="number" min="1" max="100" value="20">
-    <label data-i18n="testKinds">題型（可複選）</label>
-    <div id="test-kind-grid" class="test-kind-grid">
-      <button class="test-kind on" data-kind="choice"></button>
-      <button class="test-kind on" data-kind="truefalse"></button>
-      <button class="test-kind on" data-kind="matching"></button>
-      <button class="test-kind on" data-kind="written"></button>
+    <label id="test-kinds-label" data-i18n="testKinds">題型（可複選）</label>
+    <div id="test-kind-grid" class="test-kind-grid" role="group" aria-labelledby="test-kinds-label">
+      <button class="test-kind on" data-kind="choice" aria-pressed="true"></button>
+      <button class="test-kind on" data-kind="truefalse" aria-pressed="true"></button>
+      <button class="test-kind on" data-kind="matching" aria-pressed="true"></button>
+      <button class="test-kind on" data-kind="written" aria-pressed="true"></button>
     </div>
     <p id="test-hint" class="test-hint" aria-live="polite" hidden></p>
     <div class="sheet-actions">
@@ -367,6 +419,7 @@ try {
 </div>
 <div id="test-report-sheet" hidden>
   <div class="sheet-card test-report-card" role="dialog" aria-modal="true" data-i18n-aria="testDoneTitle">
+    <div class="sheet-grabber" aria-hidden="true"></div>
     <h2 data-i18n="testDoneTitle">測驗成績單</h2>
     <p id="test-report-score" class="test-report-score"></p>
     <p id="test-report-kinds" class="test-report-kinds"></p>
@@ -378,10 +431,15 @@ try {
     <button id="test-report-close" class="pill ghost" data-i18n="cancel">取消</button>
   </div>
 </div>
-<section id="stats-page" hidden data-i18n-aria="statsPage">
+<section id="stats-page" hidden role="dialog" aria-modal="true" data-i18n-aria="statsPage">
   <div class="stats-head">
     <button id="stats-back" class="pill ghost" data-i18n="statsBack">← 返回</button>
     <h2 data-i18n="statsPage">統計</h2>
+  </div>
+  <div id="stats-empty" class="empty-state compact" hidden>
+    <span id="stats-empty-icon" class="empty-icon" aria-hidden="true"></span>
+    <strong id="stats-empty-title" class="empty-title"></strong>
+    <p id="stats-empty-hint" class="empty-hint"></p>
   </div>
   <div class="stats-hero">
     <div class="stats-date">
@@ -392,7 +450,7 @@ try {
       <div id="stats-goal-sub"></div>
       <button id="goal-edit" class="pill ghost" data-i18n="dailyGoal">每日目標</button>
     </div>
-    <div class="stats-ring-wrap">
+    <div class="stats-ring-wrap" id="stats-ring-wrap" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
       <svg class="stats-ring" viewBox="0 0 120 120" aria-hidden="true">
         <circle class="ring-track" cx="60" cy="60" r="52"></circle>
         <circle id="stats-ring-fill" class="ring-fill" cx="60" cy="60" r="52"></circle>
@@ -400,10 +458,14 @@ try {
       <div id="stats-percent">0%</div>
     </div>
   </div>
+  <div class="stats-insight">
+    <strong id="stats-insight-main"></strong>
+    <p id="stats-insight-sub"></p>
+  </div>
   <div class="stats-metrics">
     <div><strong id="s-streak">0</strong><span data-i18n="statsStreak">連續學習</span></div>
     <div><strong id="s-total-reviewed">0</strong><span data-i18n="statsTotalReviewed">總複習數</span></div>
-    <div><strong id="s-acc">—</strong><span data-i18n="acc">正確率</span></div>
+    <div><strong id="s-acc">—</strong><span data-i18n="acc">正確率</span><small id="s-acc-detail" class="stats-metric-detail"></small></div>
     <div><strong id="s-due">0</strong><span data-i18n="due">今日到期</span></div>
   </div>
   <div class="stats-panel">
@@ -416,7 +478,7 @@ try {
   <div class="stats-panel">
     <div class="heat-label" data-i18n="heatmap">近 12 週</div>
     <p class="heat-legend" data-i18n="heatmapLegend">顏色越深 = 當天複習越多（0 / 1–4 / 5–9 / 10–19 / 20+ 張），黑框是今天</p>
-    <div id="heatmap" class="heatmap" role="img" data-i18n-aria="ariaHeatmap"></div>
+    <div id="heatmap" class="heatmap" role="img" data-i18n-aria="ariaHeatmap"><span class="skeleton-line w85" aria-hidden="true"></span></div>
     <div class="heat-scale" aria-hidden="true">
       <span data-i18n="heatLess">少</span>
       <i class="heat-cell"></i><i class="heat-cell l1"></i><i class="heat-cell l2"></i><i class="heat-cell l3"></i><i class="heat-cell l4"></i>
@@ -425,54 +487,57 @@ try {
   </div>
   <div class="stats-panel">
     <div class="heat-label" data-i18n="statsWeek">近 7 天</div>
-    <div id="stats-week" class="stats-week"></div>
+    <div id="stats-week" class="stats-week"><span class="skeleton-line w65" aria-hidden="true"></span></div>
   </div>
 </section>
-<section id="match-page" hidden aria-label="match game">
+<section id="match-page" hidden role="dialog" aria-modal="true" data-i18n-aria="matchMode">
   <div class="match-head">
     <button id="match-close" class="pill ghost" data-i18n="statsBack">← 返回</button>
     <h2 data-i18n="matchMode">配對遊戲</h2>
     <button id="match-restart" class="pill ghost" data-i18n="matchRestart">重玩</button>
   </div>
-  <p id="match-status" class="match-status" aria-live="polite"></p>
+  <p id="match-status" class="match-status" aria-live="off"></p>
   <div id="match-grid" class="match-grid"></div>
-  <p id="match-done" class="match-done" hidden></p>
+  <p id="match-done" class="match-done" aria-live="polite" hidden></p>
 </section>
-<section id="blocks-page" hidden aria-label="blocks game">
+<section id="blocks-page" hidden role="dialog" aria-modal="true" data-i18n-aria="blocksMode">
   <div class="match-head">
     <button id="blocks-close" class="pill ghost" data-i18n="statsBack">← 返回</button>
     <h2 data-i18n="blocksMode">方塊遊戲</h2>
     <button id="blocks-restart" class="pill ghost" data-i18n="matchRestart">重玩</button>
   </div>
-  <p id="blocks-status" class="match-status" aria-live="polite"></p>
+  <p id="blocks-status" class="match-status" aria-live="off"></p>
   <div id="blocks-field" class="blocks-field">
-    <div id="blocks-block" class="blocks-block"></div>
+    <div id="blocks-block" class="blocks-block" aria-live="polite"></div>
     <div class="blocks-ground" aria-hidden="true"></div>
   </div>
   <p id="blocks-feedback" class="blocks-feedback" aria-live="polite"></p>
   <div class="typed-row blocks-row">
     <input id="blocks-input" type="text" autocomplete="off"
-           autocapitalize="off" autocorrect="off" spellcheck="false">
+           autocapitalize="off" autocorrect="off" spellcheck="false"
+           data-i18n-aria="blocksPh">
     <button id="blocks-submit" class="pill black"></button>
   </div>
 </section>
 <div id="folder-sheet" hidden>
   <div class="sheet-card folder-card" role="dialog" aria-modal="true" data-i18n-aria="foldersTitle">
+    <div class="sheet-grabber" aria-hidden="true"></div>
     <div class="deck-sheet-head">
       <h2 data-i18n="foldersTitle">資料夾</h2>
       <button id="folder-close" class="pill ghost" data-i18n="statsBack">← 返回</button>
     </div>
     <div class="folder-create">
-      <input id="folder-name" type="text" autocomplete="off">
+      <input id="folder-name" type="text" autocomplete="off" data-i18n-aria="folderNamePh">
       <button id="folder-create" class="pill black" data-i18n="folderNew">新增資料夾</button>
     </div>
     <div id="folder-list"></div>
   </div>
 </div>
 <div id="folder-edit-sheet" hidden>
-  <div class="sheet-card folder-card" role="dialog" aria-modal="true" data-i18n-aria="foldersTitle">
-    <h2 data-i18n="folderEditTitle">編輯資料夾</h2>
-    <input id="folder-edit-name" type="text" autocomplete="off">
+  <div class="sheet-card folder-card" role="dialog" aria-modal="true" aria-labelledby="folder-edit-title">
+    <div class="sheet-grabber" aria-hidden="true"></div>
+    <h2 id="folder-edit-title" data-i18n="folderEditTitle">編輯資料夾</h2>
+    <input id="folder-edit-name" type="text" autocomplete="off" data-i18n-aria="folderNamePh">
     <p class="folder-hint" data-i18n="folderPickDecks">勾選要放入這個資料夾的牌組</p>
     <div id="folder-edit-list"></div>
     <div class="sheet-actions">
@@ -483,27 +548,29 @@ try {
 </div>
 <div id="quizlet-sheet" hidden>
   <div class="sheet-card quizlet-card" role="dialog" aria-modal="true" data-i18n-aria="quizletTitle">
+    <div class="sheet-grabber" aria-hidden="true"></div>
     <h2 data-i18n="quizletTitle">匯入 Quizlet 格式</h2>
     <p class="folder-hint" data-i18n="quizletHint">貼上 Quizlet 匯出的文字（或選檔案），選分隔方式，先預覽再匯入成新牌組。</p>
     <div class="folder-create">
-      <input id="quizlet-name" type="text" autocomplete="off" value="Quizlet">
-      <label class="pill ghost" tabindex="0" for="quizlet-file" data-i18n="quizletFile">選檔案</label>
+      <input id="quizlet-name" type="text" autocomplete="off" value="Quizlet" data-i18n-aria="quizletNamePh">
+      <label class="pill ghost" tabindex="0" role="button" for="quizlet-file" data-i18n="quizletFile">選檔案</label>
       <input id="quizlet-file" type="file" accept=".txt,.csv,.tsv,text/plain" hidden>
     </div>
     <textarea id="quizlet-text" rows="6" autocomplete="off"
-              autocapitalize="off" autocorrect="off" spellcheck="false"></textarea>
-    <label data-i18n="quizletTermSep">詞彙／定義分隔</label>
-    <div class="sep-row" id="quizlet-term-row">
-      <button class="sep-chip on" data-term-sep="tab" data-i18n="sepTab">Tab</button>
-      <button class="sep-chip" data-term-sep="comma" data-i18n="sepComma">逗號</button>
-      <button class="sep-chip" data-term-sep="custom" data-i18n="sepCustom">自訂</button>
-      <input id="quizlet-term-custom" type="text" autocomplete="off">
+              autocapitalize="off" autocorrect="off" spellcheck="false"
+              data-i18n-aria="quizletPastePh"></textarea>
+    <label id="quizlet-term-label" data-i18n="quizletTermSep">詞彙／定義分隔</label>
+    <div class="sep-row" id="quizlet-term-row" role="group" aria-labelledby="quizlet-term-label">
+      <button class="sep-chip on" data-term-sep="tab" aria-pressed="true" data-i18n="sepTab">Tab</button>
+      <button class="sep-chip" data-term-sep="comma" aria-pressed="false" data-i18n="sepComma">逗號</button>
+      <button class="sep-chip" data-term-sep="custom" aria-pressed="false" data-i18n="sepCustom">自訂</button>
+      <input id="quizlet-term-custom" type="text" autocomplete="off" data-i18n-aria="ariaTermSepCustom">
     </div>
-    <label data-i18n="quizletCardSep">卡片分隔</label>
-    <div class="sep-row" id="quizlet-card-row">
-      <button class="sep-chip on" data-card-sep="newline" data-i18n="sepNewline">換行</button>
-      <button class="sep-chip" data-card-sep="custom" data-i18n="sepCustom">自訂</button>
-      <input id="quizlet-card-custom" type="text" autocomplete="off">
+    <label id="quizlet-card-label" data-i18n="quizletCardSep">卡片分隔</label>
+    <div class="sep-row" id="quizlet-card-row" role="group" aria-labelledby="quizlet-card-label">
+      <button class="sep-chip on" data-card-sep="newline" aria-pressed="true" data-i18n="sepNewline">換行</button>
+      <button class="sep-chip" data-card-sep="custom" aria-pressed="false" data-i18n="sepCustom">自訂</button>
+      <input id="quizlet-card-custom" type="text" autocomplete="off" data-i18n-aria="ariaCardSepCustom">
     </div>
     <p id="quizlet-preview-label" class="quizlet-preview-label" aria-live="polite"></p>
     <div id="quizlet-preview" class="quizlet-preview"></div>
@@ -519,10 +586,10 @@ try {
     <h2 data-i18n="coverTitle">牌組封面</h2>
     <p class="folder-hint" id="cover-hint"></p>
     <div id="cover-preview" class="cover-preview" aria-hidden="true"></div>
-    <label data-i18n="coverColor">封面色</label>
-    <div id="cover-colors" class="cover-row"></div>
-    <label data-i18n="coverIcon">圖示</label>
-    <div id="cover-icons" class="cover-row"></div>
+    <label id="cover-color-label" data-i18n="coverColor">封面色</label>
+    <div id="cover-colors" class="cover-row" role="radiogroup" aria-labelledby="cover-color-label"></div>
+    <label id="cover-icon-label" data-i18n="coverIcon">圖示</label>
+    <div id="cover-icons" class="cover-row" role="radiogroup" aria-labelledby="cover-icon-label"></div>
     <div class="sheet-actions">
       <button id="cover-reset" class="pill ghost" data-i18n="coverReset">恢復預設</button>
       <button id="cover-cancel" class="pill ghost" data-i18n="cancel">取消</button>
@@ -535,15 +602,15 @@ try {
     <div class="sheet-grabber" aria-hidden="true"></div>
     <h2 data-i18n="planTitle">學習計畫排程</h2>
     <p class="folder-hint" data-i18n="planHint"></p>
-    <label data-i18n="planTarget">目標日期（可留空）</label>
+    <label for="plan-target" data-i18n="planTarget">目標日期（可留空）</label>
     <input id="plan-target" type="text" inputmode="numeric" autocomplete="off" placeholder="YYYY-MM-DD">
-    <label data-i18n="planDailyNew">每日新卡（張）</label>
+    <label for="plan-daily-new" data-i18n="planDailyNew">每日新卡（張）</label>
     <input id="plan-daily-new" type="number" min="0" max="500" value="10">
-    <label data-i18n="planDailyReview">每日複習（張）</label>
+    <label for="plan-daily-review" data-i18n="planDailyReview">每日複習（張）</label>
     <input id="plan-daily-review" type="number" min="0" max="1000" value="50">
     <button id="plan-reminder-switch" class="pill ghost plan-switch" role="switch" aria-checked="true"></button>
     <button id="plan-notify" class="pill ghost" data-i18n="planNotify">開啟通知提醒</button>
-    <p id="plan-preview" class="plan-preview" aria-live="polite"></p>
+    <p id="plan-preview" class="plan-preview"></p>
     <div class="sheet-actions">
       <button id="plan-cancel" class="pill ghost" data-i18n="cancel">取消</button>
       <button id="plan-clear" class="pill ghost" data-i18n="planClear">清除計畫</button>
@@ -560,9 +627,9 @@ try {
     <button id="share-export" class="pill black share-action" data-i18n="shareExportFile">匯出分享包檔案</button>
     <button id="share-copy-text" class="pill ghost share-action" data-i18n="shareCopyText">複製分享文字</button>
     <button id="share-copy-code" class="pill ghost share-action" data-i18n="shareCopyCode">複製分享碼</button>
-    <label class="pill ghost share-action" tabindex="0" for="share-file" data-i18n="shareImportFile">匯入分享包檔案</label>
+    <label class="pill ghost share-action" tabindex="0" role="button" for="share-file" data-i18n="shareImportFile">匯入分享包檔案</label>
     <input id="share-file" type="file" accept=".cardmark.json,.json,application/json" hidden>
-    <label data-i18n="sharePasteHint">或貼上分享碼（CM1.…）</label>
+    <label for="share-paste" data-i18n="sharePasteHint">或貼上分享碼（CM1.…）</label>
     <textarea id="share-paste" rows="3" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea>
     <div class="sheet-actions">
       <button id="share-cancel" class="pill ghost" data-i18n="cancel">取消</button>
@@ -581,14 +648,14 @@ try {
     </div>
   </div>
 </div>
-<section id="sprint-page" hidden data-i18n-aria="sprintTitle">
+<section id="sprint-page" hidden role="dialog" aria-modal="true" data-i18n-aria="sprintTitle">
   <div class="match-head">
     <button id="sprint-close" class="pill ghost" data-i18n="statsBack">← 返回</button>
     <h2 data-i18n="sprintMode">打字競速</h2>
     <button id="sprint-restart" class="pill ghost" data-i18n="sprintRestart">再來一局</button>
   </div>
-  <p id="sprint-status" class="match-status" aria-live="polite"></p>
-  <div id="sprint-prompt" class="sprint-prompt"></div>
+  <p id="sprint-status" class="match-status" aria-live="off"></p>
+  <div id="sprint-prompt" class="sprint-prompt" aria-live="polite"></div>
   <p id="sprint-feedback" class="blocks-feedback" aria-live="polite"></p>
   <div class="typed-row blocks-row">
     <input id="sprint-input" type="text" autocomplete="off"
@@ -610,7 +677,8 @@ try {
     <div id="shortcuts-list" class="shortcuts-list"></div>
   </div>
 </div>
-<div id="toast" role="status" aria-live="polite"></div>
+<div id="sr-announcer" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+<div id="toast" role="status" aria-live="polite" aria-atomic="true"></div>
 <script src="app.js"></script>
 </body>
 </html>
