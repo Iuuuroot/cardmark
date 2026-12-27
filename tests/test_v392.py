@@ -1,4 +1,4 @@
-"""v3.9.2 desktop round 3 regression."""
+"""v3.9.3 desktop round 3 regression."""
 import json
 import pathlib
 import subprocess
@@ -101,8 +101,8 @@ console.log(JSON.stringify(b));"""],
         self.assertNotIn("b", b["stats"])
 
     def test_version(self):
-        self.assertEqual(flashdrill.__version__, "3.9.2")
-        self.assertIn('app_version: "3.9.2"',
+        self.assertEqual(flashdrill.__version__, "3.9.3")
+        self.assertIn('app_version: "3.9.3"',
                       (ROOT / "mobile/app.js").read_text(
                           encoding="utf-8"))
 
