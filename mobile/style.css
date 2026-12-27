@@ -2214,3 +2214,14 @@ button:disabled:active,
 html,body{overflow-x:clip}
 body{touch-action:pan-y}
 body:not(.sheet-open):not(.stats-open){overflow-y:visible}
+
+/* ---- v3.8.8 More-menu icon clipping fix ----
+   Real-device report: coloured chips touched / were clipped
+   by the row and group-card edges. Taller rows (66px),
+   12px vertical padding, 36px chip, chip never shrinks. */
+:root{--icon-chip:36px}
+.more-row{min-height:66px;padding:12px var(--space-4);
+  box-sizing:border-box}
+.more-row::before{width:var(--icon-chip);height:var(--icon-chip);
+  flex:0 0 var(--icon-chip);align-self:center}
+.more-group{overflow:hidden}

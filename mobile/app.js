@@ -2543,7 +2543,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.8.7",
+    app_version: "3.8.8",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -3930,7 +3930,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   }
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.8.7",
+    share_version: SHARE_VERSION, app_version: "3.8.8",
     name: String(name || "").trim().slice(0, 120) ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -6639,7 +6639,7 @@ if (typeof document !== "undefined") {
     document.body.classList.toggle("sheet-open", open);
     if (!open) document.body.classList.remove("stats-open");
   }
-  /* v3.8.7 scroll repair: a stale lock (sheet closed while
+  /* v3.8.8 scroll repair: a stale lock (sheet closed while
      the app was backgrounded, keyboard dismissal race, ...)
      left the main screen unscrollable with taps still live.
      Re-sync on every return to the page and on the first
