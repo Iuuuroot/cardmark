@@ -2565,7 +2565,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.9.8",
+    app_version: "3.9.9",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -4072,7 +4072,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   }
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.9.8",
+    share_version: SHARE_VERSION, app_version: "3.9.9",
     name: String(name || "").trim().slice(0, 120) ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -5480,8 +5480,20 @@ function anySheetOpenFrom(states) {
 }
 function afterFeedbackPause(ms, isBlocked, commit, timers) {
   const setT = (timers && timers.setTimeout) || setTimeout;
+  // v3.9.9 once/throw guard: the commit runs exactly once.
+  // A duplicate timer fire must not double-grade; a
+  // throwing overlay check fails open (the caller's
+  // session-token guard still runs inside commit) instead
+  // of losing the commit and deadlocking the answered
+  // screen; a throwing commit propagates but is never
+  // retried, because done is set before it runs.
+  let done = false;
   const tick = () => {
-    if (isBlocked()) { setT(tick, 120); return; }
+    if (done) return;
+    let blocked = false;
+    try { blocked = isBlocked(); } catch (e) { blocked = false; }
+    if (blocked) { setT(tick, 120); return; }
+    done = true;
     commit();
   };
   setT(tick, ms);
@@ -11701,7 +11713,7 @@ if (typeof document !== "undefined") {
   function anySheetOpen() {
     return anySheetOpenFrom(
       [...document.querySelectorAll(
-        '[id$="-sheet"], #sheet, #stats-page, #browser-page,' +
+        '[id$="-sheet"], #sheet, #stats-page,' +
         ' #match-page, #blocks-page, #sprint-page')]
         .map((el) => ({ hidden: el.hidden,
                         closing: el.classList
@@ -11775,7 +11787,7 @@ if (typeof document !== "undefined") {
       if (action === "language") { $("lang").click(); return true; }
       if (action === "stats" && !$("stats-page").hidden &&
           ![...document.querySelectorAll(
-            '[id$="-sheet"], #sheet, #browser-page,' +
+            '[id$="-sheet"], #sheet,' +
             " #match-page, #blocks-page, #sprint-page")]
             .some((el) => !el.hidden &&
                           !el.classList.contains("closing"))) {
@@ -12167,43 +12179,69 @@ if (typeof document !== "undefined") {
     // v3.9.8: bumpSession() above cancelled any pending
     // feedback commit; settle/reset its flags here or the
     // answered question / busy input deadlocks the screen.
-    for (const action of storageSyncPendingActions(
-        { mcAnswered, typedBusy, testBusy })) {
-      if (action === "reset-choice") {
-        mcCurrent = null; mcAnswered = false;
-        mcAnsweredIndex = null; mcFeedback = "";
-      } else if (action === "advance-typed") {
-        typedBusy = false;
-        typedFeedback = ""; typedFeedbackKind = "";
-        $("typed-input").value = "";
-        if (!typed || typed.done) {
-          finishTyped();
+    // v3.9.9: settling defers while an overlay is open —
+    // advancing/finishing underneath a sheet would steal
+    // focus, speak, or open the test report below it (the
+    // D rule, applied to sync).  The answered/busy flags
+    // stay set meanwhile, so nothing can be answered twice
+    // behind the sheet; a mode switch or a newer sync bumps
+    // the session token and supersedes this settle (both
+    // reset the flags themselves).
+    const settleToken = sessionToken;
+    const settleSync = () => {
+      if (settleToken !== sessionToken) return;
+      for (const action of storageSyncPendingActions(
+          { mcAnswered, typedBusy, testBusy })) {
+        if (action === "reset-choice") {
+          mcCurrent = null; mcAnswered = false;
+          mcAnsweredIndex = null; mcFeedback = "";
+        } else if (action === "advance-typed") {
+          typedBusy = false;
+          typedFeedback = ""; typedFeedbackKind = "";
+          $("typed-input").value = "";
+          if (!typed || typed.done) {
+            finishTyped();
+            toast(t("storageSynced"));
+            return;
+          }
+          queue = [byId.get(cardId(typed.current)) ||
+                   typed.current];
+          index = 0; revealed = false; hintShown = false;
+          // v3.9.9: refresh focus/speech exactly like a
+          // normal typed advance, or Spell/Dictation lands
+          // on a silent question with no keyboard.
+          render();
+          $("typed-input").focus();
+          if (practiceKind === "spell") speakRaw(typed.expected);
+          if (practiceKind === "dictation") speakDictation();
+          toast(t("storageSynced"));
+          return;
+        } else if (action === "advance-test") {
+          testBusy = false;
+          testFeedback = ""; testFeedbackKind = "";
+          if (!test || test.done) {
+            finishTest();
+            toast(t("storageSynced"));
+            return;
+          }
+          if (test.current && test.current.card) {
+            test.current.card =
+              byId.get(cardId(test.current.card)) ||
+              test.current.card;
+          }
+          showTestItem();
           toast(t("storageSynced"));
           return;
         }
-        queue = [byId.get(cardId(typed.current)) ||
-                 typed.current];
-        index = 0; revealed = false; hintShown = false;
-      } else if (action === "advance-test") {
-        testBusy = false;
-        testFeedback = ""; testFeedbackKind = "";
-        if (!test || test.done) {
-          finishTest();
-          toast(t("storageSynced"));
-          return;
-        }
-        if (test.current && test.current.card) {
-          test.current.card =
-            byId.get(cardId(test.current.card)) ||
-            test.current.card;
-        }
-        showTestItem();
-        toast(t("storageSynced"));
-        return;
       }
+      render();
+      toast(t("storageSynced"));
+    };
+    if (anySheetOpen()) {
+      afterFeedbackPause(0, anySheetOpen, settleSync);
+    } else {
+      settleSync();
     }
-    render();
-    toast(t("storageSynced"));
   });
   if ("serviceWorker" in navigator &&
       location.protocol.startsWith("http")) {
