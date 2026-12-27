@@ -2565,7 +2565,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.9.3",
+    app_version: "3.9.4",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -2670,12 +2670,25 @@ function parseBackup(data) {
       Number.isFinite(settings.sprint_best) &&
       settings.sprint_best > 0 ? settings.sprint_best : 0;
   }
+  // v3.9.4: total-loss rejection — stats/daily present and
+  // non-empty but cleaning away to nothing is a damaged
+  // backup; restoring it (overwrite) would erase progress.
+  const cleanedStats = cleanStats(plain(data.stats) ? data.stats : {});
+  if (plain(data.stats) && Object.keys(data.stats).length &&
+      !Object.keys(cleanedStats).length) {
+    throw new Error("backup file is damaged (bad stats)");
+  }
+  const cleanedDaily = clampDaily(cleanDaily(
+    plain(data.daily) ? data.daily : {}));
+  if (plain(data.daily) && Object.keys(data.daily).length &&
+      !Object.keys(cleanedDaily).length) {
+    throw new Error("backup file is damaged (bad daily)");
+  }
   delete settings.__proto__;
   delete settings.constructor;
   delete settings.prototype;
-  return { stats: cleanStats(plain(data.stats) ? data.stats : {}),
-           daily: clampDaily(cleanDaily(
-             plain(data.daily) ? data.daily : {})),
+  return { stats: cleanedStats,
+           daily: cleanedDaily,
            settings,
            decks,
            active_deck: clampActiveDeck(data.active_deck,
@@ -2792,10 +2805,24 @@ function mergeBackupData(current, backup, mode = "merge") {
 // it is auto-renamed ("name (2)") like .md imports, so new
 // cards in a same-named backup deck survive alongside the
 // local one.  Returns the decks to append plus the renames.
-function planBackupDeckMerge(existingNames, incomingDecks) {
+function planBackupDeckMerge(existingNames, incomingDecks,
+                             existingDecks) {
   const taken = [...(existingNames || [])];
-  const decks = [], renamed = [];
+  const decks = [], renamed = [], skipped = [];
+  // v3.9.4: an exact duplicate (same name, same cards) is
+  // skipped instead of renamed into a second copy — merging
+  // the same backup twice no longer doubles every deck.
+  // Same name with different cards still renames and keeps.
+  const signature = (d) => d.name + "\u0000" +
+    JSON.stringify(d.cards || []);
+  const seen = new Set(
+    cleanDecks(existingDecks || []).map(signature));
   for (const deck of cleanDecks(incomingDecks)) {
+    if (seen.has(signature(deck))) {
+      skipped.push(deck.name);
+      continue;
+    }
+    seen.add(signature(deck));
     const name = uniqueDeckName(deck.name, taken);
     if (name !== deck.name) {
       renamed.push({ from: deck.name, to: name });
@@ -2803,7 +2830,7 @@ function planBackupDeckMerge(existingNames, incomingDecks) {
     taken.push(name);
     decks.push({ ...deck, name });
   }
-  return { decks, renamed };
+  return { decks, renamed, skipped };
 }
 // Counts shown on the restore confirm sheet, so overwrite is
 // never chosen blind (v3.9.1).
@@ -4045,7 +4072,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   }
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.9.3",
+    share_version: SHARE_VERSION, app_version: "3.9.4",
     name: String(name || "").trim().slice(0, 120) ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -5417,6 +5444,10 @@ function transformTranslateY(transform) {
 // cards; plain-text decks never legitimately approach this.
 const IMPORT_TEXT_MAX_BYTES = 32 * 1024 * 1024;
 const IMPORT_BACKUP_MAX_BYTES = 64 * 1024 * 1024;
+// v3.9.4 G: photo picks are capped before decode — a huge
+// image decoded to canvas first can OOM the WebView even
+// though it would be downscaled to 1024px afterwards.
+const PHOTO_MAX_BYTES = 25 * 1024 * 1024;
 function importFileTooLarge(size, maxBytes) {
   const n = Number(size), cap = Number(maxBytes);
   return Number.isFinite(n) && Number.isFinite(cap) &&
@@ -5427,6 +5458,12 @@ function importFileTooLarge(size, maxBytes) {
 // persistent-but-dismissible; a stray runtime error gets one
 // calm notice with a reload path — never a white screen and
 // never a notice storm (the DOM dedupes by kind).
+// v3.9.4: runtime notices auto-dismiss; corrupt/storage
+// banners carry an action the user must see, so they stay
+// until dismissed by hand.
+function recoveryAutoDismissMs(kind) {
+  return kind === "runtime" ? 12000 : 0;
+}
 function recoveryNoticeKind(input) {
   const o = input && typeof input === "object" ? input : {};
   if (o.stateRecovered) return "corrupt";
@@ -5518,6 +5555,7 @@ if (typeof module !== "undefined" && module.exports) {
                      transformTranslateY,
                      IMPORT_TEXT_MAX_BYTES,
                      IMPORT_BACKUP_MAX_BYTES, importFileTooLarge,
+                     PHOTO_MAX_BYTES, recoveryAutoDismissMs,
                      gameEntryBlockedKind, speakableText,
                      planBackupDeckMerge, backupSummary,
                      reducedMotionScrollBehavior,
@@ -5555,7 +5593,8 @@ if (typeof document !== "undefined") {
       importedDeck: "✓ 已匯入 {n} 張卡到「{name}」",
       importNoCards: "⚠ 「{name}」沒有解析到卡片。支援格式：Q:/A:、題目：/答案：、## 題目＋內容、--- 分隔正反面、- 條列問答",
       importFailed: "⚠ 「{name}」匯入失敗：{e}",
-      photoBad: "⚠ 圖片讀取失敗，請換一張試試", empty: "沒有符合條件的卡片，換個模式試試。",
+      photoBad: "⚠ 圖片讀取失敗，請換一張試試",
+      photoTooLarge: "⚠ 照片太大了（上限 {mb} MB），請換一張", empty: "沒有符合條件的卡片，換個模式試試。",
       done: "練習完成！", again: "再練一次", revealHint: "按「顯示答案」看答案 · 顯示後左右滑評分",
       required: "題目和答案都要填", storage: "儲存空間約 {mb} MB（照片多時請留意）",
       sample: "範例", themeLight: "☀ 淺色", themeNight: "☾ 夜晚",
@@ -5943,6 +5982,7 @@ if (typeof document !== "undefined") {
       importNoCards: "⚠ No cards parsed from \u201c{name}\u201d. Supported: Q:/A:, Question:/Answer:, ## heading + content, --- front/back, - bullet Q&A",
       importFailed: "⚠ Import failed for \u201c{name}\u201d: {e}",
       photoBad: "⚠ Could not read that image — try another one",
+      photoTooLarge: "⚠ That photo is too large (limit {mb} MB) — try another one",
       empty: "No cards match — try another mode.",
       done: "Session complete!", again: "Practice again",
       revealHint: "Tap Show answer to reveal · swipe to grade once shown",
@@ -6453,6 +6493,7 @@ if (typeof document !== "undefined") {
   let lastSavedJson = null;
   let saveToastShown = false;  // storage-full toast: once only
   let recoveryKindShown = null;  // v3.8.1 recovery banner
+  let recoveryAutoTimer = null;  // v3.9.4 auto-dismiss
   const recoveryDismissed = new Set();
   let chromeSaveTimer = null;
   // v3.7.9 startup + v3.8.5 frame budget: serialising a
@@ -6656,6 +6697,22 @@ if (typeof document !== "undefined") {
     $("recovery-export").hidden = kind !== "corrupt-held";
     $("recovery-reset").hidden = kind !== "corrupt-held";
     banner.hidden = false;
+    // v3.9.4: fluid entrance (restart the animation on
+    // re-show) + auto-dismiss for runtime notices only.
+    banner.classList.remove("banner-in");
+    void banner.offsetWidth;
+    banner.classList.add("banner-in");
+    clearTimeout(recoveryAutoTimer);
+    const autoMs = recoveryAutoDismissMs(kind);
+    if (autoMs > 0) {
+      recoveryAutoTimer = setTimeout(() => {
+        if (recoveryKindShown === kind) {
+          recoveryDismissed.add(kind);
+          recoveryKindShown = null;
+          banner.hidden = true;
+        }
+      }, autoMs);
+    }
     return true;
   }
   function refreshRecoveryNotice() {
@@ -6667,6 +6724,7 @@ if (typeof document !== "undefined") {
     }
   }
   $("recovery-dismiss").addEventListener("click", () => {
+    clearTimeout(recoveryAutoTimer);
     if (recoveryKindShown) recoveryDismissed.add(recoveryKindShown);
     recoveryKindShown = null;
     $("recovery-banner").hidden = true;
@@ -6873,7 +6931,8 @@ if (typeof document !== "undefined") {
     sheet.classList.remove("sheet-dragging", "sheet-settling");
     sheet.style.removeProperty("--sheet-scrim");
     const card = sheet.querySelector(".sheet-card");
-    if (card) card.style.transform = "";
+    if (card) { card.style.transform = "";
+                card.style.opacity = ""; }
   }
   function cancelSheetDrag(sheet) {
     if (!sheetDragState || sheetDragState.sheet !== sheet) {
@@ -7168,7 +7227,7 @@ if (typeof document !== "undefined") {
     const reopening = sheet.hidden ||
       sheet.classList.contains("closing");
     sheet.classList.remove("closing");
-    // v3.9.3: inert lives on the card, never the container
+    // v3.9.4: inert lives on the card, never the container
     // (an inert container is not hit-testable at all).
     sheet.inert = false;
     sheet.querySelectorAll(".sheet-card").forEach((card) => {
@@ -7218,7 +7277,7 @@ if (typeof document !== "undefined") {
     sheet.classList.remove("show");
     // Synchronously dead to taps and Tab while it fades; the
     // .closing layer also drops below any sheet opened next.
-    // v3.9.3: only the card goes inert — inerting the
+    // v3.9.4: only the card goes inert — inerting the
     // container would make the shell itself un-hit-testable
     // and taps would fall through to reveal/grade behind,
     // pointer-events:auto notwithstanding.  The container
@@ -11065,7 +11124,7 @@ if (typeof document !== "undefined") {
           // v3.9.1: same-named decks are renamed and kept,
           // never dropped whole with their new cards.
           const plan = planBackupDeckMerge(
-            state.decks.map((d) => d.name), clean);
+            state.decks.map((d) => d.name), clean, state.decks);
           for (const deck of plan.decks) state.decks.push(deck);
           if (plan.renamed.length) {
             setTimeout(() => toast(t("backupRenamed", {
@@ -11211,6 +11270,13 @@ if (typeof document !== "undefined") {
   const onPhotoFile = (e) => {
     const file = e.target.files[0];
     if (!file) return;
+    // v3.9.4 G: reject over 25 MB before decoding.
+    if (importFileTooLarge(file.size, PHOTO_MAX_BYTES)) {
+      toast(t("photoTooLarge",
+        { mb: Math.round(PHOTO_MAX_BYTES / 1048576) }));
+      e.target.value = "";
+      return;
+    }
     const img = new Image();
     img.onerror = () => {
       URL.revokeObjectURL(img.src);

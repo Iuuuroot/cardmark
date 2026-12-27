@@ -2307,3 +2307,34 @@ button,.pill,.more-row,.mode-tile,.modes .mode,.grade,
   .pill.danger:active{transform:none}
   input[type=range]:active::-webkit-slider-thumb{
     transform:none}}
+
+/* ---- v3.9.4 P2 D-G + supplements ----
+   D pending overlay deferred: a sheet unhidden but still
+   waiting for its entrance frame (.show via rAF) is an
+   invisible overlay — it must not intercept taps until it
+   is actually shown.  Closing shells keep catching taps
+   (v3.9.3).  E every pressable control shares the 220ms
+   spring rebound on release (press stays 80ms), folder
+   pills included.  F sheet dragging no longer forces the
+   card opaque: opacity follows the entrance/closing fade
+   instead of popping to full when grabbed mid-rise.
+   Banner rises in like a sheet. */
+[id$="-sheet"]:not(.show):not(.closing),
+#sheet:not(.show):not(.closing){pointer-events:none}
+button,.pill,.more-row,.mode-tile,.modes .mode,.grade,
+.mc-option,.deck-open,.star,.folder-create .pill,
+.folder-actions .pill,.folder-deck-row,.test-kind,
+.match-tile,.today-cover,.today-start,.today-main,
+.deck-item-cover,.cover-swatch,.cover-icon-btn,.plan-card,
+.sep-chip,.modes-open,.starred-banner{
+  transition:transform .22s var(--fluid-switch),
+    background .2s,color .2s,border-color .2s,opacity .2s}
+.sheet-dragging .sheet-card,.sheet-settling .sheet-card{
+  transition:none;opacity:inherit}
+.recovery-banner.banner-in{
+  animation:banner-in .36s var(--fluid)}
+@keyframes banner-in{
+  from{opacity:0;transform:translate3d(0,12px,0)}
+  to{opacity:1;transform:translate3d(0,0,0)}}
+@media (prefers-reduced-motion:reduce){
+  .recovery-banner.banner-in{animation:none}}
