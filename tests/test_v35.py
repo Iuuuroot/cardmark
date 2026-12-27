@@ -227,19 +227,19 @@ class DesktopStateTests(unittest.TestCase):
         self.assertEqual(app.CONTROL_ICONS["mode_leeches"], "missed")
 
     def test_version_synced(self):
-        self.assertEqual(flashdrill.__version__, "3.9.4")
-        self.assertIn('version = "3.9.4"',
+        self.assertEqual(flashdrill.__version__, "3.9.5")
+        self.assertIn('version = "3.9.5"',
                       (ROOT / "pyproject.toml").read_text(
                           encoding="utf-8"))
         package = json.loads(
             (ROOT / "package.json").read_text(encoding="utf-8"))
-        self.assertEqual(package["version"], "3.9.4")
-        self.assertIn("cardmark-v3.9.4",
+        self.assertEqual(package["version"], "3.9.5")
+        self.assertIn("cardmark-v3.9.5",
                       (ROOT / "mobile" / "sw.js").read_text(
                           encoding="utf-8"))
         mobile = (ROOT / "mobile" / "app.js").read_text(
             encoding="utf-8")
-        self.assertIn('app_version: "3.9.4"', mobile)
+        self.assertIn('app_version: "3.9.5"', mobile)
         self.assertIn("markdownToHtml", mobile)
         index = (ROOT / "mobile" / "index.html").read_text(
             encoding="utf-8")

@@ -187,7 +187,7 @@ class GuiV375Tests(unittest.TestCase):
         for btn in buttons:
             self.assertTrue(btn.winfo_ismapped(), btn._text)
             self.assertGreaterEqual(btn.winfo_height(), 40)
-            self.assertEqual(btn.winfo_height(), 44)
+            self.assertEqual(btn.winfo_height(), 52)
             self.assertIsNotNone(btn._chip_color, btn._text)
         tops = [btn.winfo_rooty() for btn in buttons]
         for btn, top, next_top in zip(buttons, tops, tops[1:]):
@@ -278,7 +278,7 @@ class GuiV375Tests(unittest.TestCase):
         self.assertIsNot(a._more_dialog, old_window)
         self.assertEqual(len(a._more_buttons), 16)
         self.assertTrue(all(
-            btn.winfo_ismapped() and btn.winfo_height() == 44
+            btn.winfo_ismapped() and btn.winfo_height() == 52
             for _key, btn in a._more_buttons))
         self.assertIs(a.grab_current(), a._more_dialog)
         a._toggle_theme()
