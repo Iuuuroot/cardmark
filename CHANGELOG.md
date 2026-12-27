@@ -2,6 +2,47 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.9.9] - 2026-12-28
+
+Hardening pass: the dead `#browser-page` selector is gone
+(the card browser is `#browser-sheet`, already covered),
+and scenario-4 dismissal is now pinned against the real
+Esc order, backdrop handlers, and overlay selector
+coverage. The feedback-pause commit runs exactly once —
+a duplicate timer fire cannot double-grade, a throwing
+overlay check fails open instead of losing the commit,
+and a throwing commit is never retried. Cross-tab sync
+settling (reset / advance / finish, render, toast) now
+defers while an overlay is open instead of focusing,
+speaking, or opening the test report underneath it, and
+a sync-advanced Write / Spell / Dictation question
+refreshes focus and speech like a normal advance.
+Desktop: legacy migration no longer copies atomic-copy
+temp leftovers, stale temp files beside a migration
+target are cleaned up, a source that changes mid-copy
+is refused instead of landing torn, and the no-hardlink
+fallback can no longer overwrite a file that appeared
+meanwhile. Photo cards saved concurrently in the same
+second retry with the next counter name instead of
+failing, and clipboard grabs claim their file
+exclusively the same way.
+Only the Show-answer button reveals.
+強化版：移除死 selector `#browser-page`（卡片瀏覽器是
+`#browser-sheet`，本已被涵蓋），情境 4 關閉路徑改以真實
+Esc 順序、backdrop handler 與 overlay selector 覆蓋
+釘住測試。回饋停頓的 commit 恰好執行一次——timer 重複
+觸發不會重複評分、overlay 檢查 throw 時 fail-open 不丟
+commit、commit throw 不重試。跨分頁同步結算（重置／
+推進／完成、render、toast）在 overlay 開著時延後，
+不再在底下搶焦點、朗讀或開測驗報告；同步推進的
+Write／Spell／Dictation 題目比照正常推進刷新焦點與
+語音。桌面：legacy 遷移不再複製原子複製的暫存殘留、
+清理遷移目標旁過期暫存檔、複製途中來源變更直接拒絕
+不落地撕裂內容、無 hardlink 的 fallback 不再覆寫中途
+出現的檔案。同秒並發儲存的照片卡改以次一 counter
+檔名重試而非失敗，剪貼簿擷取同樣以獨佔方式取得檔案。
+只有「顯示答案」按鈕顯示答案。
+
 ## [3.9.8] - 2026-12-28
 
 Cross-tab deadlock fix: if another tab saves during the

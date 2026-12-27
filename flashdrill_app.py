@@ -150,11 +150,21 @@ def atomic_copy_file(source: Path, dest: Path, *,
         dir=str(dest.parent), prefix=dest.name + ".",
         suffix=".tmp")
     try:
+        # v3.9.9 TOCTOU: a source rewritten mid-copy would
+        # land torn (half old, half new) with fresh metadata
+        # claiming it is whole.  Fingerprint before/after
+        # and refuse a changed source; migration retries on
+        # the next startup, a photo save reports the error.
+        before = os.stat(source)
         with os.fdopen(fd, "wb") as out, \
                 open(source, "rb") as inp:
             shutil.copyfileobj(inp, out)
             out.flush()
             os.fsync(out.fileno())
+        after = os.stat(source)
+        if (before.st_ino, before.st_size, before.st_mtime_ns) != \
+                (after.st_ino, after.st_size, after.st_mtime_ns):
+            raise OSError(f"source changed during copy: {source}")
         if preserve_metadata:
             shutil.copystat(source, tmp_name)
         else:
@@ -164,7 +174,24 @@ def atomic_copy_file(source: Path, dest: Path, *,
         except FileExistsError:
             raise
         except OSError:
-            if dest.exists():
+            # No hardlinks here.  The old exists()-then-replace
+            # fallback could overwrite a dest that appeared
+            # between the check and the replace; claim dest
+            # exclusively first, then replace only while the
+            # placeholder is still the inode we created.
+            try:
+                claim_fd = os.open(
+                    dest, os.O_CREAT | os.O_EXCL | os.O_WRONLY,
+                    0o600)
+            except FileExistsError:
+                raise FileExistsError(dest)
+            try:
+                claimed = os.fstat(claim_fd)
+            finally:
+                os.close(claim_fd)
+            current = os.stat(dest)
+            if (current.st_ino, current.st_dev) != \
+                    (claimed.st_ino, claimed.st_dev):
                 raise FileExistsError(dest)
             os.replace(tmp_name, dest)
             tmp_name = None
@@ -174,6 +201,41 @@ def atomic_copy_file(source: Path, dest: Path, *,
                 os.unlink(tmp_name)
             except OSError:
                 pass
+
+
+_ATOMIC_TMP_RE = re.compile(r"^.+\.[A-Za-z0-9_]{8}\.tmp$")
+
+
+def _is_atomic_tmp(name: str) -> bool:
+    """An mkstemp leftover from atomic_copy_file (crash/kill)."""
+    return bool(_ATOMIC_TMP_RE.match(name))
+
+
+def _clean_stale_atomic_tmps(dest: Path,
+                             max_age_s: float = 86400.0) -> None:
+    """Remove day-old atomic-copy temp files beside ``dest``.
+
+    A crashed copy leaves ``<dest>.<random>.tmp`` behind;
+    without cleanup every crash adds one forever.  Only
+    temps for this exact dest and older than a day go, so a
+    concurrently running copy is never disturbed.
+    """
+    import time
+    try:
+        entries = list(dest.parent.iterdir())
+    except OSError:
+        return
+    cutoff = time.time() - max_age_s
+    for entry in entries:
+        if not entry.name.startswith(dest.name + "."):
+            continue
+        if not _is_atomic_tmp(entry.name):
+            continue
+        try:
+            if entry.is_file() and entry.stat().st_mtime < cutoff:
+                entry.unlink()
+        except OSError:
+            pass
 
 
 def migrate_legacy_data(env: Optional[dict] = None, **kwargs) -> list[str]:
@@ -195,8 +257,14 @@ def migrate_legacy_data(env: Optional[dict] = None, **kwargs) -> list[str]:
     for item in sorted(legacy_dir.rglob("*")):
         if not item.is_file():
             continue
+        # v3.9.9: never migrate an atomic-copy temp leftover
+        # as if it were data, and clear day-old temps beside
+        # the target so crashes do not accumulate them.
+        if _is_atomic_tmp(item.name):
+            continue
         rel = item.relative_to(legacy_dir)
         dest = new_dir / rel
+        _clean_stale_atomic_tmps(dest)
         if dest.exists():
             continue
         try:
@@ -2930,13 +2998,34 @@ def grab_clipboard_image(grabber=None,
         app_data_dir() / "clipboard"
     try:
         directory.mkdir(parents=True, exist_ok=True)
-        name = photo_asset_name("clipboard.png", now,
-                                [p.name for p in directory.iterdir()])
-        target = directory / name
-        grabbed.convert("RGB").save(target, "PNG")
+        image = grabbed.convert("RGB")
+        # v3.9.9: claim the name exclusively and bump the
+        # counter on a same-second race instead of two
+        # grabs overwriting one file.
+        for _attempt in range(100):
+            name = photo_asset_name(
+                "clipboard.png", now,
+                [p.name for p in directory.iterdir()])
+            target = directory / name
+            try:
+                fd = os.open(target,
+                             os.O_CREAT | os.O_EXCL | os.O_WRONLY,
+                             0o644)
+            except FileExistsError:
+                continue
+            try:
+                with os.fdopen(fd, "wb") as out:
+                    image.save(out, "PNG")
+            except BaseException:
+                try:
+                    target.unlink()
+                except OSError:
+                    pass
+                raise
+            return target
+        return None
     except Exception:
         return None
-    return target
 
 
 def photo_asset_name(original: str, now: Optional[datetime] = None,
@@ -2973,9 +3062,25 @@ def save_photo_card(image_path: Path, deck_path: Path, question: str,
     image_path, deck_path = Path(image_path), Path(deck_path)
     assets = deck_path.parent / PHOTO_ASSETS_DIR
     assets.mkdir(parents=True, exist_ok=True)
-    existing = [p.name for p in assets.iterdir()] if assets.is_dir() else []
-    asset = assets / photo_asset_name(image_path.name, now, existing)
-    atomic_copy_file(image_path, asset)
+    # v3.9.9: two saves in the same second compute the same
+    # counter name; the atomic copy refuses to overwrite,
+    # so retry with the next counter instead of failing
+    # the second save outright.
+    asset = None
+    for _attempt in range(100):
+        existing = [p.name for p in assets.iterdir()] \
+            if assets.is_dir() else []
+        candidate = assets / photo_asset_name(
+            image_path.name, now, existing)
+        try:
+            atomic_copy_file(image_path, candidate)
+        except FileExistsError:
+            continue
+        asset = candidate
+        break
+    if asset is None:
+        raise FileExistsError(
+            f"no free photo asset name in {assets}")
     try:
         block = flashdrill.format_photo_card(
             f"{PHOTO_ASSETS_DIR}/{asset.name}", question, answer,
