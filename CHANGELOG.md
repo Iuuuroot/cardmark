@@ -2,6 +2,116 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.8.6] - 2026-12-27
+
+Evening finale （晚間收尾）: visual consistency sweep, copy
+polish, regression hardening across every screen. Only the
+Show-answer button reveals.
+視覺一致性總掃描、文案打磨、全畫面回歸強化。只有「顯示答案」
+按鈕顯示答案。
+
+## [3.8.5] - 2026-12-27
+
+Speed & scale （速度與規模）: large decks stay fluid — startup,
+search, lists, grading and stats at 20,000 cards, frame-budget
+rendering. Only the Show-answer button reveals.
+大牌組依然流暢：20,000 張卡下啟動、搜尋、列表、評分、統計與
+幀預算渲染。只有「顯示答案」按鈕顯示答案。
+
+## [3.8.4] - 2026-12-27
+
+Accessibility & motion completeness （無障礙與動效完整性）:
+reduced-motion audit, touch targets, contrast, screen-reader
+labels, high-DPI clarity. Only the Show-answer button reveals.
+減少動態審計、觸控目標、對比、螢幕閱讀器標籤、高 DPI 清晰度。
+只有「顯示答案」按鈕顯示答案。
+
+## [3.8.3] - 2026-12-27
+
+Interaction parity & micro-polish （互動一致與微精修）: one
+keyboard rulebook across core/mobile/desktop, sheet drag physics,
+focus/hover states, scroll chaining. Only the Show-answer button
+reveals.
+核心/行動/桌面共用同一套鍵盤規則、sheet 拖曳物理、焦點/懸停
+狀態、捲動鏈。只有「顯示答案」按鈕顯示答案。
+
+## [3.8.2] - 2026-12-27
+
+Refinement （再精修）: card typography, long-content handling,
+gesture/keyboard parity. Only the Show-answer button reveals.
+卡片排版、長內容處理、手勢/鍵盤一致。只有「顯示答案」按鈕
+顯示答案。
+
+## [3.8.1] - 2026-12-27
+
+Polish pass （精修）: stats/mode screens, import flow feedback,
+error recovery UX. Only the Show-answer button reveals.
+統計/模式畫面、匯入流程回饋、錯誤恢復體驗。只有「顯示答案」
+按鈕顯示答案。
+
+## [3.8.0] - 2026-12-27
+
+Evening milestone （晚間里程碑）: whole-UI consistency audit,
+screenshot-verified layouts light/night, final smoothness pass.
+Only the Show-answer button reveals.
+整體介面一致性審計、純白/夜晚版面驗證、最終順暢度打磨。
+只有「顯示答案」按鈕顯示答案。
+
+## [3.7.9] - 2026-12-27
+
+Experience refinement （體驗精修）: haptic-style feedback,
+skeleton/empty states, search speed, keyboard flow, startup
+speed. Only the Show-answer button reveals.
+觸感回饋、骨架/空狀態、搜尋速度、鍵盤流程、啟動速度。
+只有「顯示答案」按鈕顯示答案。
+
+## [3.7.8] - 2026-12-27
+
+Motion + visual polish （動效＋視覺打磨）: directional mode
+transitions, smooth sheet height morphing, consistent shadows/
+hairlines, dark-theme contrast pass, render memoization for
+120Hz. Only the Show-answer button reveals.
+方向性模式切換、sheet 平滑高度、陰影/髮絲線一致、夜晚對比
+打磨、render 記憶化跑滿 120Hz。只有「顯示答案」按鈕顯示答案。
+
+## [3.7.7] - 2026-12-27
+
+Flow smoothness （操作順暢度）: fewer taps to start studying,
+instant feedback everywhere, cross-tab queue rebuild, service
+worker never bricks offline, empty-state More rows explain
+themselves, parser keeps question lines after Tags. Only the
+Show-answer button reveals.
+少點擊開始學習、回饋即時、跨分頁佇列重建、離線快取不變磚、
+空狀態選單有說明、Tags 後題目行不遺失。只有「顯示答案」
+按鈕顯示答案。
+
+## [3.7.6] - 2026-12-27
+
+UI consistency + smoothness （介面一致性＋順暢度）: unified
+spacing/type/radius tokens, MC feedback survives language/theme
+switch, animator interrupts continue from current value, reveal
+keeps the question visible, grade row no longer shifts layout,
+typed answers keep math symbols, same-day reviews no longer
+inflate SM-2 intervals. Only the Show-answer button reveals.
+統一間距/字級/圓角、MC 對錯回饋切語言主題不消失、動畫中斷
+接續目前值、顯示答案題目仍可見、評分列不跳版、打字答案保留
+數學符號、同日複習不灌水間隔。只有「顯示答案」按鈕顯示答案。
+
+## [3.7.5] - 2026-12-27
+
+UI smoothness + regression fixes （介面順暢度＋回歸修復）:
+desktop More menu rows actually render (scrollable sheet, modal,
+Esc closes top sheet); mobile closing sheets no longer eat taps,
+menu stagger order fixed, assessment lock covers answer-revealing
+More rows; corrupt stats are backed up instead of silently
+cleared; Markdown inline rendering is linear-time. Formats
+backwards compatible; only the Show-answer button reveals.
+桌面「更多」選單列正確顯示（可捲動、modal、Esc 關最上層）；
+手機關閉中的 sheet 不再吃點擊、選單進場順序修正、考試鎖定
+涵蓋更多選單揭露答案的列；損壞統計先備份不靜默清空；
+Markdown 行內渲染改線性時間。格式向後相容，只有「顯示答案」
+按鈕顯示答案。
+
 ## [3.7.4] - 2026-12-27
 
 Minimal interface （介面極簡化）: the crowded 16-button footer is
