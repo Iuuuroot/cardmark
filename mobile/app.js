@@ -2565,7 +2565,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.9.5",
+    app_version: "3.9.6",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -4072,7 +4072,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   }
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.9.5",
+    share_version: SHARE_VERSION, app_version: "3.9.6",
     name: String(name || "").trim().slice(0, 120) ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -5464,13 +5464,20 @@ function importFileTooLarge(size, maxBytes) {
 function recoveryAutoDismissMs(kind) {
   return kind === "runtime" ? 12000 : 0;
 }
-// v3.9.5 (D, truly): the feedback pause after answering
+// v3.9.6 (D, truly): the feedback pause after answering
 // must not commit underneath a non-game overlay (mode
 // sheet, statistics, shortcuts…).  The commit waits,
 // polling, until no sheet is open; the caller's own
 // session/token guards still run at commit time, so
 // switching mode while deferred cancels the stale commit
 // instead of grading the new session.
+// v3.9.6: pure overlay-open decision (hidden or closing
+// sheets do not block), so stacked-overlay and Esc /
+// backdrop dismissal scenarios are unit-testable.
+function anySheetOpenFrom(states) {
+  return (states || []).some((el) => el && !el.hidden &&
+                                     !el.closing);
+}
 function afterFeedbackPause(ms, isBlocked, commit, timers) {
   const setT = (timers && timers.setTimeout) || setTimeout;
   const tick = () => {
@@ -5479,7 +5486,7 @@ function afterFeedbackPause(ms, isBlocked, commit, timers) {
   };
   setT(tick, ms);
 }
-// v3.9.5 (B): the More-menu recovery entry exists exactly
+// v3.9.6 (B): the More-menu recovery entry exists exactly
 // while damaged data is held — dismissing the banner must
 // not strand export/reset for the rest of the session.
 function recoveryEntryVisible(heldCount) {
@@ -5577,7 +5584,8 @@ if (typeof module !== "undefined" && module.exports) {
                      IMPORT_TEXT_MAX_BYTES,
                      IMPORT_BACKUP_MAX_BYTES, importFileTooLarge,
                      PHOTO_MAX_BYTES, recoveryAutoDismissMs,
-                     afterFeedbackPause, recoveryEntryVisible,
+                     afterFeedbackPause, anySheetOpenFrom,
+                     recoveryEntryVisible,
                      gameEntryBlockedKind, speakableText,
                      planBackupDeckMerge, backupSummary,
                      reducedMotionScrollBehavior,
@@ -6588,7 +6596,7 @@ if (typeof document !== "undefined") {
       }
       if (!corruptHeld.size) {
         recoveryDismissed.delete("corrupt-held");
-        // v3.9.5 (B): quarantine retry succeeded — the held
+        // v3.9.6 (B): quarantine retry succeeded — the held
         // banner has done its job, dismiss it by itself
         // instead of leaving a stale warning up.
         if (recoveryKindShown === "corrupt-held") {
@@ -6759,7 +6767,7 @@ if (typeof document !== "undefined") {
       showRecoveryNotice(kind);
     }
   }
-  // v3.9.5 (B): dismissing the held banner keeps a way
+  // v3.9.6 (B): dismissing the held banner keeps a way
   // back — More grows a recovery row while data is held.
   function syncRecoveryEntry() {
     const row = $("recovery-open");
@@ -8973,7 +8981,7 @@ if (typeof document !== "undefined") {
     // card object again, and identity checks alone would let
     // this stale timeout grade the new session.
     const tokenAtAnswer = sessionToken;
-    // v3.9.5 (D): defer while a non-game overlay is open;
+    // v3.9.6 (D): defer while a non-game overlay is open;
     // the token/kind/card guards above still cancel a
     // commit made stale by a mode switch during the wait.
     afterFeedbackPause(950, anySheetOpen, () => {
@@ -11670,11 +11678,13 @@ if (typeof document !== "undefined") {
     if (e.target === $("shortcuts-sheet")) closeShortcuts();
   });
   function anySheetOpen() {
-    return [...document.querySelectorAll(
-      '[id$="-sheet"], #sheet, #stats-page, #browser-page,' +
-      ' #match-page, #blocks-page, #sprint-page')]
-      .some((el) => !el.hidden &&
-                    !el.classList.contains("closing"));
+    return anySheetOpenFrom(
+      [...document.querySelectorAll(
+        '[id$="-sheet"], #sheet, #stats-page, #browser-page,' +
+        ' #match-page, #blocks-page, #sprint-page')]
+        .map((el) => ({ hidden: el.hidden,
+                        closing: el.classList
+                          .contains("closing") })));
   }
   function cycleScope(delta) {
     const modes = PRACTICE_SCOPES;
