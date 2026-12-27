@@ -30,8 +30,8 @@ class FluidPassTests(unittest.TestCase):
         self.assertIn("--bg:#ffffff", css)
         self.assertIn("jf open huninn", css)
     def test_version_and_changelog(self):
-        self.assertIn('__version__ = "3.9.7"', read("flashdrill.py"))
-        self.assertIn("cardmark-v3.9.7", read("mobile/sw.js"))
+        self.assertIn('__version__ = "3.9.8"', read("flashdrill.py"))
+        self.assertIn("cardmark-v3.9.8", read("mobile/sw.js"))
         log = read("CHANGELOG.md")
         self.assertIn("## [3.9.0]", log)
         self.assertIn("只有", log.split("## [3.8.9]")[0])

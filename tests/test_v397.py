@@ -1,4 +1,4 @@
-"""v3.9.7 regression: desktop deck writes are atomic.
+"""v3.9.8 regression: desktop deck writes are atomic.
 
 Every deck/export write in flashdrill_app goes through
 atomic_write_text (no in-place write_text truncation), the
@@ -87,14 +87,14 @@ class AtomicDeckWrites(unittest.TestCase):
 
 class Version397(unittest.TestCase):
     def test_version_everywhere(self):
-        self.assertEqual(flashdrill.__version__, "3.9.7")
-        self.assertEqual(app.__version__, "3.9.7")
-        self.assertIn('version = "3.9.7"', read("pyproject.toml"))
-        self.assertIn('"version": "3.9.7"', read("package.json"))
-        self.assertIn("cardmark-v3.9.7", read("mobile", "sw.js"))
-        self.assertIn('app_version: "3.9.7"',
+        self.assertEqual(flashdrill.__version__, "3.9.8")
+        self.assertEqual(app.__version__, "3.9.8")
+        self.assertIn('version = "3.9.8"', read("pyproject.toml"))
+        self.assertIn('"version": "3.9.8"', read("package.json"))
+        self.assertIn("cardmark-v3.9.8", read("mobile", "sw.js"))
+        self.assertIn('app_version: "3.9.8"',
                       read("mobile", "app.js"))
-        self.assertIn("## [3.9.7]", read("CHANGELOG.md"))
+        self.assertIn("## [3.9.8]", read("CHANGELOG.md"))
 
 
 if __name__ == "__main__":
