@@ -2565,7 +2565,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.9.4",
+    app_version: "3.9.5",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -4072,7 +4072,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   }
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.9.4",
+    share_version: SHARE_VERSION, app_version: "3.9.5",
     name: String(name || "").trim().slice(0, 120) ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -5464,6 +5464,27 @@ function importFileTooLarge(size, maxBytes) {
 function recoveryAutoDismissMs(kind) {
   return kind === "runtime" ? 12000 : 0;
 }
+// v3.9.5 (D, truly): the feedback pause after answering
+// must not commit underneath a non-game overlay (mode
+// sheet, statistics, shortcuts…).  The commit waits,
+// polling, until no sheet is open; the caller's own
+// session/token guards still run at commit time, so
+// switching mode while deferred cancels the stale commit
+// instead of grading the new session.
+function afterFeedbackPause(ms, isBlocked, commit, timers) {
+  const setT = (timers && timers.setTimeout) || setTimeout;
+  const tick = () => {
+    if (isBlocked()) { setT(tick, 120); return; }
+    commit();
+  };
+  setT(tick, ms);
+}
+// v3.9.5 (B): the More-menu recovery entry exists exactly
+// while damaged data is held — dismissing the banner must
+// not strand export/reset for the rest of the session.
+function recoveryEntryVisible(heldCount) {
+  return Number(heldCount) > 0;
+}
 function recoveryNoticeKind(input) {
   const o = input && typeof input === "object" ? input : {};
   if (o.stateRecovered) return "corrupt";
@@ -5556,6 +5577,7 @@ if (typeof module !== "undefined" && module.exports) {
                      IMPORT_TEXT_MAX_BYTES,
                      IMPORT_BACKUP_MAX_BYTES, importFileTooLarge,
                      PHOTO_MAX_BYTES, recoveryAutoDismissMs,
+                     afterFeedbackPause, recoveryEntryVisible,
                      gameEntryBlockedKind, speakableText,
                      planBackupDeckMerge, backupSummary,
                      reducedMotionScrollBehavior,
@@ -5766,6 +5788,8 @@ if (typeof document !== "undefined") {
       recoveryHeldBody: "儲存空間不足，損壞的原始資料沒能隔離備份，所以目前先封鎖存檔、不覆寫原文。請先匯出損壞資料留底，確認後再重置，之後就能正常存檔。",
       recoveryExport: "匯出損壞資料", recoveryReset: "重置並開始存檔",
       recoveryResetConfirm: "確定要重置嗎？損壞的原始資料將被目前畫面取代。建議先匯出留底。",
+      recoveryOpen: "損壞資料救援",
+      recoveryResolved: "✓ 損壞資料已安全隔離，可以正常存檔了",
       statsInsightWeek: "近 7 天共複習 {total} 張 · 活躍 {days} 天 · 單日最佳 {best} 張",
       statsInsightEmpty: "完成第一張卡後，這裡會整理近 7 天的節奏與最佳一天。",
       statsInsightGoal: "今日目標已達成 🎉 近 7 天共 {total} 張，繼續保持這個節奏。",
@@ -6166,6 +6190,8 @@ if (typeof document !== "undefined") {
       recoveryExport: "Export damaged data",
       recoveryReset: "Reset and resume saving",
       recoveryResetConfirm: "Reset now? The damaged original will be replaced by what is on screen. Exporting it first is recommended.",
+      recoveryOpen: "Damaged-data recovery",
+      recoveryResolved: "✓ Damaged data quarantined — saving works again",
       statsInsightWeek: "{total} reviews in the last 7 days · {days} active days · best day {best}",
       statsInsightEmpty: "Finish your first card and this will summarise your last 7 days and best day.",
       statsInsightGoal: "Today's goal reached 🎉 {total} reviews in the last 7 days — keep the rhythm.",
@@ -6562,6 +6588,16 @@ if (typeof document !== "undefined") {
       }
       if (!corruptHeld.size) {
         recoveryDismissed.delete("corrupt-held");
+        // v3.9.5 (B): quarantine retry succeeded — the held
+        // banner has done its job, dismiss it by itself
+        // instead of leaving a stale warning up.
+        if (recoveryKindShown === "corrupt-held") {
+          clearTimeout(recoveryAutoTimer);
+          recoveryKindShown = null;
+          $("recovery-banner").hidden = true;
+          toast(t("recoveryResolved"));
+        }
+        syncRecoveryEntry();
       } else {
         // Never overwrite the damaged original (v3.9.1).
         showRecoveryNotice("corrupt-held");
@@ -6723,11 +6759,23 @@ if (typeof document !== "undefined") {
       showRecoveryNotice(kind);
     }
   }
+  // v3.9.5 (B): dismissing the held banner keeps a way
+  // back — More grows a recovery row while data is held.
+  function syncRecoveryEntry() {
+    const row = $("recovery-open");
+    if (row) row.hidden = !recoveryEntryVisible(corruptHeld.size);
+  }
+  $("recovery-open").addEventListener("click", () => {
+    closeMoreSheet();
+    recoveryDismissed.delete("corrupt-held");
+    showRecoveryNotice("corrupt-held");
+  });
   $("recovery-dismiss").addEventListener("click", () => {
     clearTimeout(recoveryAutoTimer);
     if (recoveryKindShown) recoveryDismissed.add(recoveryKindShown);
     recoveryKindShown = null;
     $("recovery-banner").hidden = true;
+    syncRecoveryEntry();
   });
   $("recovery-reload").addEventListener("click", () => {
     try { location.reload(); } catch (e) { /* stay put */ }
@@ -6752,6 +6800,7 @@ if (typeof document !== "undefined") {
       corruptHeld.clear();
       recoveryKindShown = null;
       $("recovery-banner").hidden = true;
+      syncRecoveryEntry();
       save();
     }, t("recoveryReset"));
   });
@@ -7318,6 +7367,7 @@ if (typeof document !== "undefined") {
   let imageSheetOpen = false;
   function openMoreSheet() {
     moreSheetOpen = true;
+    syncRecoveryEntry();
     syncAssessmentLockRows(currentAssessmentLock().locked);
     showSheet("more-sheet");
     $("more-open").setAttribute("aria-expanded", "true");
@@ -8923,7 +8973,10 @@ if (typeof document !== "undefined") {
     // card object again, and identity checks alone would let
     // this stale timeout grade the new session.
     const tokenAtAnswer = sessionToken;
-    setTimeout(() => {
+    // v3.9.5 (D): defer while a non-game overlay is open;
+    // the token/kind/card guards above still cancel a
+    // commit made stale by a mode switch during the wait.
+    afterFeedbackPause(950, anySheetOpen, () => {
       if (tokenAtAnswer !== sessionToken) return;
       if (practiceKind !== kindAtAnswer ||
           current() !== cardAtAnswer) return;  // switched away
@@ -8933,7 +8986,7 @@ if (typeof document !== "undefined") {
       }
       revealed = true;
       grade(ok ? 3 : 1, { silentHaptic: true });
-    }, 950);
+    });
   }
   function recordMastered(card, g) {
     // SM-2 + daily exactly once per finished card (Learn mastery
@@ -9197,7 +9250,7 @@ if (typeof document !== "undefined") {
       typedBusy = true;
       render();
       const sessionAtAnswer = typed;
-      setTimeout(() => {
+      afterFeedbackPause(700, anySheetOpen, () => {
         if (typed !== sessionAtAnswer) return;  // switched away
         typedBusy = false;
         typedFeedback = ""; typedFeedbackKind = "";
@@ -9209,7 +9262,7 @@ if (typeof document !== "undefined") {
         input.focus();
         if (spell) speakRaw(typed.expected);
         if (practiceKind === "dictation") speakDictation();
-      }, 700);
+      });
       return;
     }
     // Misses: shake the input only (the card never moves).
@@ -9374,13 +9427,13 @@ if (typeof document !== "undefined") {
     testBusy = true;
     render();
     const sessionAtAnswer = test;
-    setTimeout(() => {
+    afterFeedbackPause(950, anySheetOpen, () => {
       if (test !== sessionAtAnswer) return;  // switched away
       testBusy = false;
       testFeedback = ""; testFeedbackKind = "";
       if (!test || test.done) { finishTest(); return; }
       showTestItem();
-    }, 950);
+    });
   }
   function finishTest() {
     const report = test ? test.report() : null;
