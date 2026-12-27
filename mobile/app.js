@@ -1886,6 +1886,23 @@ function createTypedSession(cards, mode = "write",
       const plan = session.plan;
       return plan ? plan.speakText : session.expected;
     },
+    refreshCards(byId) {
+      // v3.10.0: cross-tab sync replaces card objects; the
+      // session's own copies (and dictation plans derived
+      // from them) must refresh too, or prompt/expected/
+      // speech keep grading the other tab's old edit.
+      if (!byId || typeof byId.get !== "function") return 0;
+      let changed = 0;
+      for (const [id, s] of state) {
+        const fresh = byId.get(id);
+        if (fresh && fresh !== s.card) {
+          s.card = fresh;
+          if (mode === "dictation") s.plan = dictationPlan(fresh);
+          changed++;
+        }
+      }
+      return changed;
+    },
     requestHint() {
       if (!queue.length) return dictationHint("");
       state.get(queue[0]).hintUsed = true;
@@ -2340,6 +2357,23 @@ function createTestSession(items, clock = () => Date.now() / 1000) {
       return items.length ? records.length / items.length : 1;
     },
     get current() { return session.done ? null : items[index]; },
+    refreshCards(byId) {
+      // v3.10.0: refresh every not-yet-answered item's card
+      // (answered records keep the card they were graded
+      // on); options/expected derive from item.card.
+      if (!byId || typeof byId.get !== "function") return 0;
+      let changed = 0;
+      for (let i = index; i < items.length; i++) {
+        const item = items[i];
+        if (!item || !item.card) continue;
+        const fresh = byId.get(cardId(item.card));
+        if (fresh && fresh !== item.card) {
+          item.card = fresh;
+          changed++;
+        }
+      }
+      return changed;
+    },
     answer(value) {
       const item = session.current;
       if (!item) return null;
@@ -2565,7 +2599,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.9.9",
+    app_version: "3.10.0",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -4072,7 +4106,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   }
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.9.9",
+    share_version: SHARE_VERSION, app_version: "3.10.0",
     name: String(name || "").trim().slice(0, 120) ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -5475,8 +5509,16 @@ function recoveryAutoDismissMs(kind) {
 // sheets do not block), so stacked-overlay and Esc /
 // backdrop dismissal scenarios are unit-testable.
 function anySheetOpenFrom(states) {
-  return (states || []).some((el) => el && !el.hidden &&
-                                     !el.closing);
+  // v3.10.0 fail-open: junk input (non-array, throwing
+  // getters) must never throw into the commit path or
+  // report a phantom overlay that defers forever.
+  if (!Array.isArray(states)) return false;
+  try {
+    return states.some((el) => el && !el.hidden &&
+                                       !el.closing);
+  } catch (e) {
+    return false;
+  }
 }
 function afterFeedbackPause(ms, isBlocked, commit, timers) {
   const setT = (timers && timers.setTimeout) || setTimeout;
@@ -11711,13 +11753,19 @@ if (typeof document !== "undefined") {
     if (e.target === $("shortcuts-sheet")) closeShortcuts();
   });
   function anySheetOpen() {
-    return anySheetOpenFrom(
-      [...document.querySelectorAll(
-        '[id$="-sheet"], #sheet, #stats-page,' +
-        ' #match-page, #blocks-page, #sprint-page')]
-        .map((el) => ({ hidden: el.hidden,
-                        closing: el.classList
-                          .contains("closing") })));
+    // v3.10.0 fail-open: a DOM surprise here must not throw
+    // into shortcut/sync handlers or defer commits forever.
+    try {
+      return anySheetOpenFrom(
+        [...document.querySelectorAll(
+          '[id$="-sheet"], #sheet, #stats-page,' +
+          ' #match-page, #blocks-page, #sprint-page')]
+          .map((el) => ({ hidden: el.hidden,
+                          closing: el.classList
+                            .contains("closing") })));
+    } catch (e) {
+      return false;
+    }
   }
   function cycleScope(delta) {
     const modes = PRACTICE_SCOPES;
@@ -12190,51 +12238,54 @@ if (typeof document !== "undefined") {
     const settleToken = sessionToken;
     const settleSync = () => {
       if (settleToken !== sessionToken) return;
+      // v3.10.0: refresh the sessions' own card copies
+      // first (typed/test), so settling, prompts, expected
+      // answers and speech all use the synced edits.
+      if (typed && typed.refreshCards) typed.refreshCards(byId);
+      if (test && test.refreshCards) test.refreshCards(byId);
+      // v3.10.0 busy同真: process EVERY pending flag in
+      // one pass.  The old early returns meant typed+test
+      // busy together settled only the first and left the
+      // other busy flag disabling the input forever.
+      let settled = false, rendered = false;
       for (const action of storageSyncPendingActions(
           { mcAnswered, typedBusy, testBusy })) {
         if (action === "reset-choice") {
           mcCurrent = null; mcAnswered = false;
           mcAnsweredIndex = null; mcFeedback = "";
+          settled = true;
         } else if (action === "advance-typed") {
           typedBusy = false;
           typedFeedback = ""; typedFeedbackKind = "";
           $("typed-input").value = "";
           if (!typed || typed.done) {
-            finishTyped();
-            toast(t("storageSynced"));
-            return;
+            finishTyped(); rendered = true;
+          } else {
+            queue = [byId.get(cardId(typed.current)) ||
+                     typed.current];
+            index = 0; revealed = false; hintShown = false;
+            // v3.9.9: refresh focus/speech exactly like a
+            // normal typed advance, or Spell/Dictation lands
+            // on a silent question with no keyboard.
+            render(); rendered = true;
+            $("typed-input").focus();
+            if (practiceKind === "spell") speakRaw(typed.expected);
+            if (practiceKind === "dictation") speakDictation();
           }
-          queue = [byId.get(cardId(typed.current)) ||
-                   typed.current];
-          index = 0; revealed = false; hintShown = false;
-          // v3.9.9: refresh focus/speech exactly like a
-          // normal typed advance, or Spell/Dictation lands
-          // on a silent question with no keyboard.
-          render();
-          $("typed-input").focus();
-          if (practiceKind === "spell") speakRaw(typed.expected);
-          if (practiceKind === "dictation") speakDictation();
-          toast(t("storageSynced"));
-          return;
+          settled = true;
         } else if (action === "advance-test") {
           testBusy = false;
           testFeedback = ""; testFeedbackKind = "";
           if (!test || test.done) {
             finishTest();
-            toast(t("storageSynced"));
-            return;
+          } else {
+            showTestItem();
           }
-          if (test.current && test.current.card) {
-            test.current.card =
-              byId.get(cardId(test.current.card)) ||
-              test.current.card;
-          }
-          showTestItem();
-          toast(t("storageSynced"));
-          return;
+          rendered = true;
+          settled = true;
         }
       }
-      render();
+      if (!rendered) render();
       toast(t("storageSynced"));
     };
     if (anySheetOpen()) {
