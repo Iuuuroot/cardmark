@@ -2599,7 +2599,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.0",
+    app_version: "3.10.1",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -4106,7 +4106,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   }
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.0",
+    share_version: SHARE_VERSION, app_version: "3.10.1",
     name: String(name || "").trim().slice(0, 120) ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -12207,12 +12207,28 @@ if (typeof document !== "undefined") {
     const staleQueue = wasFolderPractice ||
       !queueBelongsToCards(queue, state.cards);
     if (staleQueue || (!queue.length && practiceCards().length)) {
-      if (!$("match-page").hidden) closeMatch();
-      if (!$("blocks-page").hidden) closeBlocks();
-      if (!$("sprint-page").hidden) closeSprint();
-      start();
-      toast(t(wasAssessment ? "storageExamEnded"
-                            : "storageSynced"));
+      // v3.10.1: rebuild defers while a sheet is open, like
+      // the settle path below — closing game pages,
+      // restarting the queue and toasting underneath a sheet
+      // would yank the screen the user is looking at.  The
+      // token supersedes: a newer sync or a mode switch
+      // bumps the session and this rebuild must not restart
+      // over that newer session.
+      const rebuildToken = sessionToken;
+      const rebuildStale = () => {
+        if (rebuildToken !== sessionToken) return;
+        if (!$("match-page").hidden) closeMatch();
+        if (!$("blocks-page").hidden) closeBlocks();
+        if (!$("sprint-page").hidden) closeSprint();
+        start();
+        toast(t(wasAssessment ? "storageExamEnded"
+                              : "storageSynced"));
+      };
+      if (anySheetOpen()) {
+        afterFeedbackPause(0, anySheetOpen, rebuildStale);
+      } else {
+        rebuildStale();
+      }
       return;
     }
     // Queue still belongs: refresh card objects in place so
