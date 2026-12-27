@@ -89,6 +89,18 @@ jobs:
             No Python installation is required.
 
             - Desktop GUI (English / 繁體中文) with SM-2 spaced repetition
+            - **v3.8.6 — evening finale: visual consistency, copy polish, regression hardening. v3.8.6 晚間收尾：視覺一致、文案打磨、回歸強化。牌組封面＋今日推薦。
+            - **v3.8.5 — speed & scale: 20,000-card decks stay fluid everywhere. v3.8.5 速度與規模：20,000 張卡全程流暢。牌組封面＋今日推薦。
+            - **v3.8.4 — accessibility & motion completeness: reduced motion, touch targets, contrast, high-DPI. v3.8.4 無障礙與動效完整性：減少動態、觸控目標、對比、高 DPI。牌組封面＋今日推薦。
+            - **v3.8.3 — interaction parity: one keyboard rulebook, sheet drag physics, focus/hover, toast queue. v3.8.3 互動一致：鍵盤規則統一、sheet 拖曳物理、焦點懸停、toast 佇列。牌組封面＋今日推薦。
+            - **v3.8.2 — card typography for long content, swipe gestures, keyboard parity, smooth resize. v3.8.2 卡片長內容排版、滑動手勢、鍵盤一致、resize 順暢。牌組封面＋今日推薦。
+            - **v3.8.1 — polish: stats/mode/exam screens, import feedback, error recovery. v3.8.1 精修：統計/模式/考試、匯入回饋、錯誤恢復。牌組封面＋今日推薦。
+            - **v3.8.0 — evening milestone: whole-UI consistency audit, screenshot-verified light/night. v3.8.0 晚間里程碑：整體一致性審計、純白/夜晚驗證。牌組封面＋今日推薦。
+            - **v3.7.9 — experience refinement: haptics, empty states, search speed/keyboard, startup speed. v3.7.9 體驗精修：觸感、空狀態、搜尋、啟動。牌組封面＋今日推薦。
+            - **v3.7.8 — motion + visual polish: directional mode transitions, sheet height morphing, contrast pass, render memoization. v3.7.8 動效＋視覺打磨：方向切換、高度 morph、對比、記憶化。牌組封面＋今日推薦。
+            - **v3.7.7 — flow smoothness: cross-tab queue rebuild, offline cache safety, fewer taps to continue, parser keeps question lines, photo paths round-trip, plan projection respects due dates. v3.7.7 操作順暢度：跨分頁重建、離線不變磚、少點擊繼續、題目不遺失、照片路徑、計畫投影。牌組封面＋今日推薦。
+            - **v3.7.6 — UI consistency + smoothness: design tokens, MC feedback survives language/theme, animator interrupt continuity, reveal keeps question visible, typed math symbols, SM-2 same-day guard. v3.7.6 介面一致性＋順暢度：設計 tokens、MC 回饋不消失、動畫接續、題目可見、數學符號、同日不灌水。牌組封面＋今日推薦。
+            - **v3.7.5 — UI smoothness + regression fixes: desktop More menu renders (scrollable, modal, Esc), mobile closing sheets no longer eat taps, assessment lock covers More, corrupt stats backed up, linear Markdown rendering. v3.7.5 介面順暢度＋回歸修復：桌面更多選單正確顯示、手機 sheet 不吃點擊、考試鎖定涵蓋更多、損壞統計備份。牌組封面＋今日推薦。
             - **v3.7.4 — minimal interface: mobile footer trimmed from 16 buttons to More / Add card, import and image grouped in the frosted More sheet, scope chips inside the mode sheet, icon-only card actions, grades only after reveal; desktop likewise. No feature removed. v3.7.4 介面極簡化：手機下方只剩更多／新增卡兩顆，匯入/圖片收進毛玻璃「更多」sheet，範圍收進模式 sheet，圖示列操作，評分顯示答案後才出現，桌面同步；功能全保留。牌組封面＋今日推薦。
             - **v3.7.4 — minimal interface**：手機下方只剩更多／新增卡兩顆，其餘收進分組毛玻璃「更多」sheet，桌面同步；功能全保留。牌組封面＋今日推薦。
             **v3.7.3 — final polish: session resume after reload/restart (answers stay hidden, exams never resume), accessibility focus trap in sheets, exam lock for search/card browser, atomic CLI stats writes, 20k-card performance. Formats backward compatible; only the Show-answer button reveals. v3.7.3 最終打磨：重載/重開恢復進度（答案不預先顯示、考試不恢復）、彈窗無障礙焦點管理、考試中搜尋/瀏覽器鎖定、CLI stats 原子寫入、20k 卡效能優化；格式向後相容，只有「顯示答案」按鈕顯示答案。牌組封面＋今日推薦。
