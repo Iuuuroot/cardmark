@@ -2635,7 +2635,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.10",
+    app_version: "3.10.11",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -3139,6 +3139,8 @@ const SVG_ICON_PATHS = {
   bolt: '<path d="M13 2.8L4.8 13.5H11L9.8 21.2l8.4-10.7H12z"/>',
   rocket: '<path d="M12 3c3 2 4.5 5.6 4.5 9.5l-4.5 4.5-4.5-4.5C7.5 8.6 9 5 12 3z"/><circle cx="12" cy="9" r="1.8"/><path d="M7.5 13.5L4.5 17l3.2-.6M16.5 13.5l3 3.5-3.2-.6M10.5 19c.4 1 .9 1.7 1.5 2.2.6-.5 1.1-1.2 1.5-2.2"/>',
   folder: '<path d="M3 18.5V6.5A1.5 1.5 0 0 1 4.5 5H9l2.5 3H19.5A1.5 1.5 0 0 1 21 9.5v9A1.5 1.5 0 0 1 19.5 20h-15A1.5 1.5 0 0 1 3 18.5z"/>',
+  pencil: '<path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19z"/><path d="M14.5 6.5l3 3"/>',
+  headphones: '<path d="M4 15v-2a8 8 0 0 1 16 0v2"/><rect x="3" y="14" width="4" height="6" rx="1.5"/><rect x="17" y="14" width="4" height="6" rx="1.5"/>',
 };
 function svgIcon(name, cls) {
   const paths = SVG_ICON_PATHS[name];
@@ -4189,7 +4191,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   }
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.10",
+    share_version: SHARE_VERSION, app_version: "3.10.11",
     name: String(name || "").trim().slice(0, 120) ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -5821,7 +5823,7 @@ if (typeof document !== "undefined") {
       writeMode: "書寫模式", spellMode: "拼字模式",
       writeBar: "書寫模式 · 已完成 {m}/{n} · 看題目打字作答",
       spellBar: "拼字模式 · 已完成 {m}/{n} · 聽發音拼出答案",
-      writeChip: "✍️ 打出答案", spellChip: "🔊 聽發音，拼出答案",
+      writeChip: "打出答案", spellChip: "聽發音，拼出答案",
       typedPh: "輸入答案…", spellPh: "拼寫聽到的單字…",
       typedCheck: "核對", typedCopyCheck: "打對一次",
       typedEmpty: "先輸入答案再核對",
@@ -5839,7 +5841,7 @@ if (typeof document !== "undefined") {
       spellReplay: "重播",
       dictationMode: "聽寫模式",
       dictationBar: "聽寫模式 · 已完成 {m}/{n} · 聽語音寫下來",
-      dictationChip: "🎧 聽語音，寫下聽到的內容",
+      dictationChip: "聽語音，寫下聽到的內容",
       dictationPh: "寫下聽到的內容…",
       dictationWrong: "✗ 再聽一次（已給首字提示），或按慢速重播",
       dictationCopy: "✗ 正確內容：{a}\n請照著打對一次",
@@ -5999,7 +6001,7 @@ if (typeof document !== "undefined") {
       shareReading: "正在讀取分享包「{name}」…",
       quizletReading: "正在讀取「{name}」，讀完會自動預覽…",
       quizletReadDone: "✓ 已讀取「{name}」，預覽可匯入 {n} 張",
-      folderStarted: "📁 資料夾「{name}」· {cards} 張合併練習",
+      folderStarted: "資料夾「{name}」· {cards} 張合併練習",
       folderPickDecks: "勾選要放入這個資料夾的牌組",
       folderReadonly: "資料夾合併練習中：先切回單一牌組再編輯卡片",
       masteryAll: "全部掌握度", masteryUnseen: "未學",
@@ -6216,8 +6218,8 @@ if (typeof document !== "undefined") {
       writeMode: "Write", spellMode: "Spell",
       writeBar: "Write · done {m}/{n} · type the answer",
       spellBar: "Spell · done {m}/{n} · listen and spell it",
-      writeChip: "✍️ Type the answer",
-      spellChip: "🔊 Listen, then spell it",
+      writeChip: "Type the answer",
+      spellChip: "Listen, then spell it",
       typedPh: "Type your answer…", spellPh: "Spell what you hear…",
       typedCheck: "Check", typedCopyCheck: "Type it right",
       typedEmpty: "Type an answer first",
@@ -6235,7 +6237,7 @@ if (typeof document !== "undefined") {
       spellReplay: "Replay",
       dictationMode: "Dictation",
       dictationBar: "Dictation · done {m}/{n} · type what you hear",
-      dictationChip: "🎧 Listen, then type what you hear",
+      dictationChip: "Listen, then type what you hear",
       dictationPh: "Type what you hear…",
       dictationWrong: "✗ Listen again (first letter shown), or use slow replay",
       dictationCopy: "✗ It was: {a}\nType it correctly once",
@@ -6402,7 +6404,7 @@ if (typeof document !== "undefined") {
       shareReading: "Reading share pack \u201c{name}\u201d…",
       quizletReading: "Reading \u201c{name}\u201d — preview will update when done…",
       quizletReadDone: "✓ Read \u201c{name}\u201d — {n} cards ready to import",
-      folderStarted: "📁 Folder \u201c{name}\u201d · {cards} cards merged",
+      folderStarted: "Folder \u201c{name}\u201d · {cards} cards merged",
       folderPickDecks: "Tick the decks that belong in this folder",
       folderReadonly: "Folder practice: switch back to one deck to edit cards",
       masteryAll: "All mastery", masteryUnseen: "Unseen",
@@ -8159,7 +8161,10 @@ if (typeof document !== "undefined") {
             `<span class="learn-pip${i < learnQ.level ? " on" : ""}"></span>`
           ).join("") + `</span></span></div>` : "";
       const typedChip = typed && TYPED_MODES.includes(practiceKind)
-        ? `<div><span class="typed-chip">${t(
+        ? `<div><span class="typed-chip">${svgIcon(
+            practiceKind === "spell" ? "speaker"
+            : practiceKind === "dictation" ? "headphones"
+            : "pencil", "chip-icon")}${t(
             practiceKind === "spell" ? "spellChip"
             : practiceKind === "dictation" ? "dictationChip"
             : "writeChip")}` +
