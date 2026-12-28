@@ -2679,7 +2679,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.17",
+    app_version: "3.10.18",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -4421,7 +4421,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   }
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.17",
+    share_version: SHARE_VERSION, app_version: "3.10.18",
     name: displaySafe(String(name || "")).trim().slice(0, 120) ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -6411,9 +6411,9 @@ if (typeof document !== "undefined") {
       deckTitle: "選擇牌組", deckCurrent: "目前牌組",
       browser: "瀏覽器", browserTitle: "卡片瀏覽器",
       editCard: "編輯卡", deleteCard: "刪除卡",
-      deleteConfirm: "確定刪除這張卡？此動作無法復原。",
+      deleteConfirm: "確定刪除這張卡？卡片會離開牌組且無法復原；學習進度紀錄會保留，重新加入同一張卡可恢復排程。",
       deleteAction: "刪除",
-      deleteManyConfirm: "確定刪除選取的 {n} 張卡？此動作無法復原。",
+      deleteManyConfirm: "確定刪除選取的 {n} 張卡？卡片會離開牌組且無法復原；學習進度紀錄會保留，重新加入同一張卡可恢復排程。",
       cardSaved: "✓ 卡片已更新", cardDeleted: "✓ 卡片已刪除",
       cardsDeleted: "✓ 已刪除 {n} 張卡",
       importCsv: "匯入 CSV", printExport: "列印 HTML",
@@ -6815,10 +6815,12 @@ if (typeof document !== "undefined") {
       deckTitle: "Choose deck", deckCurrent: "Current deck",
       browser: "Browser", browserTitle: "Card browser",
       editCard: "Edit card", deleteCard: "Delete card",
-      deleteConfirm: "Delete this card? This cannot be undone.",
+      deleteConfirm: "Delete this card? It leaves the deck and cannot be undone; its learning-progress record is kept, so re-adding the same card restores its schedule.",
       deleteAction: "Delete",
       deleteManyConfirm: "Delete the {n} selected cards? " +
-        "This cannot be undone.",
+        "They leave the deck and cannot be undone; " +
+        "learning-progress records are kept, so re-adding " +
+        "the same card restores its schedule.",
       cardSaved: "✓ Card updated", cardDeleted: "✓ Card deleted",
       cardsDeleted: "✓ {n} cards deleted",
       importCsv: "Import CSV", printExport: "Print HTML",
@@ -8536,6 +8538,7 @@ if (typeof document !== "undefined") {
     }
   }
   let lastExamLocked = false;
+  let remoteLockExpiryTimer = null;
   function showExamLockResults() {
     const box = $("results");
     box.innerHTML = "";
@@ -8547,6 +8550,21 @@ if (typeof document !== "undefined") {
   }
   function refreshExamLock() {
     publishAssessmentLock();
+    // v3.10.18:: a remote lock must lift itself at TTL
+    // expiry — without a timer the rows stayed disabled
+    // until the next tap/render after the other tab died.
+    if (remoteLockExpiryTimer) {
+      clearTimeout(remoteLockExpiryTimer);
+      remoteLockExpiryTimer = null;
+    }
+    if (remoteAssessmentLock &&
+        remoteAssessmentLock.expiresAt > Date.now()) {
+      remoteLockExpiryTimer = setTimeout(() => {
+        remoteLockExpiryTimer = null;
+        refreshExamLock();
+        render();
+      }, remoteAssessmentLock.expiresAt - Date.now() + 50);
+    }
     const locked = currentAssessmentLock().locked;
     syncAssessmentLockRows(locked);
     if (locked === lastExamLocked) {
@@ -9447,7 +9465,7 @@ if (typeof document !== "undefined") {
   }
   // ---- v3.5.8 folders ----
   let editingFolderId = null;
-  let editingFolderBase = null;  // v3.10.17 form snapshot
+  let editingFolderBase = null;  // v3.10.18 form snapshot
   function renderFolders() {
     ensureDeckIds(state);
     $("folder-name").placeholder = t("folderNamePh");
@@ -10605,7 +10623,7 @@ if (typeof document !== "undefined") {
     }
   }
   let planReminderOn = true;
-  let planBase = null;  // v3.10.17 form snapshot
+  let planBase = null;  // v3.10.18 form snapshot
   function draftPlan() {
     return cleanStudyPlan({
       target_date: $("plan-target").value.trim(),
@@ -10994,6 +11012,9 @@ if (typeof document !== "undefined") {
   }
   document.querySelectorAll(".mode.scope[data-mode]").forEach((b) =>
     b.addEventListener("click", () => {
+      // v3.10.18:: scope chips restart the queue — a remote
+      // assessment lock must block them like deck switching.
+      if (remoteAssessmentBlocked()) return;
       state.mode = cleanScope(b.dataset.mode); start();
       scopeFeedback();
     }));
@@ -11026,6 +11047,7 @@ if (typeof document !== "undefined") {
   document.querySelectorAll(".mode-tile").forEach((b) =>
     b.addEventListener("click", closeModeSheet));
   $("starred-practice").addEventListener("click", () => {
+    if (remoteAssessmentBlocked()) return;
     const summary = starredSummary(state.cards, state.stats);
     if (!summary.starred) { toast(t("starredEmpty")); return; }
     state.mode = "favorites";
@@ -11034,6 +11056,7 @@ if (typeof document !== "undefined") {
     toast(t("starredStarted", { n: summary.starred }));
   });
   $("mistakes-practice").addEventListener("click", () => {
+    if (remoteAssessmentBlocked()) return;
     const summary = mistakeSummary(state.cards, state.stats);
     if (!summary.mistakes) { toast(t("mistakesEmpty")); return; }
     state.mode = "mistakes";
@@ -11042,6 +11065,7 @@ if (typeof document !== "undefined") {
     toast(t("mistakesStarted", { n: summary.mistakes }));
   });
   $("shuffle").addEventListener("click", () => {
+    if (remoteAssessmentBlocked()) return;
     state.shuffle = !state.shuffle; start();
     toast(t(state.shuffle ? "shuffleOn" : "shuffleOff"));
   });
