@@ -2,6 +2,66 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.16] - 2026-12-29
+
+Night sweep continued (stale-form conflicts, backup
+missing-field semantics, cross-tab settings three-way
+merge, desktop Big5 write-back migration, icons checked
+one by one). Mobile: a backup missing stats/daily no
+longer erases local progress on overwrite (present-but-
+empty still clears), junk settings fields are dropped
+instead of coerced over local values, and replacing
+decks without folders/covers clears the old ones instead
+of re-attaching them to reused deck ids. Cross-tab sync
+now three-way merges settings/folders/covers/study plan/
+active deck against the last-saved base, a deck deleted
+in the other tab is not resurrected by a pending write,
+and pending detection also covers quota-failed writes.
+Stale forms: editing a card applies only fields the user
+changed (the other tab's hint/tags survive), a vanished
+target keeps the form open instead of discarding input,
+add-card writes to the deck it was opened from, delete
+confirmations resolve by card id and report the real
+count, and goal/plan/folder/cover sheets no longer
+revert remote changes they never touched. Tags or hints
+containing the expected answer are hidden before reveal
+(reverse-aware), matching desktop. Desktop: import
+decoding recognises BOM-less UTF-16/32 instead of
+importing NUL mojibake, a Big5/UTF-16 example copy is no
+longer mistaken for a writable UTF-8 deck, CSV export
+carries a UTF-8 BOM for Taiwan Excel, atomic writes keep
+the file's newline style and fsync the directory, and
+the assessment lock now also covers export/print/share/
+backup/import/load/games/mode/new-card entry points.
+Still owed: elementFromPoint hit-test real-browser
+proof, AAB dispatch evidence, and the user's
+real-device check. Only the Show-answer button
+reveals; tapping the card does nothing.
+夜間續掃（stale 表單衝突、備份缺欄位語意、跨分頁
+settings 三方合併、桌面 Big5 寫回遷移、圖示逐一
+核對）。Mobile：備份缺 stats/daily 時 overwrite 不再
+清空本機進度（欄位存在但為空仍清空）；settings 損壞
+子欄改為丟棄而非 coerce 覆蓋本機值；取代牌組但備份
+缺 folders/covers 時清空舊的，不再誤掛到重用 id 的
+新牌組。跨分頁 sync 以 last-saved 為 base 三方合併
+settings/folders/covers/學習計畫/active deck；另一
+分頁刪除的牌組不被 pending write 復活；pending 偵測
+涵蓋 quota 失敗的寫入。Stale 表單：編輯卡只套用
+使用者改過的欄位（另一分頁的 hint/tags 保留）；目標
+消失時表單保持開啟不丟輸入；新增卡寫入開啟時的
+牌組；刪除確認以 card id 解析並回報實際張數；目標/
+計畫/資料夾/封面表單不再 revert 沒碰過的遠端變更。
+含預期答案的 tag/hint 在顯示答案前隱藏（反向感知），
+與桌面一致。桌面：匯入解碼辨識無 BOM 的 UTF-16/32，
+不再匯入 NUL 亂碼；Big5/UTF-16 範例副本不再被誤認
+為可寫的 UTF-8 牌組；CSV 匯出加 UTF-8 BOM 供台灣
+Excel；atomic 寫入保留換行風格並 fsync 目錄；
+assessment lock 涵蓋匯出/列印/分享/備份/匯入/載入/
+遊戲/模式/新增卡入口。仍欠：elementFromPoint
+hit-test 真瀏覽器證據、AAB dispatch 證據、使用者
+真機抽查。只有「顯示答案」按鈕顯示答案，點字卡
+本身不顯示、不晃動。
+
 ## [3.10.15] - 2026-12-29
 
 Night sweep continued (iOS/PWA gaps, desktop + mobile

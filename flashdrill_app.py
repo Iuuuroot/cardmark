@@ -669,7 +669,7 @@ def load_settings(path: Optional[Path] = None) -> dict:
     try:
         data = json.loads(raw.decode("utf-8"))
     except ValueError:
-        # v3.10.15: back up corrupt settings like corrupt stats
+        # v3.10.16: back up corrupt settings like corrupt stats
         # instead of silently overwriting them on next save.
         flashdrill._backup_corrupt_stats(path, raw)
         return {}
@@ -716,7 +716,7 @@ def atomic_write_text(path: Path, text: str, *,
         dir=str(target.parent), prefix=flashdrill.safe_stem_bytes(target.name, 64) + ".",
         suffix=".tmp")
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as handle:
             handle.write(text)
             handle.flush()
             os.fsync(handle.fileno())
@@ -725,6 +725,17 @@ def atomic_write_text(path: Path, text: str, *,
         elif new_file_mode is not None:
             os.chmod(tmp_name, new_file_mode)
         os.replace(tmp_name, target)
+        # v3.10.16: fsync the directory so the rename
+        # itself survives power loss (POSIX; Windows
+        # has no directory fsync and skips silently).
+        try:
+            dir_fd = os.open(str(target.parent), os.O_RDONLY)
+            try:
+                os.fsync(dir_fd)
+            finally:
+                os.close(dir_fd)
+        except OSError:
+            pass
     except BaseException:
         try:
             os.unlink(tmp_name)
@@ -2851,16 +2862,20 @@ class AppState:
             return source, card
         target_dir = app_data_dir() / "decks"
         target_dir.mkdir(parents=True, exist_ok=True)
-        # v3.10.15: reuse an existing copy only when it really
+        # v3.10.16: reuse an existing copy only when it really
         # holds this card; a same-named user deck is not ours.
         stem, suffix = source.stem, source.suffix or ".md"
         target = target_dir / source.name
         counter = 2
         while os.path.lexists(target):
             try:
+                # v3.10.16: decks are strict UTF-8 — a
+                # Big5/UTF-16 copy is not a writable deck
+                # (load_paths would skip it, edit would
+                # crash); treat it as not ours, build fresh.
                 existing_cards, _ = flashdrill.parse_text(
-                    flashdrill.decode_text_bytes(
-                        target.read_bytes()), str(target))
+                    target.read_text(encoding="utf-8"),
+                    str(target))
             except (OSError, ValueError):
                 existing_cards = []
             if any(c.id == card.id for c in existing_cards):
@@ -3125,7 +3140,7 @@ class AppState:
         Each item is ``(image_path, question, answer, tags)`` or the
         same plus ``placement`` (``"question"`` / ``"answer"``).
         """
-        # v3.10.15: validate every source before writing any
+        # v3.10.16: validate every source before writing any
         # card, so a missing file mid-batch cannot leave a
         # partial import that a retry would duplicate.
         for item in items:
@@ -10342,7 +10357,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             self._flash_scope_empty()
 
     def _on_reverse(self) -> None:
-        # v3.10.15: direction is locked once a round starts —
+        # v3.10.16: direction is locked once a round starts —
         # flipping mid-MC/exam/learn/typed desynced prompt and
         # options/expected answer, and flipping after reveal
         # hid a seen answer.  Only normal + unrevealed flips.
@@ -10393,6 +10408,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             self._load_examples()
 
     def _load(self, paths: Sequence[Path]) -> None:
+        if self._assessment_blocked():
+            return
         count, missing = self.state.load_paths(list(paths))
         if missing:
             self._show_notice(
@@ -10744,7 +10761,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
     def _write_export(self, title: str, path, text: str) -> bool:
         """Write an export file; failure is a recovery notice,
         never a crash (v3.8.1).  Returns True on success."""
-        # v3.10.15: never let an export overwrite a loaded
+        # v3.10.16: never let an export overwrite a loaded
         # deck / settings / stats file.
         try:
             target = Path(path).resolve()
@@ -12837,7 +12854,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             text=self._mc_feedback,
             font=self._ui_font(self._mc_feedback, 12, semibold=True))
         delay = 250 if self._reduce_motion else 950
-        # v3.10.15: remember the pending commit so theme
+        # v3.10.16: remember the pending commit so theme
         # rebuild / exam expiry / close can settle it instead
         # of silently dropping (or unlocking) the answer.
         token = self._mc_token
@@ -13684,6 +13701,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
 
     # -- v3.5.7: Blocks falling-word game (pure game, no SM-2) ----------
     def _open_blocks(self) -> None:
+        if self._assessment_blocked():
+            return
         if self._blocks_dialog is not None:
             self._blocks_dialog.lift()
             return
@@ -13927,6 +13946,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
 
     # -- v3.5.5: timed Match game ---------------------------------------
     def _open_match(self) -> None:
+        if self._assessment_blocked():
+            return
         if self._match_dialog is not None:
             self._match_dialog.lift()
             return
@@ -14506,6 +14527,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         return {k: self.settings[k] for k in keep if k in self.settings}
 
     def _export_backup(self) -> None:
+        if self._assessment_blocked():
+            return
         stamp = datetime.now().strftime("%Y%m%d")
         path = filedialog.asksaveasfilename(
             title=self._t("backup_title"),
@@ -14523,6 +14546,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             self._t("backup_exported", path=Path(path).name))
 
     def _import_backup(self) -> None:
+        if self._assessment_blocked():
+            return
         path = filedialog.askopenfilename(
             title=self._t("backup_title"),
             filetypes=[("JSON", "*.json"), ("All files", "*.*")])
@@ -15626,6 +15651,18 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         return getattr(self, "practice_kind", "normal") != "normal" \
             or getattr(self, "exam", None) is not None
 
+    def _assessment_blocked(self) -> bool:
+        """v3.10.16: one guard for every answer-bearing or
+        session-ending entry point (export/print/share/
+        backup/import/load/games/new card) — the lock used
+        to cover only search/browse/edit/delete, so an exam
+        could export its answers or be silently aborted."""
+        if self._assessment_active():
+            self._flash_summary(
+                self._t("assessment_locked"), kind="warning")
+            return True
+        return False
+
     def _open_search(self) -> None:
         if self._assessment_active():
             self._flash_summary(
@@ -15829,6 +15866,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         entry.focus_set()
 
     def _open_new_card(self) -> None:
+        if self._assessment_blocked():
+            return
         if self._new_card_dialog is not None:
             self._new_card_dialog.lift()
             return
@@ -16254,7 +16293,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             self._browser_rendered = 0
             ensure_rendered(0)
             if keep_ids and self._browser_cards:
-                # v3.10.15: keep selection by card id, not index
+                # v3.10.16: keep selection by card id, not index
                 # (bulk delete/sort slid index selection onto
                 # cards the user never picked).
                 wanted = set(keep_ids)
@@ -17069,6 +17108,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         text_box.focus_set()
 
     def _import_csv(self) -> None:
+        if self._assessment_blocked():
+            return
         chosen = filedialog.askopenfilename(
             title=self._t("import_title"),
             filetypes=[("CSV/TSV/Anki", "*.csv *.tsv *.txt"),
@@ -17102,6 +17143,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 message + "\n\n" + "\n".join(warnings))
 
     def _export_print(self) -> None:
+        if self._assessment_blocked():
+            return
         if not self.state.select(self._selected_mode(),
                                  self._selected_tag()):
             self._flash_scope_empty()
@@ -17317,6 +17360,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         entries["plan_target"].focus_set()
 
     def _open_share_dialog(self) -> None:
+        if self._assessment_blocked():
+            return
         existing = getattr(self, "_share_dialog", None)
         if existing is not None:
             try:
@@ -17533,6 +17578,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         window.bind("<Escape>", lambda _e: window.destroy())
 
     def _open_sprint(self) -> None:
+        if self._assessment_blocked():
+            return
         if getattr(self, "_sprint_dialog", None) is not None:
             try:
                 self._sprint_dialog.lift()
@@ -18302,6 +18349,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self._show_text_dialog(self._t("check_title"), body)
 
     def _export(self, fmt: str) -> None:
+        if self._assessment_blocked():
+            return
         if not self.state.select(self._selected_mode(),
                                  self._selected_tag()):
             self._flash_scope_empty()

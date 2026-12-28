@@ -119,7 +119,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import unquote as _url_unquote
 
-__version__ = "3.10.15"
+__version__ = "3.10.16"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 
@@ -740,7 +740,7 @@ def strip_bom(text: str) -> str:
 
 
 def decode_text_bytes(raw: bytes) -> str:
-    """Decode an import/backup/share file (v3.10.15).
+    """Decode an import/backup/share file (v3.10.16).
 
     BOM decides UTF-32/16/8; otherwise UTF-8 strict, then
     cp950 strict (Taiwan Excel Big5 CSVs).  Raises
@@ -754,6 +754,23 @@ def decode_text_bytes(raw: bytes) -> str:
                      (b"\xef\xbb\xbf", "utf-8-sig")):
         if raw.startswith(bom):
             return raw.decode(enc)
+    # v3.10.16: BOM-less UTF-16/32 — NUL bytes are valid
+    # UTF-8, so ASCII UTF-16LE used to "decode" into NUL
+    # mojibake and import zero cards.  NUL distribution
+    # decides endianness; stray NULs are damaged input.
+    if b"\x00" in raw:
+        sample = raw[:4096]
+        even_nul = sample[0::2].count(0)
+        odd_nul = sample[1::2].count(0)
+        pairs = max(1, len(sample) // 2)
+        if odd_nul > pairs * 0.3 and even_nul < pairs * 0.05:
+            return raw.decode("utf-16-le")
+        if even_nul > pairs * 0.3 and odd_nul < pairs * 0.05:
+            return raw.decode("utf-16-be")
+        raise UnicodeDecodeError(
+            "utf-8", raw, raw.index(b"\x00"),
+            raw.index(b"\x00") + 1,
+            "NUL bytes: not plain UTF-8/Big5 text")
     try:
         return raw.decode("utf-8")
     except UnicodeDecodeError:
@@ -761,7 +778,7 @@ def decode_text_bytes(raw: bytes) -> str:
 
 
 def safe_stem_bytes(name: str, max_bytes: int = 180) -> str:
-    """Filename stem truncated by UTF-8 bytes (v3.10.15).
+    """Filename stem truncated by UTF-8 bytes (v3.10.16).
 
     120 CJK chars is 360 bytes — past the 255-byte filename
     limit.  Truncate without splitting a character."""
@@ -2539,7 +2556,7 @@ def _atomic_write_text(path: Path, text: str, *,
         prefix=safe_stem_bytes(target.name, 64) + ".",
         suffix=".tmp")
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as handle:
             handle.write(text)
             handle.flush()
             os.fsync(handle.fileno())
@@ -2548,6 +2565,17 @@ def _atomic_write_text(path: Path, text: str, *,
         elif new_file_mode is not None:
             os.chmod(tmp_name, new_file_mode)
         os.replace(tmp_name, target)
+        # v3.10.16: fsync the directory so the rename
+        # itself survives power loss (POSIX; Windows
+        # has no directory fsync and skips silently).
+        try:
+            dir_fd = os.open(str(target.parent), os.O_RDONLY)
+            try:
+                os.fsync(dir_fd)
+            finally:
+                os.close(dir_fd)
+        except OSError:
+            pass
     except BaseException:
         try:
             os.unlink(tmp_name)
@@ -3625,7 +3653,10 @@ def export_cards(cards: list[Card], fmt: str) -> str:
                                  ";".join(_export_tags(card.tags))),
                              _csv_escape_cell(card.source),
                              _csv_escape_cell(card.hint)])
-        return buf.getvalue()
+        # v3.10.16: UTF-8 BOM so Taiwan Windows Excel opens
+        # the export as UTF-8 instead of ANSI/Big5 mojibake;
+        # our own import strips it (stripBom/utf-8-sig).
+        return "\ufeff" + buf.getvalue()
     if fmt == "print":
         return printable_html(cards)
     if fmt == "share":
@@ -8238,7 +8269,7 @@ def merge_backup(current_stats: dict, current_daily: dict,
         if key:
             _keep_stronger(incoming, key, entry)
     if mode == "overwrite":
-        # v3.10.15: an empty-shell backup (truncated/hand-made)
+        # v3.10.16: an empty-shell backup (truncated/hand-made)
         # must not erase existing progress via overwrite.
         if not incoming and not _clean_daily(backup.get("daily")) \
                 and (_clean_stats(current_stats)
@@ -8733,7 +8764,7 @@ def parse_import_text(text: str, fmt: str | None = None,
     if rows and columns is None:
         header = [_IMPORT_HEADERS.get(c.strip().lower(), "")
                   for c in rows[0]]
-        # v3.10.15: a 2-column question,answer first row is
+        # v3.10.16: a 2-column question,answer first row is
         # indistinguishable from a vocabulary card — treat it
         # as data.  Headers need >=3 columns (our export has 5).
         if "q" in header and "a" in header and len(rows[0]) >= 3:
