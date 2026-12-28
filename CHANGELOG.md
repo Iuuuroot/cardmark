@@ -2,6 +2,48 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.21] - 2026-12-29
+
+Night sweep continued (reminder copy prefixes,
+save-failure honesty, offline shell atomicity, icons
+checked one by one). Mobile: study-plan reminder copy
+no longer carries emoji prefixes in either language
+(the plan card, toast and notification now read as
+plain text like the rest of the UI); adding, editing
+or deleting a card (sheet save, single delete and
+browser bulk delete/tag/favourite), the daily goal,
+deck cover, study plan and folder save/delete now
+flush synchronously and report a storage failure
+instead of a false success toast, keeping the change
+in memory with a retry scheduled; the service worker
+precache is atomic — a failed asset is filled from
+the previous cache when possible, otherwise the new
+worker does not take over, activation only deletes
+the old shell once the whole new shell is present,
+and fetches are served from this version's cache
+only, so a partial precache can never mix shell
+files from two versions. Still owed: elementFromPoint
+hit-test real-browser proof, AAB dispatch evidence,
+and the user's real-device check. Only the
+Show-answer button reveals; tapping the card does
+nothing and does not wobble.
+夜間續掃（提醒文案前綴、存檔失敗誠實回報、離線
+shell 原子性、圖示逐一核對）。Mobile：學習計畫
+提醒文案中英都不再帶 Emoji 前綴（計畫卡、toast
+與通知改為與其他 UI 一致的純文字）；新增、編輯、
+刪除卡（sheet 儲存、單張刪除、瀏覽器批次刪除／
+標籤／星號）、每日目標、牌組封面、學習計畫與
+資料夾儲存／刪除現在同步 flush，儲存失敗時回報
+失敗而非假裝成功，變更保留在記憶體並排程重試；
+service worker precache 改為原子性——失敗的 asset
+先從舊 cache 補齊，補不齊新 worker 就不接管，
+activate 只有在新 shell 完整時才刪舊 shell，
+fetch 只從本版 cache 供應，部分 precache 不再把
+兩個版本的 shell 檔案混在一起。仍欠：
+elementFromPoint hit-test 真瀏覽器證據、AAB
+dispatch 證據、使用者真機抽查。只有「顯示答案」
+按鈕顯示答案，點字卡本身不顯示、不晃動。
+
 ## [3.10.20] - 2026-12-29
 
 Night sweep continued (remote-lock answer purge,
