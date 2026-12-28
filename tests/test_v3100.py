@@ -178,14 +178,14 @@ class MobileSyncHardening(unittest.TestCase):
 
 class VersionAndRules(unittest.TestCase):
     def test_version_and_changelog(self):
-        self.assertEqual(flashdrill.__version__, "3.10.6")
-        self.assertIn('__version__ = "3.10.6"',
+        self.assertEqual(flashdrill.__version__, "3.10.7")
+        self.assertIn('__version__ = "3.10.7"',
                       read("flashdrill.py"))
-        self.assertIn("cardmark-v3.10.6", read("mobile", "sw.js"))
+        self.assertIn("cardmark-v3.10.7", read("mobile", "sw.js"))
         js = read("mobile", "app.js")
-        self.assertIn('app_version: "3.10.6"', js)
-        self.assertIn('version = "3.10.6"', read("pyproject.toml"))
-        self.assertIn('"version": "3.10.6"', read("package.json"))
+        self.assertIn('app_version: "3.10.7"', js)
+        self.assertIn('version = "3.10.7"', read("pyproject.toml"))
+        self.assertIn('"version": "3.10.7"', read("package.json"))
         head = read("CHANGELOG.md").split("## [3.9.9]")[0]
         self.assertIn("## [3.10.3]", head)
         self.assertIn("Only the Show-answer button reveals", head)
@@ -193,7 +193,7 @@ class VersionAndRules(unittest.TestCase):
         for name in ("build-exe.yml", "build-apk.yml"):
             body = read(".github", "workflows", name)
             notes = re.findall(r"- \*\*v(\d+\.\d+\.\d+) —", body)
-            self.assertEqual(notes[0], "3.10.6", name)
+            self.assertEqual(notes[0], "3.10.7", name)
             self.assertIn("牌組封面＋今日推薦", body)
 
     def test_rules_kept(self):
