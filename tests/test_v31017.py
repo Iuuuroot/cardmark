@@ -5,15 +5,15 @@ def read(*p): return ROOT.joinpath(*p).read_text(encoding="utf-8")
 
 class V31017(unittest.TestCase):
     def test_version_and_notes(self):
-        self.assertEqual(flashdrill.__version__, "3.10.18")
-        self.assertIn('version = "3.10.18"', read("pyproject.toml"))
-        self.assertIn('"version": "3.10.18"', read("package.json"))
-        self.assertIn("cardmark-v3.10.18", read("mobile", "sw.js"))
-        self.assertIn('app_version: "3.10.18"', read("mobile", "app.js"))
+        self.assertEqual(flashdrill.__version__, "3.10.19")
+        self.assertIn('version = "3.10.19"', read("pyproject.toml"))
+        self.assertIn('"version": "3.10.19"', read("package.json"))
+        self.assertIn("cardmark-v3.10.19", read("mobile", "sw.js"))
+        self.assertIn('app_version: "3.10.19"', read("mobile", "app.js"))
         for wf in ("build-apk.yml", "build-exe.yml"):
             body = read(".github", "workflows", wf)
             notes = re.findall(r"- \*\*v(\d+\.\d+\.\d+) —", body)
-            self.assertEqual(notes[0], "3.10.18", wf)
+            self.assertEqual(notes[0], "3.10.19", wf)
             self.assertLessEqual(len(notes), 8, wf)
             self.assertIn("牌組封面＋今日推薦", body)
 
