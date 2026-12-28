@@ -2,13 +2,55 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.6] - 2026-12-28
+
+More-menu icon clipping fix (real-device screenshot): the
+More/Image sheet card is a flex column capped at 88dvh, so
+its group cards were flex-shrunk below their content height
+and overflow:hidden sliced the last row's coloured icon chip
+flat at the group edge. Groups and rows are now flex:none —
+the card scrolls instead of compressing, every chip stays
+whole inside its rounded group. Sheet closing no longer
+snaps card opacity to 1 (mid-entrance/drag jump): hideSheet
+snapshots the card's computed opacity and holds it while
+only the container fades. Closing-blocked tradeoff, stated
+plainly: for the 220 ms exit the closing layer deliberately
+blocks ALL taps, including legitimate taps on the UI beneath
+— that is the price of never letting a tap fall through to
+reveal/grade, and it ends the moment the sheet hides or
+another sheet opens. Desktop menu chip text reserve and
+chevron now scale with UI_SCALE instead of fixed 30/18 px.
+Correction: v3.10.5 notes claimed elementFromPoint hit-tests
+were "verified" — they were not; the harness exists but no
+real-browser run has proven it yet (Lightpanda ignores
+position:fixed layout, so its result is not evidence), and
+the wording below is corrected. Only the Show-answer button
+reveals; tapping the card does nothing.
+修復「更多」選單圖示裁切（真機截圖）：More/Image sheet
+卡片是上限 88dvh 的 flex column，分組卡被 flex 壓縮到
+低於內容高度，overflow:hidden 把分組最後一列的彩色圖示
+下緣切平。分組與列改 flex:none——卡片改用捲動、不再
+壓縮，每個圖示完整留在圓角分組內。Sheet 關閉不再把
+卡片 opacity 硬跳到 1（進場中／拖曳中跳變）：hideSheet
+先快照卡片 computed opacity 並保持，只讓容器淡出。
+closing blocked 取捨明說：220ms 離場期間 closing 層
+刻意擋下所有點擊，包含對下方 UI 的正常點擊——這是
+「點擊永不穿透到顯示答案／評分」的代價，sheet 隱藏或
+開啟另一張 sheet 時立即結束。桌面選單 chip 文字保留寬
+與 chevron 改隨 UI_SCALE 縮放，不再固定 30/18px。
+更正：v3.10.5 說明宣稱 elementFromPoint hit-test「已
+驗證」並不屬實——harness 已備但尚無真瀏覽器跑出證據
+（Lightpanda 不做 position:fixed layout，其結果不算
+證據），下方措辭已更正。只有「顯示答案」按鈕顯示
+答案，點字卡不反應。
+
 ## [3.10.5] - 2026-12-28
 
 Sheet-closing and workflow hardening: a fading sheet now
 actually intercepts taps for its 220 ms exit (the closing
 layer was pointer-events:none, so taps fell through to
-reveal/grade behind it — verified with elementFromPoint
-hit-tests), while opening another sheet finishes any
+reveal/grade behind it — hit-test harness prepared,
+real-browser proof still pending, see 3.10.6 correction), while opening another sheet finishes any
 closing sheet instantly so a higher-tier exit can never
 block the sheet beneath it. Dragging/settling cards no
 longer inherit the container opacity (double fade), backup
@@ -23,8 +65,8 @@ overwriting the APK section. Only the Show-answer button
 reveals; tapping the card does nothing.
 強化版：淡出的 sheet 現在真的會在 220ms 離場期間攔截
 點擊（closing 層原本 pointer-events:none，點擊會穿透到
-後面的顯示答案／評分——已用 elementFromPoint hit-test
-驗證）；開啟另一張 sheet 時會立即結束淡出中的 sheet，
+後面的顯示答案／評分——hit-test harness 已備、
+真瀏覽器證據待補，見 3.10.6 更正）；開啟另一張 sheet 時會立即結束淡出中的 sheet，
 高 tier 離場不再擋住下方 sheet。拖曳／回彈中的卡片不再
 inherit 容器 opacity（雙重淡出）；備份合併會 toast 提示
 因完全相同而跳過的牌組；選圖在 canvas 解碼前驗證

@@ -6339,15 +6339,24 @@ class AnimatedButton(tk.Canvas if tk is not None else object):  # type: ignore[m
                              width=max(40, w - 2 * ix - 80),
                              justify="left")
         elif self._align == "left":
-            tx = ix + (58 * UI_SCALE if self._icon else 18)
+            tx = ix + (58 * UI_SCALE if self._icon
+                       else 18 * UI_SCALE)
+            # v3.10.6: text reserve + chevron scale with
+            # UI_SCALE (was fixed 30/18px, so at high DPI the
+            # label ran under the chevron / chevron sat tight
+            # against the edge).
             self.create_text(tx, h / 2, text=self._text, fill=fg,
                              font=self._font, anchor="w",
-                             width=max(40, w - tx - ix - 30),
+                             width=max(40, w - tx - ix
+                                       - 30 * UI_SCALE),
                              justify="left")
             if self._chevron:
-                self.create_text(w - ix - 18, h / 2, text="›",
+                self.create_text(w - ix - 18 * UI_SCALE, h / 2,
+                                 text="›",
                                  fill=COLORS["faint"],
-                                 font=(FONT_SEMIBOLD, 16))
+                                 font=(FONT_SEMIBOLD,
+                                       max(10, round(
+                                           16 * UI_SCALE))))
         else:
             self.create_text(text_x, h / 2, text=self._text, fill=fg,
                              font=self._font)
