@@ -15,9 +15,9 @@ name: Build Android APK
 # ANDROID_KEYSTORE_PASSWORD secret is configured the APK is a
 # release build signed with that FIXED key (key password = store
 # password), so newer versions install over older ones keeping
-# app data.  Without the password it falls back to a debug APK
-# whose ephemeral debug key changes every CI run, which Android
-# refuses to install over a previous build.  versionCode is
+# app data.  Without the password the build FAILS (v3.10.5):
+# a debug APK under the release name cannot overwrite-install
+# and must never be published silently.  versionCode is
 # bumped from github.run_number so it increases monotonically;
 # versionName is the app version.
 on:
@@ -108,7 +108,7 @@ jobs:
           print(f"Bumped to versionCode={run_num}, versionName={version}")
           PY
 
-      - name: Build signed release APK (or debug fallback)
+      - name: Build signed release APK (fails without signing)
         env:
           KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           APP_VERSION: ${{ steps.version.outputs.version }}
@@ -125,9 +125,12 @@ jobs:
               -Pandroid.injected.signing.key.password="$KEYSTORE_PASS"
             cp app/build/outputs/apk/release/app-release.apk "../cardmark-v${APP_VERSION}.apk"
           else
-            echo "::warning::No ANDROID_KEYSTORE_PASSWORD secret (or signing/cardmark-release.keystore missing) — falling back to a debug APK. Its debug key changes every CI run, so Android will NOT install it over a previous build; users must uninstall first and lose app data."
-            ./gradlew assembleDebug --no-daemon
-            cp app/build/outputs/apk/debug/app-debug.apk "../cardmark-v${APP_VERSION}.apk"
+            # v3.10.5: fail loudly like build-aab.yml.  A debug
+            # APK published under the release name cannot
+            # overwrite-install (ephemeral key) and silently
+            # breaks the signed-APK-every-release rule.
+            echo "::error::No ANDROID_KEYSTORE_PASSWORD secret (or signing/cardmark-release.keystore missing) — refusing to publish an unsigned/debug APK as a release asset."
+            exit 1
           fi
           ls -lh ../cardmark-*.apk
 
@@ -155,6 +158,7 @@ jobs:
           your browser/files app when prompted. Android may warn about
           an unknown developer — that is expected for a sideloaded
           open-source build.
+          - **v3.10.5 — Sheet closing now intercepts taps during its 220 ms exit (hit-test verified; opening another sheet finishes closing ones so higher tiers never block), single-fade drag opacity, backup-merge skipped-deck toast, photo naturalWidth/pixel validation, Animator short-duration fix; APK build fails loudly without signing instead of publishing a debug APK. v3.10.5 sheet 淡出期間攔截點擊（hit-test 驗證；開新 sheet 立即結束淡出，高 tier 不擋下方）、拖曳單層淡出、備份合併跳過牌組 toast、選圖 naturalWidth/像素驗證、Animator 短 duration 修復；APK 缺簽章直接失敗不發布 debug 版。牌組封面＋今日推薦。
           - **v3.10.4 — Markdown deck parsing (parseDeck/parse_text) and backup restore (parseBackup/parse_backup) clean display-unsafe control / bidi-override characters like imported fields; release notes move to body_path so the bilingual history no longer hits GitHub's 21,000-char expression limit. v3.10.4 Markdown 牌組解析（parseDeck/parse_text）與備份還原（parseBackup/parse_backup）和匯入欄位一樣清控制／bidi override 字元；release notes 改 body_path，中英歷史不再撞 GitHub 21,000 字元上限。牌組封面＋今日推薦。
           - **v3.10.3 — Windows fix: atomic writes detect symlink loops by walking the link chain (Windows stat() does not raise ELOOP), loop refused and links kept, dangling still creates its target. v3.10.3 Windows 修復：原子寫入走連結鏈偵測 symlink loop（Windows stat() 不拋 ELOOP），loop 拒絕保留連結、懸空仍建 target。牌組封面＋今日推薦。
           - **v3.10.2 — Stale-queue sync closes game pages immediately (only restart/toast defer); atomic writes refuse symlink loops (ELOOP, link kept); import fields clean display-unsafe controls; Learn session refreshes on sync; mobile speechText control parity. v3.10.2 過期 queue 同步立即關遊戲頁（只延後重啟/toast）；原子寫入拒絕 symlink loop（ELOOP、保留連結）；匯入清控制字元；Learn 同步刷新；speechText 控制字元一致。牌組封面＋今日推薦。

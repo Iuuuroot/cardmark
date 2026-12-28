@@ -93,6 +93,7 @@ jobs:
           No Python installation is required.
 
           - Desktop GUI (English / 繁體中文) with SM-2 spaced repetition
+          - **v3.10.5 — Sheet closing intercepts taps during exit (hit-test verified, cross-tier safe), backup skipped toast, photo validation, Animator short duration; release notes append instead of overwriting the APK section. v3.10.5 sheet 淡出攔截點擊（hit-test 驗證、跨 tier 安全）、備份跳過 toast、選圖驗證、Animator 短 duration；release notes 改 append 不覆寫 APK 段落。牌組封面＋今日推薦。
           - **v3.10.4 — Markdown deck parsing (parseDeck/parse_text) and backup restore (parseBackup/parse_backup) clean display-unsafe control / bidi-override characters like imported fields; release notes move to body_path so the bilingual history no longer hits GitHub's 21,000-char expression limit. v3.10.4 Markdown 牌組解析（parseDeck/parse_text）與備份還原（parseBackup/parse_backup）和匯入欄位一樣清控制／bidi override 字元；release notes 改 body_path，中英歷史不再撞 GitHub 21,000 字元上限。牌組封面＋今日推薦。
           - **v3.10.3 — Windows fix: atomic writes detect symlink loops by walking the link chain (Windows stat() does not raise ELOOP), loop refused and links kept, dangling still creates its target. v3.10.3 Windows 修復：原子寫入走連結鏈偵測 symlink loop（Windows stat() 不拋 ELOOP），loop 拒絕保留連結、懸空仍建 target。牌組封面＋今日推薦。
           - **v3.10.2 — Stale-queue sync closes game pages immediately (only restart/toast defer); atomic writes refuse symlink loops (ELOOP, link kept); import fields clean display-unsafe controls; Learn session refreshes on sync; mobile speechText control parity. v3.10.2 過期 queue 同步立即關遊戲頁（只延後重啟/toast）；原子寫入拒絕 symlink loop（ELOOP、保留連結）；匯入清控制字元；Learn 同步刷新；speechText 控制字元一致。牌組封面＋今日推薦。
@@ -182,5 +183,9 @@ jobs:
           tag_name: ${{ steps.version.outputs.tag }}
           name: CardMark ${{ steps.version.outputs.tag }}
           make_latest: true
+          # v3.10.5: append, never overwrite — if the APK
+          # workflow published first, replacing the body
+          # would erase its Android section.
+          append_body: true
           body_path: release-notes.md
           files: dist/cardmark.exe
