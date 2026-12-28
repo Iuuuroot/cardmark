@@ -299,14 +299,14 @@ class MobilePolishTests(unittest.TestCase):
 
 class VersionTests(unittest.TestCase):
     def test_version_everywhere(self):
-        self.assertEqual(flashdrill.__version__, "3.10.16")
-        self.assertEqual(app.__version__, "3.10.16")
-        self.assertIn('version = "3.10.16"', read("pyproject.toml"))
+        self.assertEqual(flashdrill.__version__, "3.10.17")
+        self.assertEqual(app.__version__, "3.10.17")
+        self.assertIn('version = "3.10.17"', read("pyproject.toml"))
         package = json.loads(read("package.json"))
-        self.assertEqual(package["version"], "3.10.16")
-        self.assertIn('const CACHE = "cardmark-v3.10.16"',
+        self.assertEqual(package["version"], "3.10.17")
+        self.assertIn('const CACHE = "cardmark-v3.10.17"',
                       read("mobile", "sw.js"))
-        self.assertIn('app_version: "3.10.16"',
+        self.assertIn('app_version: "3.10.17"',
                       read("mobile", "app.js"))
         changelog = read("CHANGELOG.md")
         self.assertIn("## [3.6.1]", changelog)
@@ -317,7 +317,7 @@ class VersionTests(unittest.TestCase):
                         changelog.index("## [3.5.9]"))
         for workflow in ("build-apk.yml", "build-exe.yml"):
             text = read(".github", "workflows", workflow)
-            self.assertIn("CHANGELOG.md", text, workflow)  # v3.10.16 notes trimmed
+            self.assertIn("CHANGELOG.md", text, workflow)  # v3.10.17 notes trimmed
 
     def test_license_untouched_shape(self):
         license_text = read("LICENSE")

@@ -5,23 +5,23 @@ def read(*p): return ROOT.joinpath(*p).read_text(encoding="utf-8")
 
 class V31016(unittest.TestCase):
     def test_version_global(self):
-        self.assertEqual(flashdrill.__version__, "3.10.16")
-        self.assertIn('version = "3.10.16"', read("pyproject.toml"))
-        self.assertIn('"version": "3.10.16"', read("package.json"))
-        self.assertIn("cardmark-v3.10.16", read("mobile", "sw.js"))
-        self.assertIn('app_version: "3.10.16"', read("mobile", "app.js"))
+        self.assertEqual(flashdrill.__version__, "3.10.17")
+        self.assertIn('version = "3.10.17"', read("pyproject.toml"))
+        self.assertIn('"version": "3.10.17"', read("package.json"))
+        self.assertIn("cardmark-v3.10.17", read("mobile", "sw.js"))
+        self.assertIn('app_version: "3.10.17"', read("mobile", "app.js"))
         for wf in ("build-apk.yml", "build-exe.yml"):
             notes = re.findall(r"- \*\*v(\d+\.\d+\.\d+) —",
                                read(".github", "workflows", wf))
-            self.assertEqual(notes[0], "3.10.16", wf)
+            self.assertEqual(notes[0], "3.10.17", wf)
             self.assertIn("牌組封面＋今日推薦",
                           read(".github", "workflows", wf))
 
     def test_changelog_bilingual_first(self):
         log = read("CHANGELOG.md")
-        self.assertLess(log.index("## [3.10.16]"),
+        self.assertLess(log.index("## [3.10.17]"),
                         log.index("## [3.10.15]"))
-        entry = log[log.index("## [3.10.16]"):
+        entry = log[log.index("## [3.10.17]"):
                     log.index("## [3.10.15]")]
         self.assertIn("stale-form", entry)
         self.assertIn("Stale 表單", entry)
