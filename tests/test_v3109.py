@@ -15,12 +15,12 @@ def settle_ms(duration):
 
 class V3109(unittest.TestCase):
     def test_version(self):
-        self.assertIn('__version__ = "3.10.10"', read("flashdrill.py"))
-        self.assertIn("cardmark-v3.10.10", read("mobile/sw.js"))
-        self.assertIn('app_version: "3.10.10"', read("mobile/app.js"))
+        self.assertIn('__version__ = "3.10.11"', read("flashdrill.py"))
+        self.assertIn("cardmark-v3.10.11", read("mobile/sw.js"))
+        self.assertIn('app_version: "3.10.11"', read("mobile/app.js"))
         for wf in ("build-apk.yml", "build-exe.yml"):
             first = read(".github", "workflows", wf).split("- **v", 1)[1]
-            self.assertTrue(first.startswith("3.10.10"), wf)
+            self.assertTrue(first.startswith("3.10.11"), wf)
     def test_animator_short_duration_measured(self):
         self.assertAlmostEqual(app.animator_omega(80), 11.0 / 0.08)
         self.assertEqual(app.animator_omega(16), 180.0)
@@ -54,7 +54,7 @@ class V3109(unittest.TestCase):
             self.assertIn("stroke-width%3D%271.9%27", m.group(), name)
     def test_changelog_bilingual_honest(self):
         head = read("CHANGELOG.md").split("## [3.10.8]")[0]
-        self.assertIn("## [3.10.10]", head)
+        self.assertIn("## [3.10.11]", head)
         for owed in ["hit-test", "AAB", "真機"]:
             self.assertIn(owed, head)
         self.assertIn("顯示答案", head)

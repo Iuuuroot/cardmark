@@ -3,8 +3,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 def read(*p): return ROOT.joinpath(*p).read_text(encoding="utf-8")
 class V3107(unittest.TestCase):
     def test_version(self):
-        self.assertIn('__version__ = "3.10.10"', read("flashdrill.py"))
-        self.assertIn("cardmark-v3.10.10", read("mobile/sw.js"))
+        self.assertIn('__version__ = "3.10.11"', read("flashdrill.py"))
+        self.assertIn("cardmark-v3.10.11", read("mobile/sw.js"))
     def test_glass_spec(self):
         css = read("mobile/style.css")
         self.assertIn("blur(24px) saturate(1.6)", css)
@@ -32,7 +32,7 @@ class V3107(unittest.TestCase):
     def test_changelog_bilingual_honest(self):
         log = read("CHANGELOG.md")
         head = log.split("## [3.10.6]")[0]
-        self.assertIn("## [3.10.10]", head)
+        self.assertIn("## [3.10.11]", head)
         self.assertIn("hit-test", head)
         self.assertIn("AAB", head)
 if __name__ == "__main__":
