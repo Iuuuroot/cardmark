@@ -2,6 +2,51 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.20] - 2026-12-29
+
+Night sweep continued (remote-lock answer purge,
+pending-merge deletions, desktop progress safety,
+import header guard, icons checked one by one).
+Mobile: a remote assessment lock now also purges the
+finished-exam missed list, the test report and answered
+multiple-choice feedback instead of leaving answers on
+screen for another tab's exam; start-today, keyboard
+scope cycling, again and the sample deck respect the
+remote lock; pending cross-tab merges keep local folder
+deletions, un-stars and undo reductions instead of
+resurrecting them, and a card edited on both sides
+(answer here, hint there) merges into one card.
+Desktop: a failed stats flush during reload no longer
+poisons the merge base with local progress (the next
+save could roll it back), edit-card progress migration
+compares real right+wrong strength, backups always
+carry the current question/answer for re-keying,
+scope/tag/photo entry points respect the assessment
+lock instead of silently ending an exam, and a first
+import row that is really a q/a card is no longer
+eaten as a header. Still owed: elementFromPoint
+hit-test real-browser proof, AAB dispatch evidence,
+and the user's real-device check. Only the
+Show-answer button reveals; tapping the card does
+nothing and does not wobble.
+夜間續掃（遠端鎖定答案清除、pending 合併刪除、
+桌面進度安全、匯入表頭守衛、圖示逐一核對）。
+Mobile：遠端測驗鎖定現在也會清除考試完成錯題
+清單、測驗報告與已答選擇題 feedback，不再把答案
+留在畫面上給另一分頁考試看；今日開始、鍵盤切
+scope、再來一次與範例牌組遵守遠端鎖定；pending
+跨分頁合併保留本地資料夾刪除、取消星號與 undo
+減少，不再復活，兩邊同改一張卡（這邊改答案、
+那邊改 hint）合併成一張。桌面：reload 時 stats
+flush 失敗不再把合併 base 污染成本地進度（下次
+存檔可能回滾），編輯卡進度遷移以真實 right+wrong
+強度比較，備份一律帶現行 question/answer 供
+re-key，scope/tag/照片入口遵守測驗鎖定、不再靜默
+中止考試，首列真的是 q/a 卡時不再被當表頭吃掉。
+仍欠：elementFromPoint hit-test 真瀏覽器證據、AAB
+dispatch 證據、使用者真機抽查。只有「顯示答案」
+按鈕顯示答案，點字卡本身不顯示、不晃動。
+
 ## [3.10.19] - 2026-12-29
 
 Night sweep continued (desktop edit-form stale fields,

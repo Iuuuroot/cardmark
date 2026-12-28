@@ -2515,11 +2515,18 @@ class AppState:
             # Consumed: the raw payload duplicates the cleaned
             # records, so it never outlives the load.
             self._stats_payload_cache = (None, None)
-        if keep_stats is not None:
-            self.stats, self.daily = keep_stats
         import copy as _copy
-        self._stats_base = _copy.deepcopy(self.stats)
-        self._daily_base = _copy.deepcopy(self.daily)
+        if keep_stats is not None:
+            # v3.10.20: base is what the FILE held, not the
+            # kept local progress — base==local made the next
+            # flush treat local as untouched and roll it back
+            # to the stale file.
+            self._stats_base = _copy.deepcopy(self.stats)
+            self._daily_base = _copy.deepcopy(self.daily)
+            self.stats, self.daily = keep_stats
+        else:
+            self._stats_base = _copy.deepcopy(self.stats)
+            self._daily_base = _copy.deepcopy(self.daily)
         self.load_warnings = warnings
         self._data_revision += 1
         self._dashboard_cache = {}
@@ -2997,8 +3004,11 @@ class AppState:
             else:
                 if old_rec.get("favorite"):
                     new_rec["favorite"] = True
-                if int(old_rec.get("answers") or 0) > \
-                        int(new_rec.get("answers") or 0):
+                # v3.10.20: records carry right/wrong, never
+                # "answers" — the old comparison always saw
+                # 0>0 and dropped the stronger progress.
+                if flashdrill._record_strength(old_rec) > \
+                        flashdrill._record_strength(new_rec):
                     keep_fav = new_rec.get("favorite")
                     self.stats[new_id] = old_rec
                     if keep_fav:
@@ -10244,6 +10254,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self._refresh_summary()
 
     def _on_tag(self) -> None:
+        if self._assessment_blocked():
+            return
         self._start_session("fade")
         self._refresh_summary()
         if self.session is not None and not self.session.cards:
@@ -10486,6 +10498,10 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             self._flash_summary(self._t("save_failed"), kind="error")
 
     def _on_mode(self, index: int) -> None:
+        # v3.10.20: scope switch mid-assessment silently
+        # aborted the exam via _start_session.
+        if self._assessment_blocked():
+            return
         direction = 1 if index > self._mode_index else -1
         self._mode_index = index
         self.badge_mode.set_icon(CONTROL_ICONS[f"mode_{MODES[index]}"])
@@ -10642,6 +10658,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         return [(self._t("image"), patterns), ("All files", "*.*")]
 
     def _add_photo(self) -> None:
+        if self._assessment_blocked():
+            return
         chosen = filedialog.askopenfilename(
             title=self._t("photo_choose_title"),
             filetypes=self._image_filetypes())
@@ -10649,6 +10667,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             self._open_image_queue([Path(chosen)])
 
     def _add_photos(self) -> None:
+        if self._assessment_blocked():
+            return
         chosen = filedialog.askopenfilenames(
             title=self._t("photo_choose_title"),
             filetypes=self._image_filetypes())
@@ -10675,6 +10695,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         return "break"
 
     def _paste_image(self) -> None:
+        if self._assessment_blocked():
+            return
         path = grab_clipboard_image()
         if path is None:
             key = "image_paste_empty" if PILLOW_AVAILABLE \

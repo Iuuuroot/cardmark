@@ -119,7 +119,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import unquote as _url_unquote
 
-__version__ = "3.10.19"
+__version__ = "3.10.20"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 
@@ -8253,8 +8253,11 @@ def make_backup(stats: dict[str, dict], daily: dict | None = None,
         entry = _clean_record(rec)
         card = by_id.get(key)
         if card is not None:
-            entry.setdefault("question", card.question)
-            entry.setdefault("answer", card.answer)
+            # v3.10.20: always the CURRENT q/a — a stale pair
+            # left by an earlier restore re-keyed progress
+            # back onto the pre-edit card.
+            entry["question"] = card.question
+            entry["answer"] = card.answer
         key_text = _scalar_text(key)
         if key_text:
             _keep_stronger(enriched, key_text, entry)
@@ -8912,7 +8915,11 @@ def parse_import_text(text: str, fmt: str | None = None,
         # v3.10.16: a 2-column question,answer first row is
         # indistinguishable from a vocabulary card — treat it
         # as data.  Headers need >=3 columns (our export has 5).
-        if "q" in header and "a" in header and len(rows[0]) >= 3:
+        # v3.10.20: require >=3 mapped header cells — a first
+        # card literally q/a (Anki rows are always 3 cells)
+        # was silently eaten as a header.
+        if "q" in header and "a" in header and \
+                sum(1 for h in header if h) >= 3:
             columns = header
             columns_explicit = True
             rows = rows[1:]
