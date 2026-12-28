@@ -2,6 +2,45 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.8] - 2026-12-28
+
+iOS material follow-up, gap-checked against the checker:
+v3.10.7 claimed frosted glass everywhere, but the source
+declarations for the folder/quizlet/mode/more cards still
+said blur(14px) (only the late .sheet-card override saved
+the computed value) and #blocks-page still said
+blur(22px) saturate(1.5). Every backdrop-filter declaration
+now uses the one --glass-blur token blur(24px)
+saturate(1.6) at the source, and the sheet-drag scrim
+scales from the same 24px/160% instead of 14px/140%.
+visualViewport tracking is now passive and
+requestAnimationFrame-throttled with height dedupe, so
+keyboard/scroll bursts cannot thrash --vvh layout. The
+19 More-menu glyphs were re-audited (coverage/viewBox/
+stroke/safe margin unchanged). Checked and already at
+spec, not fake-fixed: 48px control floor (>=44pt), type
+and 4px spacing tokens, AA contrast tokens, empty states,
+loading skeleton, sheet gestures. Still owed, stated
+plainly: elementFromPoint hit-test real-browser proof,
+AAB dispatch evidence, Animator short-duration
+measurement, and the user's real-device check. Only the
+Show-answer button reveals; tapping the card does nothing.
+iOS 材質續修，照核對落差逐項修：v3.10.7 宣稱毛玻璃
+全面統一，但 folder/quizlet/mode/more 卡片來源宣告仍寫
+blur(14px)（只靠後段 .sheet-card 覆寫救回計算值），
+#blocks-page 仍是 blur(22px) saturate(1.5)。現在每個
+backdrop-filter 宣告來源就用同一個 --glass-blur token
+blur(24px) saturate(1.6)，sheet 拖曳 scrim 也從同樣的
+24px/160% 縮放，不再是 14px/140%。visualViewport 追蹤
+改 passive＋requestAnimationFrame 節流＋高度去重，鍵盤/
+捲動連發不再抖動 --vvh 版面。19 個「更多」圖示續查
+（覆蓋/viewBox/筆觸/安全邊距不變）。核實已達標、不假修：
+48px 控制項下限（≥44pt）、字級與 4px 間距 token、AA
+對比 token、空狀態、載入骨架、sheet 手勢。還欠明說：
+elementFromPoint hit-test 真瀏覽器證據、AAB dispatch
+證據、Animator 短 duration 實測、使用者真機抽查。只有
+「顯示答案」按鈕顯示答案，點字卡不反應。
+
 ## [3.10.7] - 2026-12-28
 
 iOS system-grade material pass, gap-checked item by item:
