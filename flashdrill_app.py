@@ -1031,8 +1031,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "spell": "拼字",
         "write_title": "書寫模式 — 看題目打字作答（已完成 {done}/{total}）",
         "spell_title": "拼字模式 — 聽發音拼出答案（已完成 {done}/{total}）",
-        "write_chip": "✍️ 打出答案",
-        "spell_chip": "🔊 聽發音，拼出答案",
+        "write_chip": "打出答案",
+        "spell_chip": "聽發音，拼出答案",
         "spell_mask": "字母提示：{mask}",
         "spell_replay": "重播發音",
         "spell_your_answer": "拼寫答案：",
@@ -1054,7 +1054,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "spell_again": "再拼一輪",
         "dictation": "聽寫",
         "dictation_title": "聽寫模式 — 聽語音打字（已完成 {done}/{total}）",
-        "dictation_chip": "🎧 聽語音，寫下聽到的內容",
+        "dictation_chip": "聽語音，寫下聽到的內容",
         "dictation_your_answer": "聽寫答案：",
         "dictation_replay": "重播",
         "dictation_slow": "慢速重播",
@@ -1194,7 +1194,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "folder_limit": "⚠ 資料夾已達上限（{n} 個），先刪除一個再新增",
         "folder_saved": "✓ 資料夾已儲存",
         "folder_deleted": "✓ 資料夾已刪除（牌組與進度保留）",
-        "folder_started": "📁 資料夾「{name}」· {cards} 張合併練習",
+        "folder_started": "資料夾「{name}」· {cards} 張合併練習",
         "folder_pick_decks": "勾選要放入這個資料夾的牌組",
         "folder_decks_empty": "還沒有可加入的牌組，先開啟幾個牌組。",
         "mastery_unseen": "未學",
@@ -1570,8 +1570,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "spell": "Spell",
         "write_title": "Write — type the answer ({done}/{total} done)",
         "spell_title": "Spell — listen and spell it ({done}/{total} done)",
-        "write_chip": "✍️ Type the answer",
-        "spell_chip": "🔊 Listen, then spell it",
+        "write_chip": "Type the answer",
+        "spell_chip": "Listen, then spell it",
         "spell_mask": "Letters: {mask}",
         "spell_replay": "Replay",
         "spell_your_answer": "Spelling:",
@@ -1593,7 +1593,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "spell_again": "Spell again",
         "dictation": "Dictation",
         "dictation_title": "Dictation — type what you hear ({done}/{total} done)",
-        "dictation_chip": "🎧 Listen, then type what you hear",
+        "dictation_chip": "Listen, then type what you hear",
         "dictation_your_answer": "Dictation:",
         "dictation_replay": "Replay",
         "dictation_slow": "Slow replay",
@@ -1735,7 +1735,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "folder_limit": "⚠ Folder limit reached ({n}); delete one first",
         "folder_saved": "✓ Folder saved",
         "folder_deleted": "✓ Folder deleted (decks and progress kept)",
-        "folder_started": "📁 Folder “{name}” · {cards} cards merged",
+        "folder_started": "Folder “{name}” · {cards} cards merged",
         "folder_pick_decks": "Tick the decks that belong in this folder",
         "folder_decks_empty": "No decks to add yet — open a few decks first.",
         "mastery_unseen": "Unseen",
@@ -3531,7 +3531,7 @@ class Spring:
         """Advance by ``dt`` seconds (sub-stepped for stability)."""
         if dt <= 0:
             return self.value
-        # h <= 0.1/omega (v3.10.10): the fixed 4 ms sub-step
+        # h <= 0.1/omega (v3.10.9): the fixed 4 ms sub-step
         # (h*omega ~= 0.46 at omega 115) integrated too
         # coarsely and stretched short settles further.
         omega = math.sqrt(max(0.0, self.stiffness / self.mass)) \
@@ -3635,7 +3635,7 @@ def press_inset(scale: float, width: float, height: float):
 def animator_omega(duration_ms) -> float:
     """Spring omega for an interrupted tween (v3.9.5).
 
-    Omega = 11 / T (v3.10.10, measured at the real 120 Hz
+    Omega = 11 / T (v3.10.9, measured at the real 120 Hz
     frame step): 9.2 / T only satisfies the position epsilon
     (0.1% of travel at wt ~= 9.23); the velocity settle
     criterion (epsilon * 20) needs wt ~= 11, so an
@@ -5851,7 +5851,7 @@ def card_list_line(card, include_tags: bool = True) -> str:
         if len(_CARD_LINE_CACHE) > 8192:
             _CARD_LINE_CACHE.clear()
         question = flashdrill.strip_images(card.question) \
-            .replace("\n", " ").strip() or "🖼"
+            .replace("\n", " ").strip() or "(image)"
         answer = flashdrill.strip_images(card.answer) \
             .replace("\n", " ").strip()
         line = f"{question}  →  {answer}"
@@ -16305,7 +16305,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             card = tk.Frame(body, bg=COLORS["panel"])
             card.pack(fill="x", pady=(14, 0))
             title = tk.Label(
-                card, text=f"📁 {folder['name']}",
+                card, text=folder["name"],
                 bg=COLORS["panel"], fg=COLORS["fg"],
                 font=self._ui_font(folder["name"], 15, True))
             title.pack(anchor="w")

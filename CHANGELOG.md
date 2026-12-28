@@ -2,6 +2,30 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.11] - 2026-12-28
+
+Residual colour-emoji icon prefixes removed: the write /
+spell / dictation typed chips (mobile now leads with a
+unified SVG pencil / speaker / headphones icon, desktop
+keeps the plain label), the desktop folder title and
+folder-started message, and the desktop image-only card
+list fallback (now a plain "(image)" marker). Animator
+comments corrected: the omega 11/T and Spring sub-step
+changes landed in v3.10.9, not v3.10.10 as two comments
+claimed. Toast/message decoration stays. Still owed:
+elementFromPoint hit-test real-browser proof, AAB dispatch
+evidence, and the user's real-device check. Only the
+Show-answer button reveals; tapping the card does nothing.
+殘留彩色 Emoji 圖示前綴清除：write／spell／dictation
+typed chip（mobile 改統一 SVG 鉛筆／喇叭／耳機圖示領頭，
+桌面保留純文字標籤）、桌面資料夾標題與資料夾開始訊息、
+桌面純圖片卡列表 fallback（改純文字「(image)」標記）。
+Animator 註解更正：omega 11/T 與 Spring sub-step 是
+v3.10.9 的變更，不是兩處註解誤寫的 v3.10.10。訊息裝飾
+Emoji 保留。還欠：elementFromPoint hit-test 真瀏覽器
+證據、AAB dispatch 證據、使用者真機抽查。只有
+「顯示答案」按鈕顯示答案，點字卡不反應。
+
 ## [3.10.10] - 2026-12-28
 
 Colour-emoji icons replaced with unified SVG (viewBox 24,
