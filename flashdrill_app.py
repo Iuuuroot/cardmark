@@ -1230,8 +1230,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "edit_card": "編輯卡",
         "edit_card_title": "編輯卡片",
         "delete_card": "刪除卡",
-        "delete_confirm": "確定刪除這張卡？此動作無法復原。",
-        "delete_many_confirm": "確定刪除選取的 {count} 張卡？此動作無法復原。",
+        "delete_confirm": "確定刪除這張卡？卡片會離開牌組且無法復原；學習進度紀錄會保留，重新加入同一張卡可恢復排程。",
+        "delete_many_confirm": "確定刪除選取的 {count} 張卡？卡片會離開牌組且無法復原；學習進度紀錄會保留，重新加入同一張卡可恢復排程。",
         "card_saved": "✓ 卡片已更新",
         "card_deleted": "✓ 卡片已刪除",
         "cards_deleted": "✓ 已刪除 {count} 張卡",
@@ -1773,9 +1773,12 @@ STRINGS: dict[str, dict[str, str]] = {
         "edit_card": "Edit card",
         "edit_card_title": "Edit card",
         "delete_card": "Delete card",
-        "delete_confirm": "Delete this card? This cannot be undone.",
+        "delete_confirm": "Delete this card? It leaves the deck and cannot be undone; its learning-progress record is kept, so re-adding the same card restores its schedule.",
         "delete_many_confirm": "Delete the {count} selected cards? "
-                                "This cannot be undone.",
+                                "They leave the deck and cannot be "
+                                "undone; learning-progress records "
+                                "are kept, so re-adding the same "
+                                "card restores its schedule.",
         "card_saved": "✓ Card updated",
         "card_deleted": "✓ Card deleted",
         "cards_deleted": "✓ {count} cards deleted",
@@ -2986,13 +2989,26 @@ class AppState:
         planned = []
         for source, group in by_source.items():
             path = Path(source)
-            planned.append((path, len(group), transform(
-                path.read_text(encoding="utf-8"), group)))
+            original = path.read_text(encoding="utf-8")
+            planned.append((path, len(group), original,
+                            transform(original, group)))
         done = 0
         try:
-            for path, count, text in planned:
+            for path, count, original, text in planned:
+                # v3.10.18:: another instance may have edited
+                # this deck since planning — never overwrite
+                # its change with a transform of stale text.
+                if path.read_text(encoding="utf-8") != original:
+                    raise BulkPartialError(
+                        done, len(cards),
+                        OSError(f"deck changed during bulk "
+                                f"edit: {path}"))
                 atomic_write_text(path, text)
                 done += count
+        except BulkPartialError:
+            if self.deck_paths:
+                self.load_paths(self.deck_paths)
+            raise
         except (OSError, ValueError) as error:
             if self.deck_paths:
                 self.load_paths(self.deck_paths)
@@ -18499,8 +18515,20 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             # untouched session must not overwrite external
             # stats/settings changes with stale memory.
             self._flush_pending_saves()
-        finally:
-            self.destroy()
+        except Exception:
+            pass
+        # v3.10.18:: a failed final save (dirty flags still
+        # set) keeps the window open with the notice —
+        # destroying it would discard unsaved progress.
+        if getattr(self, "_stats_dirty", False) or \
+                getattr(self, "_settings_dirty", False):
+            try:
+                self._flash_summary(self._t("save_failed"),
+                                    kind="error")
+            except Exception:
+                pass
+            return
+        self.destroy()
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:

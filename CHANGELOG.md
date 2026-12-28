@@ -2,6 +2,49 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.18] - 2026-12-29
+
+Night sweep continued (delete wording completed,
+scope/shuffle remote-lock guards, lock-expiry refresh,
+desktop close-save failure keeps the window, bulk
+rewrite re-checks files before writing, icons checked
+one by one). Delete confirmations (mobile + desktop,
+English + Chinese) now say exactly what happens: the
+card leaves its deck and cannot be undone, while its
+learning-progress record is kept, so re-adding the same
+card restores its schedule; folder deletion already
+kept decks and progress and still says so. Mobile:
+scope chips, starred/mistakes practice and shuffle now
+respect a remote assessment lock instead of restarting
+the queue mid-exam in another tab, and a remote lock
+schedules its own expiry refresh so rows re-enable when
+the TTL lapses without needing a tap. Desktop: closing
+with a failed final save keeps the window open with the
+save-failed notice instead of destroying unsaved
+progress, and bulk delete/tag re-reads each deck file
+right before writing it, aborting as a partial change
+if another instance edited it in between. Still owed:
+elementFromPoint hit-test real-browser proof, AAB
+dispatch evidence, and the user's real-device check.
+Only the Show-answer button reveals; tapping the card
+does nothing.
+夜間續掃（刪除措辭補齊、scope/shuffle remote lock
+guard、lock 到期自動刷新、桌面關閉存檔失敗留窗、
+批次改寫寫入前重查檔案、圖示逐一核對）。刪除確認
+（mobile＋桌面、中英）現在明說實際結果：卡片離開
+牌組且無法復原，學習進度紀錄保留，重新加入同一張
+卡可恢復排程；刪除資料夾原本就保留牌組與進度，
+措辭維持明說。Mobile：scope chips、星號/錯題練習
+與 shuffle 現在遵守 remote assessment lock，不再在
+另一分頁考試中重啟 queue；remote lock 會排自己的
+到期刷新，TTL 到期時不用點按就重新啟用。桌面：
+關閉時最後存檔失敗會留窗並顯示存檔失敗提示，不再
+銷毀未存進度；批次刪除/標籤在寫入每個牌組檔前
+重讀核對，期間被另一實例改過就以 partial 中止。
+仍欠：elementFromPoint hit-test 真瀏覽器證據、AAB
+dispatch 證據、使用者真機抽查。只有「顯示答案」
+按鈕顯示答案，點字卡本身不顯示、不晃動。
+
 ## [3.10.17] - 2026-12-29
 
 Night sweep continued (Learn/MC assessment lock,
