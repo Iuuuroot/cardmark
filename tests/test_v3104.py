@@ -1,4 +1,4 @@
-"""v3.10.4 regression: parseDeck/parseBackup control cleaning.
+"""v3.10.5 regression: parseDeck/parseBackup control cleaning.
 
 Markdown deck parsing and backup restore were the last entry
 points that did not clean display-unsafe control / bidi
@@ -91,23 +91,23 @@ class WorkflowBodyPath(unittest.TestCase):
                 if "${{" in line:
                     self.assertLess(len(line), 200, (name, line))
             notes = re.findall(r"- \*\*v(\d+\.\d+\.\d+) —", wf)
-            self.assertEqual(notes[0], "3.10.4", name)
+            self.assertEqual(notes[0], "3.10.5", name)
             line = next(ln for ln in wf.splitlines()
-                        if "- **v3.10.4 —" in ln)
+                        if "- **v3.10.5 —" in ln)
             self.assertIn("牌組封面＋今日推薦", line)
 
 
 class Version(unittest.TestCase):
     def test_version_everywhere(self):
-        self.assertEqual(flashdrill.__version__, "3.10.4")
-        self.assertIn('version = "3.10.4"', read("pyproject.toml"))
-        self.assertIn('"version": "3.10.4"', read("package.json"))
-        self.assertIn('const CACHE = "cardmark-v3.10.4"',
+        self.assertEqual(flashdrill.__version__, "3.10.5")
+        self.assertIn('version = "3.10.5"', read("pyproject.toml"))
+        self.assertIn('"version": "3.10.5"', read("package.json"))
+        self.assertIn('const CACHE = "cardmark-v3.10.5"',
                       read("mobile", "sw.js"))
-        self.assertIn('app_version: "3.10.4"',
+        self.assertIn('app_version: "3.10.5"',
                       read("mobile", "app.js"))
         head = read("CHANGELOG.md").split("## [3.10.3]")[0]
-        self.assertIn("## [3.10.4]", head)
+        self.assertIn("## [3.10.5]", head)
         self.assertIn("Only the Show-answer button reveals", head)
         self.assertIn("只有「顯示答案」按鈕顯示答案", head)
 
