@@ -325,14 +325,14 @@ class MobileWiringTests(unittest.TestCase):
 
 class VersionTests(unittest.TestCase):
     def test_version_everywhere(self):
-        self.assertEqual(flashdrill.__version__, "3.10.14")
-        self.assertEqual(app.__version__, "3.10.14")
-        self.assertIn('version = "3.10.14"', read("pyproject.toml"))
+        self.assertEqual(flashdrill.__version__, "3.10.15")
+        self.assertEqual(app.__version__, "3.10.15")
+        self.assertIn('version = "3.10.15"', read("pyproject.toml"))
         package = json.loads(read("package.json"))
-        self.assertEqual(package["version"], "3.10.14")
-        self.assertIn('const CACHE = "cardmark-v3.10.14"',
+        self.assertEqual(package["version"], "3.10.15")
+        self.assertIn('const CACHE = "cardmark-v3.10.15"',
                       read("mobile", "sw.js"))
-        self.assertIn('app_version: "3.10.14"',
+        self.assertIn('app_version: "3.10.15"',
                       read("mobile", "app.js"))
         changelog = read("CHANGELOG.md")
         self.assertLess(changelog.index("## [3.6.2]"),
@@ -344,7 +344,7 @@ class VersionTests(unittest.TestCase):
         self.assertIn("Mistake book (v3.6.1)", readme)
         for workflow in ("build-exe.yml", "build-apk.yml"):
             text = read(".github", "workflows", workflow)
-            self.assertIn("CHANGELOG.md", text, workflow)  # v3.10.14 notes trimmed
+            self.assertIn("CHANGELOG.md", text, workflow)  # v3.10.15 notes trimmed
 
 
 if __name__ == "__main__":
