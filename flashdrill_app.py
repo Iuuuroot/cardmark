@@ -3531,7 +3531,13 @@ class Spring:
         """Advance by ``dt`` seconds (sub-stepped for stability)."""
         if dt <= 0:
             return self.value
-        steps = max(1, int(dt / 0.004) + 1)
+        # h <= 0.1/omega (v3.10.9): the fixed 4 ms sub-step
+        # (h*omega ~= 0.46 at omega 115) integrated too
+        # coarsely and stretched short settles further.
+        omega = math.sqrt(max(0.0, self.stiffness / self.mass)) \
+            if self.mass > 0 else 0.0
+        h_max = min(0.004, 0.1 / omega) if omega > 0 else 0.004
+        steps = max(1, int(dt / h_max) + 1)
         h = dt / steps
         for _ in range(steps):
             force = (-self.stiffness * (self.value - self.target)
@@ -3629,17 +3635,16 @@ def press_inset(scale: float, width: float, height: float):
 def animator_omega(duration_ms) -> float:
     """Spring omega for an interrupted tween (v3.9.5).
 
-    Omega = 9.2 / T: a critically damped spring's residual
-    (1 + wt)e^-wt reaches the settle epsilon (0.1% of travel)
-    at wt ~= 9.23, so it settles in about ``duration_ms``
-    (measured 1.02-1.18x T uncapped; the old 7 / T took
-    1.34-1.48x).  The caller's easing is deliberately not
-    replayed — the spring keeps live value + velocity, which
-    is what makes the redirect feel continuous.  Finite and
-    capped at 140 (v3.10.5: the old cap of 60 made an
-    interrupted 80 ms press settle in ~154 ms, nearly 2x
-    the caller's duration; the spring sub-steps at ~4 ms
-    so omega 140 stays stable, h*omega ~= 0.56).  A junk
+    Omega = 11 / T (v3.10.9, measured at the real 120 Hz
+    frame step): 9.2 / T only satisfies the position epsilon
+    (0.1% of travel at wt ~= 9.23); the velocity settle
+    criterion (epsilon * 20) needs wt ~= 11, so an
+    interrupted 80 ms press actually settled in 125 ms
+    (1.56x) when stepped per frame.  The caller's easing is
+    deliberately not replayed — the spring keeps live value
+    + velocity, which is what makes the redirect feel
+    continuous.  Finite and capped at 180 (40 ms settles in
+    ~75 ms at the cap floor; 80 ms in ~92 ms, 1.15x).  A junk
     duration (nan/inf/negative) still falls back to 300 ms
     instead of producing unbounded stiffness.
     """
@@ -3649,7 +3654,7 @@ def animator_omega(duration_ms) -> float:
         seconds = 0.3
     if not math.isfinite(seconds) or seconds <= 0:
         seconds = 0.3
-    return min(140.0, 9.2 / max(0.016, seconds))
+    return min(180.0, 11.0 / max(0.016, seconds))
 
 
 class Animator:

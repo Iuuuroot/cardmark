@@ -2,6 +2,44 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.9] - 2026-12-28
+
+Animator short-duration measurement, done at the real
+120 Hz frame step instead of 1 ms steps: an interrupted
+80 ms press actually settled in 125 ms (1.56x) and 40 ms
+in 108 ms, because omega 9.2/T ignores the velocity settle
+criterion and the 4 ms spring sub-step is too coarse at
+high omega. Omega is now 11/T capped at 180 and Spring
+sub-steps at h <= 0.1/omega; measured after: 80 ms ->
+92 ms (1.15x), 120 ms -> 133 ms, 220 ms -> 217 ms, and
+40 ms -> 75 ms (the cap floor, stated plainly). iOS type
+floor: kicker 10px and label 10.5px raised to the 11px
+caption floor, no text below 11px. blocks-pop animates
+transform instead of the separate scale property, and the
+skeleton shimmer sweeps with transform instead of
+background-position paint. Checked already at spec, not
+fake-fixed: AA contrast tokens, 48px controls, safe-area,
+reduced motion, focus rings, empty states. Still owed:
+elementFromPoint hit-test real-browser proof, AAB dispatch
+evidence, and the user's real-device check. Only the
+Show-answer button reveals; tapping the card does nothing.
+Animator 短 duration 實測，用真實 120Hz frame 步進而非
+1ms 步進：被打斷的 80ms 按壓實際 125ms 才 settle
+（1.56 倍）、40ms 要 108ms，因為 omega 9.2/T 沒算
+velocity settle 條件，且 4ms spring sub-step 在高 omega
+太粗。Omega 改 11/T、上限 180，Spring sub-step 改
+h <= 0.1/omega；修後實測：80ms -> 92ms（1.15 倍）、
+120ms -> 133ms、220ms -> 217ms、40ms -> 75ms
+（上限地板，明說）。iOS 字級地板：kicker 10px、label
+10.5px 提高到 11px caption 地板，全站無 11px 以下文字。
+blocks-pop 改 transform 而非獨立 scale 屬性，骨架
+shimmer 改 transform 掃過而非 background-position 重繪。
+核實已達標不假修：AA 對比 token、48px 控制項、
+safe-area、reduced motion、focus ring、空狀態。還欠：
+elementFromPoint hit-test 真瀏覽器證據、AAB dispatch
+證據、使用者真機抽查。只有「顯示答案」按鈕顯示答案，
+點字卡不反應。
+
 ## [3.10.8] - 2026-12-28
 
 iOS material follow-up, gap-checked against the checker:
