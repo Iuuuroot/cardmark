@@ -124,8 +124,8 @@ class V396Tests(unittest.TestCase):
             self.assertGreater(value, 0)
             self.assertLessEqual(value, 60.0)
         # sane durations unchanged
-        self.assertAlmostEqual(app.animator_omega(300), 9.2 / 0.3)
-        self.assertAlmostEqual(app.animator_omega(80), 9.2 / 0.08)
+        self.assertAlmostEqual(app.animator_omega(300), 11.0 / 0.3)
+        self.assertAlmostEqual(app.animator_omega(80), 11.0 / 0.08)
 
     # -- release notes cannot stall behind the version --
     def test_release_notes_in_sync_both_workflows(self):
@@ -150,12 +150,12 @@ class V396Tests(unittest.TestCase):
         self.assertIn("MIT", read("LICENSE"))
 
     def test_version_and_changelog(self):
-        self.assertEqual(flashdrill.__version__, "3.10.8")
-        self.assertIn('__version__ = "3.10.8"', read("flashdrill.py"))
-        self.assertIn("cardmark-v3.10.8", read("mobile", "sw.js"))
-        self.assertIn('app_version: "3.10.8"', self.js)
-        self.assertIn('version = "3.10.8"', read("pyproject.toml"))
-        self.assertIn('"version": "3.10.8"', read("package.json"))
+        self.assertEqual(flashdrill.__version__, "3.10.9")
+        self.assertIn('__version__ = "3.10.9"', read("flashdrill.py"))
+        self.assertIn("cardmark-v3.10.9", read("mobile", "sw.js"))
+        self.assertIn('app_version: "3.10.9"', self.js)
+        self.assertIn('version = "3.10.9"', read("pyproject.toml"))
+        self.assertIn('"version": "3.10.9"', read("package.json"))
         head = read("CHANGELOG.md").split("## [3.9.5]")[0]
         self.assertIn("## [3.9.6]", head)
         self.assertIn("Only the Show-answer button reveals", head)
