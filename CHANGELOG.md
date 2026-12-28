@@ -2,6 +2,39 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.5] - 2026-12-28
+
+Sheet-closing and workflow hardening: a fading sheet now
+actually intercepts taps for its 220 ms exit (the closing
+layer was pointer-events:none, so taps fell through to
+reveal/grade behind it — verified with elementFromPoint
+hit-tests), while opening another sheet finishes any
+closing sheet instantly so a higher-tier exit can never
+block the sheet beneath it. Dragging/settling cards no
+longer inherit the container opacity (double fade), backup
+merge now toasts decks skipped as identical duplicates,
+photo picks validate naturalWidth/naturalHeight and a
+pixel cap before canvas decode, and the desktop Animator
+honours short interrupt durations instead of capping omega
+at 60. Workflows: the APK build fails loudly without the
+signing secret instead of silently publishing a debug APK,
+and the EXE workflow appends release notes instead of
+overwriting the APK section. Only the Show-answer button
+reveals; tapping the card does nothing.
+強化版：淡出的 sheet 現在真的會在 220ms 離場期間攔截
+點擊（closing 層原本 pointer-events:none，點擊會穿透到
+後面的顯示答案／評分——已用 elementFromPoint hit-test
+驗證）；開啟另一張 sheet 時會立即結束淡出中的 sheet，
+高 tier 離場不再擋住下方 sheet。拖曳／回彈中的卡片不再
+inherit 容器 opacity（雙重淡出）；備份合併會 toast 提示
+因完全相同而跳過的牌組；選圖在 canvas 解碼前驗證
+naturalWidth/naturalHeight 與像素上限；桌面 Animator
+尊重短 duration 中斷，不再把 omega 上限壓在 60。
+Workflow：APK 建置缺簽章 secret 時直接失敗，不再默默
+發布 debug APK；EXE workflow 改 append release notes，
+不覆寫 APK 段落。只有「顯示答案」按鈕顯示答案，
+點字卡不反應。
+
 ## [3.10.4] - 2026-12-28
 
 Hardening pass: Markdown deck parsing (mobile parseDeck,

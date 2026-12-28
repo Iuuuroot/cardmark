@@ -3636,9 +3636,12 @@ def animator_omega(duration_ms) -> float:
     1.34-1.48x).  The caller's easing is deliberately not
     replayed — the spring keeps live value + velocity, which
     is what makes the redirect feel continuous.  Finite and
-    capped at 60: a junk duration (nan/inf/negative) or a
-    very short one (80 ms press) must not produce an
-    unbounded stiffness that explodes the integrator.
+    capped at 140 (v3.10.5: the old cap of 60 made an
+    interrupted 80 ms press settle in ~154 ms, nearly 2x
+    the caller's duration; the spring sub-steps at ~4 ms
+    so omega 140 stays stable, h*omega ~= 0.56).  A junk
+    duration (nan/inf/negative) still falls back to 300 ms
+    instead of producing unbounded stiffness.
     """
     try:
         seconds = float(duration_ms) / 1000.0
@@ -3646,7 +3649,7 @@ def animator_omega(duration_ms) -> float:
         seconds = 0.3
     if not math.isfinite(seconds) or seconds <= 0:
         seconds = 0.3
-    return min(60.0, 9.2 / max(0.016, seconds))
+    return min(140.0, 9.2 / max(0.016, seconds))
 
 
 class Animator:
