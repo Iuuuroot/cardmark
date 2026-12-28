@@ -2942,11 +2942,47 @@ class AppState:
         return target, card
 
     def edit_card(self, card: Card, question: str, answer: str,
-                  hint: str = "", tags: Sequence[str] = ()) -> Card:
-        """Rewrite a card in its deck file; returns the fresh card."""
+                  hint: str = "", tags: Sequence[str] = (),
+                  base: Optional[Card] = None) -> Card:
+        """Rewrite a card in its deck file; returns the fresh card.
+
+        ``base`` is the edit form's snapshot (v3.10.19): fields
+        the user did not touch keep whatever the deck file holds
+        now, so another instance editing hint/tags while the
+        form was open is not overwritten by stale form values.
+        If the card itself changed or vanished underneath, the
+        save stops instead of resurrecting stale text."""
         path, current = self._writable_card_source(card)
-        old_id = current.id
         text = path.read_text(encoding="utf-8")
+        if base is not None:
+            parsed, _issues = flashdrill.parse_text(text, str(path))
+            fresh = None
+            for candidate in parsed:
+                if candidate.id == base.id and \
+                        candidate.line == base.line:
+                    fresh = candidate
+                    break
+            if fresh is None:
+                for candidate in parsed:
+                    if candidate.id == base.id:
+                        fresh = candidate
+                        break
+            if fresh is None:
+                raise ValueError(
+                    "card changed or deleted in the deck file; "
+                    "reopen the editor"
+                    "（卡片已在牌組檔中被修改或刪除，"
+                    "請重新開啟編輯）")
+            if question.strip() == base.question.strip():
+                question = fresh.question
+            if answer.strip() == base.answer.strip():
+                answer = fresh.answer
+            if hint.strip() == (base.hint or "").strip():
+                hint = fresh.hint
+            if sorted(tags) == sorted(base.tags):
+                tags = list(fresh.tags)
+            current = fresh
+        old_id = current.id
         atomic_write_text(path, flashdrill.replace_card_in_text(
             text, current, question, answer, hint, list(tags)))
         self.load_paths(self.deck_paths or [path])
@@ -3226,14 +3262,32 @@ class AppState:
             with source.open("rb") as handle:
                 handle.read(1)
         deck = self.photo_target_deck()
+        # v3.10.19: all-or-nothing batch.  Copy every asset
+        # first, then append every block in one deck write;
+        # a failure mid-batch used to leave earlier cards in
+        # the deck, so retrying duplicated them.  On failure
+        # the copied assets are removed again.
+        assets: list[Path] = []
         blocks = []
-        for item in items:
-            image_path, question, answer, tags = item[:4]
-            placement = item[4] if len(item) > 4 else "question"
-            _asset, block = save_photo_card(
-                Path(image_path), deck, question, answer, tags,
-                now=now, placement=placement)
-            blocks.append(block)
+        try:
+            for item in items:
+                image_path, question, answer, tags = item[:4]
+                placement = item[4] if len(item) > 4 else "question"
+                asset = copy_photo_asset(
+                    Path(image_path), deck, now=now)
+                assets.append(asset)
+                blocks.append(flashdrill.format_photo_card(
+                    f"{PHOTO_ASSETS_DIR}/{asset.name}",
+                    question, answer, list(tags),
+                    placement=placement))
+            append_blocks_to_deck(deck, blocks)
+        except BaseException:
+            for asset in assets:
+                try:
+                    asset.unlink()
+                except OSError:
+                    pass
+            raise
         if deck in self.deck_paths:
             self.load_paths(self.deck_paths)
         else:
@@ -3431,6 +3485,25 @@ def save_photo_card(image_path: Path, deck_path: Path, question: str,
 
     Returns ``(asset_path, markdown_block)``.
     """
+    asset = copy_photo_asset(image_path, deck_path, now=now)
+    try:
+        block = flashdrill.format_photo_card(
+            f"{PHOTO_ASSETS_DIR}/{asset.name}", question, answer,
+            list(tags), placement=placement)
+        append_blocks_to_deck(deck_path, [block])
+    except BaseException:
+        # v3.9.7: a failed deck write must not orphan the asset.
+        try:
+            asset.unlink()
+        except OSError:
+            pass
+        raise
+    return asset, block
+
+
+def copy_photo_asset(image_path: Path, deck_path: Path,
+                     now: Optional[datetime] = None) -> Path:
+    """Copy one image into ``<deck dir>/assets/`` (no deck write)."""
     image_path, deck_path = Path(image_path), Path(deck_path)
     assets = deck_path.parent / PHOTO_ASSETS_DIR
     assets.mkdir(parents=True, exist_ok=True)
@@ -3453,28 +3526,25 @@ def save_photo_card(image_path: Path, deck_path: Path, question: str,
     if asset is None:
         raise FileExistsError(
             f"no free photo asset name in {assets}")
-    try:
-        block = flashdrill.format_photo_card(
-            f"{PHOTO_ASSETS_DIR}/{asset.name}", question, answer,
-            list(tags), placement=placement)
-        deck_path.parent.mkdir(parents=True, exist_ok=True)
-        if deck_path.exists():
-            current = deck_path.read_text(encoding="utf-8")
-            separator = "" if current.endswith("\n\n") else \
-                "\n" if current.endswith("\n") else "\n\n"
-            atomic_write_text(deck_path,
-                              current + separator + block)
-        else:
-            atomic_write_text(deck_path,
-                              "# My Photos\n\n" + block)
-    except BaseException:
-        # v3.9.7: a failed deck write must not orphan the asset.
-        try:
-            asset.unlink()
-        except OSError:
-            pass
-        raise
-    return asset, block
+    return asset
+
+
+def append_blocks_to_deck(deck_path: Path,
+                          blocks: Sequence[str]) -> None:
+    """Append card blocks to a deck in one atomic write."""
+    deck_path = Path(deck_path)
+    deck_path.parent.mkdir(parents=True, exist_ok=True)
+    joined = "".join(
+        block if block.endswith("\n\n") else
+        block + "\n" if block.endswith("\n") else block + "\n\n"
+        for block in blocks)
+    if deck_path.exists():
+        current = deck_path.read_text(encoding="utf-8")
+        separator = "" if current.endswith("\n\n") else \
+            "\n" if current.endswith("\n") else "\n\n"
+        atomic_write_text(deck_path, current + separator + joined)
+    else:
+        atomic_write_text(deck_path, "# My Photos\n\n" + joined)
 
 
 def fit_image_size(width: int, height: int, max_width: int,
@@ -16204,6 +16274,10 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         badge.pack(side="left", padx=(0, SHEET_BADGE_GAP),
                    before=window._sheet_title_label)
         fields = {}
+        # v3.10.19: snapshot for stale-form merge on save.
+        base = flashdrill.Card(
+            card.question, card.answer, list(card.tags),
+            card.source, card.line, card.cloze, card.hint)
         specs = (("new_card_question", card.question, 3),
                  ("new_card_answer", card.answer, 3),
                  ("hint_field", card.hint, 2),
@@ -16247,7 +16321,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                     card, question, answer,
                     fields["hint_field"].get("1.0", "end").strip(),
                     parse_tag_input(
-                        fields["photo_tags"].get("1.0", "end")))
+                        fields["photo_tags"].get("1.0", "end")),
+                    base=base)
             except (OSError, ValueError) as error:
                 hint.configure(text=str(error))
                 return

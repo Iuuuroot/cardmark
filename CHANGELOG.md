@@ -2,6 +2,38 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.19] - 2026-12-29
+
+Night sweep continued (desktop edit-form stale fields,
+photo batch retry duplicates, icons checked one by
+one). Desktop: the edit-card form now saves against a
+base snapshot — fields the user did not touch (hint and
+tags included) keep whatever another instance or a sync
+folder changed in the deck file while the form was
+open, instead of the stale form overwriting them; if
+the card itself was changed or deleted underneath, the
+save stops with an error and the form stays open.
+Photo batches are all-or-nothing: every image is copied
+first and the cards land in the deck in one write, so a
+failure mid-batch leaves no partial cards and retrying
+cannot duplicate the earlier ones (copied assets are
+cleaned up on failure). Still owed: elementFromPoint
+hit-test real-browser proof, AAB dispatch evidence, and
+the user's real-device check. Only the Show-answer
+button reveals; tapping the card does nothing.
+夜間續掃（桌面編輯表單 stale 欄位、照片批次重試
+重複、圖示逐一核對）。桌面：編輯卡表單改以 base
+快照儲存——使用者沒碰的欄位（含 hint 與 tags）保留
+表單開啟期間另一實例或同步資料夾改過的牌組內容，
+不再被 stale 表單覆寫；卡片本身已被改掉或刪除時
+儲存中止並報錯、表單保持開啟。照片批次改為全有
+全無：先複製全部圖片、卡片一次寫入牌組，中途
+失敗不留部分卡片、重試不會重複前幾張（失敗時
+已複製的 asset 會清理）。仍欠：elementFromPoint
+hit-test 真瀏覽器證據、AAB dispatch 證據、使用者
+真機抽查。只有「顯示答案」按鈕顯示答案，點字卡
+本身不顯示、不晃動。
+
 ## [3.10.18] - 2026-12-29
 
 Night sweep continued (delete wording completed,
