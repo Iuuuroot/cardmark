@@ -450,11 +450,11 @@ main{margin-top:16px}
 button:focus-visible,input:focus-visible{
   outline:2px solid var(--accent);outline-offset:2px}
 #deck-sheet,#exam-sheet,#backup-sheet,#browser-sheet,#goal-sheet,
-#sheet{backdrop-filter:blur(14px) saturate(1.4);
-  -webkit-backdrop-filter:blur(14px) saturate(1.4)}
+#sheet{backdrop-filter:var(--glass-blur);
+  -webkit-backdrop-filter:var(--glass-blur)}
 .sheet-card{background:var(--glass);border-top:1px solid var(--glass-hair);
-  backdrop-filter:blur(22px) saturate(1.5);
-  -webkit-backdrop-filter:blur(22px) saturate(1.5)}
+  backdrop-filter:var(--glass-blur);
+  -webkit-backdrop-filter:var(--glass-blur)}
 .learn-bar{margin:12px 0 0;text-align:center;color:var(--muted);
   font-size:13.5px;font-weight:600;line-height:1.6}
 .learn-chip{display:inline-flex;align-items:center;gap:8px;margin-top:16px;
@@ -465,8 +465,8 @@ button:focus-visible,input:focus-visible{
   transition:background .3s,transform .34s var(--spring)}
 .learn-pip.on{background:var(--green);transform:scale(1.25)}
 #match-page{position:fixed;inset:0;z-index:16;background:var(--glass);
-  backdrop-filter:blur(22px) saturate(1.5);
-  -webkit-backdrop-filter:blur(22px) saturate(1.5);
+  backdrop-filter:var(--glass-blur);
+  -webkit-backdrop-filter:var(--glass-blur);
   overflow-y:auto;padding:20px 18px calc(28px + env(safe-area-inset-bottom));
   max-width:560px;margin:0 auto;animation:match-in .42s var(--spring-soft)}
 #match-page[hidden]{display:none}
@@ -517,8 +517,8 @@ button:focus-visible,input:focus-visible{
    input shakes on a miss, never the card. */
 .typed-panel{margin-top:16px;padding:18px;border-radius:24px;
   background:var(--glass);border:1px solid var(--glass-hair);
-  backdrop-filter:blur(22px) saturate(1.5);
-  -webkit-backdrop-filter:blur(22px) saturate(1.5);
+  backdrop-filter:var(--glass-blur);
+  -webkit-backdrop-filter:var(--glass-blur);
   box-shadow:0 12px 32px var(--shadow);
   animation:tile-in .45s var(--spring-soft)}
 .typed-panel[hidden]{display:none}
@@ -561,8 +561,8 @@ button:focus-visible,input:focus-visible{
 #test-sheet,#test-report-sheet{position:fixed;inset:0;
   background:var(--scrim);display:flex;align-items:flex-end;
   justify-content:center;z-index:15;opacity:0;transition:opacity .22s;
-  backdrop-filter:blur(14px) saturate(1.4);
-  -webkit-backdrop-filter:blur(14px) saturate(1.4)}
+  backdrop-filter:var(--glass-blur);
+  -webkit-backdrop-filter:var(--glass-blur)}
 #test-sheet[hidden],#test-report-sheet[hidden]{display:none}
 #test-sheet.show,#test-report-sheet.show{opacity:1}
 .test-card,.test-report-card{transform:translateY(28px);
@@ -602,8 +602,8 @@ button:focus-visible,input:focus-visible{
 .test-review-q{font-weight:600}
 .test-review-a{color:var(--muted);margin-top:2px}
 #blocks-page{position:fixed;inset:0;z-index:16;background:var(--glass);
-  backdrop-filter:blur(22px) saturate(1.5);
-  -webkit-backdrop-filter:blur(22px) saturate(1.5);
+  backdrop-filter:var(--glass-blur);
+  -webkit-backdrop-filter:var(--glass-blur);
   overflow-y:auto;padding:20px 18px calc(28px + env(safe-area-inset-bottom));
   max-width:560px;margin:0 auto;animation:match-in .42s var(--spring-soft)}
 #blocks-page[hidden]{display:none}
@@ -661,8 +661,8 @@ button:focus-visible,input:focus-visible{
 .folder-card,.quizlet-card{transform:translateY(28px);
   transition:transform .42s var(--spring-soft);
   max-height:88vh;overflow-y:auto;border-radius:28px 28px 0 0;
-  background:var(--glass);backdrop-filter:blur(14px) saturate(1.5);
-  -webkit-backdrop-filter:blur(14px) saturate(1.5);
+  background:var(--glass);backdrop-filter:var(--glass-blur);
+  -webkit-backdrop-filter:var(--glass-blur);
   border-top:1px solid var(--glass-hair)}
 #folder-sheet.show .folder-card,
 #folder-edit-sheet.show .folder-card,
@@ -762,15 +762,15 @@ button:focus-visible,input:focus-visible{
 #mode-sheet{position:fixed;inset:0;background:var(--scrim);
   display:flex;align-items:flex-end;justify-content:center;
   z-index:15;opacity:0;transition:opacity .22s;
-  backdrop-filter:blur(14px) saturate(1.4);
-  -webkit-backdrop-filter:blur(14px) saturate(1.4)}
+  backdrop-filter:var(--glass-blur);
+  -webkit-backdrop-filter:var(--glass-blur)}
 #mode-sheet[hidden]{display:none}
 #mode-sheet.show{opacity:1}
 .mode-card{transform:translateY(28px);
   transition:transform .42s var(--spring-soft);
   max-height:88vh;overflow-y:auto;border-radius:28px 28px 0 0;
-  background:var(--glass);backdrop-filter:blur(14px) saturate(1.5);
-  -webkit-backdrop-filter:blur(14px) saturate(1.5);
+  background:var(--glass);backdrop-filter:var(--glass-blur);
+  -webkit-backdrop-filter:var(--glass-blur);
   border-top:1px solid var(--glass-hair)}
 #mode-sheet.show .mode-card{transform:translateY(0)}
 .sheet-grabber{width:44px;height:5px;border-radius:99px;
@@ -816,8 +816,8 @@ button:focus-visible,input:focus-visible{
    mode sheet; danger pill uses the desaturated red token. */
 #confirm-sheet{position:fixed;inset:0;background:var(--scrim);
   display:flex;align-items:flex-end;justify-content:center;
-  z-index:30;backdrop-filter:blur(14px) saturate(1.4);
-  -webkit-backdrop-filter:blur(14px) saturate(1.4)}
+  z-index:30;backdrop-filter:var(--glass-blur);
+  -webkit-backdrop-filter:var(--glass-blur)}
 #confirm-sheet[hidden]{display:none}
 .confirm-card{background:var(--glass);border-top:1px solid var(--glass-hair);
   border-radius:28px 28px 0 0;align-items:stretch;
@@ -870,8 +870,8 @@ button:focus-visible,input:focus-visible{
 #typed-slow:active,#typed-hint:active{transform:scale(.955)}
 #shortcuts-sheet{position:fixed;inset:0;background:var(--scrim);
   display:flex;align-items:flex-end;justify-content:center;
-  z-index:30;backdrop-filter:blur(14px) saturate(1.4);
-  -webkit-backdrop-filter:blur(14px) saturate(1.4);
+  z-index:30;backdrop-filter:var(--glass-blur);
+  -webkit-backdrop-filter:var(--glass-blur);
   opacity:0;transition:opacity .24s}
 #shortcuts-sheet[hidden]{display:none}
 #shortcuts-sheet.show{opacity:1}
@@ -929,8 +929,8 @@ select:focus-visible,a:focus-visible,[tabindex]:focus-visible{
 #plan-sheet,#share-sheet,#share-preview-sheet{position:fixed;inset:0;
   background:var(--scrim);display:flex;align-items:flex-end;
   justify-content:center;z-index:30;
-  backdrop-filter:blur(14px) saturate(1.4);
-  -webkit-backdrop-filter:blur(14px) saturate(1.4);
+  backdrop-filter:var(--glass-blur);
+  -webkit-backdrop-filter:var(--glass-blur);
   opacity:0;transition:opacity .24s}
 #plan-sheet[hidden],#share-sheet[hidden],
 #share-preview-sheet[hidden]{display:none}
@@ -997,8 +997,8 @@ select:focus-visible,a:focus-visible,[tabindex]:focus-visible{
 .deck-item-cover:active{transform:scale(.93)}
 #cover-sheet{position:fixed;inset:0;background:var(--scrim);
   display:flex;align-items:flex-end;justify-content:center;z-index:31;
-  backdrop-filter:blur(14px) saturate(1.4);
-  -webkit-backdrop-filter:blur(14px) saturate(1.4);
+  backdrop-filter:var(--glass-blur);
+  -webkit-backdrop-filter:var(--glass-blur);
   opacity:0;transition:opacity .24s}
 #cover-sheet[hidden]{display:none}
 #cover-sheet.show{opacity:1}
@@ -1041,16 +1041,16 @@ select:focus-visible,a:focus-visible,[tabindex]:focus-visible{
   background:var(--scrim);display:flex;align-items:flex-end;
   justify-content:center;z-index:15;opacity:0;
   transition:opacity .22s;
-  backdrop-filter:blur(14px) saturate(1.4);
-  -webkit-backdrop-filter:blur(14px) saturate(1.4)}
+  backdrop-filter:var(--glass-blur);
+  -webkit-backdrop-filter:var(--glass-blur)}
 #more-sheet[hidden],#image-sheet[hidden]{display:none}
 #more-sheet.show,#image-sheet.show{opacity:1}
 .more-card{transform:translateY(28px);
   transition:transform .42s var(--spring-soft);
   max-height:88vh;max-height:88dvh;overflow-y:auto;border-radius:28px 28px 0 0;
   background:var(--glass);
-  backdrop-filter:blur(14px) saturate(1.5);
-  -webkit-backdrop-filter:blur(14px) saturate(1.5);
+  backdrop-filter:var(--glass-blur);
+  -webkit-backdrop-filter:var(--glass-blur);
   border-top:1px solid var(--glass-hair);
   padding-bottom:calc(24px + env(safe-area-inset-bottom))}
 #more-sheet.show .more-card,#image-sheet.show .more-card{
@@ -2002,10 +2002,10 @@ select:focus-visible,a:focus-visible,[tabindex]:focus-visible,
     calc(var(--sheet-scrim,1) * 100%),transparent)}
 [id$="-sheet"].sheet-dragging,#sheet.sheet-dragging,
 [id$="-sheet"].sheet-settling,#sheet.sheet-settling{
-  backdrop-filter:blur(calc(14px * var(--sheet-scrim,1)))
-    saturate(calc(1 + .4 * var(--sheet-scrim,1)));
-  -webkit-backdrop-filter:blur(calc(14px * var(--sheet-scrim,1)))
-    saturate(calc(1 + .4 * var(--sheet-scrim,1)))}
+  backdrop-filter:blur(calc(24px * var(--sheet-scrim,1)))
+    saturate(calc(1 + .6 * var(--sheet-scrim,1)));
+  -webkit-backdrop-filter:blur(calc(24px * var(--sheet-scrim,1)))
+    saturate(calc(1 + .6 * var(--sheet-scrim,1)))}
 .sheet-dragging .sheet-card,.sheet-settling .sheet-card{
   transition:none;will-change:transform;
   /* v3.9.1: the container already blurs the backdrop;
@@ -2379,7 +2379,8 @@ button,.pill,.more-row,.mode-tile,.modes .mode,.grade,
 :root{--glass-blur:blur(24px) saturate(1.6);
   --radius-sheet:28px;--radius-group:22px;--radius-chip:11px;
   --ios-green:#34c759;--vvh:100vh}
-#sheet,.sheet-card,#match-page,.typed-panel,
+#sheet,.sheet-card,#match-page,#blocks-page,.typed-panel,
+.folder-card,.quizlet-card,.mode-card,.more-card,
 [id$="-sheet"],.glass,.frosted{
   backdrop-filter:var(--glass-blur);
   -webkit-backdrop-filter:var(--glass-blur)}
@@ -2395,3 +2396,12 @@ button,.pill,.more-row,.mode-tile,.modes .mode,.grade,
   transition:transform .22s var(--fluid-switch),opacity .2s}
 @media (prefers-reduced-motion:reduce){
   button,.pill,.more-row,.mode-tile{transition:none}}
+
+/* ---- v3.10.8 iOS material follow-up ----
+   Checker gap: folder/quizlet/mode/more cards still declared
+   blur(14px) at the source (only the late .sheet-card layer
+   saved the computed value) and #blocks-page declared
+   blur(22px) saturate(1.5).  Every backdrop-filter now uses
+   --glass-blur at the source; drag scrim scales 24px/160%.
+   48px controls, type/spacing tokens, AA contrast, empty
+   states, skeleton and gestures were re-checked at spec. */

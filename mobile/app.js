@@ -2635,7 +2635,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.7",
+    app_version: "3.10.8",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -4146,7 +4146,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   }
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.7",
+    share_version: SHARE_VERSION, app_version: "3.10.8",
     name: String(name || "").trim().slice(0, 120) ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -12471,13 +12471,29 @@ if (typeof document !== "undefined") {
 
 /* v3.10.7: track visualViewport so sheet height caps
    (--vvh) shrink with the software keyboard instead of
-   sliding under it.  Transform/opacity unaffected. */
+   sliding under it.  Transform/opacity unaffected.
+   v3.10.8: passive listeners + rAF throttle + height
+   dedupe, so keyboard/scroll bursts coalesce into one
+   --vvh write per frame and no-ops write nothing. */
 (function trackVisualViewport() {
   const vv = typeof window !== "undefined" && window.visualViewport;
   if (!vv) return;
-  const apply = () => document.documentElement.style
-    .setProperty("--vvh", vv.height + "px");
-  vv.addEventListener("resize", apply);
-  vv.addEventListener("scroll", apply);
+  let last = -1, queued = false;
+  const apply = () => {
+    queued = false;
+    const h = Math.round(vv.height);
+    if (h === last) return;
+    last = h;
+    document.documentElement.style.setProperty("--vvh", h + "px");
+  };
+  const schedule = () => {
+    if (queued) return;
+    queued = true;
+    if (typeof requestAnimationFrame === "function") {
+      requestAnimationFrame(apply);
+    } else apply();
+  };
+  vv.addEventListener("resize", schedule, { passive: true });
+  vv.addEventListener("scroll", schedule, { passive: true });
   apply();
 })();
