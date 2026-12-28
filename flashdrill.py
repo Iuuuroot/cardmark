@@ -119,7 +119,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import unquote as _url_unquote
 
-__version__ = "3.10.21"
+__version__ = "3.10.22"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 
@@ -1365,6 +1365,15 @@ def parse_deck(path: Path) -> list[Card]:
     return cards
 
 
+def _alnum_fold(text) -> str:
+    """Case-folded letters/digits only (v3.10.22): tag/hint
+    answer-hiding compares this form so punctuation cannot
+    smuggle the answer past the check — "#paris" leaked the
+    answer "Paris." because "paris." is not in "paris"."""
+    return "".join(ch for ch in _scalar_text(text).casefold()
+                   if ch.isalnum())
+
+
 def hint_for(card: Card, language: str = "zh",
              reverse: bool = False) -> str:
     """Hint text for a card: the deck's ``Hint:`` if present, else an
@@ -1379,7 +1388,15 @@ def hint_for(card: Card, language: str = "zh",
         return "想想看，再看一次題目。" if zh \
             else "Think about the prompt once more."
     if card.hint and not reverse:
-        return card.hint
+        # A deck hint that contains the answer (ignoring
+        # punctuation/case) must not print verbatim — the hint
+        # button is live in MC/exam, so "It is Paris!" gave
+        # away "Paris." (v3.10.22).  Fall through to the auto
+        # hint, which never carries the full answer.
+        folded_answer = _alnum_fold(strip_images(card.answer))
+        if not (folded_answer
+                and folded_answer in _alnum_fold(card.hint)):
+            return card.hint
     expected = card.question if reverse else card.answer
     # Strip markdown images / code fences so the hint describes the
     # words, not the markup.
@@ -1403,9 +1420,9 @@ def hint_for(card: Card, language: str = "zh",
     # A tag that is (or contains) the expected text would print
     # the full answer in the hint (v3.8.6): "#Paris" under
     # "capital of France?" gave it away before Show answer.
-    folded = compact.casefold()
+    folded = _alnum_fold(compact)
     clean_tags = [t for t in clean_tags if t
-                  and not (folded and folded in t.casefold())]
+                  and not (folded and folded in _alnum_fold(t))]
     if clean_tags:
         parts.append(" ".join("#" + t for t in clean_tags))
     if not parts:
@@ -2685,6 +2702,14 @@ def merge_stats_external(local_stats, local_daily,
     file_stats = _clean_stats(file_stats or {})
     base_stats = _clean_stats(base_stats or {})
     stats = dict(file_stats)
+    # v3.10.22: a record deleted locally (in base, gone from
+    # local) stays deleted when the file still holds exactly
+    # the base copy — starting from dict(file_stats) used to
+    # resurrect it.  A file-side change vs base still wins.
+    for card_id, base_rec in base_stats.items():
+        if card_id not in local_stats \
+                and file_stats.get(card_id) == base_rec:
+            stats.pop(card_id, None)
     for card_id, rec in local_stats.items():
         base = base_stats.get(card_id)
         current = stats.get(card_id)
@@ -2700,6 +2725,10 @@ def merge_stats_external(local_stats, local_daily,
     file_daily = _clean_daily(file_daily or {})
     base_daily = _clean_daily(base_daily or {})
     daily = dict(file_daily)
+    for day, base_entry in base_daily.items():
+        if day not in local_daily \
+                and file_daily.get(day) == base_entry:
+            daily.pop(day, None)
     for day, entry in local_daily.items():
         if entry == base_daily.get(day):
             continue
@@ -8319,6 +8348,12 @@ def parse_backup(data) -> dict:
             "backup daily history is damaged",
             "備份裡的每日紀錄已損壞，請改用其他備份"))
     return {
+        # v3.10.22: remember which halves the backup actually
+        # carries — an absent stats/daily (older/partial
+        # backup) must not read as "present but empty" when
+        # overwrite restore decides what to replace.
+        "stats_present": "stats" in data,
+        "daily_present": "daily" in data,
         "stats": data.get("stats") or {},
         # v3.7.2: junk settings heal to {} — a string settings
         # used to reach the UIs and crash key lookups on restore.
@@ -8425,8 +8460,20 @@ def merge_backup(current_stats: dict, current_daily: dict,
             raise ValueError(_bilingual(
                 "backup is empty; overwrite would erase progress",
                 "這個備份是空的，覆蓋還原會清除現有進度，已擋下"))
-        stats = incoming
-        daily = _clamp_daily(_clean_daily(backup.get("daily")))
+        # v3.10.22: overwrite replaces only the halves the
+        # backup carries; a missing stats/daily keeps the
+        # current half instead of erasing it.  Presence comes
+        # from parse_backup's flags, or the raw keys for a
+        # hand-built backup dict.
+        stats_present = backup.get(
+            "stats_present", "stats" in backup)
+        daily_present = backup.get(
+            "daily_present", "daily" in backup)
+        stats = incoming if stats_present \
+            else _clean_stats(current_stats)
+        daily = _clamp_daily(_clean_daily(backup.get("daily"))) \
+            if daily_present \
+            else _clamp_daily(_clean_daily(current_daily))
     else:
         stats = _clean_stats(current_stats)
         for key, entry in incoming.items():
@@ -9021,10 +9068,21 @@ def cards_to_deck_text(cards: list[Card], title: str = "Imported") -> str:
     # Blank junk cards sit out instead of raising out of the
     # import-target writer; every other export keeps them as a
     # row the importer then skips with a warning.
-    blocks = [format_text_card(c.question, c.answer, c.tags, c.hint)
-              for c in _as_cards(cards)
-              if _scalar_text(getattr(c, "question", "")).strip()
-              and _scalar_text(getattr(c, "answer", "")).strip()]
+    blocks = []
+    for c in _as_cards(cards):
+        if not (_scalar_text(getattr(c, "question", "")).strip()
+                and _scalar_text(getattr(c, "answer", "")).strip()):
+            continue
+        question = c.question
+        if getattr(c, "cloze", False):
+            # v3.10.22: parsed cloze cards carry "[...]" +
+            # answer; writing that pair verbatim downgraded
+            # them to plain Q/A on share-pack import.  Restore
+            # the {{...}} form first (ambiguous counts are
+            # left exactly as given by _restore_cloze).
+            question = _restore_cloze(question, c.answer)
+        blocks.append(format_text_card(
+            question, c.answer, c.tags, c.hint))
     clean_title = _single_line(title) or "Imported"
     return f"# {clean_title}\n\n" + "\n".join(blocks)
 
@@ -10315,7 +10373,17 @@ def run_drill(cards: list[Card], stats: dict[str, dict], *,
             label = "A" if reverse else "Q"
             print_fn(palette.bold(f"[{i}/{total}] {label}: {prompt}"))
             if card.tags:
-                print_fn(palette.dim("Tags: / 標籤：" + " ".join("#" + t for t in card.tags)))
+                # v3.10.22: tags print before reveal, so a tag
+                # containing the expected answer (punctuation
+                # ignored, "#paris" vs "Paris.") stays hidden.
+                folded = _alnum_fold(expected)
+                shown_tags = [
+                    t for t in card.tags
+                    if not (folded and folded in _alnum_fold(t))]
+                if shown_tags:
+                    print_fn(palette.dim(
+                        "Tags: / 標籤："
+                        + " ".join("#" + t for t in shown_tags)))
 
             if type_mode:
                 typed = input_fn("Your answer ('q' to quit)（你的答案，輸入 q 結束）: ")
@@ -10754,6 +10822,14 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.export:
+        if not selected:
+            # v3.10.22: an empty export refuses instead of
+            # overwriting the output file with a header-only
+            # shell (same rule as the empty import above).
+            return _cli_error(
+                "no cards match your filters; nothing exported."
+                "（沒有符合篩選的卡片，未匯出，輸出檔未更動）",
+                code=1)
         output = export_cards(selected, args.export)
         if args.output:
             if not _cli_write_text(args.output, output):

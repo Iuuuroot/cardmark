@@ -667,7 +667,9 @@ def load_settings(path: Optional[Path] = None) -> dict:
     except OSError:
         return {}
     try:
-        data = json.loads(raw.decode("utf-8"))
+        # utf-8-sig: a BOM'd settings file (Notepad re-save)
+        # is valid settings, not corruption (v3.10.22).
+        data = json.loads(raw.decode("utf-8-sig"))
     except ValueError:
         # v3.10.16: back up corrupt settings like corrupt stats
         # instead of silently overwriting them on next save.
@@ -754,7 +756,7 @@ def save_settings(settings: dict, path: Optional[Path] = None,
         raw = None
     if raw:
         try:
-            existing = json.loads(raw.decode("utf-8"))
+            existing = json.loads(raw.decode("utf-8-sig"))
             corrupt = not isinstance(existing, dict)
         except ValueError:
             corrupt = True
@@ -8957,7 +8959,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self._switch_labels = []
         switch_specs = [
             ("shuffle", self.var_shuffle,
-             lambda: self._on_option(lambda: self._start_session("fade"))),
+             lambda: self._on_option(self._on_shuffle)),
             ("reverse", self.var_reverse,
              lambda: self._on_option(self._on_reverse)),
             ("type_answer", self.var_type,
@@ -10253,6 +10255,28 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         action()
         self._refresh_summary()
 
+    def _on_shuffle(self) -> None:
+        # v3.10.22: shuffle restarts the session, so it is a
+        # session-ending entry like mode/tag — mid-round it
+        # silently abandoned the exam/test/learn/MC round.
+        # The switch already flipped the variable before this
+        # command fires, so a blocked toggle flips it back
+        # (the variable trace moves the thumb with it).
+        if self._assessment_blocked():
+            self.var_shuffle.set(not bool(self.var_shuffle.get()))
+            return
+        self._flush_mc_pending()
+        self._start_session("fade")
+
+    def _more_start(self) -> None:
+        # v3.10.22: More > Start practice restarts the
+        # session; same assessment guard as every other
+        # session-ending entry.
+        if self._assessment_blocked():
+            return
+        self._flush_mc_pending()
+        self._start_session("slide", 1)
+
     def _on_tag(self) -> None:
         if self._assessment_blocked():
             return
@@ -11344,6 +11368,9 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
 
     def _start_starred(self) -> None:
         """One-tap starred-only practice (quick entry)."""
+        if self._assessment_blocked():
+            return
+        self._flush_mc_pending()
         count = len(self.state.practice_cards(
             "favorites", self._selected_tag()))
         if not count:
@@ -11365,6 +11392,9 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         Selects the mistakes scope, which drives every mode like
         starred does; the normal session starts weakest-first.
         """
+        if self._assessment_blocked():
+            return
+        self._flush_mc_pending()
         count = len(self.state.practice_cards(
             "mistakes", self._selected_tag()))
         if not count:
@@ -11800,12 +11830,13 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 if not session.revealed:
                     # v3.10.14: a tag containing the expected
                     # answer (#PARIS) leaked it before reveal.
-                    folded = "".join(
-                        session.expected.split()).casefold()
+                    # Punctuation-ignoring compare (v3.10.22):
+                    # "#paris" must not leak the answer "Paris.".
+                    folded = flashdrill._alnum_fold(session.expected)
                     shown_tags = [
                         tg for tg in card.tags
                         if not (folded and folded in
-                                "".join(tg.split()).casefold())]
+                                flashdrill._alnum_fold(tg))]
                 if shown_tags:
                     chunks.append(("\n" + "   ".join(
                         "#" + tg.upper() for tg in shown_tags)
@@ -12553,8 +12584,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                  lambda: self._export("anki")),
             )),
             ("more_group_tools", (
-                ("more_start", "start",
-                 lambda: self._start_session("slide", 1)),
+                ("more_start", "start", self._more_start),
                 ("adjust", "adjust", self._toggle_adjust),
                 ("stats", "stats", self._open_stats_page),
                 ("check", "check", self._show_check),
@@ -12808,8 +12838,22 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
 
     def _toggle_multiple_choice(self) -> None:
         if self.practice_kind == "mc":
-            self._start_session("fade")
+            # Same-mode toggle is the normal exit — never
+            # blocked unless an exam/test round is somehow
+            # live alongside it; settle pending MC feedback
+            # first so the answered card is graded, not dropped.
+            if getattr(self, "exam", None) is not None \
+                    or getattr(self, "test", None) is not None \
+                    or getattr(self, "learn", None) is not None:
+                self._assessment_blocked()
+                return
+            self._flush_mc_pending()
+            if self.practice_kind == "mc":
+                self._start_session("fade")
             return
+        if self._assessment_blocked():
+            return
+        self._flush_mc_pending()
         if not self._practice_cards():
             self._flash_scope_empty()
             return
@@ -13110,8 +13154,21 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
     # -- v3.5.5: adaptive Learn mode ------------------------------------
     def _toggle_learn(self) -> None:
         if self.practice_kind == "learn":
-            self._start_session("fade")
+            # Normal exit (see MC toggle): flush first; the
+            # flush may finish Learn, which already restarted
+            # a normal session behind its report sheet.  A
+            # live exam/test object still blocks the exit.
+            if getattr(self, "exam", None) is not None \
+                    or getattr(self, "test", None) is not None:
+                self._assessment_blocked()
+                return
+            self._flush_mc_pending()
+            if self.practice_kind == "learn":
+                self._start_session("fade")
             return
+        if self._assessment_blocked():
+            return
+        self._flush_mc_pending()
         self._start_learn()
 
     def _start_learn(self) -> None:
@@ -13255,9 +13312,25 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
 
     # -- v3.5.6: Write + Spell typed modes ------------------------------
     def _toggle_typed_mode(self, mode: str) -> None:
-        if self.practice_kind == mode and self.typed is not None:
-            self._start_session("fade")
+        if self.practice_kind == mode:
+            # Normal exit for this typed mode (even if the
+            # typed session object is already gone); other
+            # rounds — exam/test/learn/MC/other typed — are
+            # guarded below instead of silently abandoned,
+            # and a live exam/test/learn object blocks even
+            # this exit path.
+            if getattr(self, "exam", None) is not None \
+                    or getattr(self, "test", None) is not None \
+                    or getattr(self, "learn", None) is not None:
+                self._assessment_blocked()
+                return
+            self._flush_mc_pending()
+            if self.practice_kind == mode:
+                self._start_session("fade")
             return
+        if self._assessment_blocked():
+            return
+        self._flush_mc_pending()
         self._start_typed(mode)
 
     def _start_typed(self, mode: str) -> None:
@@ -13506,6 +13579,9 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         return self._practice_cards()
 
     def _open_test_dialog(self) -> None:
+        if self._assessment_blocked():
+            return
+        self._flush_mc_pending()
         if self._test_dialog is not None:
             self._test_dialog.lift()
             return
@@ -14330,6 +14406,9 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self._match_game = None
 
     def _open_exam_dialog(self) -> None:
+        if self._assessment_blocked():
+            return
+        self._flush_mc_pending()
         if self._exam_dialog is not None:
             self._exam_dialog.lift()
             return
@@ -14698,8 +14777,17 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
     def _backup_settings(self) -> dict:
         keep = ("language", "theme", "reduce_motion", "daily_goal",
                 "deck_history", "favorite_decks", "folders",
-                "study_plan", "sprint_best", "deck_covers")
-        return {k: self.settings[k] for k in keep if k in self.settings}
+                "study_plan", "sprint_best", "deck_covers",
+                # v3.10.22: game bests ride along like
+                # sprint_best; match bests are per-pair-count
+                # keys (match_best_<pairs>), collected below.
+                "blocks_best")
+        settings = {k: self.settings[k] for k in keep
+                    if k in self.settings}
+        for key, value in self.settings.items():
+            if str(key).startswith("match_best_"):
+                settings[key] = value
+        return settings
 
     def _export_backup(self) -> None:
         if self._assessment_blocked():
@@ -14771,6 +14859,14 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                         "favorite_decks", "folders",
                         "study_plan", "sprint_best", "deck_covers"):
                 if key in present and key in settings:
+                    self.settings[key] = settings[key]
+            # v3.10.22: blocks/match bests exported by
+            # _backup_settings restore too (clean_settings
+            # already validated them above).
+            for key in present:
+                if (key == "blocks_best"
+                        or str(key).startswith("match_best_")) \
+                        and key in settings:
                     self.settings[key] = settings[key]
             if "daily_goal" in present:
                 self.daily_goal = flashdrill.clean_daily_goal(
@@ -15346,6 +15442,9 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
     def _start_today(self) -> None:
         """One-tap smart session: mistakes + due + new, interleaved.
         Empty stays empty (rest-day message, never whole deck)."""
+        if self._assessment_blocked():
+            return
+        self._flush_mc_pending()
         rec = self.state.today_recommendation(self.study_plan)
         if not rec["total"]:
             self._flash_summary(self._t("today_none"), kind="warning")
@@ -16824,6 +16923,12 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         progress back through the shared stats (keyed by card id),
         so each deck sees the progress; deck files stay untouched.
         Duplicate cards across decks are practised once."""
+        # v3.10.22: guard first — _load's own guard returning
+        # used to fall through to merging + _start_session,
+        # abandoning the round anyway.
+        if self._assessment_blocked():
+            return
+        self._flush_mc_pending()
         paths = [Path(k) for k in folder.get("decks", [])
                  if Path(k).exists()]
         if not paths or not flashdrill.folder_cards(
@@ -17078,6 +17183,9 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
 
     def _open_quizlet_import(self) -> None:
         """Quizlet-format sheet: paste/file, separators, preview."""
+        if self._assessment_blocked():
+            return
+        self._flush_mc_pending()
         if self._quizlet_dialog is not None:
             self._quizlet_dialog.lift()
             return
@@ -18568,6 +18676,11 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         text.configure(state="disabled")
 
     def _show_check(self) -> None:
+        # Check output lists problem cards (answers included
+        # in duplicate/missing reports) — answer-bearing
+        # during a round, like search/browse (v3.10.22).
+        if self._assessment_blocked():
+            return
         problems = self.state.check()
         if problems:
             body = "\n".join(str(p) for p in problems)

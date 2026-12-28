@@ -2,6 +2,65 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.22] - 2026-12-29
+
+Night sweep continued (cross-tab merge alias, remote
+lock answer paths, offline shell takeover, desktop
+assessment entries, backup parity, icons checked one
+by one). Mobile: a cross-tab merge rebinds the card
+list to the merged active deck so a later save can no
+longer overwrite that deck with another deck's cards
+or resurrect a stale edit; multiple-choice, typed and
+written-test answering (and their feedback commits)
+respect a remote assessment lock instead of revealing
+answers during another tab's exam, and the MC lock
+now spans the whole session including the feedback
+pause; a service-worker update whose shell is
+incomplete fails installation so the previous complete
+shell keeps serving offline; a custom hint that
+contains the answer is no longer shown verbatim in
+MC/exam, and favourite toggles flush before their
+success toast. Desktop: folder practice, mode/start/
+shuffle/star/mistake/today/MC/Learn/typed/Test/exam
+entries and Quizlet import respect the assessment
+lock instead of silently abandoning a round (pending
+MC feedback is settled first); tag/hint hiding ignores
+punctuation so "#paris" cannot leak "Paris." (CLI drill
+included); external stats merges keep local deletions
+deleted; backup overwrite keeps the half (stats or
+daily) the backup does not carry; an empty CLI export
+refuses instead of overwriting the output file; cloze
+cards keep their {{...}} form through share-pack
+import; check dialog, backup bests and BOM settings
+are guarded. Still owed: elementFromPoint hit-test
+real-browser proof, AAB dispatch evidence, and the
+user's real-device check. Only the Show-answer button
+reveals; tapping the card does nothing and does not
+wobble.
+夜間續掃（跨分頁合併別名、遠端鎖作答路徑、離線
+shell 接管、桌面考試入口、備份對齊、圖示逐一
+核對）。Mobile：跨分頁合併後卡片清單重綁到合併後
+的 active deck，之後的存檔不再把別的牌組卡片覆寫
+進來或復活 stale 編輯；選擇題、打字與測驗書寫
+作答（及其 feedback commit）遵守遠端考試鎖，不再
+在另一分頁考試時顯示答案，MC 鎖定涵蓋整個 session
+含 feedback 暫停；service worker 更新若 shell 不
+完整就安裝失敗，由舊的完整 shell 繼續離線服務；
+含答案的自訂 hint 不再於 MC／考試原文顯示，收藏
+切換先 flush 才顯示成功 toast。桌面：資料夾練習、
+模式／開始／shuffle／星號／錯題／今日／MC／Learn／
+打字／Test／考試入口與 Quizlet 匯入遵守考試鎖，
+不再無聲中止回合（pending MC feedback 先結算）；
+tag／hint 隱藏忽略標點，「#paris」不再洩漏
+「Paris.」（含 CLI drill）；外部 stats 合併保留本機
+刪除；備份 overwrite 保留備份未攜帶的那一半
+（stats 或 daily）；空的 CLI 匯出直接拒絕、不覆寫
+輸出檔；cloze 卡經分享包匯入保留 {{...}} 形式；
+check 對話框、備份最佳成績與 BOM settings 一併
+守衛。仍欠：elementFromPoint hit-test 真瀏覽器
+證據、AAB dispatch 證據、使用者真機抽查。只有
+「顯示答案」按鈕顯示答案，點字卡本身不顯示、不晃動。
+
 ## [3.10.21] - 2026-12-29
 
 Night sweep continued (reminder copy prefixes,

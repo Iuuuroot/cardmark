@@ -93,7 +93,7 @@ no cloud, your decks stay plain files you own.
 | ⚡ Typing sprint (v3.7.0) | 60 seconds, type answers against the clock: correct scores with a combo bonus, near misses score partly, skipping breaks the combo. Best score kept locally. Pure game — never touches SM-2 |
 | 🎨 Deck covers + today's picks (v3.7.2) | Give every deck a cover colour + icon (custom picker sheet, shown on the dashboard and in the deck selector, stored locally only), and start one smart session with a single tap: mistake book + due reviews + new cards composed under your study-plan quotas and smart-shuffled (shortcut `Y`, CLI `--today`) |
 | ↩️ Session resume + exam lock (v3.7.3) | Reload or restart and pick up your session where you left off (answers stay hidden until you press Show answer; exams never resume). During a timed exam, search and the card browser lock so answers can't be peeked, unlocking on hand-in. Sheets trap keyboard focus accessibly |
-| ✨ Evening refinement (v3.7.5–v3.10.21) | Whole-UI consistency, iOS fluid motion everywhere, sheet drag physics, one keyboard rulebook, accessibility (reduced motion / touch targets / contrast / high-DPI), and 20,000-card decks stay fluid — startup, search, lists, grading and stats all frame-budgeted |
+| ✨ Evening refinement (v3.7.5–v3.10.22) | Whole-UI consistency, iOS fluid motion everywhere, sheet drag physics, one keyboard rulebook, accessibility (reduced motion / touch targets / contrast / high-DPI), and 20,000-card decks stay fluid — startup, search, lists, grading and stats all frame-budgeted |
 | ✨ UI smoothness (v3.7.5) | Desktop More menu fixed, sheets modal/smooth, assessment lock, corrupt-stats backup |
 | ✨ Simpler toolbar (v3.7.4) | Mobile footer trimmed from 16 buttons to just More + Add card; everything else grouped in a frosted-glass More sheet. Desktop toolbar likewise. No feature removed |
 | 🏅 Achievement badges (v3.6.1) | The Statistics page shows 12 badges — cumulative answers, longest study streak, mastered cards and Match best time — unlocked in colour, locked ones dimmed with a progress bar. Derived from your existing progress, so they unlock retroactively |
@@ -631,7 +631,7 @@ both via the official Google Fonts repository, plus **jf open
 | ⚡ 打字競速（v3.7.0） | 60 秒限時打答案計分：答對得分＋連擊加成，差一點得部分分，跳過斷連擊，最佳成績本地保存。純遊戲，不影響 SM-2 |
 | 🎨 牌組封面＋今日推薦（v3.7.2） | 每個牌組可自訂封面色＋圖示（自製選色 sheet、儀表板與牌組選擇器顯示、只存本地）；儀表板主按鈕一鍵開始智慧場次：錯題本＋到期複習＋新卡依學習計畫配額組場並智慧洗牌（快捷鍵 `Y`、CLI `--today`） |
 | ↩️ 進度恢復＋考試鎖定（v3.7.3） | 重載或重開 App 自動恢復場次進度（答案仍須按「顯示答案」才顯示；考試永不恢復）。計時考試進行中搜尋與卡片瀏覽器自動鎖定防偷看答案，交卷自動解鎖；彈窗具備無障礙焦點管理 |
-| ✨ 晚間精修（v3.7.5–v3.10.21） | 整體視覺一致、iOS 流體動效全覆蓋、sheet 拖曳物理、三端共用鍵盤規則、無障礙（減少動態／觸控目標／對比／高 DPI），20,000 張卡大牌組啟動、搜尋、列表、評分、統計全程流暢 |
+| ✨ 晚間精修（v3.7.5–v3.10.22） | 整體視覺一致、iOS 流體動效全覆蓋、sheet 拖曳物理、三端共用鍵盤規則、無障礙（減少動態／觸控目標／對比／高 DPI），20,000 張卡大牌組啟動、搜尋、列表、評分、統計全程流暢 |
 | ✨ 介面順暢度（v3.7.5） | 桌面更多選單修復、sheet 順暢、考試鎖定、損壞統計備份 |
 | ✨ 介面簡化（v3.7.4） | 手機工具列由 16 顆減為只剩更多＋新增卡，其餘功能收進分組毛玻璃「更多」sheet；桌面同步簡化，功能全保留 |
 | 🏅 成就徽章（v3.6.1） | 統計頁新增 12 枚徽章 — 累計答題、最長連續學習、掌握卡數、Match 最佳成績 — 已解鎖彩色顯示，未解鎖淡化附進度條。依既有進度計算，舊進度直接追溯解鎖 |
