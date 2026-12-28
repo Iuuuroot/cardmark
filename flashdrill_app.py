@@ -3531,7 +3531,7 @@ class Spring:
         """Advance by ``dt`` seconds (sub-stepped for stability)."""
         if dt <= 0:
             return self.value
-        # h <= 0.1/omega (v3.10.9): the fixed 4 ms sub-step
+        # h <= 0.1/omega (v3.10.10): the fixed 4 ms sub-step
         # (h*omega ~= 0.46 at omega 115) integrated too
         # coarsely and stretched short settles further.
         omega = math.sqrt(max(0.0, self.stiffness / self.mass)) \
@@ -3635,7 +3635,7 @@ def press_inset(scale: float, width: float, height: float):
 def animator_omega(duration_ms) -> float:
     """Spring omega for an interrupted tween (v3.9.5).
 
-    Omega = 11 / T (v3.10.9, measured at the real 120 Hz
+    Omega = 11 / T (v3.10.10, measured at the real 120 Hz
     frame step): 9.2 / T only satisfies the position epsilon
     (0.1% of travel at wt ~= 9.23); the velocity settle
     criterion (epsilon * 20) needs wt ~= 11, so an

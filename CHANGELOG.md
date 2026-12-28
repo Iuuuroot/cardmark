@@ -2,6 +2,30 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.10] - 2026-12-28
+
+Colour-emoji icons replaced with unified SVG (viewBox 24,
+stroke 1.9, round caps, currentColor): speaker / slow /
+hint buttons, the eight deck-cover icons, all twelve
+achievement badges (streak flame/star/crown included), and
+the folder marker. Semantics and aria labels are unchanged
+(the SVGs are aria-hidden; buttons keep their labels, badge
+cells keep their spoken name/detail, cover radios keep
+their names). Toast/message copy that merely decorates text
+is not an icon and stays. Still owed: elementFromPoint
+hit-test real-browser proof, AAB dispatch evidence, and the
+user's real-device check. Only the Show-answer button
+reveals; tapping the card does nothing.
+彩色 Emoji 圖示改統一 SVG（viewBox 24、stroke 1.9、
+round cap、currentColor）：喇叭／慢速／提示按鈕、八個
+牌組封面圖示、十二個成就徽章（含 streak 火焰／星／
+皇冠）、資料夾標記。語意與 aria 標籤不變（SVG
+aria-hidden；按鈕保留標籤、徽章保留朗讀名稱／進度、
+封面 radio 保留名稱）。只是裝飾訊息文字的 Emoji 不是
+圖示，保留。還欠：elementFromPoint hit-test 真瀏覽器
+證據、AAB dispatch 證據、使用者真機抽查。只有
+「顯示答案」按鈕顯示答案，點字卡不反應。
+
 ## [3.10.9] - 2026-12-28
 
 Animator short-duration measurement, done at the real
