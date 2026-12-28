@@ -900,7 +900,8 @@ function mistakeSummary(cards, stats) {
 // use; tests cross-check this list against mobile/ on disk and
 // sw.js so a new asset can never silently miss the cache.
 const OFFLINE_SHELL = ["./", "index.html", "style.css", "app.js",
-  "manifest.json", "icon-192.png", "icon-512.png", "icon.svg",
+  "manifest.json", "icon-180.png", "icon-192.png",
+  "icon-512.png", "icon-maskable-512.png", "icon.svg",
   "fonts/jf-openhuninn-2.1.woff2",
   "fonts/OFL-openhuninn.txt"];
 
@@ -2656,7 +2657,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.14",
+    app_version: "3.10.15",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -2667,7 +2668,15 @@ function makeBackup(state, exportedAt) {
                 study_plan: cleanStudyPlan(state.studyPlan),
                 deck_covers: cleanDeckCovers(state.deckCovers),
                 sprint_best: typeof state.sprintBest === "number"
-                  ? state.sprintBest : 0 },
+                  ? state.sprintBest : 0,
+                // v3.10.15: blocks/match bests travel too
+                blocks_best: typeof state.blocksBest === "number"
+                  ? state.blocksBest : 0,
+                match_best: Object.fromEntries(
+                  Object.entries(state)
+                    .filter(([k, v]) => k.startsWith("matchBest")
+                      && typeof v === "number"
+                      && Number.isFinite(v) && v > 0)) },
     decks: decks.map((d) => ({
       id: d.id || null, name: d.name, favorite: !!d.favorite,
       cards: d.cards })),
@@ -2884,6 +2893,14 @@ function mergeBackupData(current, backup, mode = "merge") {
   }
   let stats, daily;
   if (mode === "overwrite") {
+    // v3.10.15: empty-shell backup must not erase progress
+    if (!Object.keys(incoming).length
+        && !Object.keys(cleanDaily(backup.daily)).length
+        && !(Array.isArray(backup.decks) && backup.decks.length)
+        && (Object.keys(current.stats || {}).length
+            || Object.keys(current.daily || {}).length)) {
+      throw new Error("backup is empty; overwrite blocked");
+    }
     stats = incoming;
     daily = clampDaily(cleanDaily(backup.daily));
   } else {
@@ -3909,7 +3926,9 @@ function parseImportText(text, fmt, existing) {
   if (rows.length && !columns) {
     const header = rows[0].map(
       (c) => IMPORT_HEADERS[c.trim().toLowerCase()] || "");
-    if (header.includes("q") && header.includes("a")) {
+    // v3.10.15: 2-column question,answer is a card, not header
+    if (header.includes("q") && header.includes("a")
+        && rows[0].length >= 3) {
       columns = header; rows = rows.slice(1);
     }
   }
@@ -4343,7 +4362,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   }
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.14",
+    share_version: SHARE_VERSION, app_version: "3.10.15",
     name: displaySafe(String(name || "")).trim().slice(0, 120) ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -5023,7 +5042,9 @@ function isExamLocked(exam) { return !!exam; }
 // it; other tabs treat an unexpired foreign record as locked
 // (no answer surfaces, no second assessment).  Expiry bounds
 // a crashed tab's lock; pagehide removes it immediately.
-const ASSESSMENT_LOCK_TTL_MS = 15000;
+// v3.10.15: background tabs throttle timers to ~60s, so a
+// 15s TTL expired mid-exam and unlocked other tabs.
+const ASSESSMENT_LOCK_TTL_MS = 90000;
 function makeAssessmentLockRecord(kind, tabId, now = Date.now()) {
   if (!["exam", "test", "typed"].includes(kind)) return null;
   const at = Number(now);
@@ -5886,7 +5907,26 @@ function mergePendingProgress(local, healed) {
     if (!cur || safeNum(entry && entry.reviewed) >
         safeNum(cur && cur.reviewed)) daily[day] = entry;
   }
-  return { ...healed, stats, daily };
+  // v3.10.15: non-progress pending changes survive too —
+  // local-only decks (just imported/added) are appended,
+  // bests keep the better value.
+  const healedIds = new Set((healed.decks || [])
+    .map((d) => d && d.id).filter(Boolean));
+  const localOnly = (local.decks || []).filter(
+    (d) => d && d.id && !healedIds.has(d.id));
+  const merged = { ...healed, stats, daily,
+    decks: [...(healed.decks || []), ...localOnly] };
+  for (const key of Object.keys(local)) {
+    if (key === "sprintBest" || key === "blocksBest") {
+      merged[key] = Math.max(safeNum(local[key]),
+                             safeNum(healed[key]));
+    } else if (key.startsWith("matchBest")
+               && safeNum(local[key]) > 0) {
+      merged[key] = safeNum(healed[key]) > 0
+        ? Math.min(local[key], healed[key]) : local[key];
+    }
+  }
+  return merged;
 }
 function recoveryEntryVisible(heldCount) {
   return Number(heldCount) > 0;
@@ -7022,7 +7062,7 @@ if (typeof document !== "undefined") {
       } else {
         // Never overwrite the damaged original (v3.9.1).
         showRecoveryNotice("corrupt-held");
-        return;
+        return false;
       }
     }
     if (chromeSaveTimer) {
@@ -7063,6 +7103,13 @@ if (typeof document !== "undefined") {
     }
     const mb = (json.length / 1048576).toFixed(2);
     setText($("storage"), t("storage", { mb }));
+    return json === lastSavedJson;
+  }
+  // v3.10.15: imports flush synchronously and report a
+  // persistence failure instead of a false success toast.
+  function flushSaveChecked() {
+    persistScheduler.cancel();
+    return writeStateNow();
   }
   function flushChromeSave() {
     if (!chromeSaveTimer) {
@@ -7074,6 +7121,12 @@ if (typeof document !== "undefined") {
     persistScheduler.cancel();
     writeStateNow();
   }
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && localAssessmentLock().locked) {
+      publishedLockKind = null;
+      publishAssessmentLock();
+    }
+  });
   window.addEventListener("pagehide", () => {
     flushBootSave();
     flushChromeSave();
@@ -9383,6 +9436,7 @@ if (typeof document !== "undefined") {
     ensureDeckIds(state);
     closeQuizletImport();
     switchDeck(state.decks.length - 1);
+    if (!flushSaveChecked()) return;
     toast(t("quizletDone", { n: cards.length, name }) +
       (warnings.length
         ? "；" + importSkippedText(warnings) : ""));
@@ -10426,6 +10480,7 @@ if (typeof document !== "undefined") {
                        cards: parsed.cards });
     ensureDeckIds(state);
     switchDeck(state.decks.length - 1);
+    if (!flushSaveChecked()) return;
     toast(t("shareDone", { name: parsed.name,
                            count: parsed.cardCount }));
   }
@@ -11744,6 +11799,7 @@ if (typeof document !== "undefined") {
       for (const deck of plan.decks) state.decks.push(deck);
       ensureDeckIds(state);
       switchDeck(firstNew);
+      if (!flushSaveChecked()) return;
       toast((plan.decks.length > 1 || failures.length
           ? t("importSummaryDecks", { decks: plan.decks.length,
               n: plan.total, name: plan.decks[0].name })
@@ -11905,16 +11961,44 @@ if (typeof document !== "undefined") {
       state.sprintBest = Math.max(state.sprintBest || 0,
                                    settings.sprint_best);
     }
+    // v3.10.15: mode/shuffle were exported but never restored;
+    // blocks/match bests now restore (best = max / min time).
+    if (typeof settings.mode === "string") {
+      state.mode = cleanScope(settings.mode);
+    }
+    if (typeof settings.shuffle === "boolean") {
+      state.shuffle = settings.shuffle;
+    }
+    if (typeof settings.blocks_best === "number" &&
+        Number.isFinite(settings.blocks_best)) {
+      state.blocksBest = Math.max(state.blocksBest || 0,
+                                  settings.blocks_best);
+    }
+    if (settings.match_best &&
+        typeof settings.match_best === "object") {
+      for (const [key, value] of
+           Object.entries(settings.match_best)) {
+        if (/^matchBest\d+$/.test(key) &&
+            typeof value === "number" &&
+            Number.isFinite(value) && value > 0) {
+          state[key] = state[key] > 0
+            ? Math.min(state[key], value) : value;
+        }
+      }
+    }
     ensureDeckIds(state);
     folderPractice = null;
     state.activeDeck = clampActiveDeck(state.activeDeck,
                                        state.decks.length);
     state.cards = state.decks[state.activeDeck].cards;
-    state.mode = "all";
     pendingBackup = null;
     hideSheet("backup-sheet");
-    toast(t("backupDone"));
     start();
+    if (!flushSaveChecked()) {
+      toast(t("backupBad", { e: t("recoveryStorageTitle") }));
+      return;
+    }
+    toast(t("backupDone"));
   }
   $("backup-merge").addEventListener("click",
     () => applyPendingBackup("merge"));
@@ -12140,6 +12224,11 @@ if (typeof document !== "undefined") {
         state.decks.map((d) => d.name));
       state.decks.push({ name, favorite: false, cards });
       switchDeck(state.decks.length - 1);
+      if (!flushSaveChecked()) {
+        toast(t("importFailed",
+          { name: file.name, e: t("recoveryStorageTitle") }));
+        return;
+      }
       toast(t("importedDeck", { n: cards.length, name }) +
         (warnings.length
           ? "；" + importSkippedText(warnings) : ""));
