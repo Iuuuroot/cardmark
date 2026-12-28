@@ -800,27 +800,84 @@ def tts_command(text: str, language: str,
     return None
 
 
+# v3.10.13: one voice at a time.  Every call used to spawn its
+# own engine process, so rapid replays / auto-speak overlapped,
+# and async engine failures were swallowed (stderr DEVNULL,
+# check=False, except: pass) so "unavailable" never showed on
+# Windows/macOS.  A generation counter + the live process let a
+# new reading stop the previous one, and a failure of the
+# current generation reaches on_error instead of silence.
+_TTS_LOCK = threading.Lock()
+_TTS_STATE: dict = {"generation": 0, "process": None}
+
+
 def speak_text(text: str, language: Optional[str] = None,
-               runner=None, rate: float = 1.0) -> bool:
-    """Speak in a background thread; False when no voice is available."""
+               runner=None, rate: float = 1.0,
+               on_error=None) -> bool:
+    """Speak in a background thread; False when no voice is
+    available.  on_error (called from the worker thread) fires
+    when the engine exits non-zero or cannot start, unless a
+    newer reading superseded this one."""
     clean = flashdrill.speech_text(text)
     if not clean:
         return False
     language = language or flashdrill.detect_speech_language(clean)
     built = tts_command(clean, language, rate=rate)
     if built is None:
-        return False
+        if runner is None:
+            return False
+        built = (["tts"], {})  # injected runner (tests)
     argv, extra_env = built
+    if runner is None and shutil.which(argv[0]) is None \
+            and not os.path.isfile(argv[0]):
+        return False  # win/darwin used to assume the engine
+    with _TTS_LOCK:
+        _TTS_STATE["generation"] += 1
+        generation = _TTS_STATE["generation"]
+        previous = _TTS_STATE["process"]
+        _TTS_STATE["process"] = None
+    if previous is not None:
+        try:
+            if previous.poll() is None:
+                previous.terminate()
+        except Exception:
+            pass
+
+    def current() -> bool:
+        with _TTS_LOCK:
+            return _TTS_STATE["generation"] == generation
 
     def run() -> None:
         env = dict(os.environ)
         env.update(extra_env)
         try:
-            (runner or subprocess.run)(
-                argv, env=env, stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL, timeout=120, check=False)
+            if runner is not None:
+                result = runner(
+                    argv, env=env, stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL, timeout=120,
+                    check=False)
+                returncode = getattr(result, "returncode", 0)
+            else:
+                process = subprocess.Popen(
+                    argv, env=env, stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL)
+                with _TTS_LOCK:
+                    if _TTS_STATE["generation"] == generation:
+                        _TTS_STATE["process"] = process
+                    else:
+                        process.terminate()
+                try:
+                    returncode = process.wait(timeout=120)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    returncode = process.wait()
         except Exception:
-            pass  # a missing/broken voice must never crash study
+            returncode = -1
+        if returncode and current() and on_error is not None:
+            try:
+                on_error()
+            except Exception:
+                pass  # a broken voice must never crash study
 
     threading.Thread(target=run, daemon=True,
                      name="cardmark-tts").start()
@@ -863,6 +920,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "scope_count": "{count} 張",
         "action_failed": "操作失敗：{error}\n\n目前資料沒有被改動，"
                          "確認牌組檔案可寫入後再試。",
+        "bulk_partial": "只完成一部分：{done}／{total} 張已改動，"
+                        "其餘牌組寫入失敗（{error}）。畫面已重新"
+                        "載入，請確認後再試。",
         "photo_saved": "✓ 已加入圖片卡",
         "images_saved": "✓ 已加入 {count} 張圖片卡",
         "photo_answer_required": "請先填寫答案",
@@ -1395,6 +1455,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "scope_count": "{count} cards",
         "action_failed": "That did not work: {error}\n\nNothing was changed — "
                          "check the deck file is writable and try again.",
+        "bulk_partial": "Only part finished: {done} of {total} cards "
+                        "changed, the rest failed to write ({error}). "
+                        "The view has reloaded — check and try again.",
         "photo_saved": "✓ Image card added",
         "images_saved": "✓ {count} image cards added",
         "photo_answer_required": "Please fill in the answer first",
@@ -2232,6 +2295,16 @@ class SessionController:
         }
 
 
+class BulkPartialError(Exception):
+    """A bulk deck rewrite changed some files, then failed."""
+
+    def __init__(self, done: int, total: int, error: Exception):
+        super().__init__(str(error))
+        self.done = done
+        self.total = total
+        self.error = error
+
+
 class AppState:
     """Loaded decks + persistent stats, independent of the GUI toolkit."""
 
@@ -2786,22 +2859,41 @@ class AppState:
                 return candidate
         return self.cards[-1] if self.cards else current
 
-    def delete_cards(self, cards: Sequence[Card]) -> int:
-        """Delete cards from their deck files (grouped by source)."""
+    def _bulk_rewrite(self, cards, transform) -> int:
+        """Rewrite grouped deck files for a bulk edit (v3.10.13).
+
+        Every source is read and transformed before the first
+        write, so an unreadable deck fails with nothing changed.
+        A write failure part-way reloads the decks and raises
+        BulkPartialError with the count that did change — the
+        old code left earlier decks edited, the in-memory cards
+        stale, and the UI claiming nothing was changed."""
         by_source: dict[str, list[Card]] = {}
         for card in cards:
             _path, current = self._writable_card_source(card)
             by_source.setdefault(current.source, []).append(current)
-        removed = 0
+        planned = []
         for source, group in by_source.items():
             path = Path(source)
-            text = path.read_text(encoding="utf-8")
-            atomic_write_text(
-                path, flashdrill.delete_cards_from_text(text, group))
-            removed += len(group)
+            planned.append((path, len(group), transform(
+                path.read_text(encoding="utf-8"), group)))
+        done = 0
+        try:
+            for path, count, text in planned:
+                atomic_write_text(path, text)
+                done += count
+        except (OSError, ValueError) as error:
+            if self.deck_paths:
+                self.load_paths(self.deck_paths)
+            raise BulkPartialError(done, len(cards), error) from error
         if self.deck_paths:
             self.load_paths(self.deck_paths)
-        return removed
+        return done
+
+    def delete_cards(self, cards: Sequence[Card]) -> int:
+        """Delete cards from their deck files (grouped by source)."""
+        return self._bulk_rewrite(
+            cards, flashdrill.delete_cards_from_text)
 
     def bulk_favorite(self, cards: Sequence[Card]) -> int:
         for card in cards:
@@ -2811,17 +2903,9 @@ class AppState:
 
     def bulk_add_tags(self, cards: Sequence[Card],
                       tags: Sequence[str]) -> int:
-        by_source: dict[str, list[Card]] = {}
-        for card in cards:
-            _path, current = self._writable_card_source(card)
-            by_source.setdefault(current.source, []).append(current)
-        for source, group in by_source.items():
-            path = Path(source)
-            atomic_write_text(path, flashdrill.add_tags_in_text(
-                path.read_text(encoding="utf-8"), group, list(tags)))
-        if self.deck_paths:
-            self.load_paths(self.deck_paths)
-        return len(cards)
+        return self._bulk_rewrite(
+            cards, lambda text, group: flashdrill.add_tags_in_text(
+                text, group, list(tags)))
 
     def import_file(self, path: Path) -> tuple[Path, list[Card], list[str]]:
         """Import CSV/TSV/Anki txt as a new deck in app-data.
@@ -12392,7 +12476,9 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         if not flashdrill.speech_text(text):
             self._flash_summary(self._t("tts_empty"), kind="warning")
             return
-        if not speak_text(text):
+        if not speak_text(text, on_error=lambda: self.after(
+                0, lambda: self._flash_summary(
+                    self._t("tts_unavailable"), kind="warning"))):
             self._flash_summary(self._t("tts_unavailable"), kind="warning")
 
     def _toggle_multiple_choice(self) -> None:
@@ -12903,7 +12989,11 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         text = self.typed.speak_text
         if not text:
             return False
-        if not speak_text(text, rate=rate):
+        if not speak_text(text, rate=rate, on_error=lambda: self.after(
+                0, lambda: self._flash_summary(self._t(
+                    "dictation_no_tts"
+                    if self.practice_kind == "dictation"
+                    else "tts_unavailable"), kind="warning"))):
             self._flash_summary(self._t(
                 "dictation_no_tts"
                 if self.practice_kind == "dictation"
@@ -16159,6 +16249,15 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             def confirmed():
                 try:
                     removed = self.state.delete_cards(cards)
+                except BulkPartialError as partial:
+                    refresh(force=True)
+                    self._after_library_change()
+                    self._show_notice(
+                        self._t("title"),
+                        self._t("bulk_partial", done=partial.done,
+                                total=partial.total,
+                                error=str(partial.error)))
+                    return
                 except (OSError, ValueError) as error:
                     self._show_notice(
                         self._t("title"),
@@ -16180,6 +16279,15 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 return
             try:
                 self.state.bulk_add_tags(cards, tags)
+            except BulkPartialError as partial:
+                refresh(force=True)
+                self._refresh_tags()
+                self._show_notice(
+                    self._t("title"),
+                    self._t("bulk_partial", done=partial.done,
+                            total=partial.total,
+                            error=str(partial.error)))
+                return
             except (OSError, ValueError) as error:
                 self._show_notice(
                     self._t("title"),

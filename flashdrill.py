@@ -119,7 +119,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import unquote as _url_unquote
 
-__version__ = "3.10.12"
+__version__ = "3.10.13"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 
@@ -2250,7 +2250,7 @@ def _blank_record(card: Card | None = None) -> dict:
     return rec
 
 
-def _backup_corrupt_stats(path: Path, raw: bytes) -> None:
+def _backup_corrupt_stats(path: Path, raw: bytes) -> bool:
     """Preserve an unreadable / future-version stats file beside
     the original as ``<name>.corrupt-<timestamp>`` (v3.7.5).
 
@@ -2258,30 +2258,69 @@ def _backup_corrupt_stats(path: Path, raw: bytes) -> None:
     ``{}`` and the next save overwrote the only copy.  An identical
     backup already on disk is reused, so load_stats + load_daily
     (or repeated launches before a rebuild) never litter copies.
-    Backup failures never crash the load — the caller still heals
-    to ``{}`` exactly as before."""
+    v3.10.13: the backup lands exclusively and atomically —
+    write+fsync a temp file, then hard-link it to the candidate
+    name; a taken name (including a dangling symlink, which
+    exists() misses) retries with a suffix instead of being
+    followed or truncated, and a crash never leaves a truncated
+    backup.  Returns True when the bytes are preserved (or an
+    identical backup already exists); load paths ignore False
+    and heal as before, save paths must not overwrite the
+    original when this returns False."""
+    path = Path(path)
     try:
-        prefix = Path(path).name + ".corrupt-"
-        for existing in Path(path).parent.iterdir():
-            if not existing.name.startswith(prefix):
+        prefix = path.name + ".corrupt-"
+        for existing in path.parent.iterdir():
+            if not existing.name.startswith(prefix) \
+                    or existing.is_symlink():
                 continue
             try:
                 if existing.is_file() \
                         and existing.read_bytes() == raw:
-                    return
+                    return True
             except OSError:
                 continue
-        stamp = time.strftime("%Y%m%d%H%M%S")
-        target = Path(path).with_name(
-            f"{Path(path).name}.corrupt-{stamp}")
-        suffix = 1
-        while target.exists():
-            target = Path(path).with_name(
-                f"{Path(path).name}.corrupt-{stamp}-{suffix}")
-            suffix += 1
-        target.write_bytes(raw)
+        fd, tmp_name = tempfile.mkstemp(
+            prefix=prefix + ".tmp-", dir=str(path.parent))
+        try:
+            with os.fdopen(fd, "wb") as out:
+                out.write(raw)
+                out.flush()
+                os.fsync(out.fileno())
+            stamp = time.strftime("%Y%m%d%H%M%S")
+            suffix = 0
+            while True:
+                name = f"{prefix}{stamp}" + \
+                    (f"-{suffix}" if suffix else "")
+                try:
+                    os.link(tmp_name, path.with_name(name))
+                    return True
+                except FileExistsError:
+                    suffix += 1
+                except OSError:
+                    # No hardlinks on this filesystem: claim the
+                    # candidate exclusively, then fill only the
+                    # file we created.
+                    try:
+                        claim = os.open(
+                            path.with_name(name),
+                            os.O_CREAT | os.O_EXCL | os.O_WRONLY,
+                            0o600)
+                    except FileExistsError:
+                        suffix += 1
+                        continue
+                    with os.fdopen(claim, "wb") as out:
+                        out.write(raw)
+                        out.flush()
+                        os.fsync(out.fileno())
+                    return True
+        finally:
+            try:
+                os.unlink(tmp_name)
+            except OSError:
+                pass
     except OSError:
-        pass
+        return False
 
 
 # One-entry stats payload cache (v3.8.5): startup reads the same
@@ -2297,7 +2336,8 @@ def _backup_corrupt_stats(path: Path, raw: bytes) -> None:
 _STATS_PAYLOAD_CACHE: dict = {}
 
 
-def _read_stats_payload(path: Path) -> dict:
+def _read_stats_payload(path: Path, *,
+                        strict_backup: bool = False) -> dict:
     """Stats file payload; any corruption heals to ``{}``.
 
     Bad UTF-8, a >4300-digit integer, or pathological nesting
@@ -2322,10 +2362,14 @@ def _read_stats_payload(path: Path) -> dict:
     try:
         data = _loads_json_healed(raw.decode("utf-8-sig"))
     except (ValueError, RecursionError, TypeError):
-        _backup_corrupt_stats(path, raw)
+        if not _backup_corrupt_stats(path, raw) and strict_backup:
+            raise OSError(
+                "corrupt stats backup failed; original kept")
         return {}
     if not isinstance(data, dict):
-        _backup_corrupt_stats(path, raw)
+        if not _backup_corrupt_stats(path, raw) and strict_backup:
+            raise OSError(
+                "corrupt stats backup failed; original kept")
         return {}
     if "version" in data and ("cards" in data or "daily" in data):
         version = data["version"]
@@ -2333,7 +2377,10 @@ def _read_stats_payload(path: Path) -> dict:
             and version in (2, 3) \
             and isinstance(data.get("cards"), dict)
         if not known:
-            _backup_corrupt_stats(path, raw)
+            if not _backup_corrupt_stats(path, raw) \
+                    and strict_backup:
+                raise OSError(
+                    "corrupt stats backup failed; original kept")
             return {}
     _STATS_PAYLOAD_CACHE.clear()
     _STATS_PAYLOAD_CACHE.update(key=cache_key, payload=data)
@@ -2488,7 +2535,7 @@ def save_stats(stats: dict[str, dict], path: Path = STATS_FILE,
         # Rebuilding over a corrupt / future-version file backs
         # the original up first, even if this process never
         # loaded it (v3.7.5); a known-format file is untouched.
-        _read_stats_payload(path)
+        _read_stats_payload(path, strict_backup=True)
     # Heal on the way out too: a corrupt in-memory record (huge
     # int, deep nesting) must not make the save itself crash.
     # Serialise before touching disk: a failure here leaves the

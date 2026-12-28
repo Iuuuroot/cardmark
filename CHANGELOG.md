@@ -2,6 +2,46 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.13] - 2026-12-29
+
+Night sweep continued (import / backup / cross-tab / exam,
+icons checked one by one, workflow notes trimmed).
+Desktop: bulk delete/tag preflights every deck file before
+writing, and a mid-write failure reloads and reports how
+many cards actually changed instead of claiming nothing
+changed; corrupt-stats backups are written exclusively and
+atomically (a dangling symlink at the backup name is never
+followed), and rebuilding over a corrupt stats file stops
+if the backup cannot be written; text-to-speech no longer
+overlaps itself (a new reading stops the previous one) and
+engine failures surface as unavailable instead of silence.
+Mobile: backup merge remaps folders/covers onto renamed
+decks; async import re-checks the assessment lock before
+applying; cross-tab sync refreshes stale sheet content and
+another tab cannot open answer-revealing modes during an
+assessment; healState rescues legacy shapes; partial
+backup summaries say what was dropped; session resume
+window and cover radiogroup keyboard support fixed.
+Still owed: elementFromPoint hit-test real-browser proof,
+AAB dispatch evidence, and the user's real-device check.
+Only the Show-answer button reveals; tapping the card does
+nothing.
+夜間續掃（匯入／備份／跨分頁／考試，圖示逐一核對，
+workflow notes 清理）。桌面：批次刪除／標籤先預檢全部
+牌組檔才寫入，寫入中途失敗會重載並回報實際改了幾張，
+不再宣稱沒有改動；損壞 stats 備份改 exclusive 原子寫入
+（備份名被 dangling symlink 佔用時不跟隨），備份寫不
+進去時停止覆寫損壞原檔；朗讀不再重疊（新朗讀先停舊
+的），引擎失敗會顯示無法朗讀不再靜默。Mobile：備份
+合併把 folders/covers remap 到改名後牌組；async 匯入
+套用前重查 assessment lock；跨分頁 sync 刷新 stale
+sheet，考試期間另一分頁不能開看答案的模式；healState
+救援 legacy 形狀；partial 備份摘要明說丟了什麼；
+session resume 窗口與封面 radiogroup 鍵盤修復。
+仍欠：elementFromPoint hit-test 真瀏覽器證據、AAB
+dispatch 證據、使用者真機抽查。只有「顯示答案」按鈕
+顯示答案，點字卡本身不顯示、不晃動。
+
 ## [3.10.12] - 2026-12-28
 
 Night error sweep (data / answer-bypass / interaction /
