@@ -119,7 +119,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import unquote as _url_unquote
 
-__version__ = "3.10.14"
+__version__ = "3.10.15"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 
@@ -737,6 +737,37 @@ def strip_bom(text: str) -> str:
     if not isinstance(text, str):
         return ""
     return text.lstrip("\ufeff")
+
+
+def decode_text_bytes(raw: bytes) -> str:
+    """Decode an import/backup/share file (v3.10.15).
+
+    BOM decides UTF-32/16/8; otherwise UTF-8 strict, then
+    cp950 strict (Taiwan Excel Big5 CSVs).  Raises
+    UnicodeDecodeError when nothing fits — callers report it
+    instead of importing mojibake."""
+    raw = bytes(raw or b"")
+    for bom, enc in ((b"\xff\xfe\x00\x00", "utf-32"),
+                     (b"\x00\x00\xfe\xff", "utf-32"),
+                     (b"\xff\xfe", "utf-16"),
+                     (b"\xfe\xff", "utf-16"),
+                     (b"\xef\xbb\xbf", "utf-8-sig")):
+        if raw.startswith(bom):
+            return raw.decode(enc)
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return raw.decode("cp950")
+
+
+def safe_stem_bytes(name: str, max_bytes: int = 180) -> str:
+    """Filename stem truncated by UTF-8 bytes (v3.10.15).
+
+    120 CJK chars is 360 bytes — past the 255-byte filename
+    limit.  Truncate without splitting a character."""
+    text = str(name or "").strip() or "Imported"
+    encoded = text.encode("utf-8", "ignore")[:max_bytes]
+    return encoded.decode("utf-8", "ignore").strip() or "Imported"
 
 
 _LIST_PAIR_RES = tuple(re.compile(sep) for sep in (
@@ -2504,7 +2535,8 @@ def _atomic_write_text(path: Path, text: str, *,
         raise PermissionError(
             f"{target} is read-only; refusing to replace it")
     fd, tmp_name = tempfile.mkstemp(
-        dir=str(target.parent), prefix=target.name + ".",
+        dir=str(target.parent),
+        prefix=safe_stem_bytes(target.name, 64) + ".",
         suffix=".tmp")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
@@ -8206,6 +8238,14 @@ def merge_backup(current_stats: dict, current_daily: dict,
         if key:
             _keep_stronger(incoming, key, entry)
     if mode == "overwrite":
+        # v3.10.15: an empty-shell backup (truncated/hand-made)
+        # must not erase existing progress via overwrite.
+        if not incoming and not _clean_daily(backup.get("daily")) \
+                and (_clean_stats(current_stats)
+                     or _clean_daily(current_daily)):
+            raise ValueError(_bilingual(
+                "backup is empty; overwrite would erase progress",
+                "這個備份是空的，覆蓋還原會清除現有進度，已擋下"))
         stats = incoming
         daily = _clamp_daily(_clean_daily(backup.get("daily")))
     else:
@@ -8693,7 +8733,10 @@ def parse_import_text(text: str, fmt: str | None = None,
     if rows and columns is None:
         header = [_IMPORT_HEADERS.get(c.strip().lower(), "")
                   for c in rows[0]]
-        if "q" in header and "a" in header:
+        # v3.10.15: a 2-column question,answer first row is
+        # indistinguishable from a vocabulary card — treat it
+        # as data.  Headers need >=3 columns (our export has 5).
+        if "q" in header and "a" in header and len(rows[0]) >= 3:
             columns = header
             columns_explicit = True
             rows = rows[1:]
@@ -10169,7 +10212,7 @@ def _cli_read_text(path: Path) -> str | None:
     """Read a CLI input file; a permission/encoding failure is
     a friendly error + exit 2, not a traceback (v3.7.9)."""
     try:
-        return path.read_text(encoding="utf-8-sig")
+        return decode_text_bytes(path.read_bytes())
     except (OSError, UnicodeDecodeError) as exc:
         _cli_error(f"cannot read {path}: {exc}"
                    "（無法讀取這個檔案，請確認它存在、"

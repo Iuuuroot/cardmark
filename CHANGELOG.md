@@ -2,6 +2,64 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.15] - 2026-12-29
+
+Night sweep continued (iOS/PWA gaps, desktop + mobile
+re-scan, icons checked one by one). iOS: 180px
+apple-touch-icon, apple-mobile-web-app capable/title/
+status-bar meta, and a padded maskable manifest icon
+(the full-bleed icon would crop the cat/cards).
+Desktop: assessment lock now covers search, browser,
+edit and delete (answers were readable mid-exam and a
+jump silently aborted it); reverse direction locks once
+a round starts or after reveal; an empty-shell backup
+can no longer overwrite progress; corrupt settings are
+backed up before any overwrite; a pending MC feedback
+commit is flushed on theme rebuild, exam expiry and
+close instead of dropped/unlocked; materializing a
+built-in example keeps the other examples and never
+hijacks a same-named user deck; browser selection is
+kept by card id and bulk actions flush the search
+debounce; exports cannot overwrite a loaded deck,
+settings or stats, and empty exports are refused;
+photo batches pre-validate every source; import,
+backup, share and Quizlet files decode Big5/UTF-16;
+a 2-column question,answer first row is a card, not a
+header; long filenames truncate by UTF-8 bytes.
+Mobile: empty-backup overwrite blocked; backup
+mode/shuffle/blocks/match bests export and restore;
+assessment-lock TTL survives background timer
+throttling; pending cross-tab sync keeps local-only
+decks and bests; CSV/Markdown/Quizlet/share-pack import and backup restore flush
+persistence and report failure instead of false success.
+Still owed: elementFromPoint hit-test real-browser
+proof, AAB dispatch evidence, and the user's
+real-device check. Only the Show-answer button
+reveals; tapping the card does nothing.
+夜間續掃（iOS/PWA 缺口、桌面＋mobile 續掃、圖示逐一
+核對）。iOS：180px apple-touch-icon、apple-mobile-web-app
+capable/title/status-bar meta、留邊 maskable manifest
+圖示（full-bleed 圖示會裁掉貓與卡片）。桌面：
+assessment lock 涵蓋搜尋、瀏覽、編輯、刪除（原本
+考試中可查答案、跳卡還會無聲中止考試）；反向在
+回合開始或顯示答案後鎖定；空殼備份不能覆蓋進度；
+損壞 settings 覆寫前先備份；MC 回饋 pending 結算在
+換主題、考試到期、關閉前 flush，不再遺失或解鎖
+重答；範例 materialize 保留其他範例、不冒用同名
+使用者牌組；瀏覽選取依 card id、批次操作先 flush
+搜尋 debounce；匯出不能覆寫已載入牌組、settings
+或 stats，空匯出拒絕；照片批次先驗證全部來源；
+匯入、備份、分享、Quizlet 檔案支援 Big5/UTF-16
+解碼；2 欄 question,answer 第一列是卡片不是標題；
+長檔名依 UTF-8 byte 截斷。Mobile：空備份覆蓋擋下；
+備份 mode/shuffle/blocks/match 最佳成績匯出與還原；
+assessment lock TTL 抗背景計時節流；pending 跨分頁
+sync 保留本機獨有牌組與最佳成績；CSV 匯入與備份
+還原 flush 持久化、失敗會回報而非假成功。仍欠：
+elementFromPoint hit-test 真瀏覽器證據、AAB dispatch
+證據、使用者真機抽查。只有「顯示答案」按鈕顯示
+答案，點字卡本身不會顯示答案。
+
 ## [3.10.14] - 2026-12-29
 
 Night sweep continued (release-notes de-duplication,
