@@ -128,7 +128,9 @@ console.log(JSON.stringify({
                          [{"from": "英文", "to": "英文 (3)"}])
         self.assertEqual(self.r["summary"],
                          {"decks": 1, "cards": 1,
-                          "stats": 1, "daily": 1})
+                          "stats": 1, "daily": 1, "folders": 0,
+                          "covers": 0, "dropped": 0,
+                          "hasDecks": True})
 
     def test_3_core_daily_junk_rejects(self):
         with self.assertRaises(ValueError):
@@ -184,7 +186,7 @@ class WiringTests(unittest.TestCase):
                       self.js)
 
     def test_3_backup_ui_counts_and_rename(self):
-        self.assertIn("...backupSummary(pendingBackup)", self.js)
+        self.assertIn("backupSummary(pendingBackup)", self.js)
         self.assertIn("planBackupDeckMerge(", self.js)
         self.assertIn("{decks} 副牌組", self.js)
         self.assertIn("{decks} decks", self.js)
@@ -254,12 +256,12 @@ class WiringTests(unittest.TestCase):
         self.assertIn("MIT", read("LICENSE"))
 
     def test_version_and_changelog(self):
-        self.assertEqual(flashdrill.__version__, "3.10.12")
-        self.assertIn('__version__ = "3.10.12"', read("flashdrill.py"))
-        self.assertIn("cardmark-v3.10.12", self.sw)
-        self.assertIn('app_version: "3.10.12"', self.js)
-        self.assertIn('version = "3.10.12"', read("pyproject.toml"))
-        self.assertIn('"version": "3.10.12"', read("package.json"))
+        self.assertEqual(flashdrill.__version__, "3.10.13")
+        self.assertIn('__version__ = "3.10.13"', read("flashdrill.py"))
+        self.assertIn("cardmark-v3.10.13", self.sw)
+        self.assertIn('app_version: "3.10.13"', self.js)
+        self.assertIn('version = "3.10.13"', read("pyproject.toml"))
+        self.assertIn('"version": "3.10.13"', read("package.json"))
         log = read("CHANGELOG.md")
         head = log.split("## [3.9.0]")[0]
         self.assertIn("## [3.9.1]", head)

@@ -242,7 +242,7 @@ class OfflinePwaTests(unittest.TestCase):
 
     def test_service_worker_hardening(self):
         sw = read("mobile", "sw.js")
-        self.assertIn('const CACHE = "cardmark-v3.10.12"', sw)
+        self.assertIn('const CACHE = "cardmark-v3.10.13"', sw)
         self.assertNotIn(".addAll(", sw)  # per-asset precache
         # v3.9.1: precache bypasses the HTTP cache
         self.assertIn('new Request(url, { cache: "reload" })', sw)
@@ -328,12 +328,12 @@ class ModeSheetUiTests(unittest.TestCase):
 
 class VersionTests(unittest.TestCase):
     def test_version_everywhere(self):
-        self.assertEqual(flashdrill.__version__, "3.10.12")
-        self.assertIn('version = "3.10.12"',
+        self.assertEqual(flashdrill.__version__, "3.10.13")
+        self.assertIn('version = "3.10.13"',
                       read("pyproject.toml"))
-        self.assertIn('"version": "3.10.12"', read("package.json"))
-        self.assertIn("cardmark-v3.10.12", read("mobile", "sw.js"))
-        self.assertIn('app_version: "3.10.12"',
+        self.assertIn('"version": "3.10.13"', read("package.json"))
+        self.assertIn("cardmark-v3.10.13", read("mobile", "sw.js"))
+        self.assertIn('app_version: "3.10.13"',
                       read("mobile", "app.js"))
         changelog = read("CHANGELOG.md")
         self.assertIn("## [3.6.1]", changelog)
@@ -341,9 +341,7 @@ class VersionTests(unittest.TestCase):
         self.assertIn("離線", changelog)
         for workflow in ("build-apk.yml", "build-exe.yml"):
             text = read(".github", "workflows", workflow)
-            self.assertIn("v3.7.4", text, workflow)
-            self.assertIn("星號專練", text, workflow)
-            self.assertIn("Starred", text, workflow)
+            self.assertIn("CHANGELOG.md", text, workflow)  # v3.10.13 notes trimmed
 
 
 if __name__ == "__main__":
