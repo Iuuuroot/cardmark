@@ -2679,7 +2679,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.20",
+    app_version: "3.10.21",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -4421,7 +4421,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   }
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.20",
+    share_version: SHARE_VERSION, app_version: "3.10.21",
     name: displaySafe(String(name || "")).trim().slice(0, 120) ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -6598,17 +6598,17 @@ if (typeof document !== "undefined") {
       planNone: "尚未設定學習計畫 — 點這裡設定目標日期與每日配額",
       planStatusAhead: "超前進度", planStatusOnTrack: "進度正常",
       planStatusBehind: "落後進度，建議提高每日配額",
-      planStatusDone: "計畫完成 🎉",
+      planStatusDone: "計畫完成",
       planStatusPast: "目標日期已過，重新設定一個吧",
       planForecast: "目標 {target}（剩 {days} 天）· 預計 {finish} 完成 · 未學 {unseen} · 今日到期 {due}",
       planForecastNoTarget: "未學 {unseen} · 今日到期 {due} · 預計 {finish} 完成",
-      reminderStreakRisk: "🔥 連續學習 {streak} 天 — 今天還沒開始，今日計畫還差 {remaining} 張，別讓連續紀錄中斷！",
-      reminderBehind: "📅 學習計畫落後了 — 今日還差 {remaining} 張，目標剩 {days} 天。",
-      reminderDueToday: "⏰ 今天有 {due} 張到期卡，今日計畫還差 {remaining} 張。",
-      reminderTodayDone: "🎉 今日計畫完成！連續學習 {streak} 天。",
-      reminderPlanDone: "🎓 學習計畫全部完成，太強了！",
-      reminderStartNew: "🌱 今天來學新卡吧，今日計畫還差 {remaining} 張。",
-      reminderRest: "☕ 今天沒有到期卡，可以休息或預習新卡。",
+      reminderStreakRisk: "連續學習 {streak} 天 — 今天還沒開始，今日計畫還差 {remaining} 張，別讓連續紀錄中斷！",
+      reminderBehind: "學習計畫落後了 — 今日還差 {remaining} 張，目標剩 {days} 天。",
+      reminderDueToday: "今天有 {due} 張到期卡，今日計畫還差 {remaining} 張。",
+      reminderTodayDone: "今日計畫完成！連續學習 {streak} 天。",
+      reminderPlanDone: "學習計畫全部完成，太強了！",
+      reminderStartNew: "今天來學新卡吧，今日計畫還差 {remaining} 張。",
+      reminderRest: "今天沒有到期卡，可以休息或預習新卡。",
       share: "分享包", shareTitle: "分享包（.cardmark.json）",
       shareHint: "把目前牌組匯出成單一分享包檔案，或複製分享文字／分享碼傳給朋友；匯入時會先預覽張數與名稱，確認後才加入。",
       shareCurrent: "目前牌組：{name} · {count} 張卡 · {images} 個圖片引用",
@@ -7009,17 +7009,17 @@ if (typeof document !== "undefined") {
       planNone: "No study plan yet — tap to set a target date and daily quotas",
       planStatusAhead: "Ahead of schedule", planStatusOnTrack: "On track",
       planStatusBehind: "Behind — consider raising the daily quota",
-      planStatusDone: "Plan complete 🎉",
+      planStatusDone: "Plan complete",
       planStatusPast: "Target date passed — set a new one",
       planForecast: "Target {target} ({days} days left) · projected finish {finish} · unseen {unseen} · due today {due}",
       planForecastNoTarget: "Unseen {unseen} · due today {due} · projected finish {finish}",
-      reminderStreakRisk: "🔥 {streak}-day streak — not started today, {remaining} cards left in today's plan. Keep it alive!",
-      reminderBehind: "📅 The study plan is behind — {remaining} cards left today, {days} days to the target.",
-      reminderDueToday: "⏰ {due} cards due today, {remaining} left in today's plan.",
-      reminderTodayDone: "🎉 Today's plan complete! {streak}-day streak.",
-      reminderPlanDone: "🎓 Study plan fully complete. Amazing!",
-      reminderStartNew: "🌱 Learn some new cards today — {remaining} left in today's plan.",
-      reminderRest: "☕ Nothing due today. Rest, or preview new cards.",
+      reminderStreakRisk: "{streak}-day streak — not started today, {remaining} cards left in today's plan. Keep it alive!",
+      reminderBehind: "The study plan is behind — {remaining} cards left today, {days} days to the target.",
+      reminderDueToday: "{due} cards due today, {remaining} left in today's plan.",
+      reminderTodayDone: "Today's plan complete! {streak}-day streak.",
+      reminderPlanDone: "Study plan fully complete. Amazing!",
+      reminderStartNew: "Learn some new cards today — {remaining} left in today's plan.",
+      reminderRest: "Nothing due today. Rest, or preview new cards.",
       share: "Share pack", shareTitle: "Share pack (.cardmark.json)",
       shareHint: "Export the current deck as one share-pack file, or copy share text / a share code for a friend; imports preview name and card count before anything is added.",
       shareCurrent: "Current deck: {name} · {count} cards · {images} image reference(s)",
@@ -7382,6 +7382,15 @@ if (typeof document !== "undefined") {
   function flushSaveChecked() {
     persistScheduler.cancel();
     return writeStateNow();
+  }
+  // v3.10.21: user-initiated saves/deletes flush first and
+  // never toast success on a persistence failure; the
+  // change stays in memory and a retry is scheduled.
+  function flushOrWarn() {
+    if (flushSaveChecked()) return true;
+    save();
+    toast("\u26a0 " + t("recoveryStorageTitle"));
+    return false;
   }
   function flushChromeSave() {
     if (!chromeSaveTimer) {
@@ -9573,8 +9582,8 @@ if (typeof document !== "undefined") {
               state.cards = state.decks[state.activeDeck].cards;
               start();
             }
-            save(); renderFolders(); renderDecks();
-            toast(t("folderDeleted"));
+            if (flushOrWarn()) toast(t("folderDeleted"));
+            renderFolders(); renderDecks();
           });
       });
       actions.append(practice, edit, del);
@@ -11530,8 +11539,8 @@ if (typeof document !== "undefined") {
         ? coverEditing.color : now.color,
       coverEditing.icon !== base.icon
         ? coverEditing.icon : now.icon);
-    save(); closeCoverSheet(); render();
-    toast(t("coverSaved"));
+    closeCoverSheet(); render();
+    if (flushOrWarn()) toast(t("coverSaved"));
   });
   $("cover-reset").addEventListener("click", () => {
     if (!coverEditing) return;
@@ -11546,8 +11555,8 @@ if (typeof document !== "undefined") {
     }
     state.deckCovers = setDeckCover(state.deckCovers,
       coverEditing.deckId, null, null);
-    save(); closeCoverSheet(); render();
-    toast(t("coverSaved"));
+    closeCoverSheet(); render();
+    if (flushOrWarn()) toast(t("coverSaved"));
   });
   $("plan-card").addEventListener("click", openPlanSheet);
   $("plan-open").addEventListener("click", openPlanSheet);
@@ -11616,7 +11625,7 @@ if (typeof document !== "undefined") {
       state.studyPlan = draft;
     }
     closePlanSheet();
-    toast(t("planSaved"));
+    if (flushOrWarn()) toast(t("planSaved"));
     render();
   });
   $("plan-clear").addEventListener("click", () => {
@@ -11630,7 +11639,7 @@ if (typeof document !== "undefined") {
     }
     state.studyPlan = null;
     closePlanSheet();
-    toast(t("planCleared"));
+    if (flushOrWarn()) toast(t("planCleared"));
     render();
   });
   $("share-open").addEventListener("click", openShareSheet);
@@ -11805,8 +11814,8 @@ if (typeof document !== "undefined") {
         start();
       }
     }
-    save(); closeFolderEdit(); renderFolders(); renderDecks();
-    toast(t("folderSaved"));
+    closeFolderEdit(); renderFolders(); renderDecks();
+    if (flushOrWarn()) toast(t("folderSaved"));
   });
   $("quizlet-open").addEventListener("click", openQuizletImport);
   $("quizlet-cancel").addEventListener("click",
@@ -12523,7 +12532,7 @@ if (typeof document !== "undefined") {
       $("f-q").value = $("f-a").value = $("f-hint").value =
         $("f-tags").value = "";
       closeSheet();
-      toast(t("cardSaved"));
+      if (flushOrWarn()) toast(t("cardSaved"));
       start(card);
       return;
     }
@@ -12544,8 +12553,8 @@ if (typeof document !== "undefined") {
       $("f-q").value = $("f-a").value = $("f-hint").value =
         $("f-tags").value = "";
       closeSheet();
-      save(); renderDecks();
-      toast(t("added"));
+      if (flushOrWarn()) toast(t("added"));
+      renderDecks();
       return;
     }
     state.cards.push(card);
@@ -12553,7 +12562,7 @@ if (typeof document !== "undefined") {
       $("f-tags").value = "";
     closeSheet();
     state.mode = "all"; state.shuffle = false;
-    toast(t("added"));
+    if (flushOrWarn()) toast(t("added"));
     start(card);
   });
   // photo: camera (capture) and album (no capture, so Android
@@ -12672,7 +12681,8 @@ if (typeof document !== "undefined") {
           state.cards = deck.cards;
         }
       }
-      toast(t(removed ? "cardDeleted" : "storageSynced"));
+      if (!removed) toast(t("storageSynced"));
+      else if (flushOrWarn()) toast(t("cardDeleted"));
       start();
     });
   });
@@ -12697,7 +12707,9 @@ if (typeof document !== "undefined") {
     }
     state.dailyGoal = cleanDailyGoal($("goal-input").value);
     hideSheet("goal-sheet");
-    toast(t("goalSaved", { goal: state.dailyGoal }));
+    if (flushOrWarn()) {
+      toast(t("goalSaved", { goal: state.dailyGoal }));
+    }
     render(); renderStats();
   });
   $("import-csv-file").addEventListener("change", async (e) => {
@@ -12892,10 +12904,11 @@ if (typeof document !== "undefined") {
       const id = cardId(card);
       (state.stats[id] || (state.stats[id] = {})).favorite = true;
     }
-    if (cards.length) toast(t("bulkDone", { n: cards.length }));
+    if (cards.length && flushOrWarn()) {
+      toast(t("bulkDone", { n: cards.length }));
+    }
     renderBrowser();
     scheduleAggregateRefresh(false);
-    save();
   });
   $("browser-add-tag").addEventListener("click", () => {
     if (assessmentBlocked()) return;
@@ -12908,9 +12921,10 @@ if (typeof document !== "undefined") {
       card.tags = [...new Set([...(card.tags || []), ...tags])].sort();
     }
     $("browser-tag").value = "";
-    toast(t("bulkDone", { n: cards.length }));
+    if (flushOrWarn()) {
+      toast(t("bulkDone", { n: cards.length }));
+    }
     renderBrowser();
-    save();
   });
   $("browser-delete").addEventListener("click", () => {
     if (assessmentBlocked()) return;
@@ -12923,8 +12937,10 @@ if (typeof document !== "undefined") {
       state.cards = state.cards.filter(
         (c) => !dropIds.has(cardId(c)));
       const removed = before - state.cards.length;
-      toast(t(removed ? "cardsDeleted" : "storageSynced",
-              { n: removed }));
+      if (!removed) toast(t("storageSynced", { n: removed }));
+      else if (flushOrWarn()) {
+        toast(t("cardsDeleted", { n: removed }));
+      }
       renderBrowser();
       start();
     });
