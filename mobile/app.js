@@ -2083,6 +2083,7 @@ function shortcutAction(key, opts = {}) {
     (c) => c === "\u3000" ? " "
       : String.fromCharCode(c.charCodeAt(0) - 0xfee0));
   const lowered = raw.toLowerCase();
+  if ((ctrl || meta) && typing && lowered === "z") return null;
   if (ctrl || meta) {
     // Ctrl+Shift+Z/N/F belong to the browser, not to undo /
     // new-card / search; Ctrl+Shift+/ is still the ? sheet.
@@ -2628,14 +2629,16 @@ function makeBackup(state, exportedAt) {
     const card = Object.prototype.hasOwnProperty.call(byId, key)
       ? byId[key] : null;
     if (card) {
-      if (entry.question == null) entry.question = card.q;
-      if (entry.answer == null) entry.answer = card.a;
+      // v3.10.12: always current card face — a stale question
+      // from an earlier merge re-keyed progress to an orphan.
+      entry.question = card.q;
+      entry.answer = card.a;
     }
     if (key) keepStronger(stats, key, entry);
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.11",
+    app_version: "3.10.12",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -2833,6 +2836,7 @@ function mergeBackupData(current, backup, mode = "merge") {
       : key;
     // v3.7.6: two incoming records re-keying to the same card
     // keep the stronger one, never just the later one.
+    delete entry.question; delete entry.answer;
     if (id) keepStronger(incoming, id, entry);
   }
   let stats, daily;
@@ -3141,6 +3145,9 @@ const SVG_ICON_PATHS = {
   folder: '<path d="M3 18.5V6.5A1.5 1.5 0 0 1 4.5 5H9l2.5 3H19.5A1.5 1.5 0 0 1 21 9.5v9A1.5 1.5 0 0 1 19.5 20h-15A1.5 1.5 0 0 1 3 18.5z"/>',
   pencil: '<path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19z"/><path d="M14.5 6.5l3 3"/>',
   headphones: '<path d="M4 15v-2a8 8 0 0 1 16 0v2"/><rect x="3" y="14" width="4" height="6" rx="1.5"/><rect x="17" y="14" width="4" height="6" rx="1.5"/>',
+  search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/>',
+  chart: '<path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/>',
+  check: '<path d="M4 12.5l5 5L20 6.5"/>',
 };
 function svgIcon(name, cls) {
   const paths = SVG_ICON_PATHS[name];
@@ -4150,15 +4157,20 @@ function shareCardFields(card) {
   const answer = src.answer ?? src.a ?? "";
   const tags = [];
   for (const raw of Array.isArray(src.tags) ? src.tags : []) {
-    const tag = String(raw).trim().replace(/^#/, "")
+    const tag = displaySafe(String(raw)).trim().replace(/^#/, "")
       .toLowerCase().slice(0, 64);
     if (tag && !tags.includes(tag)) tags.push(tag);
   }
   return {
-    question: String(question || "").slice(0, SHARE_MAX_FIELD),
-    answer: String(answer || "").slice(0, SHARE_MAX_FIELD),
+    // v3.10.12: share packs are untrusted input — clean
+    // bidi/control like every other import path.
+    question: displaySafe(String(question || ""))
+      .slice(0, SHARE_MAX_FIELD),
+    answer: displaySafe(String(answer || ""))
+      .slice(0, SHARE_MAX_FIELD),
     tags: tags.slice(0, 32),
-    hint: String(src.hint || "").slice(0, SHARE_MAX_FIELD),
+    hint: displaySafe(String(src.hint || ""))
+      .slice(0, SHARE_MAX_FIELD),
     cloze: !!src.cloze || String(question).includes("[...]"),
   };
 }
@@ -4191,8 +4203,8 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   }
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.11",
-    name: String(name || "").trim().slice(0, 120) ||
+    share_version: SHARE_VERSION, app_version: "3.10.12",
+    name: displaySafe(String(name || "")).trim().slice(0, 120) ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
     card_count: entries.length, cards: entries,
@@ -5379,21 +5391,21 @@ function resultNavIndex(key, index, count) {
 // One empty-state design everywhere: icon chip + title + hint.
 // Specs only name i18n keys; the DOM layer translates.
 const EMPTY_STATE_SPECS = {
-  deck: { icon: "\u{1F5C2}", titleKey: "emptyDeckTitle",
+  deck: { icon: "cards", titleKey: "emptyDeckTitle",
           hintKey: "emptyDeckHint" },
-  scope: { icon: "\u25CE", titleKey: "empty",
+  scope: { icon: "target", titleKey: "empty",
            hintKey: "emptyScopeHint" },
-  favorites: { icon: "\u2606", titleKey: "starredEmpty",
+  favorites: { icon: "star", titleKey: "starredEmpty",
                hintKey: "emptyScopeHint" },
-  mistakes: { icon: "\u2713", titleKey: "mistakesEmpty",
+  mistakes: { icon: "check", titleKey: "mistakesEmpty",
               hintKey: "emptyScopeHint" },
-  search: { icon: "\u2315", titleKey: "noResult",
+  search: { icon: "search", titleKey: "noResult",
             hintKey: "emptySearchHint" },
-  browser: { icon: "\u2630", titleKey: "noResult",
+  browser: { icon: "cards", titleKey: "noResult",
              hintKey: "emptySearchHint" },
-  stats: { icon: "\u25D4", titleKey: "statsEmptyTitle",
+  stats: { icon: "chart", titleKey: "statsEmptyTitle",
            hintKey: "statsEmptyHint" },
-  folder: { icon: "\u{1F4C1}", titleKey: "folderEmpty",
+  folder: { icon: "folder", titleKey: "folderEmpty",
             hintKey: null },
 };
 function emptyStateSpec(kind) {
@@ -5659,6 +5671,29 @@ function storageSyncPendingActions(pending) {
   if (o.testBusy) actions.push("advance-test");
   return actions;
 }
+// v3.10.12: cross-tab sync inside the 900ms coalescing window
+// cancelled this tab's pending write and adopted the other
+// tab wholesale — a just-graded card vanished silently.  When
+// a local write is pending, progress merges instead: per card
+// the record with more answers wins, per day the larger
+// reviewed count wins; decks/cards still adopt the other tab.
+function mergePendingProgress(local, healed) {
+  if (!local || !healed) return healed;
+  const answers = (r) => safeNum(r && r.right) + safeNum(r && r.wrong);
+  const stats = { ...(healed.stats || {}) };
+  for (const [id, rec] of Object.entries(local.stats || {})) {
+    if (!stats[id] || answers(rec) > answers(stats[id])) {
+      stats[id] = rec;
+    }
+  }
+  const daily = { ...(healed.daily || {}) };
+  for (const [day, entry] of Object.entries(local.daily || {})) {
+    const cur = daily[day];
+    if (!cur || safeNum(entry && entry.reviewed) >
+        safeNum(cur && cur.reviewed)) daily[day] = entry;
+  }
+  return { ...healed, stats, daily };
+}
 function recoveryEntryVisible(heldCount) {
   return Number(heldCount) > 0;
 }
@@ -5758,6 +5793,7 @@ if (typeof module !== "undefined" && module.exports) {
                      recoveryAutoDismissMs,
                      afterFeedbackPause, anySheetOpenFrom,
                      recoveryEntryVisible, storageSyncPendingActions,
+                     mergePendingProgress,
                      gameEntryBlockedKind, speakableText,
                      planBackupDeckMerge, backupSummary,
                      reducedMotionScrollBehavior,
@@ -6672,6 +6708,7 @@ if (typeof document !== "undefined") {
   let mcCurrent = null, mcAnswered = false, mcFeedback = "";
   let mcAnsweredIndex = null;  // chosen option, survives re-render
   let exam = null, examTimer = null, pendingBackup = null;
+  let pendingExamAnswer = null;  // v3.10.12
   let learn = null, learnQuestion = null;  // v3.5.5 Learn round
   let match = null, matchTimer = null;     // v3.5.5 Match game
   let typed = null, typedFeedback = "", typedFeedbackKind = "";
@@ -7059,7 +7096,7 @@ if (typeof document !== "undefined") {
     const icon = document.createElement("span");
     icon.className = "empty-icon";
     icon.setAttribute("aria-hidden", "true");
-    icon.textContent = spec.icon;
+    icon.innerHTML = svgIcon(spec.icon);  // v3.10.12 SVG
     const title = document.createElement("strong");
     title.className = "empty-title";
     title.textContent = t(spec.titleKey);
@@ -8126,7 +8163,7 @@ if (typeof document !== "undefined") {
     const emptySpec = emptyStateSpec(!state.cards.length
       ? "deck" : state.mode === "favorites" ? "favorites"
       : state.mode === "mistakes" ? "mistakes" : "scope");
-    setText($("empty-icon"), emptySpec.icon);
+    $("empty-icon").innerHTML = svgIcon(emptySpec.icon);
     setText($("empty-title"), t(emptySpec.titleKey));
     setText($("empty-hint"),
             emptySpec.hintKey ? t(emptySpec.hintKey) : "");
@@ -8408,6 +8445,10 @@ if (typeof document !== "undefined") {
     render();
   }
   function undoGrade() {
+    // v3.10.12: no undo inside MC/exam/learn/typed/test
+    // (desktop parity) — Ctrl+Z after feedback showed the
+    // answer and let an exam miss be re-answered correctly.
+    if (practiceKind !== "normal" || exam || mcCurrent) return;
     if (!lastGradeUndo) return;
     const snap = lastGradeUndo;
     lastGradeUndo = null;
@@ -8438,7 +8479,7 @@ if (typeof document !== "undefined") {
     if (statsEmpty) {
       const spec = emptyStateSpec("stats");
       statsEmpty.hidden = data.totalReviewed > 0;
-      setText($("stats-empty-icon"), spec.icon);
+      $("stats-empty-icon").innerHTML = svgIcon(spec.icon);
       setText($("stats-empty-title"), t(spec.titleKey));
       setText($("stats-empty-hint"), t(spec.hintKey));
     }
@@ -9177,6 +9218,7 @@ if (typeof document !== "undefined") {
     const fb = $("mc-feedback");
     fb.hidden = false;
     fb.textContent = mcFeedback;
+    if (exam) pendingExamAnswer = { card, ok };
     const kindAtAnswer = practiceKind;
     const cardAtAnswer = card;
     // v3.7.2 QA (M2): session token guard — restarting the
@@ -9195,6 +9237,7 @@ if (typeof document !== "undefined") {
       if (practiceKind === "test" && test) {
         commitTestChoice(i); return;
       }
+      pendingExamAnswer = null;
       revealed = true;
       grade(ok ? 3 : 1, { silentHaptic: true });
     });
@@ -10241,6 +10284,17 @@ if (typeof document !== "undefined") {
   }
   function finishExam(timeUp) {
     if (!exam) return;
+    // v3.10.12: time-up inside the 950ms MC feedback pause
+    // discarded the just-answered question.  Commit it first.
+    if (pendingExamAnswer) {
+      const { card, ok } = pendingExamAnswer;
+      pendingExamAnswer = null;
+      exam.results[cardId(card)] = ok;
+      recordMastered(card, ok ? 3 : 1);
+      reviewed++; if (ok) correct++;
+      mcCurrent = null; mcAnswered = false;
+      mcAnsweredIndex = null; mcFeedback = "";
+    }
     const elapsed = Math.min((Date.now() - exam.startedAt) / 1000,
                              exam.limitSeconds);
     const report = examReport(exam.total, exam.results, elapsed,
@@ -10314,6 +10368,9 @@ if (typeof document !== "undefined") {
   $("more-open").addEventListener("click", openMoreSheet);
   $("more-close").addEventListener("click", closeMoreSheet);
   $("more-sheet").addEventListener("click", (e) => {
+    // v3.10.12: the haptics switch toggles in place — closing
+    // the menu on tap hid the state it just changed.
+    if (e.target.closest("#haptics-toggle")) return;
     if (e.target === $("more-sheet") ||
         e.target.closest(".more-row") ||
         e.target.matches('input[type="file"]')) closeMoreSheet();
@@ -11934,6 +11991,43 @@ if (typeof document !== "undefined") {
       // so drag-close means precisely what Esc means —
       // confirm = cancel, backup drops its pending file,
       // the assessment lock is never bypassed.
+      const closeById = Object.fromEntries([
+          ["confirm-sheet", closeConfirm],
+          ["shortcuts-sheet", closeShortcuts],
+          ["share-preview-sheet", closeSharePreview],
+          ["cover-sheet", closeCoverSheet],
+          ["folder-edit-sheet", closeFolderEdit],
+          ["test-report-sheet",
+          () => hideSheet("test-report-sheet")],
+          ["goal-sheet", () => { hideSheet("goal-sheet"); }],
+          ["browser-sheet",
+          () => { hideSheet("browser-sheet"); }],
+          ["backup-sheet", () => {
+          pendingBackup = null;
+          hideSheet("backup-sheet");
+          }],
+          ["exam-sheet", () => { hideSheet("exam-sheet"); }],
+          ["mode-sheet", closeModeSheet],
+          ["deck-sheet", closeDeckSheet],
+          ["test-sheet", closeTestSheet],
+          ["folder-sheet", closeFolders],
+          ["quizlet-sheet", closeQuizletImport],
+          ["plan-sheet", closePlanSheet],
+          ["share-sheet", closeShareSheet],
+          ["image-sheet", closeImageSheet],
+          ["more-sheet", closeMoreSheet],
+          ["sheet", closeSheet]]);
+      // v3.10.12: Esc closes the sheet actually on top (focus
+      // stack order), not a fixed priority — ? over confirm
+      // used to close the confirm underneath.
+      for (let i = sheetFocusStack.length - 1; i >= 0; i--) {
+        const id = sheetFocusStack[i].id;
+        const el = $(id);
+        if (closeById[id] && el && !el.hidden &&
+            !el.classList.contains("closing")) {
+          closeById[id](); return true;
+        }
+      }
       for (const [id, close] of [
           ["confirm-sheet", closeConfirm],
           ["shortcuts-sheet", closeShortcuts],
@@ -12327,7 +12421,10 @@ if (typeof document !== "undefined") {
     if (!healed) return;
     const wasAssessment = currentAssessmentLock().locked;
     const wasFolderPractice = !!folderPractice;
-    state = healed;
+    const hadPendingWrite = persistScheduler.pending ||
+      !!chromeSaveTimer;
+    state = hadPendingWrite
+      ? mergePendingProgress(state, healed) : healed;
     folderPractice = null;
     if (chromeSaveTimer) {  // adopted state supersedes it
       clearTimeout(chromeSaveTimer);
@@ -12337,6 +12434,7 @@ if (typeof document !== "undefined") {
     // land after adopting the other tab's newer state.
     persistScheduler.cancel();
     sessionScheduler.cancel();
+    if (hadPendingWrite) save();  // persist the merged progress
     queueIdsCache = null;
     lastDashCounts = null;
     lastScopeCounts = null;

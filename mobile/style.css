@@ -104,8 +104,12 @@ main{margin-top:14px}
   font-size:15px;background:var(--card);color:var(--fg);outline:none}
 .sheet-card input:focus{border-color:var(--accent)}
 #photo-preview{max-height:220px;object-fit:contain;border-radius:20px}
-.sheet-actions{display:flex;gap:10px}
-.sheet-actions .pill{flex:1;padding:14px}
+.sheet-actions{display:flex;gap:10px;flex-wrap:wrap}
+/* v3.10.12: long English labels shrink/wrap inside the sheet
+   instead of overflowing it horizontally (flex min-width:auto) */
+.sheet-actions .pill{flex:1 1 0;min-width:0;padding:14px;
+  overflow-wrap:anywhere;text-align:center;
+  white-space:normal}
 #toast{position:fixed;left:50%;bottom:28px;transform:translate(-50%,16px);
   background:var(--accent);color:var(--accent-fg);border-radius:18px;padding:11px 20px;font-size:14px;line-height:1.45;
   opacity:0;pointer-events:none;transition:transform .3s var(--fluid),opacity .3s;z-index:60;max-width:min(92vw,560px);text-align:center}
@@ -2441,3 +2445,11 @@ button,.pill,.more-row,.mode-tile,.modes .mode,.grade,
 .cover-icon-btn.on{color:#fff}
 #today-cover{color:#fff}
 #today-cover .svg-icon{width:24px;height:24px;vertical-align:middle}
+
+/* v3.10.12: light cover colours get a dark glyph (white was
+   ~2:1 on amber/mint/teal); haptics switch has no chevron. */
+.deck-cover,.deck-item-cover,.cover-preview,#today-cover{
+  text-shadow:0 1px 2px rgba(0,0,0,.35)}
+#haptics-toggle::after{content:none}
+.empty-icon .svg-icon{width:28px;height:28px}
+.deck-cover{flex:none}
