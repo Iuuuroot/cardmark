@@ -6341,7 +6341,7 @@ class AnimatedButton(tk.Canvas if tk is not None else object):  # type: ignore[m
         elif self._align == "left":
             tx = ix + (58 * UI_SCALE if self._icon
                        else 18 * UI_SCALE)
-            # v3.10.6: text reserve + chevron scale with
+            # v3.10.7: text reserve + chevron scale with
             # UI_SCALE (was fixed 30/18px, so at high DPI the
             # label ran under the chevron / chevron sat tight
             # against the edge).

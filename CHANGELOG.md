@@ -2,6 +2,37 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.7] - 2026-12-28
+
+iOS system-grade material pass, gap-checked item by item:
+every frosted surface now uses blur(24px) saturate(160%)
+(was blur 14/22px saturate 140-150%), concentric radii
+tokens (sheet 28 / group 22 / chip 11 = outer minus inset),
+iOS system colours for switch green and chip hues, and all
+19 More-menu SVG glyphs audited one by one (coverage,
+viewBox, stroke, safe margin, no-repeat/center/contain —
+no wrong, missing, deformed or clipped glyph found; app
+icons verified 192/512 square). Keyboard handling now
+tracks visualViewport: --vvh follows the visible height so
+sheets cap below the software keyboard instead of sliding
+under it. Interactive transitions are transform/opacity
+only. Still owed, stated plainly: elementFromPoint
+hit-test real-browser proof and AAB dispatch evidence.
+Only the Show-answer button reveals; tapping the card
+does nothing.
+iOS 系統級材質版，逐項核實落差：所有毛玻璃改
+blur(24px) saturate(160%)（原 blur 14/22px、saturate
+140–150%）；同心圓角 token（sheet 28／分組 22／圖示
+11＝外框減內距）；Switch 綠與圖示色票對齊 iOS 系統色；
+19 個「更多」SVG 圖示逐一檢查（覆蓋、viewBox、筆觸、
+安全邊距、no-repeat/置中/contain——無錯圖、缺圖、
+變形或裁切；App 圖示 192/512 正方形驗證）。鍵盤改追
+visualViewport：--vvh 跟隨可見高度，sheet 上限避開
+軟體鍵盤不再滑到鍵盤下。互動 transition 只用
+transform/opacity。還欠明說：elementFromPoint
+hit-test 真瀏覽器證據、AAB dispatch 證據。只有
+「顯示答案」按鈕顯示答案，點字卡不反應。
+
 ## [3.10.6] - 2026-12-28
 
 More-menu icon clipping fix (real-device screenshot): the
