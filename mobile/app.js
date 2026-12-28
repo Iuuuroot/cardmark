@@ -2679,7 +2679,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.19",
+    app_version: "3.10.20",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -4421,7 +4421,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   }
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.19",
+    share_version: SHARE_VERSION, app_version: "3.10.20",
     name: displaySafe(String(name || "")).trim().slice(0, 120) ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -5958,7 +5958,24 @@ function mergePendingProgress(local, healed, base) {
   const sameJson = (a, b) =>
     JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
   const stats = { ...(healed.stats || {}) };
+  // v3.10.20: local deletions/reductions (undo, un-star)
+  // are three-way too — remote untouched since base means
+  // the pending local value (or its absence) wins.
+  if (base && base.stats) {
+    for (const id of Object.keys(base.stats)) {
+      if (sameJson(stats[id], base.stats[id]) &&
+          !sameJson((local.stats || {})[id], base.stats[id])) {
+        if ((local.stats || {})[id]) stats[id] = local.stats[id];
+        else delete stats[id];
+      }
+    }
+  }
   for (const [id, rec] of Object.entries(local.stats || {})) {
+    if (base && base.stats && base.stats[id] &&
+        sameJson(stats[id], base.stats[id]) &&
+        !sameJson(rec, base.stats[id])) {
+      stats[id] = rec; continue;
+    }
     // v3.10.16: a record the other tab deleted/reset and
     // this tab never touched since base stays deleted —
     // a pending write must not resurrect reset progress.
@@ -5972,7 +5989,21 @@ function mergePendingProgress(local, healed, base) {
     }
   }
   const daily = { ...(healed.daily || {}) };
+  if (base && base.daily) {
+    for (const day of Object.keys(base.daily)) {
+      if (sameJson(daily[day], base.daily[day]) &&
+          !sameJson((local.daily || {})[day], base.daily[day])) {
+        if ((local.daily || {})[day]) daily[day] = local.daily[day];
+        else delete daily[day];
+      }
+    }
+  }
   for (const [day, entry] of Object.entries(local.daily || {})) {
+    if (base && base.daily && base.daily[day] &&
+        sameJson(daily[day], base.daily[day]) &&
+        !sameJson(entry, base.daily[day])) {
+      daily[day] = entry; continue;
+    }
     const cur = daily[day];
     if (!cur || safeNum(entry && entry.reviewed) >
         safeNum(cur && cur.reviewed)) daily[day] = entry;
@@ -6026,6 +6057,20 @@ function mergePendingProgress(local, healed, base) {
       if (healedIds2.has(id)) continue;
       const b = baseCards.get(id);
       if (b && sameJson(card, b)) continue;  // remote delete
+      // v3.10.20: same question edited on both sides (answer
+      // here, hint/tags there) is one card, not two — the
+      // remote-changed base card folds into the local edit.
+      const twin = cards.findIndex((c) =>
+        c.q === card.q && baseCards.has(cardId(c)) &&
+        !localCards.has(cardId(c)));
+      if (twin >= 0) {
+        const remote = cards[twin];
+        cards[twin] = { ...card,
+          hint: card.hint || remote.hint || "",
+          tags: (card.tags && card.tags.length)
+            ? card.tags : (remote.tags || []) };
+        continue;
+      }
       cards.push(card);
     }
     return { ...deck, cards,
@@ -6062,6 +6107,9 @@ function mergePendingProgress(local, healed, base) {
     const folders = [];
     for (const folder of healed.folders || []) {
       const l = lF.get(folder.id), b = bF.get(folder.id);
+      // v3.10.20: deleted locally, untouched remotely —
+      // the deletion stands instead of resurrecting.
+      if (!l && b && sameJson(folder, b)) continue;
       if (!l || !b) { folders.push(folder); continue; }
       if (sameJson(l, b)) { folders.push(folder); continue; }
       const baseSet = new Set(b.decks || []);
@@ -8586,6 +8634,12 @@ if (typeof document !== "undefined") {
           const page = $(id); if (page) page.hidden = true;
         }
         if (!$("sheet").hidden && editingCard) closeSheet();
+        // v3.10.20: finished-exam missed list, test report
+        // and answered MC feedback also carry answers.
+        hideSheet("test-report-sheet");
+        const review = $("test-review");
+        if (review) review.innerHTML = "";
+        mcFeedback = "";
         render();
       }
       $("search").value = "";
@@ -8993,7 +9047,9 @@ if (typeof document !== "undefined") {
       $("hint-next").hidden = true;
       $("mc-options").hidden = true;
       $("mc-feedback").hidden = true;
-      $("done-text").textContent = doneScreen.text();
+      $("done-text").textContent =
+        currentAssessmentLock().showAnswers
+          ? doneScreen.text() : t("examLocked");
       $("done-text").style.whiteSpace = "pre-line";
       $("bar-fill").style.transform = "scaleX(1)";
       const again = $("again");
@@ -9787,7 +9843,9 @@ if (typeof document !== "undefined") {
     // a language switch changes the key and rebuilds them.
     const mcKey = [practiceKind, mcCurrent.cardId,
       mcCurrent.correctIndex, mcCurrent.testKind || "",
-      mcAnswered, mcAnsweredIndex, ...mcCurrent.options];
+      mcAnswered, mcAnsweredIndex,
+      currentAssessmentLock().showAnswers,
+      ...mcCurrent.options];
     box.hidden = false;
     if (!memoKeyHit(lastMcOptionsKey, mcKey)) {
       lastMcOptionsKey = mcKey;
@@ -9799,7 +9857,8 @@ if (typeof document !== "undefined") {
       box.innerHTML = "";
       mcCurrent.options.forEach((option, i) => {
         const btn = document.createElement("button");
-        btn.className = "mc-option" + (!mcAnswered ? ""
+        btn.className = "mc-option" + (!mcAnswered ||
+          !currentAssessmentLock().showAnswers ? ""
           : i === mcCurrent.correctIndex ? " right"
           : i === mcAnsweredIndex ? " wrong" : "");
         if (mcAnswered) btn.setAttribute("aria-disabled", "true");
@@ -9822,7 +9881,8 @@ if (typeof document !== "undefined") {
         if (target) target.focus({ preventScroll: true });
       }
     }
-    if (mcAnswered && mcAnsweredIndex !== null) {
+    if (mcAnswered && mcAnsweredIndex !== null &&
+        currentAssessmentLock().showAnswers) {
       // Feedback is derived, never stored translated: a language
       // switch re-renders it in the current language.
       mcFeedback = mcAnsweredIndex === mcCurrent.correctIndex
@@ -11140,6 +11200,7 @@ if (typeof document !== "undefined") {
     toast(t(rec.favorite ? "starOn" : "starOff"));
   });
   $("again").addEventListener("click", () => {
+    if (remoteAssessmentBlocked()) return;
     start();
     focusStudyFlow();
   });
@@ -11349,6 +11410,7 @@ if (typeof document !== "undefined") {
     startBtn.removeAttribute("aria-label");
   }
   function startToday() {
+    if (remoteAssessmentBlocked()) return;
     const rec = todayInfo();
     if (!rec.total) { toast(t("todayNone")); return; }
     closeModeSheet();
@@ -12375,6 +12437,7 @@ if (typeof document !== "undefined") {
     URL.revokeObjectURL(a.href);
   });
   $("sample").addEventListener("click", () => {
+    if (remoteAssessmentBlocked()) return;
     const name = t("sampleDeck");
     let i = state.decks.findIndex((d) => d.name === name);
     if (i < 0) {
@@ -12918,6 +12981,7 @@ if (typeof document !== "undefined") {
     }
   }
   function cycleScope(delta) {
+    if (remoteAssessmentBlocked()) return;
     const modes = PRACTICE_SCOPES;
     const at = Math.max(0, modes.indexOf(state.mode));
     state.mode = modes[(at + delta + modes.length) % modes.length];
