@@ -398,6 +398,10 @@ class GuiV381Tests(unittest.TestCase):
         good.write_text("unique-q1,unique-a1\nunique-q2,unique-a2\n",
                         encoding="utf-8")
         original = app.filedialog.askopenfilename
+        # v3.10.20: CSV import previews first (v3.10.17) and
+        # only lands on confirm — drive the confirm directly.
+        original_confirm = a._confirm_sheet
+        a._confirm_sheet = lambda _t, _b, on_confirm: on_confirm()
         try:
             app.filedialog.askopenfilename = (
                 lambda **_kw: str(good))
@@ -416,6 +420,7 @@ class GuiV381Tests(unittest.TestCase):
             self.assertIn("沒有被改動", a._notice_body)
         finally:
             app.filedialog.askopenfilename = original
+            a._confirm_sheet = original_confirm
 
     def test_load_missing_and_export_failure_hints(self):
         a = self.app
