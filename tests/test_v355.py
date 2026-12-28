@@ -269,7 +269,7 @@ class UiContractTests(unittest.TestCase):
     def test_apple_motion_tokens(self):
         block = self.css.split("v3.5.5: Learn + Match", 1)[1]
         self.assertIn("cubic-bezier(.34,1.56,.64,1)", block)  # spring
-        self.assertIn("backdrop-filter:blur(22px)", block)     # glass
+        self.assertIn("backdrop-filter:var(--glass-blur)", block)     # glass
         self.assertIn(".match-tile:active{transform:scale(.94)",
                       block)
         self.assertIn("@keyframes tile-shake", block)
@@ -282,10 +282,10 @@ class UiContractTests(unittest.TestCase):
         self.assertIn("ONLY this button reveals", self.js)
 
     def test_version(self):
-        self.assertEqual(flashdrill.__version__, "3.10.7")
+        self.assertEqual(flashdrill.__version__, "3.10.8")
         sw = (ROOT / "mobile" / "sw.js").read_text(encoding="utf-8")
-        self.assertIn("cardmark-v3.10.7", sw)
-        self.assertIn('app_version: "3.10.7"', self.js)
+        self.assertIn("cardmark-v3.10.8", sw)
+        self.assertIn('app_version: "3.10.8"', self.js)
 
 
 if __name__ == "__main__":

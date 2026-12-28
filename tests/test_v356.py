@@ -75,7 +75,7 @@ class BomTests(unittest.TestCase):
             self.assertEqual(len(cards), 1)
         backup = flashdrill.make_backup({}, {})
         parsed = flashdrill.parse_backup(BOM + json.dumps(backup))
-        self.assertEqual(parsed["app_version"], "3.10.7")
+        self.assertEqual(parsed["app_version"], "3.10.8")
 
     def test_strip_bom_only_at_start(self):
         self.assertEqual(flashdrill.strip_bom(BOM + BOM + "x"), "x")
@@ -317,7 +317,7 @@ class UiContractTests(unittest.TestCase):
 
     def test_apple_motion_tokens(self):
         block = self.css.split("v3.5.6: Write + Spell", 1)[1]
-        self.assertIn("backdrop-filter:blur(22px)", block)  # glass
+        self.assertIn("backdrop-filter:var(--glass-blur)", block)  # glass
         self.assertIn("border-radius:24px", block)          # radius
         self.assertIn("#typed-check:active,#typed-replay:active"
                       "{transform:scale(.94)",
@@ -352,10 +352,10 @@ class UiContractTests(unittest.TestCase):
         self.assertIn('"practice": "練習"', self.app)
 
     def test_version(self):
-        self.assertEqual(flashdrill.__version__, "3.10.7")
+        self.assertEqual(flashdrill.__version__, "3.10.8")
         sw = (ROOT / "mobile" / "sw.js").read_text(encoding="utf-8")
-        self.assertIn("cardmark-v3.10.7", sw)
-        self.assertIn('app_version: "3.10.7"', self.js)
+        self.assertIn("cardmark-v3.10.8", sw)
+        self.assertIn('app_version: "3.10.8"', self.js)
         changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
         self.assertIn("## [3.5.6]", changelog)
         for workflow in ("build-apk.yml", "build-exe.yml"):
