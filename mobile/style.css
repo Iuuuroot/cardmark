@@ -30,7 +30,7 @@ body{margin:0 auto;max-width:560px;padding:20px 18px calc(24px + env(safe-area-i
   font-family:"jf open huninn",-apple-system,"PingFang TC","Microsoft JhengHei UI","Noto Sans TC",sans-serif}
 button,input,textarea,select{font-family:inherit}
 header{display:flex;justify-content:space-between;align-items:flex-start}
-.kicker{font-size:10px;letter-spacing:.28em;color:var(--faint);font-weight:600}
+.kicker{font-size:11px;letter-spacing:.28em;color:var(--faint);font-weight:600}
 h1{margin:2px 0 0;font-family:Georgia,"Playfair Display","jf open huninn","Noto Serif TC",serif;
   font-size:30px;letter-spacing:.04em}
 .pill{border:0;border-radius:999px;padding:10px 18px;font-size:14px;font-weight:600;
@@ -379,7 +379,7 @@ h1{font-weight:400;letter-spacing:.06em}
 #search{font-size:15.5px;padding:13px 20px}
 main{margin-top:16px}
 #card{padding:34px 30px;min-height:284px}
-.label{font-size:10.5px;letter-spacing:.24em;font-weight:600}
+.label{font-size:11px;letter-spacing:.24em;font-weight:600}
 .q{margin-top:16px;font-size:clamp(23px,6vw,26px);font-weight:400;
   line-height:1.52;letter-spacing:.01em}
 .tags{margin-top:20px;font-size:12.5px;letter-spacing:.06em}
@@ -624,7 +624,7 @@ button:focus-visible,input:focus-visible{
 .blocks-block.danger{border-color:var(--red);
   background:color-mix(in srgb,var(--red) 16%,var(--card))}
 .blocks-block.pop{animation:blocks-pop .38s var(--spring)}
-@keyframes blocks-pop{0%{scale:.94}55%{scale:1.045}100%{scale:1}}
+@keyframes blocks-pop{0%{transform:scale(.94)}55%{transform:scale(1.045)}100%{transform:scale(1)}}
 .blocks-feedback{margin:14px 0 0;min-height:26px;text-align:center;
   font-size:15.5px;font-weight:600;line-height:1.65;
   white-space:pre-line;color:var(--muted)}
@@ -2405,3 +2405,17 @@ button,.pill,.more-row,.mode-tile,.modes .mode,.grade,
    --glass-blur at the source; drag scrim scales 24px/160%.
    48px controls, type/spacing tokens, AA contrast, empty
    states, skeleton and gestures were re-checked at spec. */
+
+/* v3.10.9: skeleton shimmer sweeps a transform overlay
+   instead of repainting background-position every frame;
+   11px type floor (kicker/label) is set at the source. */
+.skeleton-line,.skeleton-row{position:relative;overflow:hidden;
+  background:var(--track);animation:none}
+.skeleton-line::after,.skeleton-row::after{content:"";
+  position:absolute;inset:0;transform:translateX(-100%);
+  background:linear-gradient(100deg,transparent 40%,
+    var(--mode) 50%,transparent 60%);
+  animation:skeleton-sweep 1.4s ease-in-out infinite}
+@keyframes skeleton-sweep{to{transform:translateX(100%)}}
+@media (prefers-reduced-motion:reduce){
+  .skeleton-line::after,.skeleton-row::after{animation:none}}
