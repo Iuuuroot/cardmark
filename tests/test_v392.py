@@ -99,15 +99,15 @@ console.log(JSON.stringify(b));"""],
         self.assertEqual(out.returncode, 0, out.stderr)
         b = json.loads(out.stdout)
         self.assertEqual(b["daily"]["2026-01-01"]["correct"], 2)
-        # v3.10.16: junk language dropped, not coerced over local
+        # v3.10.17: junk language dropped, not coerced over local
         self.assertNotIn("language", b["settings"])
         self.assertEqual(b["settings"]["sprint_best"], 0)
         self.assertEqual(b["exported_at"], "")
         self.assertNotIn("b", b["stats"])
 
     def test_version(self):
-        self.assertEqual(flashdrill.__version__, "3.10.16")
-        self.assertIn('app_version: "3.10.16"',
+        self.assertEqual(flashdrill.__version__, "3.10.17")
+        self.assertIn('app_version: "3.10.17"',
                       (ROOT / "mobile/app.js").read_text(
                           encoding="utf-8"))
 

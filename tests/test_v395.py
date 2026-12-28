@@ -205,12 +205,12 @@ class V395Tests(unittest.TestCase):
         self.assertIn("MIT", read("LICENSE"))
 
     def test_version_and_changelog(self):
-        self.assertEqual(flashdrill.__version__, "3.10.16")
-        self.assertIn('__version__ = "3.10.16"', read("flashdrill.py"))
-        self.assertIn("cardmark-v3.10.16", read("mobile", "sw.js"))
-        self.assertIn('app_version: "3.10.16"', self.js)
-        self.assertIn('version = "3.10.16"', read("pyproject.toml"))
-        self.assertIn('"version": "3.10.16"', read("package.json"))
+        self.assertEqual(flashdrill.__version__, "3.10.17")
+        self.assertIn('__version__ = "3.10.17"', read("flashdrill.py"))
+        self.assertIn("cardmark-v3.10.17", read("mobile", "sw.js"))
+        self.assertIn('app_version: "3.10.17"', self.js)
+        self.assertIn('version = "3.10.17"', read("pyproject.toml"))
+        self.assertIn('"version": "3.10.17"', read("package.json"))
         head = read("CHANGELOG.md").split("## [3.9.4]")[0]
         self.assertIn("## [3.9.6]", head)
         self.assertIn("Only the Show-answer button reveals", head)

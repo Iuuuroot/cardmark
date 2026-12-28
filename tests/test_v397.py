@@ -87,12 +87,12 @@ class AtomicDeckWrites(unittest.TestCase):
 
 class Version397(unittest.TestCase):
     def test_version_everywhere(self):
-        self.assertEqual(flashdrill.__version__, "3.10.16")
-        self.assertEqual(app.__version__, "3.10.16")
-        self.assertIn('version = "3.10.16"', read("pyproject.toml"))
-        self.assertIn('"version": "3.10.16"', read("package.json"))
-        self.assertIn("cardmark-v3.10.16", read("mobile", "sw.js"))
-        self.assertIn('app_version: "3.10.16"',
+        self.assertEqual(flashdrill.__version__, "3.10.17")
+        self.assertEqual(app.__version__, "3.10.17")
+        self.assertIn('version = "3.10.17"', read("pyproject.toml"))
+        self.assertIn('"version": "3.10.17"', read("package.json"))
+        self.assertIn("cardmark-v3.10.17", read("mobile", "sw.js"))
+        self.assertIn('app_version: "3.10.17"',
                       read("mobile", "app.js"))
         self.assertIn("## [3.10.3]", read("CHANGELOG.md"))
 

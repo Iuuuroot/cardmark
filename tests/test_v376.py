@@ -230,7 +230,7 @@ class CsvExportTests(unittest.TestCase):
         cards = [Card("q1", "a1", ["x"], "deck.md", hint="think"),
                  Card("q2", "a2")]
         out = flashdrill.export_cards(cards, "csv")
-        # v3.10.16: export carries a UTF-8 BOM for Excel
+        # v3.10.17: export carries a UTF-8 BOM for Excel
         rows = list(csv.reader(io.StringIO(out.lstrip("\ufeff"))))
         self.assertEqual(rows[0], ["question", "answer", "tags",
                                    "source", "hint"])
