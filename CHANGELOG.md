@@ -2,6 +2,60 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.14] - 2026-12-29
+
+Night sweep continued (release-notes de-duplication,
+import / backup / cross-tab / exam re-scan, icons checked
+one by one). Release notes no longer duplicate: each
+workflow section carries a per-version marker, and a
+re-run (intermediate push + manual dispatch) that finds
+its marker already in the release body appends nothing;
+a stale intermediate run whose notes do not yet name the
+tag version also appends nothing, so the APK/EXE section
+appears exactly once with the current version's notes.
+Mobile: a remote (other-tab) assessment lock now blocks
+this tab's reveal/next/hint, mode entry, deck switching
+and edit save; exam feedback pause cannot be skipped with
+Next and a pending exam answer never carries into another
+session or inflates its score; identical exam cards are
+de-duplicated and exam reveal/self-grading is impossible;
+new-deck Quizlet/CSV imports de-dupe within the file only
+and get unique deck names; CSV cleaning keeps math
+inequalities and quoted multi-line fields, entity decoding
+is single-pass; share-pack names are display-safe.
+Desktop: Shift+R slow-read before reveal reads the
+question, never the hidden answer, and every speak-answer
+caller is guarded by the revealed state; editing a card
+migrates its SM-2/favorite progress to the new id; exam
+selection de-dupes and verifies every card can build MC
+options; answer-containing tags stay hidden before
+reveal; an empty CLI import no longer overwrites output.
+Still owed: elementFromPoint hit-test real-browser proof,
+AAB dispatch evidence, and the user's real-device check.
+Only the Show-answer button reveals; tapping the card does
+nothing.
+夜間續掃（release notes 防重複、匯入／備份／跨分頁／
+考試續掃、圖示逐一核對）。Release notes 不再重複：
+每個 workflow 段落帶版本 marker，重跑（中間 push＋
+手動 dispatch）發現 marker 已在 release body 就不再
+附加；notes 尚未寫到該 tag 版本的 stale 中間 run 也
+不附加，APK／EXE 段落只出現一次且為當版內容。
+Mobile：另一分頁的 assessment lock 現在也擋本分頁的
+顯示答案／下一張／提示、模式入口、切牌組與編輯儲存；
+考試 feedback 停頓不能用下一張跳過，待結算答案不會
+帶到下一場灌分；相同考試卡去重，考試不能顯示答案
+自評；新牌組 Quizlet／CSV 匯入只做檔案內去重並給
+唯一牌組名；CSV 清理保留數學不等式與引號多行欄位，
+entity 單次解碼；分享包名稱 display-safe。
+桌面：未顯示答案時 Shift+R 慢讀題目、永不朗讀隱藏
+答案，所有朗讀答案入口都以 revealed 狀態把關；編輯
+卡片遷移 SM-2／星號進度到新 id；考試選題去重並逐卡
+驗證可出 MC 選項；含答案的 tag 顯示答案前隱藏；
+CLI 空匯入不再覆寫 output。
+仍欠 elementFromPoint hit-test 真瀏覽器證據、AAB
+dispatch 證據與使用者真機抽查。只有按「顯示答案」
+才顯示答案，點字卡不顯示也不晃動。
+
 ## [3.10.13] - 2026-12-29
 
 Night sweep continued (import / backup / cross-tab / exam,

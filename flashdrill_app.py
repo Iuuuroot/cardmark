@@ -2849,11 +2849,29 @@ class AppState:
                   hint: str = "", tags: Sequence[str] = ()) -> Card:
         """Rewrite a card in its deck file; returns the fresh card."""
         path, current = self._writable_card_source(card)
+        old_id = current.id
         text = path.read_text(encoding="utf-8")
         atomic_write_text(path, flashdrill.replace_card_in_text(
             text, current, question, answer, hint, list(tags)))
         self.load_paths(self.deck_paths or [path])
         new_id = flashdrill.Card(question.strip(), answer.strip()).id
+        # v3.10.14: card id hashes q+a, so an edit orphaned
+        # SM-2/favorite progress.  Migrate old -> new.
+        if old_id != new_id and old_id in self.stats:
+            old_rec = self.stats.pop(old_id)
+            new_rec = self.stats.get(new_id)
+            if new_rec is None:
+                self.stats[new_id] = old_rec
+            else:
+                if old_rec.get("favorite"):
+                    new_rec["favorite"] = True
+                if int(old_rec.get("answers") or 0) > \
+                        int(new_rec.get("answers") or 0):
+                    keep_fav = new_rec.get("favorite")
+                    self.stats[new_id] = old_rec
+                    if keep_fav:
+                        old_rec["favorite"] = True
+            self.save_stats()
         for candidate in self.cards:
             if candidate.id == new_id:
                 return candidate
@@ -11495,8 +11513,20 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 chunks.append(
                     ("\n" + self._typed_feedback + "\n", kind))
             if card.tags:
-                chunks.append(("\n" + "   ".join(
-                    "#" + t.upper() for t in card.tags) + "\n", "muted"))
+                shown_tags = card.tags
+                if not session.revealed:
+                    # v3.10.14: a tag containing the expected
+                    # answer (#PARIS) leaked it before reveal.
+                    folded = "".join(
+                        session.expected.split()).casefold()
+                    shown_tags = [
+                        tg for tg in card.tags
+                        if not (folded and folded in
+                                "".join(tg.split()).casefold())]
+                if shown_tags:
+                    chunks.append(("\n" + "   ".join(
+                        "#" + tg.upper() for tg in shown_tags)
+                        + "\n", "muted"))
             if flashdrill.is_leech(self.state.stats.get(card.id)):
                 chunks.append((self._t("leech_badge") + "\n", "bad"))
             if session.hint_shown and not session.revealed:
@@ -12012,8 +12042,15 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             elif self.practice_kind == "spell":
                 self._speak_typed_answer(
                     rate=flashdrill.DICTATION_SLOW_RATE)
+            elif self.session is not None \
+                    and self.session.revealed:
+                self._speak("answer",
+                            rate=flashdrill.DICTATION_SLOW_RATE)
             else:
-                self._speak("answer")
+                # v3.10.14: slow-read before reveal reads the
+                # question slowly, never the hidden answer.
+                self._speak("question",
+                            rate=flashdrill.DICTATION_SLOW_RATE)
         elif action in ("scope_prev", "scope_next"):
             delta = -1 if action == "scope_prev" else 1
             index = (self._mode_index + delta) % len(MODES)
@@ -12456,7 +12493,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 self._after(delay, self._show_summary)
 
     # -- v3.4.0: TTS / multiple choice / exam / decks / backup --------
-    def _speak(self, which: str) -> None:
+    def _speak(self, which: str, rate: float = 1.0) -> None:
         if self.practice_kind == "dictation" \
                 and self.typed is not None:
             # speak-question button = replay, speak-answer = slow.
@@ -12472,11 +12509,16 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         session = self.session
         if session is None or session.finished:
             return
+        # v3.10.14: the answer is speakable only after reveal
+        # (typed spell/dictation handled above) — every caller,
+        # button or shortcut, goes through this guard.
+        if which == "answer" and not session.revealed:
+            return
         text = session.prompt if which == "question" else session.expected
         if not flashdrill.speech_text(text):
             self._flash_summary(self._t("tts_empty"), kind="warning")
             return
-        if not speak_text(text, on_error=lambda: self.after(
+        if not speak_text(text, rate=rate, on_error=lambda: self.after(
                 0, lambda: self._flash_summary(
                     self._t("tts_unavailable"), kind="warning"))):
             self._flash_summary(self._t("tts_unavailable"), kind="warning")
@@ -14070,12 +14112,22 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         if not cards:
             self._flash_scope_empty()
             return
-        cards = cards[:max(1, count)]
-        probe = flashdrill.make_multiple_choice(
-            cards[0], self.state.cards,
-            reverse=bool(self.var_reverse.get()),
-            rng=random.Random())
-        if not probe or len(probe.get("options") or []) < 2:
+        # v3.10.14: de-dupe by id and verify EVERY card can
+        # build MC options — probing only the first let later
+        # ineligible cards degrade to reveal + self-grade.
+        seen_ids, eligible = set(), []
+        for cand in cards:
+            if cand.id in seen_ids:
+                continue
+            seen_ids.add(cand.id)
+            probe = flashdrill.make_multiple_choice(
+                cand, self.state.cards,
+                reverse=bool(self.var_reverse.get()),
+                rng=random.Random())
+            if probe and len(probe.get("options") or []) >= 2:
+                eligible.append(cand)
+        cards = eligible[:max(1, count)]
+        if not cards:
             self._flash_summary(self._t("mc_unavailable"), kind="warning")
             return
         if self._adjust_open:

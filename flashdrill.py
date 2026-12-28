@@ -119,7 +119,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import unquote as _url_unquote
 
-__version__ = "3.10.13"
+__version__ = "3.10.14"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 
@@ -10382,6 +10382,10 @@ def main(argv: list[str] | None = None) -> int:
             existing=existing)
         for warning in warnings:
             _cli_warning(warning)
+        if not imported:
+            # v3.10.14: an empty import must not overwrite the
+            # output file with a title-only deck.
+            return 1
         deck_text = cards_to_deck_text(
             imported, title=args.import_file.stem or "Imported")
         if args.output:
