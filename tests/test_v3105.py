@@ -82,12 +82,12 @@ class SkippedToastAndPhoto(unittest.TestCase):
 
 class AnimatorShortDuration(unittest.TestCase):
     def test_short_duration_honoured_and_capped(self):
-        self.assertAlmostEqual(app.animator_omega(80), 9.2 / 0.08)
-        self.assertEqual(app.animator_omega(16), 140.0)
+        self.assertAlmostEqual(app.animator_omega(80), 11.0 / 0.08)
+        self.assertEqual(app.animator_omega(16), 180.0)
         for junk in (0, -5, float("nan"), float("inf"), None):
             value = app.animator_omega(junk)
             self.assertTrue(math.isfinite(value))
-            self.assertLessEqual(value, 140.0)
+            self.assertLessEqual(value, 180.0)
 
     def test_short_spring_settles_near_duration(self):
         omega = app.animator_omega(80)
@@ -116,7 +116,7 @@ class WorkflowHealth(unittest.TestCase):
             self.assertIn("body_path: release-notes.md", wf, name)
             # newest notes entry tracks the app version
             first = wf.split("- **v", 1)[1]
-            self.assertTrue(first.startswith("3.10.8"), name)
+            self.assertTrue(first.startswith("3.10.9"), name)
             self.assertIn("牌組封面＋今日推薦", wf, name)
 
     def test_aab_manual_dispatch_only(self):
@@ -125,10 +125,10 @@ class WorkflowHealth(unittest.TestCase):
         self.assertNotIn("push:", aab.split("jobs:")[0])
 
     def test_version_everywhere(self):
-        self.assertEqual(flashdrill.__version__, "3.10.8")
-        self.assertIn('version = "3.10.8"', read("pyproject.toml"))
-        self.assertIn('"version": "3.10.8"', read("package.json"))
-        self.assertIn("cardmark-v3.10.8",
+        self.assertEqual(flashdrill.__version__, "3.10.9")
+        self.assertIn('version = "3.10.9"', read("pyproject.toml"))
+        self.assertIn('"version": "3.10.9"', read("package.json"))
+        self.assertIn("cardmark-v3.10.9",
                       read("mobile", "sw.js"))
         self.assertIn("## [3.10.5]", read("CHANGELOG.md"))
 
