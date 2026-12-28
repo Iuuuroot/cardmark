@@ -2,6 +2,57 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.23] - 2026-12-29
+
+Night sweep, final round (reminder/toast prefixes,
+import rollback, per-tab assessment lock, duplicate
+delete, partial-damage disclosure, deck-delete merge,
+share-pack truncation, desktop settings honesty).
+Mobile: desktop study-plan reminders and the colourful
+mobile toast prefixes (locked/goal/shuffle) are plain
+text like the rest of the UI; an import or backup
+overwrite whose write fails rolls the in-memory state
+back instead of leaving the overwrite to land on the
+next save; the cross-tab assessment lock is per-tab,
+so one tab finishing cannot unlock another tab's exam;
+deleting one of several identical cards removes exactly
+one copy; partial damage found while healing saved data
+is counted, the original is quarantined, and the loss is
+disclosed instead of silently overwritten; a locally
+deleted deck no longer resurrects through a cross-tab
+merge, and stale folder/cover references are pruned;
+share packs disclose cards dropped over the limit (and
+invalid entries) on export and import. Desktop:
+settings save failures no longer flash success for
+plan/goal/cover/folder/backup/bests and stay dirty for
+retry; the settings merge base is the value actually
+written; a CSV import writes the previewed snapshot,
+not a re-read file. Still owed: elementFromPoint
+hit-test real-browser proof, AAB dispatch evidence, and
+the user's real-device check. Only the Show-answer
+button reveals; tapping the card does nothing and does
+not wobble.
+夜間續掃最後一輪（提醒／toast 前綴、匯入回滾、
+per-tab 評量鎖、重複卡刪除、部分損壞揭露、刪牌組
+合併、分享包截斷、桌面 settings 誠實回報）。
+Mobile：桌面學習計畫提醒與 mobile 彩色 toast 前綴
+（鎖定／目標／洗牌）改為純文字，與整體 UI 一致；
+匯入或備份覆寫寫入失敗時回滾記憶體狀態，不再讓
+覆寫在下一次存檔偷偷落盤；跨分頁評量鎖改為
+per-tab，一個分頁結束不會解鎖另一分頁的考試；
+刪除多張相同卡中的一張只刪恰好一筆；heal 存檔
+發現部分損壞時計數、隔離原文並揭露遺失，不再
+無聲覆寫；本地刪除的牌組不再經跨分頁合併復活，
+殘留的資料夾／封面參照一併修剪；分享包在匯出與
+匯入時揭露超過上限被截斷（及無效）的卡片。
+桌面：學習計畫／每日目標／封面／資料夾／備份／
+最佳成績的 settings 存檔失敗不再閃成功訊息，並
+保持 dirty 待重試；settings 合併 base 改為實際
+寫入的值；CSV 匯入寫入預覽快照，不再重讀檔案。
+仍欠：elementFromPoint hit-test 真瀏覽器證據、AAB
+dispatch 證據、使用者真機抽查。只有「顯示答案」
+按鈕顯示答案，點字卡本身不顯示、不晃動。
+
 ## [3.10.22] - 2026-12-29
 
 Night sweep continued (cross-tab merge alias, remote

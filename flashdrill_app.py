@@ -668,7 +668,7 @@ def load_settings(path: Optional[Path] = None) -> dict:
         return {}
     try:
         # utf-8-sig: a BOM'd settings file (Notepad re-save)
-        # is valid settings, not corruption (v3.10.22).
+        # is valid settings, not corruption (v3.10.23).
         data = json.loads(raw.decode("utf-8-sig"))
     except ValueError:
         # v3.10.16: back up corrupt settings like corrupt stats
@@ -747,13 +747,16 @@ def atomic_write_text(path: Path, text: str, *,
 
 
 def save_settings(settings: dict, path: Optional[Path] = None,
-                  base: Optional[dict] = None) -> None:
+                  base: Optional[dict] = None) -> dict:
     path = path or settings_path()
     target = Path(path)
     try:
         raw = target.read_bytes()
-    except OSError:
+    except FileNotFoundError:
         raw = None
+    # v3.10.23: other OSErrors (permission, transient sync
+    # lock) propagate — treating them as "no file" silently
+    # overwrote external changes without merging.
     if raw:
         try:
             existing = json.loads(raw.decode("utf-8-sig"))
@@ -771,9 +774,13 @@ def save_settings(settings: dict, path: Optional[Path] = None,
             settings = flashdrill.merge_settings_external(
                 settings, existing, base)
     # Serialise before touching disk.
-    text = json.dumps(clean_settings(settings), indent=2,
+    written = clean_settings(settings)
+    text = json.dumps(written, indent=2,
                       ensure_ascii=False, allow_nan=False)
     atomic_write_text(target, text)
+    # v3.10.23: return what was actually written (cleaned +
+    # externally merged) so the caller's base matches disk.
+    return written
 
 
 
@@ -1409,13 +1416,13 @@ STRINGS: dict[str, dict[str, str]] = {
         "cover_saved": "✓ 封面已更新",
         "cover_edit": "封面",
         "shortcut_today": "今日推薦一鍵開始",
-        "reminder_streak_risk": "🔥 連續學習 {streak} 天 — 今天還沒開始，今日計畫還差 {remaining} 張，別讓連續紀錄中斷！",
-        "reminder_behind": "📅 學習計畫落後了 — 今日還差 {remaining} 張，目標剩 {days} 天。",
-        "reminder_due_today": "⏰ 今天有 {due} 張到期卡，今日計畫還差 {remaining} 張。",
+        "reminder_streak_risk": "連續學習 {streak} 天 — 今天還沒開始，今日計畫還差 {remaining} 張，別讓連續紀錄中斷！",
+        "reminder_behind": "學習計畫落後了 — 今日還差 {remaining} 張，目標剩 {days} 天。",
+        "reminder_due_today": "今天有 {due} 張到期卡，今日計畫還差 {remaining} 張。",
         "reminder_today_done": "今日計畫完成！連續學習 {streak} 天。",
-        "reminder_plan_done": "🎓 學習計畫全部完成，太強了！",
-        "reminder_start_new": "🌱 今天來學新卡吧，今日計畫還差 {remaining} 張。",
-        "reminder_rest": "☕ 今天沒有到期卡，可以休息或預習新卡。",
+        "reminder_plan_done": "學習計畫全部完成，太強了！",
+        "reminder_start_new": "今天來學新卡吧，今日計畫還差 {remaining} 張。",
+        "reminder_rest": "今天沒有到期卡，可以休息或預習新卡。",
         "share": "分享包",
         "share_title": "分享包（.cardmark.json）",
         "share_hint": "把目前牌組匯出成單一分享包檔案，或複製分享文字／分享碼傳給朋友；匯入時會先預覽張數與名稱，確認後才加入。",
@@ -1957,13 +1964,13 @@ STRINGS: dict[str, dict[str, str]] = {
         "cover_saved": "\u2713 Cover updated",
         "cover_edit": "Cover",
         "shortcut_today": "Start today's picks",
-        "reminder_streak_risk": "🔥 {streak}-day streak — not started today, {remaining} cards left in today's plan. Keep it alive!",
-        "reminder_behind": "📅 The study plan is behind — {remaining} cards left today, {days} days to the target.",
-        "reminder_due_today": "⏰ {due} cards due today, {remaining} left in today's plan.",
+        "reminder_streak_risk": "{streak}-day streak — not started today, {remaining} cards left in today's plan. Keep it alive!",
+        "reminder_behind": "The study plan is behind — {remaining} cards left today, {days} days to the target.",
+        "reminder_due_today": "{due} cards due today, {remaining} left in today's plan.",
         "reminder_today_done": "Today's plan complete! {streak}-day streak.",
-        "reminder_plan_done": "🎓 Study plan fully complete. Amazing!",
-        "reminder_start_new": "🌱 Learn some new cards today — {remaining} left in today's plan.",
-        "reminder_rest": "☕ Nothing due today. Rest, or preview new cards.",
+        "reminder_plan_done": "Study plan fully complete. Amazing!",
+        "reminder_start_new": "Learn some new cards today — {remaining} left in today's plan.",
+        "reminder_rest": "Nothing due today. Rest, or preview new cards.",
         "share": "Share pack",
         "share_title": "Share pack (.cardmark.json)",
         "share_hint": "Export the current deck as one share-pack file, or copy share text / a share code for a friend; imports preview name and card count before anything is added.",
@@ -3093,7 +3100,49 @@ class AppState:
             text, fmt=path.suffix, source=str(path),
             existing=self.cards)
         preview["decode_warning"] = decode_warning
+        # v3.10.23: keep the full parsed snapshot — confirm
+        # writes exactly what was previewed, even if the
+        # file changes (or vanishes) before confirming.
+        imported, warnings = flashdrill.parse_import_text(
+            text, fmt=path.suffix, source=str(path),
+            existing=self.cards)
+        preview["_imported"] = imported
+        preview["_warnings"] = warnings
+        preview["_stem"] = path.stem
         return preview
+
+    def import_previewed(self, preview: dict):
+        """Write a preview_import_file snapshot (v3.10.23)."""
+        imported = list(preview.get("_imported") or [])
+        warnings = list(preview.get("_warnings") or [])
+        decode_warning = preview.get("decode_warning")
+        if decode_warning == "gbk":
+            warnings = ["encoding: GBK simplified Chinese "
+                        "detected and decoded as GB18030 "
+                        "（偵測為 GBK 簡體，已以 GB18030 解碼）",
+                        *warnings]
+        elif decode_warning:
+            warnings = ["encoding: Big5/GBK ambiguous — "
+                        "decoded as Big5; check the preview "
+                        "sample for mojibake（Big5/GBK 無法"
+                        "確定，已以 Big5 解碼，請檢查預覽）",
+                        *warnings]
+        stem_text = str(preview.get("_stem") or "Imported")
+        target_dir = app_data_dir() / "decks" / "imported"
+        target_dir.mkdir(parents=True, exist_ok=True)
+        if not imported:
+            return target_dir / (flashdrill.safe_stem_bytes(
+                stem_text) + ".md"), imported, warnings
+        stem = flashdrill.safe_stem_bytes(stem_text)
+        target = target_dir / (stem + ".md")
+        suffix = 2
+        while os.path.lexists(target):
+            target = target_dir / f"{stem}-{suffix}.md"
+            suffix += 1
+        atomic_write_text(target, flashdrill.cards_to_deck_text(
+            imported, title=stem_text or "Imported"))
+        self.load_paths([target])
+        return target, imported, warnings
 
     def import_file(self, path: Path) -> tuple[Path, list[Card], list[str]]:
         """Import CSV/TSV/Anki txt as a new deck in app-data.
@@ -8474,11 +8523,15 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
 
     def _save_settings_quiet(self, flash: bool = True) -> bool:
         try:
-            save_settings(self.settings, self.settings_file,
-                          base=getattr(self, "_settings_base",
-                                       None))
+            written = save_settings(
+                self.settings, self.settings_file,
+                base=getattr(self, "_settings_base", None))
             import copy as _copy
-            self._settings_base = _copy.deepcopy(self.settings)
+            # Adopt the merged/cleaned value in place (dict
+            # identity kept for holders) and base on it.
+            self.settings.clear()
+            self.settings.update(_copy.deepcopy(written))
+            self._settings_base = _copy.deepcopy(written)
             # An immediate write also covers any pending resume.
             if getattr(self, "_settings_dirty", False):
                 self._settings_dirty = False
@@ -8491,6 +8544,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                     self._settings_save_after = None
             return True
         except Exception:
+            # v3.10.23: stay dirty so close/flush retries.
+            self._settings_dirty = True
             if flash:
                 try:
                     self._flash_summary(self._t("save_failed"), kind="error")
@@ -10256,7 +10311,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self._refresh_summary()
 
     def _on_shuffle(self) -> None:
-        # v3.10.22: shuffle restarts the session, so it is a
+        # v3.10.23: shuffle restarts the session, so it is a
         # session-ending entry like mode/tag — mid-round it
         # silently abandoned the exam/test/learn/MC round.
         # The switch already flipped the variable before this
@@ -10269,7 +10324,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self._start_session("fade")
 
     def _more_start(self) -> None:
-        # v3.10.22: More > Start practice restarts the
+        # v3.10.23: More > Start practice restarts the
         # session; same assessment guard as every other
         # session-ending entry.
         if self._assessment_blocked():
@@ -11830,7 +11885,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 if not session.revealed:
                     # v3.10.14: a tag containing the expected
                     # answer (#PARIS) leaked it before reveal.
-                    # Punctuation-ignoring compare (v3.10.22):
+                    # Punctuation-ignoring compare (v3.10.23):
                     # "#paris" must not leak the answer "Paris.".
                     folded = flashdrill._alnum_fold(session.expected)
                     shown_tags = [
@@ -14060,8 +14115,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         if game is None or game.score <= self._blocks_best():
             return False
         self.settings["blocks_best"] = game.score
-        self._save_settings_quiet()
-        return True
+        return self._save_settings_quiet()
 
     def _refresh_blocks_status(self) -> None:
         game = self._blocks_game
@@ -14380,7 +14434,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             or report["elapsed_seconds"] < float(previous)
         if is_record:
             self.settings[key] = report["elapsed_seconds"]
-            self._save_settings_quiet()
+            is_record = self._save_settings_quiet()
         best = float(self.settings[key])
         minutes = int(best) // 60
         best_text = f"{minutes}:{best - minutes * 60:04.1f}"
@@ -14778,7 +14832,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         keep = ("language", "theme", "reduce_motion", "daily_goal",
                 "deck_history", "favorite_decks", "folders",
                 "study_plan", "sprint_best", "deck_covers",
-                # v3.10.22: game bests ride along like
+                # v3.10.23: game bests ride along like
                 # sprint_best; match bests are per-pair-count
                 # keys (match_best_<pairs>), collected below.
                 "blocks_best")
@@ -14860,7 +14914,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                         "study_plan", "sprint_best", "deck_covers"):
                 if key in present and key in settings:
                     self.settings[key] = settings[key]
-            # v3.10.22: blocks/match bests exported by
+            # v3.10.23: blocks/match bests exported by
             # _backup_settings restore too (clean_settings
             # already validated them above).
             for key in present:
@@ -14886,7 +14940,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                     getattr(self, "_reduce_motion_system", None))
                 if self._reduce_motion:
                     self.animator.finish_all()
-            self._save_settings_quiet()
+            settings_saved = self._save_settings_quiet()
             if isinstance(settings.get("language"), str) \
                     and settings["language"] in STRINGS:
                 self.language = settings["language"]
@@ -14904,7 +14958,9 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             self._refresh_status()
             self._apply_language()
             self._start_session("fade")
-            self._flash_summary(self._t("backup_done", mode=mode))
+            if settings_saved:
+                self._flash_summary(
+                    self._t("backup_done", mode=mode))
 
         for mode, key, primary in (
                 ("merge", "backup_merge", True),
@@ -15208,9 +15264,9 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
     def _deck_cover(self, deck_key: str) -> dict:
         return flashdrill.deck_cover_for(self.deck_covers, deck_key)
 
-    def _save_deck_covers(self) -> None:
+    def _save_deck_covers(self) -> bool:
         self.settings["deck_covers"] = self.deck_covers
-        self._save_settings_quiet()
+        return self._save_settings_quiet()
 
     def _draw_today_row(self, canvas, w: float, h: float,
                         row_y: float = None, rec=None) -> None:
@@ -15567,18 +15623,20 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             self.deck_covers = flashdrill.set_deck_cover(
                 self.deck_covers, deck_key,
                 picked["color"], picked["icon"])
-            self._save_deck_covers()
+            saved = self._save_deck_covers()
             self._draw_dashboard()
             close()
-            self._flash_summary(self._t("cover_saved"))
+            if saved:
+                self._flash_summary(self._t("cover_saved"))
 
         def reset():
             self.deck_covers = flashdrill.set_deck_cover(
                 self.deck_covers, deck_key, None, None)
-            self._save_deck_covers()
+            saved = self._save_deck_covers()
             self._draw_dashboard()
             close()
-            self._flash_summary(self._t("cover_saved"))
+            if saved:
+                self._flash_summary(self._t("cover_saved"))
 
         actions = tk.Frame(body, bg=COLORS["panel"])
         actions.pack(fill="x", pady=(24, 0))
@@ -16868,9 +16926,9 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         """Folders from settings (deck files are never touched)."""
         return flashdrill.clean_folders(self.settings.get("folders"))
 
-    def _save_folders(self, folders: list[dict]) -> None:
+    def _save_folders(self, folders: list[dict]) -> bool:
         self.settings["folders"] = flashdrill.clean_folders(folders)
-        self._save_settings_quiet()
+        return self._save_settings_quiet()
 
     def _known_deck_paths(self) -> list[Path]:
         """Current + favourite + recent decks that still exist."""
@@ -16923,7 +16981,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         progress back through the shared stats (keyed by card id),
         so each deck sees the progress; deck files stay untouched.
         Duplicate cards across decks are practised once."""
-        # v3.10.22: guard first — _load's own guard returning
+        # v3.10.23: guard first — _load's own guard returning
         # used to fall through to merging + _start_session,
         # abandoning the round anyway.
         if self._assessment_blocked():
@@ -17047,9 +17105,10 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 self._open_folder_edit(f["id"])
 
             def delete(f=folder):
-                self._save_folders(flashdrill.delete_folder(
+                saved = self._save_folders(flashdrill.delete_folder(
                     self._folders(), f["id"]))
-                self._flash_summary(self._t("folder_deleted"))
+                if saved:
+                    self._flash_summary(self._t("folder_deleted"))
                 reopen()
 
             AnimatedButton(
@@ -17161,9 +17220,10 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 + [k for k in folder["decks"]
                    if k in members
                    and k not in {str(p) for p in paths}])
-            self._save_folders(folders)
+            saved = self._save_folders(folders)
             close()
-            self._flash_summary(self._t("folder_saved"))
+            if saved:
+                self._flash_summary(self._t("folder_saved"))
             self._open_folders()
 
         AnimatedButton(
@@ -17449,7 +17509,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 return
             try:
                 deck, imported, warnings = \
-                    self.state.import_file(Path(chosen))
+                    self.state.import_previewed(preview)
             except (OSError, ValueError) as error:
                 self._show_notice(
                     self._t("import_title"),
@@ -17653,18 +17713,20 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 self.settings.pop("study_plan", None)
             else:
                 self.settings["study_plan"] = self.study_plan
-            self._save_settings_quiet()
+            saved = self._save_settings_quiet()
             close()
             self._draw_dashboard(force=True)
-            self._flash_summary(self._t("plan_saved"))
+            if saved:
+                self._flash_summary(self._t("plan_saved"))
 
         def clear():
             self.study_plan = None
             self.settings.pop("study_plan", None)
-            self._save_settings_quiet()
+            saved = self._save_settings_quiet()
             close()
             self._draw_dashboard(force=True)
-            self._flash_summary(self._t("plan_cleared"))
+            if saved:
+                self._flash_summary(self._t("plan_cleared"))
 
         actions = tk.Frame(body, bg=COLORS["panel"])
         actions.pack(fill="x", pady=(18, 0))
@@ -18013,8 +18075,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         if game is None or game.score <= self._sprint_best():
             return False
         self.settings["sprint_best"] = game.score
-        self._save_settings_quiet()
-        return True
+        return self._save_settings_quiet()
 
     def _refresh_sprint(self, feedback: str = "",
                         kind: str = "muted") -> None:
@@ -18157,11 +18218,12 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         def save():
             self.daily_goal = flashdrill.clean_daily_goal(entry.get())
             self.settings["daily_goal"] = self.daily_goal
-            self._save_settings_quiet()
+            saved = self._save_settings_quiet()
             window.destroy()
             self._draw_dashboard()
-            self._flash_summary(
-                self._t("goal_saved", goal=self.daily_goal))
+            if saved:
+                self._flash_summary(
+                    self._t("goal_saved", goal=self.daily_goal))
 
         actions = tk.Frame(body, bg=COLORS["panel"])
         actions.pack(fill="x", pady=(18, 0))
@@ -18678,7 +18740,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
     def _show_check(self) -> None:
         # Check output lists problem cards (answers included
         # in duplicate/missing reports) — answer-bearing
-        # during a round, like search/browse (v3.10.22).
+        # during a round, like search/browse (v3.10.23).
         if self._assessment_blocked():
             return
         problems = self.state.check()
