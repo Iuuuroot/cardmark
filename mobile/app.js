@@ -2635,7 +2635,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.6",
+    app_version: "3.10.7",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -4146,7 +4146,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   }
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.6",
+    share_version: SHARE_VERSION, app_version: "3.10.7",
     name: String(name || "").trim().slice(0, 120) ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -7427,7 +7427,7 @@ if (typeof document !== "undefined") {
     sheet.inert = false;
     sheet.querySelectorAll(".sheet-card").forEach((card) => {
       card.inert = false;
-      card.style.opacity = "";  // v3.10.6: drop exit snapshot
+      card.style.opacity = "";  // v3.10.7: drop exit snapshot
     });
     sheet.removeAttribute("aria-hidden");
     sheet.hidden = false;
@@ -7470,7 +7470,7 @@ if (typeof document !== "undefined") {
     sheet.dataset.sheetToken =
       String(Number(sheet.dataset.sheetToken || 0) + 1);
     const token = sheet.dataset.sheetToken;
-    // v3.10.6 F: snapshot card opacity BEFORE .show drops
+    // v3.10.7 F: snapshot card opacity BEFORE .show drops
     // it, hold it inline through the exit — forcing
     // opacity:1 jumped when closing mid-entrance/drag, and
     // letting it transition double-faded with the container.
@@ -12468,3 +12468,16 @@ if (typeof document !== "undefined") {
       : recoveryNoticeKind({ stateRecovered: true }));
   }
 }
+
+/* v3.10.7: track visualViewport so sheet height caps
+   (--vvh) shrink with the software keyboard instead of
+   sliding under it.  Transform/opacity unaffected. */
+(function trackVisualViewport() {
+  const vv = typeof window !== "undefined" && window.visualViewport;
+  if (!vv) return;
+  const apply = () => document.documentElement.style
+    .setProperty("--vvh", vv.height + "px");
+  vv.addEventListener("resize", apply);
+  vv.addEventListener("scroll", apply);
+  apply();
+})();

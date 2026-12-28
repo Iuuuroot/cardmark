@@ -2368,3 +2368,30 @@ button,.pill,.more-row,.mode-tile,.modes .mode,.grade,
 .more-row::before{flex:0 0 var(--icon-chip);align-self:center}
 [id$="-sheet"].closing .sheet-card,#sheet.closing .sheet-card{
   transition:transform .36s var(--fluid)}
+
+/* ---- v3.10.7 iOS system material pass ----
+   Gap-checked: frosted surfaces were blur(14/22px)
+   saturate(1.4-1.5); spec is blur 20-28 saturate 160%.
+   Concentric radii: sheet 28, group 22 (=28-6 inset),
+   chip 11.  Interactive motion transform/opacity only.
+   --vvh is set from visualViewport in app.js so sheet
+   caps track the software keyboard. */
+:root{--glass-blur:blur(24px) saturate(1.6);
+  --radius-sheet:28px;--radius-group:22px;--radius-chip:11px;
+  --ios-green:#34c759;--vvh:100vh}
+#sheet,.sheet-card,#match-page,.typed-panel,
+[id$="-sheet"],.glass,.frosted{
+  backdrop-filter:var(--glass-blur);
+  -webkit-backdrop-filter:var(--glass-blur)}
+.sheet-card{border-radius:var(--radius-sheet) var(--radius-sheet) 0 0;
+  max-height:min(88vh,calc(var(--vvh) - env(safe-area-inset-top)))}
+.more-group{border-radius:var(--radius-group)}
+.more-row::before{border-radius:var(--radius-chip);
+  background-size:22px 22px;background-position:center;
+  background-repeat:no-repeat;flex:0 0 var(--icon-chip)}
+.plan-switch.on::before{background:var(--ios-green)}
+button,.pill,.more-row,.mode-tile,.modes .mode,.grade,
+.mc-option,.test-kind,.match-tile,.sep-chip{
+  transition:transform .22s var(--fluid-switch),opacity .2s}
+@media (prefers-reduced-motion:reduce){
+  button,.pill,.more-row,.mode-tile{transition:none}}
