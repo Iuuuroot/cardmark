@@ -84,15 +84,18 @@ jobs:
       - name: Write release notes
         env:
           TAG: ${{ steps.version.outputs.tag }}
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           cat > release-notes.md <<'EOF'
+          <!-- cardmark-notes:exe:__VERSION__ -->
           ## CardMark __TAG__ — Windows EXE
 
           Download **`cardmark.exe`** below and double-click to start.
           No Python installation is required.
 
           - Desktop GUI (English / 繁體中文) with SM-2 spaced repetition
+          - **v3.10.14 — Release notes de-duplicated: per-version section markers, re-runs (intermediate push + dispatch) append nothing when the marker is already in the body, stale intermediate notes that do not name the tag version append nothing; night re-scan of import/backup/cross-tab/exam, icons re-audited; hit-test/AAB/real-device evidence still owed. v3.10.14 release notes 防重複：段落帶版本 marker，重跑（中間 push＋dispatch）發現 marker 已存在就不附加，notes 未寫到 tag 版本的 stale 中間 run 也不附加；匯入／備份／跨分頁／考試續掃、圖示續查；hit-test/AAB/真機證據仍欠。牌組封面＋今日推薦。
           - **v3.10.13 — Night sweep continued: desktop bulk delete/tag preflight + honest partial-failure report, corrupt-stats backup exclusive/atomic (dangling symlink never followed, rebuild stops if backup fails), TTS no overlap + failures surface; mobile backup folders/covers remap through deck-id collisions and union on merge, partial-backup dropped-entry warning, every async import re-checks the assessment lock, cross-tab assessment lock shared via heartbeat record, sync refreshes stale sheets, healState legacy rescue, session resume no longer slides its 24h expiry, cover radiogroup keyboard; workflow notes trimmed to recent releases (full history in CHANGELOG.md); hit-test/AAB/real-device evidence still owed. v3.10.13 夜間續掃：桌面批次刪除／標籤預檢＋部分失敗誠實回報、損壞 stats 備份 exclusive 原子寫入（不跟隨 dangling symlink、備份失敗停止覆寫）、朗讀不重疊且失敗會顯示；mobile 備份 folders/covers 依 deck-id remap、合併 union、partial 備份損壞筆數警告、所有 async 匯入重查 assessment lock、跨分頁 assessment lock heartbeat 共享、sync 刷新 stale sheet、healState legacy 救援、session resume 不再滑動延長 24h、封面 radiogroup 鍵盤；workflow notes 清理至近期版本（完整歷史在 CHANGELOG.md）；hit-test/AAB/真機證據仍欠。牌組封面＋今日推薦。
           - **v3.10.12 — Night error sweep: desktop reload inside stats debounce keeps graded progress, stats flush via core writer (corrupt backup + clean), backup restore daily_goal + only present keys, zero-card import writes nothing, dangling-symlink import target taken, desktop badges vector icons, leading-emoji stripper BMP/astral-CJK, unknown icon fallback, junk Animator settles, printable hint plain; mobile cross-tab sync merges pending progress, Esc closes topmost sheet, haptics toggles in place, English sheet-actions wrap; hit-test/AAB/real-device evidence still owed. v3.10.12 夜間錯誤續掃：桌面 debounce 內 reload 保進度、stats flush 走 core（損壞備份＋清理）、備份還原 daily_goal＋只套存在鍵、零卡匯入不寫檔、dangling symlink 匯入目標視為佔用、桌面徽章向量圖示、leading-emoji BMP／astral 漢字、未知圖示 fallback、junk Animator settle、列印提示純文字；mobile 跨分頁合併待寫進度、Esc 關最上層、觸感原地切換、英文 sheet-actions 換行；hit-test/AAB/真機證據仍欠。牌組封面＋今日推薦。
           - **v3.10.11 — Residual emoji icon prefixes removed (typed chips lead with SVG pencil/speaker/headphones on mobile, plain labels on desktop; desktop folder title/message and image-only list fallback cleaned); Animator comments corrected to v3.10.9; hit-test/AAB/real-device evidence still owed. v3.10.11 殘留 Emoji 圖示前綴清除（typed chip mobile 改 SVG 鉛筆/喇叭/耳機領頭、桌面純文字；桌面資料夾標題/訊息與純圖片列表 fallback 清理）；Animator 註解更正為 v3.10.9；hit-test/AAB/真機證據仍欠。牌組封面＋今日推薦。
@@ -100,7 +103,6 @@ jobs:
           - **v3.10.9 — Animator short-duration measured at real 120Hz frames (80ms settled 125ms/1.56x) and fixed: omega 11/T cap 180, Spring sub-step h<=0.1/omega, now 80ms->92ms/1.15x; 11px type floor (kicker/label raised); blocks-pop transform, skeleton shimmer transform; hit-test/AAB/real-device evidence still owed. v3.10.9 Animator 短 duration 以真實 120Hz frame 實測（80ms settle 125ms/1.56倍）並修復：omega 11/T 上限180、Spring sub-step h<=0.1/omega，現 80ms->92ms/1.15倍；11px 字級地板（kicker/label 提高）；blocks-pop 與骨架 shimmer 改 transform；hit-test/AAB/真機證據仍欠。牌組封面＋今日推薦。
           - **v3.10.8 — iOS material follow-up: every backdrop-filter now uses blur(24px) saturate(160%) at the source (folder/quizlet/mode/more cards and #blocks-page were still blur14/22 in source), drag scrim scales 24px/160%, visualViewport passive + rAF-throttled; 19 glyphs re-audited; hit-test/AAB/Animator/real-device evidence still owed. v3.10.8 iOS 材質續修：每個 backdrop-filter 來源統一 blur(24px) saturate(160%)（folder/quizlet/mode/more 卡與 #blocks-page 來源仍 blur14/22）、拖曳 scrim 24px/160%、visualViewport passive＋rAF 節流；19 圖示續查；hit-test/AAB/Animator/真機證據仍欠。牌組封面＋今日推薦。
           - **v3.10.5 — Sheet closing intercepts taps during exit (hit-test not yet verified, cross-tier safe), backup skipped toast, photo validation, Animator short duration; release notes append instead of overwriting the APK section. v3.10.5 sheet 淡出攔截點擊（hit-test 尚未驗證、跨 tier 安全）、備份跳過 toast、選圖驗證、Animator 短 duration；release notes 改 append 不覆寫 APK 段落。牌組封面＋今日推薦。
-          - **v3.10.4 — Markdown deck parsing (parseDeck/parse_text) and backup restore (parseBackup/parse_backup) clean display-unsafe control / bidi-override characters like imported fields; release notes move to body_path so the bilingual history no longer hits GitHub's 21,000-char expression limit. v3.10.4 Markdown 牌組解析（parseDeck/parse_text）與備份還原（parseBackup/parse_backup）和匯入欄位一樣清控制／bidi override 字元；release notes 改 body_path，中英歷史不再撞 GitHub 21,000 字元上限。牌組封面＋今日推薦。
           - Older releases: see CHANGELOG.md in the repo. 舊版本紀錄見 repo 的 CHANGELOG.md。
             zh/en auto-detect), multiple-choice mode, timed exams
             with a report card, a deck library (recent/starred,
@@ -135,6 +137,24 @@ jobs:
           進度會儲存在 `%APPDATA%\cardmark\stats.json`（舊版 md-flashdrill 資料會自動遷移，不會刪除）。
           EOF
           sed -i "s/__TAG__/$TAG/g; s/__VERSION__/${TAG#v}/g" release-notes.md
+          # v3.10.14: append_body is not idempotent — an
+          # intermediate push run plus a manual dispatch used
+          # to append this section twice.  Skip appending when
+          # (a) these notes do not name the tag version yet
+          # (stale intermediate run before the workflow upload)
+          # or (b) this version's marker is already in the
+          # release body.  The asset still uploads either way.
+          if ! grep -q -- "- \*\*v${TAG#v} —" release-notes.md; then
+            echo "Notes do not name $TAG yet; skipping stale append."
+            : > release-notes.md
+          elif command -v gh >/dev/null 2>&1 && BODY=$(gh release view "$TAG" --json body --jq .body 2>/dev/null); then
+            case "$BODY" in
+              *"cardmark-notes:exe:${TAG#v}"*)
+                echo "Section marker already in $TAG body; skipping duplicate append."
+                : > release-notes.md
+                ;;
+            esac
+          fi
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
