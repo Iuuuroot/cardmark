@@ -245,7 +245,7 @@ class HashTagRoundTripTests(unittest.TestCase):
         self.assertEqual(cards[0].tags, ["fruit"])
         cards, _ = flashdrill.parse_import_text(
             "question,answer\napple #fruit,蘋果\n", fmt="csv")
-        # v3.10.15: 2-col question,answer is a card itself;
+        # v3.10.16: 2-col question,answer is a card itself;
         # the apple card still harvests inline tags.
         self.assertEqual(cards[0].question, "question")
         self.assertEqual(cards[1].tags, ["fruit"])
