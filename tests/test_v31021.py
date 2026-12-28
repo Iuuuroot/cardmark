@@ -1,7 +1,10 @@
 import pathlib, re, unittest
 import flashdrill, flashdrill_app as app
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-def read(*p): return ROOT.joinpath(*p).read_text(encoding="utf-8")
+def read(*p):
+    # Normalize CRLF (Windows checkout) so \n patterns match everywhere.
+    return ROOT.joinpath(*p).read_text(
+        encoding="utf-8").replace("\r\n", "\n")
 
 class V31021(unittest.TestCase):
     def test_version_and_notes(self):
@@ -44,8 +47,14 @@ class V31021(unittest.TestCase):
                    'toast(t("coverSaved"))'):
             at = js.index(ok)
             self.assertIn("flushOrWarn()", js[max(0, at-160):at], ok)
-        # no bare success toast left for these actions
-        self.assertNotIn('toast(t("cardSaved"));\n      start', js)
+        # No bare (unguarded) success toast left: the guarded form
+        # `if (flushOrWarn()) toast(t("cardSaved"));` then start()
+        # is correct; only a line-leading toast would be bare.
+        self.assertNotIn('\n      toast(t("cardSaved"));\n      start',
+                         js)
+        self.assertIn(
+            'if (flushOrWarn()) toast(t("cardSaved"));\n'
+            '      start(card);', js)
 
     def test_sw_atomic_shell(self):
         sw = read("mobile", "sw.js")
