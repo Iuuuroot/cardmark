@@ -242,7 +242,7 @@ class OfflinePwaTests(unittest.TestCase):
 
     def test_service_worker_hardening(self):
         sw = read("mobile", "sw.js")
-        self.assertIn('const CACHE = "cardmark-v3.10.7"', sw)
+        self.assertIn('const CACHE = "cardmark-v3.10.8"', sw)
         self.assertNotIn(".addAll(", sw)  # per-asset precache
         # v3.9.1: precache bypasses the HTTP cache
         self.assertIn('new Request(url, { cache: "reload" })', sw)
@@ -295,7 +295,7 @@ class ModeSheetUiTests(unittest.TestCase):
     def test_mode_sheet_css_tokens(self):
         css = read("mobile", "style.css")
         block = css.split("v3.5.9: mode sheet", 1)[1]
-        for token in ("backdrop-filter:blur(14px)",
+        for token in ("backdrop-filter:var(--glass-blur)",
                       "border-radius:28px",
                       ".mode-tile:active{transform:scale(.955)",
                       ".starred-banner:active{transform:scale(.97)",
@@ -328,12 +328,12 @@ class ModeSheetUiTests(unittest.TestCase):
 
 class VersionTests(unittest.TestCase):
     def test_version_everywhere(self):
-        self.assertEqual(flashdrill.__version__, "3.10.7")
-        self.assertIn('version = "3.10.7"',
+        self.assertEqual(flashdrill.__version__, "3.10.8")
+        self.assertIn('version = "3.10.8"',
                       read("pyproject.toml"))
-        self.assertIn('"version": "3.10.7"', read("package.json"))
-        self.assertIn("cardmark-v3.10.7", read("mobile", "sw.js"))
-        self.assertIn('app_version: "3.10.7"',
+        self.assertIn('"version": "3.10.8"', read("package.json"))
+        self.assertIn("cardmark-v3.10.8", read("mobile", "sw.js"))
+        self.assertIn('app_version: "3.10.8"',
                       read("mobile", "app.js"))
         changelog = read("CHANGELOG.md")
         self.assertIn("## [3.6.1]", changelog)

@@ -258,7 +258,7 @@ class MobilePolishTests(unittest.TestCase):
             self.assertIn(token, js)
         css = read("mobile", "style.css")
         block = css.split("v3.6.0: in-app delete-confirm", 1)[1]
-        for token in ("backdrop-filter:blur(14px)",
+        for token in ("backdrop-filter:var(--glass-blur)",
                       "border-radius:28px", "var(--red)",
                       "prefers-reduced-motion", "var(--spring"):
             self.assertIn(token, block)
@@ -299,14 +299,14 @@ class MobilePolishTests(unittest.TestCase):
 
 class VersionTests(unittest.TestCase):
     def test_version_everywhere(self):
-        self.assertEqual(flashdrill.__version__, "3.10.7")
-        self.assertEqual(app.__version__, "3.10.7")
-        self.assertIn('version = "3.10.7"', read("pyproject.toml"))
+        self.assertEqual(flashdrill.__version__, "3.10.8")
+        self.assertEqual(app.__version__, "3.10.8")
+        self.assertIn('version = "3.10.8"', read("pyproject.toml"))
         package = json.loads(read("package.json"))
-        self.assertEqual(package["version"], "3.10.7")
-        self.assertIn('const CACHE = "cardmark-v3.10.7"',
+        self.assertEqual(package["version"], "3.10.8")
+        self.assertIn('const CACHE = "cardmark-v3.10.8"',
                       read("mobile", "sw.js"))
-        self.assertIn('app_version: "3.10.7"',
+        self.assertIn('app_version: "3.10.8"',
                       read("mobile", "app.js"))
         changelog = read("CHANGELOG.md")
         self.assertIn("## [3.6.1]", changelog)
