@@ -86,7 +86,7 @@ const state = { cards: pool, stats: {}, daily: {}, lang: "zh",
 state.stats[m.cardId(pool[0])] = { right: 3, wrong: 1, favorite: true };
 const backup = m.makeBackup(state, "2026-12-25T00:00:00Z");
 assert.equal(backup.kind, "cardmark-backup");
-assert.equal(backup.app_version, "3.10.21");
+assert.equal(backup.app_version, "3.10.22");
 assert.equal(Object.values(backup.stats)[0].question, pool[0].q);
 // Desktop-shaped backup (foreign key + q/a) re-keys to mobile id.
 const desktopBackup = { kind: "cardmark-backup", backup_version: 1,
@@ -613,7 +613,7 @@ console.log("mobile v3.5.7 test/blocks tests OK");
     theme: "light", mode: "all", shuffle: false, dailyGoal: 20,
     folders: [{ id: "folder-1", name: "英文", decks: ["deck-1"] }],
   });
-  assert.equal(backup.app_version, "3.10.21");
+  assert.equal(backup.app_version, "3.10.22");
   assert.equal(backup.settings.folders[0].name, "英文");
   assert.equal(backup.decks[0].id, "deck-1");
   const old = m.parseBackup(JSON.stringify({
@@ -708,7 +708,7 @@ console.log("mobile v3.5.8 folders/mastery/quizlet tests OK");
   }
   const sw = fs.readFileSync(
     path.join(mobileDir, "sw.js"), "utf8");
-  assert.ok(sw.includes('const CACHE = "cardmark-v3.10.21"'));
+  assert.ok(sw.includes('const CACHE = "cardmark-v3.10.22"'));
   for (const entry of m.OFFLINE_SHELL) {
     assert.ok(sw.includes(`"${entry}"`),
               `sw.js SHELL missing ${entry}`);
@@ -789,11 +789,11 @@ console.log("mobile v3.5.9 starred/offline/mode-sheet tests OK");
   assert.ok(appJs.includes("lastSavedJson"));
   assert.ok(!/(^|[^A-Za-z])confirm\(/.test(appJs));
   assert.ok(appJs.includes("askConfirm"));
-  assert.ok(appJs.includes('app_version: "3.10.21"'));
+  assert.ok(appJs.includes('app_version: "3.10.22"'));
   const sw = fs.readFileSync(path.join(
     path.dirname(new URL(import.meta.url).pathname), "..",
     "mobile", "sw.js"), "utf8");
-  assert.ok(sw.includes('const CACHE = "cardmark-v3.10.21"'));
+  assert.ok(sw.includes('const CACHE = "cardmark-v3.10.22"'));
 }
 console.log("mobile v3.6.0 heal/perf/confirm-sheet tests OK");
 
@@ -1054,7 +1054,7 @@ console.log("mobile v3.6.2 dictation/shortcuts tests OK");
     studyPlan: { target_date: "2027-01-15", daily_new: 5,
                  daily_review: 20 },
     sprintBest: 1234 });
-  assert.equal(backup.app_version, "3.10.21");
+  assert.equal(backup.app_version, "3.10.22");
   assert.equal(backup.settings.study_plan.daily_new, 5);
   assert.equal(backup.settings.sprint_best, 1234);
 }
@@ -1386,7 +1386,7 @@ console.log("mobile v3.7.2 cover/today/perf tests OK");
   assert.ok(!html.includes("<select"));
   // M13: SW deletes only its own caches; version untouched.
   assert.ok(sw.includes('k.startsWith("cardmark-")'));
-  assert.ok(sw.includes('const CACHE = "cardmark-v3.10.21"'));
+  assert.ok(sw.includes('const CACHE = "cardmark-v3.10.22"'));
   // H2/H6: quarantine + legacy retry + storage sync.
   assert.ok(appJs.includes('storageKey + ".corrupt"'));
   assert.ok(appJs.indexOf("readStoredState(KEY)") <
@@ -1983,16 +1983,20 @@ console.log("mobile v3.7.6 core-mirror tests OK");
     return { stores, calls, dispatch };
   }
   const cacheName = sw.match(/const CACHE = "([^"]+)"/)[1];
-  { // core asset fails: no skipWaiting
+  { // core asset fails: install rejects (v3.10.22 — the new
+    // worker goes redundant, old complete shell keeps serving)
     const { calls, dispatch } = await runSw({ fail: ["app.js"] });
-    await dispatch("install");
+    await assert.rejects(dispatch("install"),
+                         /precache incomplete/);
     assert.equal(calls.skip, 0);
   }
-  { // v3.10.21 atomic shell: non-core failure with no
-    // previous copy does not take over (no mixed shell)
+  { // v3.10.22 atomic shell: non-core failure with no
+    // previous copy does not take over (no mixed shell);
+    // v3.10.22: install rejects instead of merely waiting
     const { calls, dispatch } = await runSw(
       { fail: ["icon-512.png", "manifest.json"] });
-    await dispatch("install");
+    await assert.rejects(dispatch("install"),
+                         /precache incomplete/);
     assert.equal(calls.skip, 0);
   }
   { // non-core failure filled from the previous cache
@@ -2015,7 +2019,7 @@ console.log("mobile v3.7.6 core-mirror tests OK");
     assert.equal(calls.claim, 1);
   }
   { // activate with complete core but partial shell:
-    // old cache still survives (v3.10.21)
+    // old cache still survives (v3.10.22)
     const partial = await runSw({ seed: {
       [cacheName]: ["index.html", "style.css", "app.js"],
       "cardmark-old": ["index.html"],
@@ -2803,7 +2807,7 @@ console.log("mobile v3.7.9 core-mirror TF/MC tests OK");
   }
 
   // 6. Rules/version untouched by the audit pass.
-  assert.ok(appJs.includes('app_version: "3.10.21"'));
+  assert.ok(appJs.includes('app_version: "3.10.22"'));
   assert.ok(appJs.includes(
     '$("reveal").addEventListener("click", revealAnswer);'));
   assert.ok(appJs.includes(
@@ -2970,7 +2974,7 @@ console.log("mobile consistency audit tests OK");
   }
 
   // Rules/version untouched by the polish pass.
-  assert.ok(appJs.includes('app_version: "3.10.21"'));
+  assert.ok(appJs.includes('app_version: "3.10.22"'));
   assert.ok(appJs.includes(
     '$("reveal").addEventListener("click", revealAnswer);'));
   assert.ok(appJs.includes(
@@ -3170,7 +3174,7 @@ console.log("mobile v3.8.1 polish tests OK");
   assert.ok(reduced.includes("#card.is-rebounding{transition:none}"));
 
   // Rules/version untouched by the refinement pass.
-  assert.ok(appJs.includes('app_version: "3.10.21"'));
+  assert.ok(appJs.includes('app_version: "3.10.22"'));
   assert.ok(appJs.includes(
     '$("grades").hidden = !card || !revealed;'));
 }
@@ -3352,7 +3356,7 @@ console.log("mobile v3.8.2 refinement tests OK");
     "*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}"));
 
   // Rules/version untouched by the interaction pass.
-  assert.ok(appJs.includes('app_version: "3.10.21"'));
+  assert.ok(appJs.includes('app_version: "3.10.22"'));
   assert.ok(appJs.includes(
     '$("grades").hidden = !card || !revealed;'));
 }
@@ -3578,7 +3582,7 @@ console.log("mobile v3.8.3 interaction tests OK");
   }
 
   // Rules/version untouched by the accessibility pass.
-  assert.ok(appJs.includes('app_version: "3.10.21"'));
+  assert.ok(appJs.includes('app_version: "3.10.22"'));
   assert.ok(appJs.includes(
     '$("reveal").addEventListener("click", revealAnswer);'));
   assert.ok(appJs.includes(
@@ -3929,7 +3933,7 @@ console.log("mobile v3.8.4 accessibility tests OK");
   assert.ok(layer.includes(
     "contain-intrinsic-size:auto 56px"));
   // Rules/version untouched by the speed pass.
-  assert.ok(appJs.includes('app_version: "3.10.21"'));
+  assert.ok(appJs.includes('app_version: "3.10.22"'));
   assert.ok(appJs.includes(
     '$("reveal").addEventListener("click", revealAnswer);'));
   assert.ok(appJs.includes(
@@ -4004,7 +4008,7 @@ console.log("mobile v3.8.5 speed & scale tests OK");
   assert.ok(ev.emptyDeckHint.includes("+ New card"));
   assert.equal(ev.add, "+ New card");
   // Rules/version untouched by the finale pass.
-  assert.ok(appJs.includes('app_version: "3.10.21"'));
+  assert.ok(appJs.includes('app_version: "3.10.22"'));
   assert.ok(appJs.includes(
     '$("reveal").addEventListener("click", revealAnswer);'));
   assert.ok(!appJs.includes('cardEl.addEventListener("click"'));
@@ -4099,7 +4103,7 @@ console.log("mobile v3.9.8 cross-tab tests OK");
   assert.ok(!appJs3.includes("browser-page"));
   assert.ok(appJs3.includes(
     "afterFeedbackPause(0, anySheetOpen, settleSync)"));
-  assert.ok(appJs3.includes('app_version: "3.10.21"'));
+  assert.ok(appJs3.includes('app_version: "3.10.22"'));
 }
 console.log("mobile v3.10.2 once/throw tests OK");
 
@@ -4378,7 +4382,7 @@ console.log("mobile v3.10.17 tests OK");
     ["q1", "q2", "q3"]);
 }
 console.log("mobile v3.10.17 tests OK");
-// v3.10.21: pending merge deletions/reductions + both-sides edit
+// v3.10.22: pending merge deletions/reductions + both-sides edit
 {
   const base = { lang: "zh", theme: "light", dailyGoal: 20,
     folders: [{ id: "f1", name: "F1", decks: ["deck-1"] }],
@@ -4414,4 +4418,110 @@ console.log("mobile v3.10.17 tests OK");
   assert.equal(merged3.decks[0].cards[0].a, "a2");
   assert.equal(merged3.decks[0].cards[0].hint, "h1");
 }
-console.log("mobile v3.10.21 tests OK");
+console.log("mobile v3.10.22 tests OK");
+// v3.10.22: merge alias rebind, hint leak, remote-lock
+// answer paths, MC whole-session lock, favourite flush
+{
+  const fs = require("node:fs");
+  const appJs = fs.readFileSync(
+    new URL("../mobile/app.js", import.meta.url), "utf8");
+  const sw = fs.readFileSync(
+    new URL("../mobile/sw.js", import.meta.url), "utf8");
+  const slice = (from, to) => appJs.slice(
+    appJs.indexOf(from), appJs.indexOf(to, appJs.indexOf(from)));
+
+  // 1. merged.cards aliases the merged active deck, so the
+  // save write-back cannot overwrite it with a stale list
+  const base = { lang: "zh", theme: "light", dailyGoal: 20,
+    folders: [], deckCovers: {}, studyPlan: null, activeDeck: 0,
+    stats: {}, daily: {},
+    decks: [{ id: "deck-1", name: "A",
+              cards: [{ q: "q1", a: "a1" }] },
+            { id: "deck-2", name: "B",
+              cards: [{ q: "q2", a: "a2" }] }] };
+  const local = JSON.parse(JSON.stringify(base));
+  local.decks[1].cards = [{ q: "q2", a: "a2-local" }];
+  const healed = JSON.parse(JSON.stringify(base));
+  healed.activeDeck = 1;  // other tab switched decks
+  healed.decks[1].cards = [{ q: "q2", a: "a2", hint: "h2" }];
+  healed.cards = healed.decks[1].cards;  // healState alias
+  const merged = m.mergePendingProgress(local, healed, base);
+  assert.equal(merged.activeDeck, 1);
+  assert.equal(merged.cards, merged.decks[1].cards);
+  assert.equal(merged.cards[0].a, "a2-local");
+  assert.equal(merged.cards[0].hint, "h2");
+  // no-base merge rebinds too
+  const mergedNoBase = m.mergePendingProgress(
+    JSON.parse(JSON.stringify(base)),
+    JSON.parse(JSON.stringify(healed)), null);
+  assert.equal(mergedNoBase.cards,
+               mergedNoBase.decks[mergedNoBase.activeDeck].cards);
+
+  // 5. custom hint containing the answer is not verbatim;
+  // punctuation does not disguise the leak; clean hints stay
+  const leaky = { q: "Capital?", a: "Paris", tags: [],
+                  hint: "It is Paris, obviously" };
+  assert.ok(!m.hintFor(leaky, "en").includes("Paris"));
+  assert.ok(!m.hintFor({ ...leaky, hint: "P.a.r.i.s!" }, "en")
+    .toLowerCase().includes("p.a.r.i.s"));
+  assert.ok(!m.hintFor({ q: "q", a: "Paris.", tags: [],
+                         hint: "paris" }, "en")
+    .toLowerCase().includes("paris"));
+  assert.equal(m.hintFor({ ...leaky, hint: "city of light" },
+                         "en"), "city of light");
+  assert.equal(m.tagLeaksAnswer("#paris", "Paris."), true);
+  assert.deepEqual(
+    m.visibleTags({ tags: ["paris", "geo"] }, "Paris."), ["geo"]);
+  // dictation question-kind expects q: tags filter against q
+  const dictCard = { q: "bonjour", a: "x".repeat(200),
+                     tags: ["bonjour", "fr"] };
+  assert.equal(m.dictationPlan(dictCard).kind, "question");
+  assert.deepEqual(m.visibleTags(dictCard, dictCard.q), ["fr"]);
+  assert.ok(appJs.includes('typed.plan.kind === "question"'));
+
+  // 2+3. remote guard is not masked by a local lock, MC
+  // lock spans the feedback pause, answer paths + commits
+  // check it and reset answered/busy instead of deadlocking
+  const guard = slice("function remoteAssessmentBlocked()",
+                      "function gameEntryBlocked()");
+  assert.ok(guard.includes("remoteAssessmentLock.expiresAt"));
+  assert.ok(!guard.includes("currentAssessmentLock().remote"));
+  assert.ok(appJs.includes(
+    'mc: practiceKind === "mc" && mcCurrent'));
+  assert.ok(!appJs.includes("mcCurrent && !mcAnswered"));
+  const mc = slice("function answerMc(i)",
+                   "function snapshotMastered");
+  assert.ok(mc.includes("remoteAssessmentBlocked()"));
+  assert.ok(mc.includes("mcAnswered = false"));
+  assert.ok(mc.includes("pendingExamAnswer = null"));
+  const typed = slice("function submitTyped()",
+                      "function finishTyped()");
+  assert.ok(typed.includes("remoteAssessmentBlocked()"));
+  assert.ok(typed.includes("rollbackMastered(masteredSnap)"));
+  assert.ok(typed.includes("typedBusy = false"));
+  const written = slice("function submitTestWritten()",
+                        "function finishTest()");
+  assert.ok(written.includes("remoteAssessmentBlocked()"));
+  assert.ok(written.includes("rollbackMastered(masteredSnap)"));
+  assert.ok(written.includes("testBusy = false"));
+
+  // 4. incomplete shell fails install (behaviour above)
+  assert.ok(sw.includes('throw new Error("CardMark precache ' +
+                        'incomplete'));
+
+  // 6. favourite success toasts only after a checked flush
+  const cardStar = slice('$("star").addEventListener',
+                         '$("again").addEventListener');
+  assert.ok(cardStar.indexOf("flushOrWarn()") <
+            cardStar.indexOf('"starOn"'));
+  const deckStar = slice('$("deck-star").addEventListener',
+                         "// Card gestures");
+  assert.ok(deckStar.indexOf("flushOrWarn()") <
+            deckStar.indexOf('"deckStarred"'));
+  const listStar = appJs.slice(
+    appJs.indexOf("d.favorite = !d.favorite;"),
+    appJs.indexOf("d.favorite = !d.favorite;") + 400);
+  assert.ok(listStar.indexOf("flushOrWarn()") <
+            listStar.indexOf('"deckStarred"'));
+}
+console.log("mobile v3.10.22 tests OK");
