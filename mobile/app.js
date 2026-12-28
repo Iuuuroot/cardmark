@@ -908,9 +908,12 @@ const OFFLINE_SHELL = ["./", "index.html", "style.css", "app.js",
 // v3.10.16: tags/hints must not leak the expected answer
 // before reveal (a #PARIS tag answered the card, exam
 // included; desktop filtered this in v3.10.14).
+// v3.10.22: punctuation is ignored too, so "#paris" cannot
+// leak "Paris." and a custom hint spelling the answer out
+// with punctuation/spacing still counts as a leak.
 function tagLeaksAnswer(tag, expected) {
-  const squash = (v) => String(v || "")
-    .replace(/\s+/g, "").toLowerCase();
+  const squash = (v) => String(v || "").toLowerCase()
+    .replace(/[^\p{L}\p{N}]/gu, "");
   const want = squash(expected);
   if (!want) return false;
   const got = squash(tag);
@@ -924,8 +927,11 @@ function visibleTags(card, expected) {
 function hintFor(card, lang = "zh", reverse = false) {
   // Reverse (Learn): expected is the question; the custom
   // hint describes the answer side, so skip it (desktop
-  // hint_for parity).
-  if (!reverse && typeof card.hint === "string" && card.hint) {
+  // hint_for parity).  v3.10.22: a custom hint that contains
+  // the expected answer is not shown verbatim (MC/exam
+  // included) — fall through to the auto hint instead.
+  if (!reverse && typeof card.hint === "string" && card.hint &&
+      !tagLeaksAnswer(card.hint, card.a)) {
     return card.hint;
   }
   const text = String((reverse ? card.q : card.a) || "")
@@ -2679,7 +2685,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.21",
+    app_version: "3.10.22",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -4421,7 +4427,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   }
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.21",
+    share_version: SHARE_VERSION, app_version: "3.10.22",
     name: displaySafe(String(name || "")).trim().slice(0, 120) ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -6190,6 +6196,17 @@ function mergePendingProgress(local, healed, base) {
         ? Math.min(local[key], healed[key]) : local[key];
     }
   }
+  // v3.10.22: merged.decks is a new array (per-deck merges /
+  // local-only appends) but merged.cards still aliased the
+  // healed active deck's list.  The next save writes
+  // state.cards back into decks[activeDeck], so a stale alias
+  // overwrote the merged active deck with another deck's
+  // cards (or resurrected a stale edit).  Rebind the alias
+  // to the merged active deck, exactly like healState.
+  merged.activeDeck = clampActiveDeck(merged.activeDeck,
+                                      merged.decks.length);
+  merged.cards = merged.decks.length
+    ? merged.decks[merged.activeDeck].cards : [];
   return merged;
 }
 function recoveryEntryVisible(heldCount) {
@@ -8457,7 +8474,10 @@ if (typeof document !== "undefined") {
         ? typed : null,
       learn: practiceKind === "learn" && learn && !learn.done
         ? learn : null,
-      mc: practiceKind === "mc" && mcCurrent && !mcAnswered
+      // v3.10.22: the MC lock spans the whole session,
+      // feedback pause included — dropping it once answered
+      // let another tab read answers mid-round.
+      mc: practiceKind === "mc" && mcCurrent
         ? mcCurrent : null });
   }
   function currentAssessmentLock() {
@@ -8528,7 +8548,15 @@ if (typeof document !== "undefined") {
   // mode entry, deck switching, edit save — not just the
   // More rows, or answers can be read here mid-exam there.
   function remoteAssessmentBlocked() {
-    if (!currentAssessmentLock().remote) return false;
+    // v3.10.22: check the remote record directly — going
+    // through currentAssessmentLock() masked the remote lock
+    // whenever this tab held a local one (MC/typed/test
+    // answering), so the guard could never fire there.
+    if (!remoteAssessmentLock ||
+        remoteAssessmentLock.expiresAt <= Date.now()) {
+      remoteAssessmentLock = null;
+      return false;
+    }
     toast(t("examLocked"));
     return true;
   }
@@ -8915,9 +8943,16 @@ if (typeof document !== "undefined") {
         const hintText = hintShown && !revealed
           ? hintFor(card, state.lang,
                     !!(learnQ && learnQ.reverse)) : "";
+        // v3.10.22: dictation's expected side depends on the
+        // plan kind — a "question" plan shows the answer as
+        // the prompt and expects the question, so tags must
+        // be filtered against q there, not a.
         const shownTags = revealed ? card.tags
           : visibleTags(card,
-              learnQ && learnQ.reverse ? card.q : card.a);
+              learnQ && learnQ.reverse ? card.q
+              : typed && practiceKind === "dictation" &&
+                typed.plan && typed.plan.kind === "question"
+                ? card.q : card.a);
         const hintTier = hintText
           ? cardTextTier(hintText, "hint").className : "";
         const aTier = revealed
@@ -9463,8 +9498,11 @@ if (typeof document !== "undefined") {
       star.addEventListener("click", () => {
         const hadFocus = document.activeElement === star;
         d.favorite = !d.favorite;
-        if (d.favorite) toast(t("deckStarred"));
-        save();
+        // v3.10.22: flush first — the success toast only
+        // shows once the toggle is actually persisted.
+        if (flushOrWarn() && d.favorite) {
+          toast(t("deckStarred"));
+        }
         // v3.8.5: update + reposition this row in place
         // (favourites sort first, deck order within groups)
         // instead of rebuilding every row and recomputing
@@ -9905,6 +9943,10 @@ if (typeof document !== "undefined") {
   function answerMc(i) {
     const card = current();
     if (!card || !mcCurrent || mcAnswered) return;
+    // v3.10.22: another tab's assessment lock blocks
+    // answering here too — the feedback would reveal the
+    // correct option mid-exam there.
+    if (remoteAssessmentBlocked()) return;
     const ok = i === mcCurrent.correctIndex;
     haptic(ok ? "correct" : "wrong");
     mcAnswered = true;
@@ -9934,6 +9976,19 @@ if (typeof document !== "undefined") {
       if (tokenAtAnswer !== sessionToken) return;
       if (practiceKind !== kindAtAnswer ||
           current() !== cardAtAnswer) return;  // switched away
+      // v3.10.22: a remote lock that arrived during the
+      // feedback pause cancels the commit — nothing is
+      // graded (Learn/Test have not consumed the answer
+      // yet) and the answered flags reset so the question
+      // can be answered again once the lock lifts instead
+      // of deadlocking on aria-disabled options.
+      if (remoteAssessmentBlocked()) {
+        pendingExamAnswer = null;
+        mcAnswered = false; mcAnsweredIndex = null;
+        mcFeedback = "";
+        render();
+        return;
+      }
       if (practiceKind === "learn" && learn) { commitLearn(ok); return; }
       if (practiceKind === "test" && test) {
         commitTestChoice(i); return;
@@ -9942,6 +9997,26 @@ if (typeof document !== "undefined") {
       revealed = true;
       grade(ok ? 3 : 1, { silentHaptic: true });
     });
+  }
+  // v3.10.22: typed/test-written grade at submit time, but
+  // their feedback commit lands ~1s later.  Snapshot the
+  // stats/daily recordMastered is about to touch so a remote
+  // lock arriving during the pause can cancel the scoring
+  // at commit time (the session already consumed the answer,
+  // so it settles by advancing, never by re-asking).
+  function snapshotMastered(card) {
+    const id = cardId(card), day = localDayKey();
+    return { id, day,
+      rec: state.stats[id]
+        ? JSON.parse(JSON.stringify(state.stats[id])) : null,
+      daily: state.daily[day] ? { ...state.daily[day] } : null };
+  }
+  function rollbackMastered(snap) {
+    if (!snap) return;
+    if (snap.rec) state.stats[snap.id] = snap.rec;
+    else delete state.stats[snap.id];
+    if (snap.daily) state.daily[snap.day] = snap.daily;
+    else delete state.daily[snap.day];
   }
   function recordMastered(card, g) {
     // SM-2 + daily exactly once per finished card (Learn mastery
@@ -10193,6 +10268,9 @@ if (typeof document !== "undefined") {
   }
   function submitTyped() {
     if (!typed || typedBusy) return;
+    // v3.10.22: remote assessment lock blocks typed
+    // answering (wrong/copy feedback reveals the answer).
+    if (remoteAssessmentBlocked()) return;
     const input = $("typed-input");
     const event = typed.answer(input.value);
     if (!event) return;
@@ -10203,6 +10281,8 @@ if (typeof document !== "undefined") {
       input.focus();
       return;
     }
+    const masteredSnap = event.grade
+      ? snapshotMastered(event.card) : null;
     if (event.grade) recordMastered(event.card, event.grade);
     if (event.result === "correct" || event.result === "copy_correct") {
       haptic(event.result === "correct" ? "correct" : "gradeHard");
@@ -10214,6 +10294,12 @@ if (typeof document !== "undefined") {
       afterFeedbackPause(700, anySheetOpen, () => {
         if (tokenAtAnswer !== sessionToken) return;
         if (typed !== sessionAtAnswer) return;  // switched away
+        // v3.10.22: remote lock during the pause cancels
+        // the scoring and resets busy (no deadlock); the
+        // consumed answer settles by advancing, and the
+        // next expected answer is not spoken aloud.
+        const remoteLocked = remoteAssessmentBlocked();
+        if (remoteLocked) rollbackMastered(masteredSnap);
         typedBusy = false;
         typedFeedback = ""; typedFeedbackKind = "";
         if (!typed || typed.done) { finishTyped(); return; }
@@ -10222,8 +10308,10 @@ if (typeof document !== "undefined") {
         input.value = "";
         render();
         input.focus();
-        if (spell) speakRaw(typed.expected);
-        if (practiceKind === "dictation") speakDictation();
+        if (!remoteLocked && spell) speakRaw(typed.expected);
+        if (!remoteLocked && practiceKind === "dictation") {
+          speakDictation();
+        }
       });
       return;
     }
@@ -10370,6 +10458,9 @@ if (typeof document !== "undefined") {
   function submitTestWritten() {
     if (!test || testBusy || !test.current ||
         test.current.kind !== "written") return;
+    // v3.10.22: remote assessment lock blocks written-test
+    // answering (feedback reveals the correct answer).
+    if (remoteAssessmentBlocked()) return;
     const input = $("typed-input");
     const event = test.answer(input.value);
     if (!event) return;
@@ -10379,6 +10470,8 @@ if (typeof document !== "undefined") {
       input.focus();
       return;
     }
+    const masteredSnap = event.grade
+      ? snapshotMastered(event.card) : null;
     if (event.grade) recordMastered(event.card, event.grade);
     testFeedback = event.correct ? t("mcCorrect")
       : t("mcWrong", { a: event.correctAnswer });
@@ -10396,9 +10489,24 @@ if (typeof document !== "undefined") {
     afterFeedbackPause(950, anySheetOpen, () => {
       if (tokenAtAnswer !== sessionToken) return;
       if (test !== sessionAtAnswer) return;  // switched away
+      // v3.10.22: remote lock during the pause cancels the
+      // scoring and resets busy (no deadlock); the consumed
+      // item settles by advancing.  A finished test tears
+      // down without its answer-bearing report sheet.
+      const remoteLocked = remoteAssessmentBlocked();
+      if (remoteLocked) rollbackMastered(masteredSnap);
       testBusy = false;
       testFeedback = ""; testFeedbackKind = "";
-      if (!test || test.done) { finishTest(); return; }
+      if (!test || test.done) {
+        if (remoteLocked) {
+          test = null; testDisplayItem = null;
+          practiceKind = "normal";
+          $("test-bar").hidden = true;
+          $("typed-panel").hidden = true;
+          start();
+        } else finishTest();
+        return;
+      }
       showTestItem();
     });
   }
@@ -11016,9 +11124,13 @@ if (typeof document !== "undefined") {
         !(cardId(pendingExamAnswer.card) in exam.results)) {
       const { card, ok } = pendingExamAnswer;
       pendingExamAnswer = null;
-      exam.results[cardId(card)] = ok;
-      recordMastered(card, ok ? 3 : 1);
-      reviewed++; if (ok) correct++;
+      // v3.10.22: a remote lock at this commit cancels the
+      // pending scoring instead of settling it.
+      if (!remoteAssessmentBlocked()) {
+        exam.results[cardId(card)] = ok;
+        recordMastered(card, ok ? 3 : 1);
+        reviewed++; if (ok) correct++;
+      }
       mcCurrent = null; mcAnswered = false;
       mcAnsweredIndex = null; mcFeedback = "";
     }
@@ -11206,7 +11318,10 @@ if (typeof document !== "undefined") {
     rec.favorite = !rec.favorite;
     if (!rec.favorite) delete rec.favorite;
     render();
-    toast(t(rec.favorite ? "starOn" : "starOff"));
+    // v3.10.22: success toast only after a checked flush.
+    if (flushOrWarn()) {
+      toast(t(rec.favorite ? "starOn" : "starOff"));
+    }
   });
   $("again").addEventListener("click", () => {
     if (remoteAssessmentBlocked()) return;
@@ -11879,8 +11994,11 @@ if (typeof document !== "undefined") {
     if (folderPractice) { toast(t("folderReadonly")); return; }
     const deck = state.decks[state.activeDeck];
     deck.favorite = !deck.favorite;
-    if (deck.favorite) toast(t("deckStarred"));
     render();
+    // v3.10.22: success toast only after a checked flush.
+    if (flushOrWarn() && deck.favorite) {
+      toast(t("deckStarred"));
+    }
   });
   // Card gestures via Pointer Events: swipe-to-grade only, and
   // only once the answer is showing (revealed via the button).

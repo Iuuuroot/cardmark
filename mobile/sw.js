@@ -4,7 +4,7 @@
 // tests/test_v360.py + tests/test_mobile.mjs cross-check this
 // list against mobile/ on disk and OFFLINE_SHELL in app.js, so
 // a new asset can never silently miss the precache.
-const CACHE = "cardmark-v3.10.21";
+const CACHE = "cardmark-v3.10.22";
 const SHELL = ["./", "index.html", "style.css", "app.js",
                "manifest.json", "icon-180.png", "icon-192.png", "icon-512.png",
                "icon-maskable-512.png",
@@ -17,11 +17,12 @@ const CORE = ["index.html", "style.css", "app.js"];
 self.addEventListener("install", (e) => {
   // v3.10.21: the precache is atomic.  Each asset is
   // fetched bypassing the HTTP cache (v3.9.1); a failed
-  // non-core asset is filled from the previous cache, and
-  // if anything is still missing the new worker does not
-  // skipWaiting — the old worker keeps serving its
-  // complete shell instead of a partial new one taking
-  // over and mixing shell files from two versions.
+  // non-core asset is filled from the previous cache.
+  // v3.10.22: if anything is still missing after that fill,
+  // install throws so the new worker becomes redundant and
+  // the old worker keeps serving its complete shell —
+  // merely withholding skipWaiting let a partial shell
+  // activate once every tab closed.
   e.waitUntil(
     caches.open(CACHE).then((cache) => Promise.all(
       SHELL.map((url) => cache.add(
@@ -38,9 +39,8 @@ self.addEventListener("install", (e) => {
       .then((failed) => {
         const missing = failed.filter(Boolean);
         if (!missing.length) return self.skipWaiting();
-        console.warn("CardMark precache incomplete, " +
-                     "keeping previous worker:", missing);
-        return null;
+        throw new Error("CardMark precache incomplete, " +
+          "keeping previous worker: " + missing.join(", "));
       }));
 });
 
