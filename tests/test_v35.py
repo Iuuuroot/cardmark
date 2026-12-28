@@ -43,7 +43,7 @@ class ImportTests(unittest.TestCase):
     def test_duplicates_and_empty_skipped(self):
         existing = [flashdrill.Card("Hello?", "Hi")]
         cards, warnings = flashdrill.parse_import_text(
-            "question,answer\nhello,Again\n,NoQ\nNew,\nFresh,Yes\n",
+            "question,answer,tags\nhello,Again,\n,NoQ\nNew,\nFresh,Yes\n",
             fmt="csv", existing=existing)
         self.assertEqual([c.question for c in cards], ["Fresh"])
         self.assertEqual(len(warnings), 3)
@@ -61,7 +61,7 @@ class ImportTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             src = Path(tmp) / "in.csv"
             out = Path(tmp) / "deck.md"
-            src.write_text("question,answer\nQ,A\n", encoding="utf-8")
+            src.write_text("question,answer,tags\nQ,A,\n", encoding="utf-8")
             self.assertEqual(
                 flashdrill.main(["--import", str(src),
                                  "--output", str(out)]), 0)
@@ -227,19 +227,19 @@ class DesktopStateTests(unittest.TestCase):
         self.assertEqual(app.CONTROL_ICONS["mode_leeches"], "missed")
 
     def test_version_synced(self):
-        self.assertEqual(flashdrill.__version__, "3.10.14")
-        self.assertIn('version = "3.10.14"',
+        self.assertEqual(flashdrill.__version__, "3.10.15")
+        self.assertIn('version = "3.10.15"',
                       (ROOT / "pyproject.toml").read_text(
                           encoding="utf-8"))
         package = json.loads(
             (ROOT / "package.json").read_text(encoding="utf-8"))
-        self.assertEqual(package["version"], "3.10.14")
-        self.assertIn("cardmark-v3.10.14",
+        self.assertEqual(package["version"], "3.10.15")
+        self.assertIn("cardmark-v3.10.15",
                       (ROOT / "mobile" / "sw.js").read_text(
                           encoding="utf-8"))
         mobile = (ROOT / "mobile" / "app.js").read_text(
             encoding="utf-8")
-        self.assertIn('app_version: "3.10.14"', mobile)
+        self.assertIn('app_version: "3.10.15"', mobile)
         self.assertIn("markdownToHtml", mobile)
         index = (ROOT / "mobile" / "index.html").read_text(
             encoding="utf-8")

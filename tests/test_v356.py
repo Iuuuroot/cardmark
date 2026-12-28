@@ -44,7 +44,7 @@ class BomTests(unittest.TestCase):
 
     def test_bom_csv_header_and_first_row(self):
         cards, warnings = flashdrill.parse_import_text(
-            BOM + "question,answer\nhi,yo\n", "csv")
+            BOM + "question,answer,tags\nhi,yo,\n", "csv")
         self.assertEqual([(c.question, c.answer) for c in cards],
                          [("hi", "yo")])
         self.assertEqual(warnings, [])
@@ -75,7 +75,7 @@ class BomTests(unittest.TestCase):
             self.assertEqual(len(cards), 1)
         backup = flashdrill.make_backup({}, {})
         parsed = flashdrill.parse_backup(BOM + json.dumps(backup))
-        self.assertEqual(parsed["app_version"], "3.10.14")
+        self.assertEqual(parsed["app_version"], "3.10.15")
 
     def test_strip_bom_only_at_start(self):
         self.assertEqual(flashdrill.strip_bom(BOM + BOM + "x"), "x")
@@ -352,16 +352,16 @@ class UiContractTests(unittest.TestCase):
         self.assertIn('"practice": "練習"', self.app)
 
     def test_version(self):
-        self.assertEqual(flashdrill.__version__, "3.10.14")
+        self.assertEqual(flashdrill.__version__, "3.10.15")
         sw = (ROOT / "mobile" / "sw.js").read_text(encoding="utf-8")
-        self.assertIn("cardmark-v3.10.14", sw)
-        self.assertIn('app_version: "3.10.14"', self.js)
+        self.assertIn("cardmark-v3.10.15", sw)
+        self.assertIn('app_version: "3.10.15"', self.js)
         changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
         self.assertIn("## [3.5.6]", changelog)
         for workflow in ("build-apk.yml", "build-exe.yml"):
             text = (ROOT / ".github" / "workflows" / workflow) \
                 .read_text(encoding="utf-8")
-            self.assertIn("CHANGELOG.md", text, workflow)  # v3.10.14 notes trimmed
+            self.assertIn("CHANGELOG.md", text, workflow)  # v3.10.15 notes trimmed
 
 
 if __name__ == "__main__":
