@@ -2656,7 +2656,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.13",
+    app_version: "3.10.14",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -3587,6 +3587,10 @@ function parseQuizletText(text, termSep = "tab", cardSep = "newline",
     }
     question = question.replace(/(?<!\S)#[A-Za-z0-9][\w\-/]*/g, "")
       .replace(/[ \t]{2,}/g, " ").trim();
+    if (!question) {
+      warnings.push(`card ${number}: skipped (empty term)`);
+      return;
+    }
     const key = normalizeQuestion(question);
     if (key && seen.has(key)) {
       warnings.push(`card ${number}: duplicate question skipped: ` +
@@ -3865,17 +3869,21 @@ function cleanImportField(text) {
     .replace(DISPLAY_UNSAFE_RE, "\ufffd")
     .replace(/<br\s*\/?>/gi, "\n")
     .replace(/<\/(?:div|p|li)>/gi, "\n")
-    .replace(/<[^>]+>/g, "")
-    .replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"').replace(/&#39;/g, "'")
+    // v3.10.14: only known HTML tags are stripped — a math
+    // inequality like "x < 5 and y > 3" is card content.
+    .replace(/<\/?(?:b|i|u|s|em|strong|span|div|p|li|ul|ol|a|sub|sup|code|pre|blockquote|h[1-6]|table|tr|td|th|img|hr|font|small|mark)(?:\s[^>]*)?\/?>/gi, "")
+    // Single-pass entity decode: "&amp;lt;" stays "&lt;".
+    .replace(/&(amp|lt|gt|quot|#39);/g, (m, e) =>
+      ({ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" }[e]))
     .trim()).trim();
 }
 function parseImportText(text, fmt, existing) {
   let separator = null, columns = null;
   const body = [];
+  let headerBlock = true;  // v3.10.14: # headers only up top
   for (const line of stripBom(text).replace(/\r\n?/g, "\n").split("\n")) {
     const stripped = line.trim();
-    if (stripped.startsWith("#")) {
+    if (headerBlock && stripped.startsWith("#")) {
       const low = stripped.toLowerCase();
       if (low.startsWith("#separator:")) {
         separator = { tab: "\t", comma: ",", semicolon: ";", pipe: "|" }
@@ -3887,6 +3895,7 @@ function parseImportText(text, fmt, existing) {
       }
       continue;
     }
+    if (stripped) headerBlock = false;
     body.push(line);
   }
   fmt = String(fmt || "").toLowerCase().replace(/^\./, "");
@@ -4334,7 +4343,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   }
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.13",
+    share_version: SHARE_VERSION, app_version: "3.10.14",
     name: displaySafe(String(name || "")).trim().slice(0, 120) ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -4391,8 +4400,8 @@ function parseSharePack(data) {
       images.push({
         card_index: safeNum(entry.card_index),
         side: String(entry.side || "question"),
-        alt: String(entry.alt || ""),
-        reference: String(entry.reference).slice(0, 2000),
+        alt: displaySafe(String(entry.alt || "")),
+        reference: displaySafe(String(entry.reference)).slice(0, 2000),
       });
     }
   }
@@ -4409,10 +4418,12 @@ function parseSharePack(data) {
     });
   }
   return {
-    name: String(data.name || "CardMark deck").slice(0, 120),
+    name: displaySafe(String(data.name || "CardMark deck"))
+      .trim().slice(0, 120) || "CardMark deck",
     cards, images, cardCount: cards.length,
-    exportedAt: String(data.exported_at || ""),
-    appVersion: String(data.app_version || ""),
+    droppedCards: Math.max(0, data.cards.length - SHARE_MAX_CARDS),
+    exportedAt: displaySafe(String(data.exported_at || "")),
+    appVersion: displaySafe(String(data.app_version || "")),
     imageNote: String(data.image_note || SHARE_IMAGE_NOTE),
   };
 }
@@ -7885,6 +7896,7 @@ if (typeof document !== "undefined") {
       t("modesCurrent", { mode: label }));
   }
   function start(jumpTo, keepKind, cardsOverride) {
+    pendingExamAnswer = null;  // v3.10.14: never carry across sessions
     bumpSession();  // v3.7.2: undo/pending MC die with session
     resetAgain();
     if (!keepKind) {
@@ -8033,6 +8045,9 @@ if (typeof document !== "undefined") {
     } catch (e) { /* full/blocked: degrade to no resume */ }
   }
   function restoreSession() {
+    if (typeof remoteAssessmentLock !== "undefined" &&
+        remoteAssessmentLock &&
+        remoteAssessmentLock.expiresAt > Date.now()) return false;
     let raw = null;
     try { raw = localStorage.getItem(SESSION_KEY); }
     catch (e) { return false; }
@@ -8170,11 +8185,23 @@ if (typeof document !== "undefined") {
     toast(t("examLocked"));
     return true;
   }
+  // v3.10.14: a REMOTE lock (another tab's assessment) must
+  // also block this tab's main study flow — reveal/next/hint,
+  // mode entry, deck switching, edit save — not just the
+  // More rows, or answers can be read here mid-exam there.
+  function remoteAssessmentBlocked() {
+    if (!currentAssessmentLock().remote) return false;
+    toast(t("examLocked"));
+    return true;
+  }
   // v3.9.1: Match/Blocks/Sprint show answers, so they cannot
   // open during an assessment or a Learn/MC round (peeking,
   // then returning to answer; a pending MC commit also used
   // to be cancelled by the game's bumpSession and stick).
   function gameEntryBlocked() {
+    if (currentAssessmentLock().remote) {
+      toast(t("examLocked")); return true;
+    }
     const kind = gameEntryBlockedKind({
       exam,
       test: test && practiceKind === "test" ? test : null,
@@ -8252,6 +8279,10 @@ if (typeof document !== "undefined") {
     lastExamLocked = locked;
     if (locked) {
       // Purge anything already on screen that shows answers.
+      if (currentAssessmentLock().remote && revealed) {
+        revealed = false; hintShown = false;
+        const ans = $("answer"); if (ans) ans.textContent = "";
+      }
       $("search").value = "";
       const box = $("results");
       box.innerHTML = "";
@@ -9111,6 +9142,7 @@ if (typeof document !== "undefined") {
     $("deck-open").setAttribute("aria-expanded", "false");
   }
   function switchDeck(i) {
+    if (remoteAssessmentBlocked()) return;
     if (!state.decks[i]) return;
     clearPersistedSession();  // old deck's session never resumes
     if (!folderPractice) {
@@ -9193,6 +9225,7 @@ if (typeof document !== "undefined") {
     hideSheet("folder-sheet");
   }
   function practiceFolder(folder) {
+    if (remoteAssessmentBlocked()) return;
     // One tap: merged practice over the whole folder.  Stats are
     // keyed by card id, so grading writes progress back to every
     // deck containing the card; deck card lists are not touched.
@@ -9288,7 +9321,7 @@ if (typeof document !== "undefined") {
     });
     const sep = quizletSeparators();
     const preview = quizletPreview(
-      $("quizlet-text").value, sep.term, sep.card, state.cards);
+      $("quizlet-text").value, sep.term, sep.card, []);
     $("quizlet-preview-label").textContent = preview.total
       ? t("quizletPreview", { n: preview.total })
       : t("quizletPreviewEmpty");
@@ -9334,7 +9367,7 @@ if (typeof document !== "undefined") {
     setTimeout(() => { quizletBusy = false; }, 600);
     const sep = quizletSeparators();
     const { cards, warnings } = parseQuizletText(
-      $("quizlet-text").value, sep.term, sep.card, state.cards);
+      $("quizlet-text").value, sep.term, sep.card, []);
     if (!cards.length) {
       // Import always gives feedback, even on failure.
       toast(t("quizletNone") +
@@ -9343,7 +9376,9 @@ if (typeof document !== "undefined") {
       refreshQuizletPreview();
       return;
     }
-    const name = $("quizlet-name").value.trim() || "Quizlet";
+    const name = uniqueDeckName(
+      $("quizlet-name").value.trim() || "Quizlet",
+      state.decks.map((d) => d.name));
     state.decks.push({ name, favorite: false, cards });
     ensureDeckIds(state);
     closeQuizletImport();
@@ -9501,7 +9536,7 @@ if (typeof document !== "undefined") {
     const fb = $("mc-feedback");
     fb.hidden = false;
     fb.textContent = mcFeedback;
-    if (exam) pendingExamAnswer = { card, ok };
+    if (exam) pendingExamAnswer = { card, ok, exam };
     const kindAtAnswer = practiceKind;
     const cardAtAnswer = card;
     // v3.7.2 QA (M2): session token guard — restarting the
@@ -9542,6 +9577,7 @@ if (typeof document !== "undefined") {
     }
   }
   function startLearn() {
+    if (remoteAssessmentBlocked()) return;
     resetAgain();
     if (!practiceCards().length) { scopeEmptyToast(); return; }
     const round = learnQueue(practiceCards(), state.stats);
@@ -10513,6 +10549,15 @@ if (typeof document !== "undefined") {
     }
     let cards = practiceCards();
     if (!cards.length) { scopeEmptyToast(); return; }
+    pendingExamAnswer = null;
+    // v3.10.14: de-dupe identical cards — results key by
+    // cardId, so duplicates made a perfect score impossible.
+    const seenIds = new Set();
+    cards = cards.filter((c) => {
+      const id = cardId(c);
+      if (seenIds.has(id)) return false;
+      seenIds.add(id); return true;
+    });
     bumpSession();
     resetAgain();
     for (let i = cards.length - 1; i > 0; i--) {
@@ -10579,7 +10624,9 @@ if (typeof document !== "undefined") {
     if (!exam) return;
     // v3.10.12: time-up inside the 950ms MC feedback pause
     // discarded the just-answered question.  Commit it first.
-    if (pendingExamAnswer) {
+    if (pendingExamAnswer && pendingExamAnswer.exam === exam &&
+        queue.includes(pendingExamAnswer.card) &&
+        !(cardId(pendingExamAnswer.card) in exam.results)) {
       const { card, ok } = pendingExamAnswer;
       pendingExamAnswer = null;
       exam.results[cardId(card)] = ok;
@@ -10588,6 +10635,7 @@ if (typeof document !== "undefined") {
       mcCurrent = null; mcAnswered = false;
       mcAnsweredIndex = null; mcFeedback = "";
     }
+    pendingExamAnswer = null;
     const elapsed = Math.min((Date.now() - exam.startedAt) / 1000,
                              exam.limitSeconds);
     const report = examReport(exam.total, exam.results, elapsed,
@@ -10724,6 +10772,8 @@ if (typeof document !== "undefined") {
   // v3.4.3: ONLY this button reveals the answer.  Tapping the
   // card body does nothing (no reveal/hide, no animation).
   function revealAnswer() {
+    if (remoteAssessmentBlocked()) return;
+    if (practiceKind === "exam") return;  // v3.10.14: never self-grade
     if (slotInputLocked(slotSwapLockUntil, Date.now())) return;
     if (!current() || revealed) return;
     if (practiceKind !== "normal" && mcCurrent) return;
@@ -10770,6 +10820,7 @@ if (typeof document !== "undefined") {
     focusStudyFlow();
   });
   $("hint").addEventListener("click", () => {
+    if (remoteAssessmentBlocked()) return;
     if (!current() || revealed || practiceKind === "test" ||
         practiceKind === "learn" ||
         TYPED_MODES.includes(practiceKind)) return;
@@ -10780,6 +10831,8 @@ if (typeof document !== "undefined") {
     }
   });
   $("next").addEventListener("click", () => {
+    if (mcAnswered) return;  // v3.10.14: feedback pause commits first
+    if (remoteAssessmentBlocked()) return;
     if (!current() || practiceKind === "test" ||
         practiceKind === "learn" ||
         TYPED_MODES.includes(practiceKind)) return;
@@ -10796,6 +10849,7 @@ if (typeof document !== "undefined") {
   $("speak-q").addEventListener("click", () => speak("question"));
   $("speak-a").addEventListener("click", () => speak("answer"));
   $("mc-mode").addEventListener("click", () => {
+    if (remoteAssessmentBlocked()) return;
     if (practiceKind === "mc") { start(); return; }
     if (!practiceCards().length) { scopeEmptyToast(); return; }
     if (state.cards.length < 2) { toast(t("mcNo")); return; }
@@ -11910,6 +11964,7 @@ if (typeof document !== "undefined") {
   });
   $("sheet-cancel").addEventListener("click", closeSheet);
   $("sheet-save").addEventListener("click", () => {
+    if (assessmentBlocked()) { closeSheet(); return; }
     if (folderPractice) {
       toast(t("folderReadonly")); closeSheet(); return;
     }
@@ -12071,7 +12126,7 @@ if (typeof document !== "undefined") {
     try {
       const ext = (file.name.split(".").pop() || "").toLowerCase();
       const { cards, warnings } = parseImportText(
-        await file.text(), ext, state.cards);
+        await file.text(), ext, []);
       if (assessmentBlocked()) return;
       if (!cards.length) {
         toast(t("importNone") +
@@ -12079,7 +12134,10 @@ if (typeof document !== "undefined") {
             ? " " + importSkippedText(warnings) : ""));
         return;
       }
-      const name = file.name.replace(/\.(csv|tsv|txt)$/i, "");
+      const name = uniqueDeckName(
+        file.name.replace(/\.(csv|tsv|txt)$/i, "").trim() ||
+          "Imported",
+        state.decks.map((d) => d.name));
       state.decks.push({ name, favorite: false, cards });
       switchDeck(state.decks.length - 1);
       toast(t("importedDeck", { n: cards.length, name }) +
