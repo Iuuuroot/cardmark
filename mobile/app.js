@@ -2635,7 +2635,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.4",
+    app_version: "3.10.5",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -4146,7 +4146,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   }
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.4",
+    share_version: SHARE_VERSION, app_version: "3.10.5",
     name: String(name || "").trim().slice(0, 120) ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -5522,6 +5522,19 @@ const IMPORT_BACKUP_MAX_BYTES = 64 * 1024 * 1024;
 // image decoded to canvas first can OOM the WebView even
 // though it would be downscaled to 1024px afterwards.
 const PHOTO_MAX_BYTES = 25 * 1024 * 1024;
+// v3.10.5 G: validate decoded dimensions before canvas —
+// a broken/zero-size image (naturalWidth 0) made scale
+// Infinity and a 0x0 canvas; a pixel-bomb header can OOM
+// the WebView on decode even under the byte cap.
+const PHOTO_MAX_PIXELS = 50 * 1000 * 1000;
+function photoDecodePlan(naturalWidth, naturalHeight) {
+  const w = Number(naturalWidth), h = Number(naturalHeight);
+  if (!Number.isFinite(w) || !Number.isFinite(h) ||
+      w <= 0 || h <= 0 || w * h > PHOTO_MAX_PIXELS) return null;
+  const scale = Math.min(1, 1024 / Math.max(w, h));
+  return { width: Math.max(1, Math.round(w * scale)),
+           height: Math.max(1, Math.round(h * scale)) };
+}
 function importFileTooLarge(size, maxBytes) {
   const n = Number(size), cap = Number(maxBytes);
   return Number.isFinite(n) && Number.isFinite(cap) &&
@@ -5694,7 +5707,8 @@ if (typeof module !== "undefined" && module.exports) {
                      transformTranslateY,
                      IMPORT_TEXT_MAX_BYTES,
                      IMPORT_BACKUP_MAX_BYTES, importFileTooLarge,
-                     PHOTO_MAX_BYTES, recoveryAutoDismissMs,
+                     PHOTO_MAX_BYTES, PHOTO_MAX_PIXELS, photoDecodePlan,
+                     recoveryAutoDismissMs,
                      afterFeedbackPause, anySheetOpenFrom,
                      recoveryEntryVisible, storageSyncPendingActions,
                      gameEntryBlockedKind, speakableText,
@@ -5836,6 +5850,7 @@ if (typeof document !== "undefined") {
       backupTitle: "進度備份 / 還原",
       backupChoose: "備份來自 {when}，含 {decks} 副牌組、{cards} 張卡、{stats} 筆進度、{daily} 天紀錄。合併保留較新的進度，同名牌組自動改名保留；覆蓋完全取代目前進度與牌組。",
       backupRenamed: "同名牌組已改名保留：{names}",
+      backupSkipped: "完全相同的牌組已跳過：{names}",
       gameLocked: "🔒 練習或測驗進行中，先結束目前這一輪再玩配對/方塊/競速",
       importTooLarge: "⚠ 「{name}」太大了（上限 {mb} MB），沒有讀取",
       backupMerge: "合併還原", backupOverwrite: "覆蓋還原",
@@ -6235,6 +6250,7 @@ if (typeof document !== "undefined") {
       backupTitle: "Progress backup / restore",
       backupChoose: "Backup from {when}: {decks} decks, {cards} cards, {stats} progress records, {daily} daily entries. Merge keeps newer progress and renames same-named decks; overwrite replaces progress and decks.",
       backupRenamed: "Same-named decks kept as: {names}",
+      backupSkipped: "Identical decks skipped: {names}",
       gameLocked: "🔒 A practice or assessment round is running — finish it before Match/Blocks/Sprint",
       importTooLarge: "⚠ \u201c{name}\u201d is too large (limit {mb} MB); not read",
       backupMerge: "Merge restore", backupOverwrite: "Overwrite restore",
@@ -7383,6 +7399,17 @@ if (typeof document !== "undefined") {
   // must not let the close timer hide the reopened sheet.
   function showSheet(id, returnFocus) {
     const sheet = $(id);
+    // v3.10.5 cross-tier: opening a sheet finishes any
+    // sheet still fading out, instantly.  The closing
+    // layer intercepts taps (anti click-through), so a
+    // higher-tier exit (z 30 -> 29) would otherwise block
+    // the lower sheet just opened beneath it for 220ms.
+    document.querySelectorAll(".closing").forEach((el) => {
+      if (el === sheet) return;
+      el.classList.remove("closing");
+      el.hidden = true;
+      clearSheetDragStyles(el);
+    });
     cancelSheetDrag(sheet);  // no stale drag transform/scrim
     resetSheetMorph(sheet);  // opening size is the baseline
     sheet.dataset.sheetToken =
@@ -11302,10 +11329,20 @@ if (typeof document !== "undefined") {
           const plan = planBackupDeckMerge(
             state.decks.map((d) => d.name), clean, state.decks);
           for (const deck of plan.decks) state.decks.push(deck);
+          // v3.10.5: skipped identical decks are reported
+          // too, not silently dropped; one combined toast
+          // after backupDone so neither overwrites the other.
+          const notes = [];
           if (plan.renamed.length) {
-            setTimeout(() => toast(t("backupRenamed", {
-              names: plan.renamed.map((r) => r.to).join("、") })),
-              50);
+            notes.push(t("backupRenamed", {
+              names: plan.renamed.map((r) => r.to).join("、") }));
+          }
+          if (plan.skipped.length) {
+            notes.push(t("backupSkipped", {
+              names: plan.skipped.join("、") }));
+          }
+          if (notes.length) {
+            setTimeout(() => toast(notes.join("；")), 50);
           }
         }
       }
@@ -11459,10 +11496,16 @@ if (typeof document !== "undefined") {
       toast(t("photoBad"));
     };
     img.onload = () => {
-      const scale = Math.min(1, 1024 / Math.max(img.width, img.height));
+      const plan = photoDecodePlan(img.naturalWidth,
+                                   img.naturalHeight);
+      if (!plan) {
+        URL.revokeObjectURL(img.src);
+        toast(t("photoBad"));
+        return;
+      }
       const canvas = document.createElement("canvas");
-      canvas.width = Math.round(img.width * scale);
-      canvas.height = Math.round(img.height * scale);
+      canvas.width = plan.width;
+      canvas.height = plan.height;
       canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
       openSheet(canvas.toDataURL("image/jpeg", 0.82));
       URL.revokeObjectURL(img.src);

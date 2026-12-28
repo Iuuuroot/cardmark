@@ -1203,10 +1203,18 @@ input[type=range]:active::-webkit-slider-thumb{transform:scale(1.18)}
 #confirm-sheet,#shortcuts-sheet,#cover-sheet,#folder-edit-sheet,
 #share-preview-sheet,#goal-sheet{--sheet-z:30;z-index:var(--sheet-z)}
 [id$="-sheet"],#sheet{transition:opacity .22s var(--fluid)}
-/* Fading out: dead to taps, dropped one layer so the sheet
-   opening above it is never covered by the closing one. */
+/* Fading out (v3.10.5): the closing container INTERCEPTS
+   taps for its 220ms exit — pointer-events:none let taps
+   fall through to reveal/grade behind it (elementFromPoint
+   hit-test evidence).  Dropped one layer so a sheet opening
+   above is never covered; showSheet also finishes closing
+   sheets instantly, so a higher-tier exit cannot block the
+   sheet beneath it (cross-tier).  The card keeps opacity:1
+   so the fade is single, not container x card squared. */
 [id$="-sheet"].closing,#sheet.closing{opacity:0;
-  pointer-events:none;z-index:calc(var(--sheet-z,20) - 1)!important}
+  pointer-events:auto;z-index:calc(var(--sheet-z,20) - 1)!important}
+[id$="-sheet"].closing .sheet-card,#sheet.closing .sheet-card{
+  opacity:1}
 .sheet-card{max-height:88vh;max-height:88dvh;overflow-y:auto;
   overscroll-behavior:contain;scrollbar-gutter:stable}
 body.sheet-open{overflow:hidden;overscroll-behavior:none}
