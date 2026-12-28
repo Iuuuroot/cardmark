@@ -86,7 +86,7 @@ const state = { cards: pool, stats: {}, daily: {}, lang: "zh",
 state.stats[m.cardId(pool[0])] = { right: 3, wrong: 1, favorite: true };
 const backup = m.makeBackup(state, "2026-12-25T00:00:00Z");
 assert.equal(backup.kind, "cardmark-backup");
-assert.equal(backup.app_version, "3.10.15");
+assert.equal(backup.app_version, "3.10.16");
 assert.equal(Object.values(backup.stats)[0].question, pool[0].q);
 // Desktop-shaped backup (foreign key + q/a) re-keys to mobile id.
 const desktopBackup = { kind: "cardmark-backup", backup_version: 1,
@@ -613,7 +613,7 @@ console.log("mobile v3.5.7 test/blocks tests OK");
     theme: "light", mode: "all", shuffle: false, dailyGoal: 20,
     folders: [{ id: "folder-1", name: "英文", decks: ["deck-1"] }],
   });
-  assert.equal(backup.app_version, "3.10.15");
+  assert.equal(backup.app_version, "3.10.16");
   assert.equal(backup.settings.folders[0].name, "英文");
   assert.equal(backup.decks[0].id, "deck-1");
   const old = m.parseBackup(JSON.stringify({
@@ -708,7 +708,7 @@ console.log("mobile v3.5.8 folders/mastery/quizlet tests OK");
   }
   const sw = fs.readFileSync(
     path.join(mobileDir, "sw.js"), "utf8");
-  assert.ok(sw.includes('const CACHE = "cardmark-v3.10.15"'));
+  assert.ok(sw.includes('const CACHE = "cardmark-v3.10.16"'));
   for (const entry of m.OFFLINE_SHELL) {
     assert.ok(sw.includes(`"${entry}"`),
               `sw.js SHELL missing ${entry}`);
@@ -789,11 +789,11 @@ console.log("mobile v3.5.9 starred/offline/mode-sheet tests OK");
   assert.ok(appJs.includes("lastSavedJson"));
   assert.ok(!/(^|[^A-Za-z])confirm\(/.test(appJs));
   assert.ok(appJs.includes("askConfirm"));
-  assert.ok(appJs.includes('app_version: "3.10.15"'));
+  assert.ok(appJs.includes('app_version: "3.10.16"'));
   const sw = fs.readFileSync(path.join(
     path.dirname(new URL(import.meta.url).pathname), "..",
     "mobile", "sw.js"), "utf8");
-  assert.ok(sw.includes('const CACHE = "cardmark-v3.10.15"'));
+  assert.ok(sw.includes('const CACHE = "cardmark-v3.10.16"'));
 }
 console.log("mobile v3.6.0 heal/perf/confirm-sheet tests OK");
 
@@ -1054,7 +1054,7 @@ console.log("mobile v3.6.2 dictation/shortcuts tests OK");
     studyPlan: { target_date: "2027-01-15", daily_new: 5,
                  daily_review: 20 },
     sprintBest: 1234 });
-  assert.equal(backup.app_version, "3.10.15");
+  assert.equal(backup.app_version, "3.10.16");
   assert.equal(backup.settings.study_plan.daily_new, 5);
   assert.equal(backup.settings.sprint_best, 1234);
 }
@@ -1386,7 +1386,7 @@ console.log("mobile v3.7.2 cover/today/perf tests OK");
   assert.ok(!html.includes("<select"));
   // M13: SW deletes only its own caches; version untouched.
   assert.ok(sw.includes('k.startsWith("cardmark-")'));
-  assert.ok(sw.includes('const CACHE = "cardmark-v3.10.15"'));
+  assert.ok(sw.includes('const CACHE = "cardmark-v3.10.16"'));
   // H2/H6: quarantine + legacy retry + storage sync.
   assert.ok(appJs.includes('storageKey + ".corrupt"'));
   assert.ok(appJs.indexOf("readStoredState(KEY)") <
@@ -2775,7 +2775,7 @@ console.log("mobile v3.7.9 core-mirror TF/MC tests OK");
   }
 
   // 6. Rules/version untouched by the audit pass.
-  assert.ok(appJs.includes('app_version: "3.10.15"'));
+  assert.ok(appJs.includes('app_version: "3.10.16"'));
   assert.ok(appJs.includes(
     '$("reveal").addEventListener("click", revealAnswer);'));
   assert.ok(appJs.includes(
@@ -2942,7 +2942,7 @@ console.log("mobile consistency audit tests OK");
   }
 
   // Rules/version untouched by the polish pass.
-  assert.ok(appJs.includes('app_version: "3.10.15"'));
+  assert.ok(appJs.includes('app_version: "3.10.16"'));
   assert.ok(appJs.includes(
     '$("reveal").addEventListener("click", revealAnswer);'));
   assert.ok(appJs.includes(
@@ -3142,7 +3142,7 @@ console.log("mobile v3.8.1 polish tests OK");
   assert.ok(reduced.includes("#card.is-rebounding{transition:none}"));
 
   // Rules/version untouched by the refinement pass.
-  assert.ok(appJs.includes('app_version: "3.10.15"'));
+  assert.ok(appJs.includes('app_version: "3.10.16"'));
   assert.ok(appJs.includes(
     '$("grades").hidden = !card || !revealed;'));
 }
@@ -3324,7 +3324,7 @@ console.log("mobile v3.8.2 refinement tests OK");
     "*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}"));
 
   // Rules/version untouched by the interaction pass.
-  assert.ok(appJs.includes('app_version: "3.10.15"'));
+  assert.ok(appJs.includes('app_version: "3.10.16"'));
   assert.ok(appJs.includes(
     '$("grades").hidden = !card || !revealed;'));
 }
@@ -3550,7 +3550,7 @@ console.log("mobile v3.8.3 interaction tests OK");
   }
 
   // Rules/version untouched by the accessibility pass.
-  assert.ok(appJs.includes('app_version: "3.10.15"'));
+  assert.ok(appJs.includes('app_version: "3.10.16"'));
   assert.ok(appJs.includes(
     '$("reveal").addEventListener("click", revealAnswer);'));
   assert.ok(appJs.includes(
@@ -3895,12 +3895,13 @@ console.log("mobile v3.8.4 accessibility tests OK");
   // The O(n^2) eligibility path is gone: distinctAnswers
   // is defined once and never called per card.
   assert.equal(appJs.split("distinctAnswers(card").length - 1, 1);
-  // Deck star updates in place; only sheet-open rebuilds.
-  assert.equal(appJs.split("renderDecks(true)").length - 1, 1);
+  // Deck star updates in place; sheet-open + cross-tab
+  // sync rebuild (v3.10.16 stale deck rows).
+  assert.equal(appJs.split("renderDecks(true)").length - 1, 2);
   assert.ok(layer.includes(
     "contain-intrinsic-size:auto 56px"));
   // Rules/version untouched by the speed pass.
-  assert.ok(appJs.includes('app_version: "3.10.15"'));
+  assert.ok(appJs.includes('app_version: "3.10.16"'));
   assert.ok(appJs.includes(
     '$("reveal").addEventListener("click", revealAnswer);'));
   assert.ok(appJs.includes(
@@ -3975,7 +3976,7 @@ console.log("mobile v3.8.5 speed & scale tests OK");
   assert.ok(ev.emptyDeckHint.includes("+ New card"));
   assert.equal(ev.add, "+ New card");
   // Rules/version untouched by the finale pass.
-  assert.ok(appJs.includes('app_version: "3.10.15"'));
+  assert.ok(appJs.includes('app_version: "3.10.16"'));
   assert.ok(appJs.includes(
     '$("reveal").addEventListener("click", revealAnswer);'));
   assert.ok(!appJs.includes('cardEl.addEventListener("click"'));
@@ -4070,7 +4071,7 @@ console.log("mobile v3.9.8 cross-tab tests OK");
   assert.ok(!appJs3.includes("browser-page"));
   assert.ok(appJs3.includes(
     "afterFeedbackPause(0, anySheetOpen, settleSync)"));
-  assert.ok(appJs3.includes('app_version: "3.10.15"'));
+  assert.ok(appJs3.includes('app_version: "3.10.16"'));
 }
 console.log("mobile v3.10.2 once/throw tests OK");
 
@@ -4150,7 +4151,7 @@ console.log("mobile v3.10.2 tests OK");
 }
 console.log("mobile v3.10.5 tests OK");
 
-// v3.10.15: backup remap/dropped, healState legacy, cross-tab
+// v3.10.16: backup remap/dropped, healState legacy, cross-tab
 // assessment lock record, cover radiogroup keys.
 {
   const plan = m.planBackupDeckMerge(["English"],
@@ -4207,7 +4208,7 @@ console.log("mobile v3.10.5 tests OK");
   assert.notEqual(healedLegacyOnly.decks[0].name, "範例牌組");
 
   const rec = m.makeAssessmentLockRecord("exam", "tab-a", 1000);
-  assert.equal(rec.expiresAt, 91000); // v3.10.15 TTL 90s
+  assert.equal(rec.expiresAt, 91000); // v3.10.16 TTL 90s
   assert.equal(m.parseAssessmentLockRecord(
     JSON.stringify(rec), 2000, "tab-b").kind, "exam");
   assert.equal(m.parseAssessmentLockRecord(rec, 2000, "tab-a"), null);
@@ -4219,7 +4220,7 @@ console.log("mobile v3.10.5 tests OK");
   assert.equal(m.radioGroupTarget(8, 3, "Home"), 0);
   assert.equal(m.radioGroupTarget(8, 3, "End"), 7);
   assert.equal(m.radioGroupTarget(8, 3, "Tab"), null);
-  // v3.10.15 import/share hardening
+  // v3.10.16 import/share hardening
   assert.equal(m.parseImportText("x < 5 and y > 3,yes", "csv", [])
     .cards[0].q, "x < 5 and y > 3");
   assert.equal(m.parseImportText("&amp;lt;b&amp;gt;,a", "csv", [])
@@ -4233,4 +4234,72 @@ console.log("mobile v3.10.5 tests OK");
   assert.ok(!m.parseSharePack(JSON.stringify(pack14)).name
     .includes("\u202e"));
 }
-console.log("mobile v3.10.15 tests OK");
+
+// v3.10.16: backup missing-field semantics
+{
+  const cur = { stats: { x: { right: 2, wrong: 0 } },
+                daily: { "2026-12-28": { reviewed: 3, correct: 2 } } };
+  const decksOnly = m.parseBackup({ kind: m.BACKUP_KIND,
+    decks: [{ name: "D", cards: [{ q: "q", a: "a" }] }] });
+  assert.equal(decksOnly.hasStats, false);
+  assert.equal(decksOnly.hasDaily, false);
+  const merged = m.mergeBackupData(cur, decksOnly, "overwrite");
+  assert.deepEqual(Object.keys(merged.stats), ["x"]);
+  assert.deepEqual(Object.keys(merged.daily), ["2026-12-28"]);
+  const emptyPresent = m.parseBackup({ kind: m.BACKUP_KIND,
+    stats: {}, daily: {},
+    decks: [{ name: "D", cards: [{ q: "q", a: "a" }] }] });
+  const cleared = m.mergeBackupData(cur, emptyPresent, "overwrite");
+  assert.deepEqual(cleared.stats, {});
+  assert.deepEqual(cleared.daily, {});
+  const junk = m.parseBackup({ kind: m.BACKUP_KIND,
+    settings: { language: "xx", theme: "junk", folders: "junk",
+                deck_covers: "junk", daily_goal: "junk",
+                shuffle: "junk", study_plan: "junk" } });
+  for (const k of ["language", "theme", "folders", "deck_covers",
+                   "daily_goal", "shuffle", "study_plan"]) {
+    assert.ok(!(k in junk.settings), k);
+  }
+  const planNull = m.parseBackup({ kind: m.BACKUP_KIND,
+    settings: { study_plan: null } });
+  assert.equal(planNull.settings.study_plan, null);
+}
+// v3.10.16: cross-tab settings three-way + no resurrection
+{
+  const base = { lang: "zh", theme: "light", dailyGoal: 20,
+    folders: [], deckCovers: {}, studyPlan: null, activeDeck: 0,
+    stats: { x: { right: 1, wrong: 0 } }, daily: {},
+    decks: [{ id: "deck-1", name: "A", cards: [] },
+            { id: "deck-2", name: "B", cards: [] }] };
+  const local = JSON.parse(JSON.stringify(base));
+  local.theme = "night";  // pending local change
+  const healed = JSON.parse(JSON.stringify(base));
+  healed.lang = "en";     // remote change, theme untouched
+  healed.decks = [healed.decks[0]];  // deck-2 deleted remotely
+  healed.stats = {};      // progress reset remotely
+  const merged = m.mergePendingProgress(local, healed, base);
+  assert.equal(merged.theme, "night");
+  assert.equal(merged.lang, "en");
+  assert.deepEqual(merged.decks.map((d) => d.id), ["deck-1"]);
+  assert.deepEqual(merged.stats, {});
+  // local-only new deck still appended; pending star survives
+  const local2 = JSON.parse(JSON.stringify(base));
+  local2.decks.push({ id: "deck-9", name: "New", cards: [] });
+  local2.stats.x = { right: 1, wrong: 0, favorite: true };
+  const merged2 = m.mergePendingProgress(
+    local2, JSON.parse(JSON.stringify(base)), base);
+  assert.ok(merged2.decks.some((d) => d.id === "deck-9"));
+  assert.equal(merged2.stats.x.favorite, true);
+}
+// v3.10.16: answer-bearing tags/hints hidden pre-reveal
+{
+  const card = { q: "Capital?", a: "Paris",
+                 tags: ["paris", "geo"], hint: "city of light" };
+  assert.deepEqual(m.visibleTags(card, "Paris"), ["geo"]);
+  assert.ok(!m.hintFor(card, "en").toLowerCase().includes("#paris"));
+  const rev = { q: "Paris", a: "capital", tags: ["paris"],
+                hint: "describes answer" };
+  assert.ok(!m.hintFor(rev, "en", true).includes("describes"));
+  assert.deepEqual(m.visibleTags(rev, "Paris"), []);
+}
+console.log("mobile v3.10.16 tests OK");

@@ -202,7 +202,7 @@ class ExportTests(unittest.TestCase):
 
     def test_csv_export(self):
         out = export_cards(self.cards, "csv")
-        self.assertTrue(out.startswith("question,answer,tags,source"))
+        self.assertTrue(out.startswith("\ufeffquestion,answer,tags,source"))
         self.assertIn("What is 2+2?,4,math,deck.md", out)
 
     def test_anki_export(self):
