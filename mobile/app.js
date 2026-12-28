@@ -511,6 +511,15 @@ function clampActiveDeck(value, deckCount) {
   if (!Number.isFinite(n)) return 0;
   return Math.min(count - 1, Math.max(0, Math.floor(n)));
 }
+// v3.10.23: identical q/a cards share a cardId; deleting
+// "this card" removes exactly one occurrence, not every copy.
+function removeOneCard(cards, id) {
+  const list = Array.isArray(cards) ? cards.slice() : [];
+  const at = list.findIndex((c) => cardId(c) === id);
+  if (at < 0) return { cards: list, removed: 0 };
+  list.splice(at, 1);
+  return { cards: list, removed: 1 };
+}
 // Heal a parsed state object, or return null when it is not
 // recognisably CardMark state at all (caller quarantines the
 // raw text and falls back instead of silently discarding it).
@@ -579,6 +588,25 @@ function healState(raw) {
   state.folders = cleanFolders(raw.folders);
   state.stats = cleanStats(raw.stats);
   state.daily = cleanDaily(raw.daily);
+  // v3.10.23: partial damage is counted, not silently
+  // absorbed — the loader quarantines the original and
+  // discloses the loss before the next save overwrites it.
+  // Non-enumerable: never persisted back into the state.
+  const countOf = (v) => Array.isArray(v) ? v.length
+    : (v && typeof v === "object" ? Object.keys(v).length : 0);
+  const healDropped = Math.max(0,
+    rawDeckCount - Math.min(rawDeckCount,
+      state.decks.length)) +
+    Math.max(0, rawCardCount - cleanCardCount) +
+    Math.max(0, countOf(raw.stats) -
+      Object.keys(state.stats).length) +
+    Math.max(0, countOf(raw.daily) -
+      Object.keys(state.daily).length) +
+    Math.max(0, countOf(raw.folders) - state.folders.length) +
+    Math.max(0, countOf(raw.deckCovers) -
+      Object.keys(cleanDeckCovers(raw.deckCovers)).length);
+  Object.defineProperty(state, "healDropped",
+    { value: healDropped, enumerable: false });
   state.dailyGoal = cleanDailyGoal(raw.dailyGoal);
   state.studyPlan = cleanStudyPlan(raw.studyPlan);
   state.deckCovers = cleanDeckCovers(raw.deckCovers);
@@ -908,7 +936,7 @@ const OFFLINE_SHELL = ["./", "index.html", "style.css", "app.js",
 // v3.10.16: tags/hints must not leak the expected answer
 // before reveal (a #PARIS tag answered the card, exam
 // included; desktop filtered this in v3.10.14).
-// v3.10.22: punctuation is ignored too, so "#paris" cannot
+// v3.10.23: punctuation is ignored too, so "#paris" cannot
 // leak "Paris." and a custom hint spelling the answer out
 // with punctuation/spacing still counts as a leak.
 function tagLeaksAnswer(tag, expected) {
@@ -927,7 +955,7 @@ function visibleTags(card, expected) {
 function hintFor(card, lang = "zh", reverse = false) {
   // Reverse (Learn): expected is the question; the custom
   // hint describes the answer side, so skip it (desktop
-  // hint_for parity).  v3.10.22: a custom hint that contains
+  // hint_for parity).  v3.10.23: a custom hint that contains
   // the expected answer is not shown verbatim (MC/exam
   // included) — fall through to the auto hint instead.
   if (!reverse && typeof card.hint === "string" && card.hint &&
@@ -2685,7 +2713,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.22",
+    app_version: "3.10.23",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -4409,12 +4437,14 @@ function extractImageRefs(text) {
 }
 function makeSharePack(cards, name = "", exportedAt = null) {
   const entries = [], images = [];
+  let eligible = 0;
   for (const card of cards || []) {
     const fields = shareCardFields(card);
     if (!fields.question.trim() && !fields.answer.trim()) {
       continue;
     }
-    if (entries.length >= SHARE_MAX_CARDS) break;
+    eligible++;
+    if (entries.length >= SHARE_MAX_CARDS) continue;
     const index = entries.length;
     entries.push(fields);
     for (const side of ["question", "answer"]) {
@@ -4427,11 +4457,14 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   }
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.22",
+    share_version: SHARE_VERSION, app_version: "3.10.23",
     name: displaySafe(String(name || "")).trim().slice(0, 120) ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
     card_count: entries.length, cards: entries,
+    // v3.10.23: truncation is disclosed, never silent.
+    original_card_count: eligible,
+    dropped_cards: Math.max(0, eligible - entries.length),
     images, image_note: SHARE_IMAGE_NOTE,
   };
 }
@@ -4505,7 +4538,9 @@ function parseSharePack(data) {
     name: displaySafe(String(data.name || "CardMark deck"))
       .trim().slice(0, 120) || "CardMark deck",
     cards, images, cardCount: cards.length,
-    droppedCards: Math.max(0, data.cards.length - SHARE_MAX_CARDS),
+    droppedCards: Math.max(0, data.cards.length - cards.length) +
+      Math.max(0, safeNum(data.original_card_count) -
+        data.cards.length),
     exportedAt: displaySafe(String(data.exported_at || "")),
     appVersion: displaySafe(String(data.app_version || "")),
     imageNote: String(data.image_note || SHARE_IMAGE_NOTE),
@@ -4520,6 +4555,7 @@ function sharePackPreview(data) {
     return text.slice(0, 80) + (text.length > 80 ? "…" : "");
   });
   return { name: parsed.name, cardCount: parsed.cardCount,
+           droppedCards: parsed.droppedCards,
            imageCount: parsed.images.length,
            tags: tags.slice(0, 12), samples,
            exportedAt: parsed.exportedAt,
@@ -5138,6 +5174,19 @@ function parseAssessmentLockRecord(raw, now = Date.now(),
   }
   return { kind: data.kind, tabId: String(data.tabId),
            expiresAt };
+}
+// v3.10.23: per-tab lock records — any unexpired foreign
+// record locks; one tab finishing removes only its own.
+function pickRemoteAssessmentLock(records, now = Date.now(),
+                                  ownTabId = "") {
+  let best = null;
+  for (const raw of Array.isArray(records) ? records : []) {
+    const rec = parseAssessmentLockRecord(raw, now, ownTabId);
+    if (rec && (!best || rec.expiresAt > best.expiresAt)) {
+      best = rec;
+    }
+  }
+  return best;
 }
 // Radiogroup keyboard arithmetic (cover colour/icon pickers):
 // arrows move+select with wrap, Home/End jump; anything else
@@ -6037,11 +6086,14 @@ function mergePendingProgress(local, healed, base) {
   // card the other side never touched stand).
   const localDecks = new Map((local.decks || [])
     .filter((d) => d && d.id).map((d) => [d.id, d]));
-  const mergedDecks = (healed.decks || []).map((deck) => {
+  const mergedDecks = (healed.decks || []).flatMap((deck) => {
     const loc = deck && localDecks.get(deck.id);
     const bas = deck && baseDecks.get(deck.id);
-    if (!loc || !bas || sameJson(loc, bas)) return deck;
-    if (sameJson(deck, bas)) return loc;
+    // v3.10.23: deleted locally, untouched remotely — the
+    // deletion stands (edited remotely keeps the deck).
+    if (!loc && bas && sameJson(deck, bas)) return [];
+    if (!loc || !bas || sameJson(loc, bas)) return [deck];
+    if (sameJson(deck, bas)) return [loc];
     const baseCards = new Map((bas.cards || [])
       .map((c) => [cardId(c), c]));
     const localCards = new Map((loc.cards || [])
@@ -6079,10 +6131,10 @@ function mergePendingProgress(local, healed, base) {
       }
       cards.push(card);
     }
-    return { ...deck, cards,
+    return [{ ...deck, cards,
              name: loc.name !== bas.name ? loc.name : deck.name,
              favorite: loc.favorite !== bas.favorite
-               ? loc.favorite : deck.favorite };
+               ? loc.favorite : deck.favorite }];
   });
   const merged = { ...healed, stats, daily,
     decks: [...mergedDecks, ...localOnly] };
@@ -6196,13 +6248,26 @@ function mergePendingProgress(local, healed, base) {
         ? Math.min(local[key], healed[key]) : local[key];
     }
   }
-  // v3.10.22: merged.decks is a new array (per-deck merges /
+  // v3.10.23: merged.decks is a new array (per-deck merges /
   // local-only appends) but merged.cards still aliased the
   // healed active deck's list.  The next save writes
   // state.cards back into decks[activeDeck], so a stale alias
   // overwrote the merged active deck with another deck's
   // cards (or resurrected a stale edit).  Rebind the alias
   // to the merged active deck, exactly like healState.
+  // v3.10.23: prune folder/cover refs to deleted decks.
+  const validDeckIds = new Set(merged.decks
+    .map((d) => d && d.id).filter(Boolean));
+  if (Array.isArray(merged.folders)) {
+    merged.folders = merged.folders.map((f) => ({ ...f,
+      decks: (f.decks || []).filter((id) =>
+        validDeckIds.has(id)) }));
+  }
+  if (merged.deckCovers) {
+    for (const id of Object.keys(merged.deckCovers)) {
+      if (!validDeckIds.has(id)) delete merged.deckCovers[id];
+    }
+  }
   merged.activeDeck = clampActiveDeck(merged.activeDeck,
                                       merged.decks.length);
   merged.cards = merged.decks.length
@@ -6309,7 +6374,8 @@ if (typeof module !== "undefined" && module.exports) {
                      recoveryAutoDismissMs,
                      afterFeedbackPause, anySheetOpenFrom,
                      recoveryEntryVisible, storageSyncPendingActions,
-                     mergePendingProgress,
+                     mergePendingProgress, removeOneCard,
+                     pickRemoteAssessmentLock,
                      gameEntryBlockedKind, speakableText,
                      makeAssessmentLockRecord,
                      parseAssessmentLockRecord, radioGroupTarget,
@@ -6443,7 +6509,7 @@ if (typeof document !== "undefined") {
       examStart: "開始考試", examBar: "⏱ 剩 {time} · 第 {i}/{n} 題",
       examDone: "考試成績單：分數 {score} · 答對 {c}/{n}（{acc}）· 用時 {time}",
       examTimeUp: "時間到，自動交卷。", examMissed: "錯題 {n} 張",
-      examLocked: "🔒 評量進行中，搜尋、瀏覽、編輯與匯出已鎖定，結束後自動解鎖",
+      examLocked: "評量進行中，搜尋、瀏覽、編輯與匯出已鎖定，結束後自動解鎖",
       sessionRestored: "✓ 已恢復上次進度（第 {i} / {n} 張）",
       retryMissed: "重練錯題",
       deckMeta: "{cards} 張 · 到期 {due}", sampleDeck: "範例牌組",
@@ -6455,7 +6521,7 @@ if (typeof document !== "undefined") {
       backupNoDecks: "這份備份沒有牌組（桌面版備份）：覆蓋只取代進度，目前牌組與資料夾保留。",
       backupRenamed: "同名牌組已改名保留：{names}",
       backupSkipped: "完全相同的牌組已跳過：{names}",
-      gameLocked: "🔒 練習或測驗進行中，先結束目前這一輪再玩配對/方塊/競速",
+      gameLocked: "練習或測驗進行中，先結束目前這一輪再玩配對/方塊/競速",
       importTooLarge: "⚠ 「{name}」太大了（上限 {mb} MB），沒有讀取",
       backupMerge: "合併還原", backupOverwrite: "覆蓋還原",
       backupDone: "✓ 已還原進度", backupBad: "無法還原：{e}",
@@ -6463,7 +6529,7 @@ if (typeof document !== "undefined") {
       leeches: "困難卡", leechBadge: "⚠ 困難卡",
       dailyGoal: "每日目標", dailyGoalTitle: "每日目標（張）",
       goalProgress: "今日目標 {today}/{goal}",
-      goalReached: "🎉 今日目標達成！{today}/{goal}",
+      goalReached: "今日目標達成！{today}/{goal}",
       goalSaved: "✓ 每日目標已設為 {goal} 張", heatmap: "近 12 週",
       statsPage: "統計", statsBack: "← 返回", statsToday: "今天",
       statsDate: "{month} 月 {day} 日", statsWeekday: "星期{weekday}",
@@ -6505,7 +6571,7 @@ if (typeof document !== "undefined") {
       storageSynced: "✓ 已同步其他分頁的更新",
       storageExamEnded: "⚠ 其他分頁更新了牌組，進行中的考試／評量已結束，請重新開始",
       moreNoCard: "目前沒有可編輯或刪除的卡片 — 先新增卡或匯入牌組，再回來操作。",
-      shuffleOn: "🔀 洗牌已開啟，順序已重新打亂",
+      shuffleOn: "洗牌已開啟，順序已重新打亂",
       shuffleOff: "洗牌已關閉，依牌組順序練習",
       starOn: "★ 已收藏這張卡", starOff: "☆ 已取消收藏",
       deckSwitched: "✓ 已切換到「{name}」· {n} 張",
@@ -6635,6 +6701,8 @@ if (typeof document !== "undefined") {
       sharePasteHint: "或貼上分享碼（CM1.…）",
       sharePasteImport: "用分享碼匯入",
       shareExported: "✓ 分享包已匯出",
+      shareDropped: "⚠ 另有 {n} 張卡超過上限或損壞，未包含在分享包中",
+      healDropped: "⚠ 本機資料有 {n} 筆損壞已略過，原文已隔離備份",
       shareCopiedText: "✓ 分享文字已複製，貼給朋友即可",
       shareCopiedCode: "✓ 分享碼已複製",
       shareCopyFailed: "複製失敗，請長按選取文字手動複製",
@@ -6847,7 +6915,7 @@ if (typeof document !== "undefined") {
       examDone: "Exam report: score {score} · {c}/{n} correct ({acc}) · {time}",
       examTimeUp: "Time is up — handed in automatically.",
       examMissed: "{n} missed", retryMissed: "Retry missed",
-      examLocked: "🔒 Assessment in progress — search, browsing, editing and export are locked until it ends",
+      examLocked: "Assessment in progress — search, browsing, editing and export are locked until it ends",
       sessionRestored: "✓ Resumed where you left off (card {i} / {n})",
       deckMeta: "{cards} cards · {due} due", sampleDeck: "Sample deck",
       myDeck: "My deck", deckStarred: "★ Deck starred",
@@ -6858,7 +6926,7 @@ if (typeof document !== "undefined") {
       backupNoDecks: "This backup has no decks (desktop backup): overwrite replaces progress only; your decks and folders stay.",
       backupRenamed: "Same-named decks kept as: {names}",
       backupSkipped: "Identical decks skipped: {names}",
-      gameLocked: "🔒 A practice or assessment round is running — finish it before Match/Blocks/Sprint",
+      gameLocked: "A practice or assessment round is running — finish it before Match/Blocks/Sprint",
       importTooLarge: "⚠ \u201c{name}\u201d is too large (limit {mb} MB); not read",
       backupMerge: "Merge restore", backupOverwrite: "Overwrite restore",
       backupDone: "✓ Progress restored", backupBad: "Could not restore: {e}",
@@ -6866,7 +6934,7 @@ if (typeof document !== "undefined") {
       leeches: "Leeches", leechBadge: "⚠ Leech",
       dailyGoal: "Daily goal", dailyGoalTitle: "Daily goal (cards)",
       goalProgress: "Today {today}/{goal}",
-      goalReached: "🎉 Daily goal reached! {today}/{goal}",
+      goalReached: "Daily goal reached! {today}/{goal}",
       goalSaved: "✓ Daily goal set to {goal} cards",
       heatmap: "Last 12 weeks",
       statsPage: "Statistics", statsBack: "← Back", statsToday: "Today",
@@ -6912,7 +6980,7 @@ if (typeof document !== "undefined") {
       storageSynced: "✓ Synced changes from another tab",
       storageExamEnded: "⚠ Another tab changed the deck — the exam/assessment in progress has ended; please start again",
       moreNoCard: "No card to edit or delete right now — add a card or import a deck first.",
-      shuffleOn: "🔀 Shuffle on — order reshuffled",
+      shuffleOn: "Shuffle on — order reshuffled",
       shuffleOff: "Shuffle off — deck order",
       starOn: "★ Starred", starOff: "☆ Star removed",
       deckSwitched: "✓ Switched to \u201c{name}\u201d · {n} cards",
@@ -7046,6 +7114,8 @@ if (typeof document !== "undefined") {
       sharePasteHint: "Or paste a share code (CM1.…)",
       sharePasteImport: "Import from code",
       shareExported: "✓ Share pack exported",
+      shareDropped: "⚠ {n} more cards were over the limit or damaged and are not in this pack",
+      healDropped: "⚠ {n} damaged entries in saved data were skipped; the original was quarantined",
       shareCopiedText: "✓ Share text copied — paste it to a friend",
       shareCopiedCode: "✓ Share code copied",
       shareCopyFailed: "Copy failed — long-press to copy manually",
@@ -7160,6 +7230,7 @@ if (typeof document !== "undefined") {
   // for recovery; a parse failure on the main key still tries
   // the legacy key instead of giving up on both.
   let state = null, stateRecovered = false;
+  let partialHealDropped = 0;
   // v3.9.1: when the quarantine copy cannot be written (near
   // quota), the damaged raw text is held here and normal
   // saves stay blocked — the sample deck's first save used to
@@ -7179,7 +7250,18 @@ if (typeof document !== "undefined") {
     if (raw == null || raw === "") return null;
     try {
       const healed = healState(JSON.parse(raw));
-      if (healed) return healed;
+      if (healed) {
+        if (healed.healDropped > 0) {
+          // v3.10.23: keep the usable data, quarantine the
+          // original, disclose at boot — never silently
+          // overwrite the only copy on the next save.
+          partialHealDropped = healed.healDropped;
+          try {
+            localStorage.setItem(storageKey + ".partial", raw);
+          } catch (e) { /* disclosure still happens */ }
+        }
+        return healed;
+      }
     } catch (e) { /* fall through to quarantine */ }
     quarantineState(storageKey, raw);
     return null;
@@ -7399,6 +7481,19 @@ if (typeof document !== "undefined") {
   function flushSaveChecked() {
     persistScheduler.cancel();
     return writeStateNow();
+  }
+  // v3.10.23: import/backup commit is all-or-nothing — a
+  // failed write rolls memory back to the pre-import
+  // snapshot instead of landing on the next save.
+  function snapshotState() { return serializeState(state); }
+  function rollbackState(snapshot) {
+    try {
+      const restored = healState(JSON.parse(snapshot));
+      if (restored) state = restored;
+    } catch (e) { /* keep current state */ }
+    folderPractice = null;
+    applyTheme();
+    start();
   }
   // v3.10.21: user-initiated saves/deletes flush first and
   // never toast success on a persistence failure; the
@@ -8459,13 +8554,28 @@ if (typeof document !== "undefined") {
   const ASSESSMENT_KEY = "cardmark.assessment.v1";
   const tabId = Math.random().toString(36).slice(2) + "-" +
     Date.now().toString(36);
+  // v3.10.23: each tab publishes under its own key, so two
+  // simultaneous assessments cannot overwrite each other
+  // and one finishing cannot unlock the other.  The legacy
+  // single slot is still read (old-version tabs).
+  const OWN_ASSESSMENT_KEY = ASSESSMENT_KEY + "." + tabId;
   let remoteAssessmentLock = null;
   let publishedLockKind = null;
   let lockHeartbeat = null;
-  try {
-    remoteAssessmentLock = parseAssessmentLockRecord(
-      localStorage.getItem(ASSESSMENT_KEY), Date.now(), tabId);
-  } catch (e) { /* blocked storage: local lock only */ }
+  function readRemoteAssessmentLock() {
+    const records = [];
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (key === ASSESSMENT_KEY ||
+            (key && key.startsWith(ASSESSMENT_KEY + "."))) {
+          records.push(localStorage.getItem(key));
+        }
+      }
+    } catch (e) { /* blocked storage: local lock only */ }
+    return pickRemoteAssessmentLock(records, Date.now(), tabId);
+  }
+  remoteAssessmentLock = readRemoteAssessmentLock();
   function localAssessmentLock() {
     return assessmentLock({
       exam,
@@ -8474,7 +8584,7 @@ if (typeof document !== "undefined") {
         ? typed : null,
       learn: practiceKind === "learn" && learn && !learn.done
         ? learn : null,
-      // v3.10.22: the MC lock spans the whole session,
+      // v3.10.23: the MC lock spans the whole session,
       // feedback pause included — dropping it once answered
       // let another tab read answers mid-round.
       mc: practiceKind === "mc" && mcCurrent
@@ -8499,14 +8609,10 @@ if (typeof document !== "undefined") {
     publishedLockKind = kind;
     try {
       if (kind) {
-        localStorage.setItem(ASSESSMENT_KEY, JSON.stringify(
+        localStorage.setItem(OWN_ASSESSMENT_KEY, JSON.stringify(
           makeAssessmentLockRecord(kind, tabId)));
       } else {
-        const current = parseAssessmentLockRecord(
-          localStorage.getItem(ASSESSMENT_KEY), Date.now(), "");
-        if (current && current.tabId === tabId) {
-          localStorage.removeItem(ASSESSMENT_KEY);
-        }
+        localStorage.removeItem(OWN_ASSESSMENT_KEY);
       }
     } catch (e) { /* blocked storage: local lock only */ }
     if (kind && !lockHeartbeat) {
@@ -8529,11 +8635,7 @@ if (typeof document !== "undefined") {
   window.addEventListener("pagehide", () => {
     if (!publishedLockKind) return;
     try {
-      const current = parseAssessmentLockRecord(
-        localStorage.getItem(ASSESSMENT_KEY), Date.now(), "");
-      if (current && current.tabId === tabId) {
-        localStorage.removeItem(ASSESSMENT_KEY);
-      }
+      localStorage.removeItem(OWN_ASSESSMENT_KEY);
     } catch (e) { /* expiry bounds it */ }
   });
   // Handler guard: true (and a lock toast) when the action
@@ -8548,7 +8650,7 @@ if (typeof document !== "undefined") {
   // mode entry, deck switching, edit save — not just the
   // More rows, or answers can be read here mid-exam there.
   function remoteAssessmentBlocked() {
-    // v3.10.22: check the remote record directly — going
+    // v3.10.23: check the remote record directly — going
     // through currentAssessmentLock() masked the remote lock
     // whenever this tab held a local one (MC/typed/test
     // answering), so the guard could never fire there.
@@ -8943,7 +9045,7 @@ if (typeof document !== "undefined") {
         const hintText = hintShown && !revealed
           ? hintFor(card, state.lang,
                     !!(learnQ && learnQ.reverse)) : "";
-        // v3.10.22: dictation's expected side depends on the
+        // v3.10.23: dictation's expected side depends on the
         // plan kind — a "question" plan shows the answer as
         // the prompt and expects the question, so tags must
         // be filtered against q there, not a.
@@ -9498,7 +9600,7 @@ if (typeof document !== "undefined") {
       star.addEventListener("click", () => {
         const hadFocus = document.activeElement === star;
         d.favorite = !d.favorite;
-        // v3.10.22: flush first — the success toast only
+        // v3.10.23: flush first — the success toast only
         // shows once the toggle is actually persisted.
         if (flushOrWarn() && d.favorite) {
           toast(t("deckStarred"));
@@ -9795,11 +9897,12 @@ if (typeof document !== "undefined") {
     const name = uniqueDeckName(
       $("quizlet-name").value.trim() || "Quizlet",
       state.decks.map((d) => d.name));
+    const snapshot = snapshotState();
     state.decks.push({ name, favorite: false, cards });
     ensureDeckIds(state);
     closeQuizletImport();
     switchDeck(state.decks.length - 1);
-    if (!flushSaveChecked()) return;
+    if (!flushSaveChecked()) { rollbackState(snapshot); return; }
     toast(t("quizletDone", { n: cards.length, name }) +
       (warnings.length
         ? "；" + importSkippedText(warnings) : ""));
@@ -9943,7 +10046,7 @@ if (typeof document !== "undefined") {
   function answerMc(i) {
     const card = current();
     if (!card || !mcCurrent || mcAnswered) return;
-    // v3.10.22: another tab's assessment lock blocks
+    // v3.10.23: another tab's assessment lock blocks
     // answering here too — the feedback would reveal the
     // correct option mid-exam there.
     if (remoteAssessmentBlocked()) return;
@@ -9976,7 +10079,7 @@ if (typeof document !== "undefined") {
       if (tokenAtAnswer !== sessionToken) return;
       if (practiceKind !== kindAtAnswer ||
           current() !== cardAtAnswer) return;  // switched away
-      // v3.10.22: a remote lock that arrived during the
+      // v3.10.23: a remote lock that arrived during the
       // feedback pause cancels the commit — nothing is
       // graded (Learn/Test have not consumed the answer
       // yet) and the answered flags reset so the question
@@ -9998,7 +10101,7 @@ if (typeof document !== "undefined") {
       grade(ok ? 3 : 1, { silentHaptic: true });
     });
   }
-  // v3.10.22: typed/test-written grade at submit time, but
+  // v3.10.23: typed/test-written grade at submit time, but
   // their feedback commit lands ~1s later.  Snapshot the
   // stats/daily recordMastered is about to touch so a remote
   // lock arriving during the pause can cancel the scoring
@@ -10268,7 +10371,7 @@ if (typeof document !== "undefined") {
   }
   function submitTyped() {
     if (!typed || typedBusy) return;
-    // v3.10.22: remote assessment lock blocks typed
+    // v3.10.23: remote assessment lock blocks typed
     // answering (wrong/copy feedback reveals the answer).
     if (remoteAssessmentBlocked()) return;
     const input = $("typed-input");
@@ -10294,7 +10397,7 @@ if (typeof document !== "undefined") {
       afterFeedbackPause(700, anySheetOpen, () => {
         if (tokenAtAnswer !== sessionToken) return;
         if (typed !== sessionAtAnswer) return;  // switched away
-        // v3.10.22: remote lock during the pause cancels
+        // v3.10.23: remote lock during the pause cancels
         // the scoring and resets busy (no deadlock); the
         // consumed answer settles by advancing, and the
         // next expected answer is not spoken aloud.
@@ -10458,7 +10561,7 @@ if (typeof document !== "undefined") {
   function submitTestWritten() {
     if (!test || testBusy || !test.current ||
         test.current.kind !== "written") return;
-    // v3.10.22: remote assessment lock blocks written-test
+    // v3.10.23: remote assessment lock blocks written-test
     // answering (feedback reveals the correct answer).
     if (remoteAssessmentBlocked()) return;
     const input = $("typed-input");
@@ -10489,7 +10592,7 @@ if (typeof document !== "undefined") {
     afterFeedbackPause(950, anySheetOpen, () => {
       if (tokenAtAnswer !== sessionToken) return;
       if (test !== sessionAtAnswer) return;  // switched away
-      // v3.10.22: remote lock during the pause cancels the
+      // v3.10.23: remote lock during the pause cancels the
       // scoring and resets busy (no deadlock); the consumed
       // item settles by advancing.  A finished test tears
       // down without its answer-bearing report sheet.
@@ -10858,7 +10961,10 @@ if (typeof document !== "undefined") {
     const pack = currentSharePack();
     $("share-current").textContent = t("shareCurrent", {
       name: pack.name, count: pack.card_count,
-      images: pack.images.length });
+      images: pack.images.length }) +
+      (pack.dropped_cards
+        ? "\n" + t("shareDropped", { n: pack.dropped_cards })
+        : "");
     $("share-paste").value = "";
     showSheet("share-sheet");
   }
@@ -10902,6 +11008,10 @@ if (typeof document !== "undefined") {
     if (parsed.images.length) {
       lines.push(t("sharePreviewImages"));
     }
+    if (parsed.droppedCards) {
+      lines.push(t("shareDropped",
+                   { n: parsed.droppedCards }));
+    }
     $("share-preview-text").textContent = lines.join("\n\n");
     $("share-confirm").textContent =
       t("shareConfirm", { count: parsed.cardCount });
@@ -10914,13 +11024,14 @@ if (typeof document !== "undefined") {
   function confirmShareImport() {
     if (!pendingShare || assessmentBlocked()) return;
     const parsed = pendingShare;
+    const snapshot = snapshotState();
     pendingShare = null;
     hideSheet("share-preview-sheet");
     state.decks.push({ name: parsed.name, favorite: false,
                        cards: parsed.cards });
     ensureDeckIds(state);
     switchDeck(state.decks.length - 1);
-    if (!flushSaveChecked()) return;
+    if (!flushSaveChecked()) { rollbackState(snapshot); return; }
     toast(t("shareDone", { name: parsed.name,
                            count: parsed.cardCount }));
   }
@@ -11124,7 +11235,7 @@ if (typeof document !== "undefined") {
         !(cardId(pendingExamAnswer.card) in exam.results)) {
       const { card, ok } = pendingExamAnswer;
       pendingExamAnswer = null;
-      // v3.10.22: a remote lock at this commit cancels the
+      // v3.10.23: a remote lock at this commit cancels the
       // pending scoring instead of settling it.
       if (!remoteAssessmentBlocked()) {
         exam.results[cardId(card)] = ok;
@@ -11318,7 +11429,7 @@ if (typeof document !== "undefined") {
     rec.favorite = !rec.favorite;
     if (!rec.favorite) delete rec.favorite;
     render();
-    // v3.10.22: success toast only after a checked flush.
+    // v3.10.23: success toast only after a checked flush.
     if (flushOrWarn()) {
       toast(t(rec.favorite ? "starOn" : "starOff"));
     }
@@ -11995,7 +12106,7 @@ if (typeof document !== "undefined") {
     const deck = state.decks[state.activeDeck];
     deck.favorite = !deck.favorite;
     render();
-    // v3.10.22: success toast only after a checked flush.
+    // v3.10.23: success toast only after a checked flush.
     if (flushOrWarn() && deck.favorite) {
       toast(t("deckStarred"));
     }
@@ -12329,11 +12440,12 @@ if (typeof document !== "undefined") {
     const plan = planMdImport(
       state.decks.map((d) => d.name), parsed);
     if (plan.decks.length) {
+      const snapshot = snapshotState();
       const firstNew = state.decks.length;
       for (const deck of plan.decks) state.decks.push(deck);
       ensureDeckIds(state);
       switchDeck(firstNew);
-      if (!flushSaveChecked()) return;
+      if (!flushSaveChecked()) { rollbackState(snapshot); return; }
       toast((plan.decks.length > 1 || failures.length
           ? t("importSummaryDecks", { decks: plan.decks.length,
               n: plan.total, name: plan.decks[0].name })
@@ -12396,6 +12508,8 @@ if (typeof document !== "undefined") {
   });
   function applyPendingBackup(mode) {
     if (!pendingBackup || assessmentBlocked()) return;
+    const snapshot = snapshotState();
+    let backupNotes = [];
     let merged;
     try {
       merged = mergeBackupData(state, pendingBackup, mode);
@@ -12444,9 +12558,7 @@ if (typeof document !== "undefined") {
             notes.push(t("backupSkipped", {
               names: plan.skipped.join("、") }));
           }
-          if (notes.length) {
-            setTimeout(() => toast(notes.join("；")), 50);
-          }
+          backupNotes = notes;
         }
       }
     }
@@ -12536,14 +12648,19 @@ if (typeof document !== "undefined") {
     state.activeDeck = clampActiveDeck(state.activeDeck,
                                        state.decks.length);
     state.cards = state.decks[state.activeDeck].cards;
-    pendingBackup = null;
-    hideSheet("backup-sheet");
-    start();
     if (!flushSaveChecked()) {
+      // Roll back; pendingBackup + sheet stay for retry.
+      rollbackState(snapshot);
       toast(t("backupBad", { e: t("recoveryStorageTitle") }));
       return;
     }
+    pendingBackup = null;
+    hideSheet("backup-sheet");
+    start();
     toast(t("backupDone"));
+    if (backupNotes.length) {
+      setTimeout(() => toast(backupNotes.join("；")), 50);
+    }
   }
   $("backup-merge").addEventListener("click",
     () => applyPendingBackup("merge"));
@@ -12791,10 +12908,9 @@ if (typeof document !== "undefined") {
       const deck = state.decks.find((d) => d.id === deleteDeckId);
       let removed = 0;
       if (deck) {
-        const before = deck.cards.length;
-        deck.cards = deck.cards.filter(
-          (c) => cardId(c) !== deleteId);
-        removed = before - deck.cards.length;
+        const result = removeOneCard(deck.cards, deleteId);
+        deck.cards = result.cards;
+        removed = result.removed;
         if (deck === state.decks[state.activeDeck]) {
           state.cards = deck.cards;
         }
@@ -12851,9 +12967,11 @@ if (typeof document !== "undefined") {
         file.name.replace(/\.(csv|tsv|txt)$/i, "").trim() ||
           "Imported",
         state.decks.map((d) => d.name));
+      const snapshot = snapshotState();
       state.decks.push({ name, favorite: false, cards });
       switchDeck(state.decks.length - 1);
       if (!flushSaveChecked()) {
+        rollbackState(snapshot);
         toast(t("importFailed",
           { name: file.name, e: t("recoveryStorageTitle") }));
         return;
@@ -13555,9 +13673,9 @@ if (typeof document !== "undefined") {
   // JSON is marked as already-saved so render()'s save() does
   // not write it straight back (no cross-tab ping-pong).
   window.addEventListener("storage", (e) => {
-    if (e.key === ASSESSMENT_KEY) {
-      remoteAssessmentLock = parseAssessmentLockRecord(
-        e.newValue, Date.now(), tabId);
+    if (e.key === ASSESSMENT_KEY ||
+        (e.key && e.key.startsWith(ASSESSMENT_KEY + "."))) {
+      remoteAssessmentLock = readRemoteAssessmentLock();
       refreshExamLock();
       if (remoteAssessmentLock) {
         // Purge answer surfaces the other tab just locked.
@@ -13572,6 +13690,9 @@ if (typeof document !== "undefined") {
     try { healed = healState(JSON.parse(e.newValue)); }
     catch (err) { return; }  // damaged write: keep local state
     if (!healed) return;
+    if (healed.healDropped > 0) {
+      toast(t("healDropped", { n: healed.healDropped }));
+    }
     const wasAssessment = currentAssessmentLock().locked;
     const wasFolderPractice = !!folderPractice;
     // v3.10.16: pending = local state differs from the
@@ -13806,6 +13927,8 @@ if (typeof document !== "undefined") {
   if (stateRecovered) {
     showRecoveryNotice(corruptHeld.size ? "corrupt-held"
       : recoveryNoticeKind({ stateRecovered: true }));
+  } else if (partialHealDropped > 0) {
+    toast(t("healDropped", { n: partialHealDropped }));
   }
 }
 
