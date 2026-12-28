@@ -905,9 +905,30 @@ const OFFLINE_SHELL = ["./", "index.html", "style.css", "app.js",
   "fonts/jf-openhuninn-2.1.woff2",
   "fonts/OFL-openhuninn.txt"];
 
-function hintFor(card, lang = "zh") {
-  if (typeof card.hint === "string" && card.hint) return card.hint;
-  const text = String(card.a || "")
+// v3.10.16: tags/hints must not leak the expected answer
+// before reveal (a #PARIS tag answered the card, exam
+// included; desktop filtered this in v3.10.14).
+function tagLeaksAnswer(tag, expected) {
+  const squash = (v) => String(v || "")
+    .replace(/\s+/g, "").toLowerCase();
+  const want = squash(expected);
+  if (!want) return false;
+  const got = squash(tag);
+  return !!got && (got.includes(want) || want.includes(got) &&
+                   got.length >= 2);
+}
+function visibleTags(card, expected) {
+  return (Array.isArray(card && card.tags) ? card.tags : [])
+    .filter((tag) => !tagLeaksAnswer(tag, expected));
+}
+function hintFor(card, lang = "zh", reverse = false) {
+  // Reverse (Learn): expected is the question; the custom
+  // hint describes the answer side, so skip it (desktop
+  // hint_for parity).
+  if (!reverse && typeof card.hint === "string" && card.hint) {
+    return card.hint;
+  }
+  const text = String((reverse ? card.q : card.a) || "")
     .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
     .replace(/^(```|~~~).*$/gm, "")
     .split(/\s+/).filter(Boolean).join(" ");
@@ -928,8 +949,9 @@ function hintFor(card, lang = "zh") {
   if (words.length >= 3) {
     parts.push(lang === "zh" ? `${words.length} 個詞` : `${words.length} words`);
   }
-  if (Array.isArray(card.tags) && card.tags.length) {
-    parts.push(card.tags.map((t) => "#" + t).join(" "));
+  const safeTags = visibleTags(card, reverse ? card.q : card.a);
+  if (safeTags.length) {
+    parts.push(safeTags.map((t) => "#" + t).join(" "));
   }
   return parts.length ? parts.join(" · ")
     : (lang === "zh" ? "想想看，答案就在題目附近。"
@@ -2657,7 +2679,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.15",
+    app_version: "3.10.16",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -2669,7 +2691,7 @@ function makeBackup(state, exportedAt) {
                 deck_covers: cleanDeckCovers(state.deckCovers),
                 sprint_best: typeof state.sprintBest === "number"
                   ? state.sprintBest : 0,
-                // v3.10.15: blocks/match bests travel too
+                // v3.10.16: blocks/match bests travel too
                 blocks_best: typeof state.blocksBest === "number"
                   ? state.blocksBest : 0,
                 match_best: Object.fromEntries(
@@ -2748,37 +2770,62 @@ function parseBackup(data) {
   // stats/daily entries, settings types, metadata strings.
   const rawSettings = plain(data.settings) ? data.settings : {};
   const settings = { ...rawSettings };
-  if ("language" in settings) {
-    settings.language = settings.language === "en" ? "en" : "zh";
+  // v3.10.16: a damaged settings field is dropped, not
+  // coerced to a default that then overwrites the local
+  // value on restore (language "xx" used to reset to zh,
+  // folders "junk" cleared every folder).  Valid values
+  // still clean; absent/junk keeps local via apply's
+  // per-field checks.  study_plan null is a legal clear.
+  if ("language" in settings &&
+      settings.language !== "en" && settings.language !== "zh") {
+    delete settings.language;
   }
-  if ("theme" in settings) {
-    settings.theme = settings.theme === "night" ? "night" : "light";
+  if ("theme" in settings &&
+      settings.theme !== "night" && settings.theme !== "light") {
+    delete settings.theme;
   }
-  if ("mode" in settings) settings.mode = cleanScope(settings.mode);
-  if ("shuffle" in settings) settings.shuffle = !!settings.shuffle;
+  if ("mode" in settings) {
+    if (typeof settings.mode === "string" &&
+        PRACTICE_SCOPES.includes(settings.mode)) {
+      settings.mode = cleanScope(settings.mode);
+    } else delete settings.mode;
+  }
+  if ("shuffle" in settings &&
+      typeof settings.shuffle !== "boolean") {
+    delete settings.shuffle;
+  }
   if ("haptics" in settings) {
-    settings.haptics = cleanHaptics(settings.haptics);
+    if (typeof settings.haptics === "boolean") {
+      settings.haptics = cleanHaptics(settings.haptics);
+    } else delete settings.haptics;
   }
   if ("daily_goal" in settings) {
-    settings.daily_goal = cleanDailyGoal(settings.daily_goal);
+    if (typeof settings.daily_goal === "number" &&
+        Number.isFinite(settings.daily_goal)) {
+      settings.daily_goal = cleanDailyGoal(settings.daily_goal);
+    } else delete settings.daily_goal;
   }
   if ("folders" in settings) {
-    const rawFolders = Array.isArray(settings.folders)
-      ? settings.folders.length : 0;
-    settings.folders = cleanFolders(settings.folders);
-    dropped.folders = rawFolders - settings.folders.length;
+    if (Array.isArray(settings.folders)) {
+      const rawFolders = settings.folders.length;
+      settings.folders = cleanFolders(settings.folders);
+      dropped.folders = rawFolders - settings.folders.length;
+    } else delete settings.folders;
   }
-  if ("study_plan" in settings) {
+  if ("study_plan" in settings &&
+      settings.study_plan !== null &&
+      !plain(settings.study_plan)) {
+    delete settings.study_plan;
+  } else if ("study_plan" in settings) {
     settings.study_plan = cleanStudyPlan(settings.study_plan);
   }
   if ("deck_covers" in settings) {
-    const rawCovers = settings.deck_covers &&
-      typeof settings.deck_covers === "object" &&
-      !Array.isArray(settings.deck_covers)
-      ? Object.keys(settings.deck_covers).length : 0;
-    settings.deck_covers = cleanDeckCovers(settings.deck_covers);
-    dropped.covers = rawCovers -
-      Object.keys(settings.deck_covers).length;
+    if (plain(settings.deck_covers)) {
+      const rawCovers = Object.keys(settings.deck_covers).length;
+      settings.deck_covers = cleanDeckCovers(settings.deck_covers);
+      dropped.covers = rawCovers -
+        Object.keys(settings.deck_covers).length;
+    } else delete settings.deck_covers;
   }
   if ("sprint_best" in settings) {
     settings.sprint_best =
@@ -2813,6 +2860,10 @@ function parseBackup(data) {
   delete settings.prototype;
   return { stats: cleanedStats,
            daily: cleanedDaily,
+           // v3.10.16: absent is not empty — overwrite keeps
+           // local progress for fields the backup lacks.
+           hasStats: "stats" in data && plain(data.stats),
+           hasDaily: "daily" in data && plain(data.daily),
            settings,
            decks,
            dropped,
@@ -2893,7 +2944,7 @@ function mergeBackupData(current, backup, mode = "merge") {
   }
   let stats, daily;
   if (mode === "overwrite") {
-    // v3.10.15: empty-shell backup must not erase progress
+    // v3.10.16: empty-shell backup must not erase progress
     if (!Object.keys(incoming).length
         && !Object.keys(cleanDaily(backup.daily)).length
         && !(Array.isArray(backup.decks) && backup.decks.length)
@@ -2901,8 +2952,16 @@ function mergeBackupData(current, backup, mode = "merge") {
             || Object.keys(current.daily || {}).length)) {
       throw new Error("backup is empty; overwrite blocked");
     }
-    stats = incoming;
-    daily = clampDaily(cleanDaily(backup.daily));
+    // v3.10.16: absent stats/daily keep local progress;
+    // only a present field (even empty) replaces it.  A
+    // decks-only backup used to erase all progress here.
+    stats = backup.hasStats === false
+      ? cleanStats(JSON.parse(JSON.stringify(current.stats || {})))
+      : incoming;
+    daily = backup.hasDaily === false
+      ? clampDaily(cleanDaily(
+          JSON.parse(JSON.stringify(current.daily || {}))))
+      : clampDaily(cleanDaily(backup.daily));
   } else {
     stats = cleanStats(
       JSON.parse(JSON.stringify(current.stats || {})));
@@ -3926,7 +3985,7 @@ function parseImportText(text, fmt, existing) {
   if (rows.length && !columns) {
     const header = rows[0].map(
       (c) => IMPORT_HEADERS[c.trim().toLowerCase()] || "");
-    // v3.10.15: 2-column question,answer is a card, not header
+    // v3.10.16: 2-column question,answer is a card, not header
     if (header.includes("q") && header.includes("a")
         && rows[0].length >= 3) {
       columns = header; rows = rows.slice(1);
@@ -4362,7 +4421,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   }
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.15",
+    share_version: SHARE_VERSION, app_version: "3.10.16",
     name: displaySafe(String(name || "")).trim().slice(0, 120) ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -5042,7 +5101,7 @@ function isExamLocked(exam) { return !!exam; }
 // it; other tabs treat an unexpired foreign record as locked
 // (no answer surfaces, no second assessment).  Expiry bounds
 // a crashed tab's lock; pagehide removes it immediately.
-// v3.10.15: background tabs throttle timers to ~60s, so a
+// v3.10.16: background tabs throttle timers to ~60s, so a
 // 15s TTL expired mid-exam and unlocked other tabs.
 const ASSESSMENT_LOCK_TTL_MS = 90000;
 function makeAssessmentLockRecord(kind, tabId, now = Date.now()) {
@@ -5892,13 +5951,23 @@ function storageSyncPendingActions(pending) {
 // a local write is pending, progress merges instead: per card
 // the record with more answers wins, per day the larger
 // reviewed count wins; decks/cards still adopt the other tab.
-function mergePendingProgress(local, healed) {
+function mergePendingProgress(local, healed, base) {
   if (!local || !healed) return healed;
   const answers = (r) => safeNum(r && r.right) + safeNum(r && r.wrong);
+  const sameJson = (a, b) =>
+    JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
   const stats = { ...(healed.stats || {}) };
   for (const [id, rec] of Object.entries(local.stats || {})) {
+    // v3.10.16: a record the other tab deleted/reset and
+    // this tab never touched since base stays deleted —
+    // a pending write must not resurrect reset progress.
+    if (base && !stats[id] && base.stats && base.stats[id] &&
+        sameJson(rec, base.stats[id])) continue;
     if (!stats[id] || answers(rec) > answers(stats[id])) {
       stats[id] = rec;
+    } else if (rec && rec.favorite && !stats[id].favorite) {
+      // A pending star (answer count unchanged) survives.
+      stats[id] = { ...stats[id], favorite: true };
     }
   }
   const daily = { ...(healed.daily || {}) };
@@ -5907,15 +5976,45 @@ function mergePendingProgress(local, healed) {
     if (!cur || safeNum(entry && entry.reviewed) >
         safeNum(cur && cur.reviewed)) daily[day] = entry;
   }
-  // v3.10.15: non-progress pending changes survive too —
+  // v3.10.16: non-progress pending changes survive too —
   // local-only decks (just imported/added) are appended,
   // bests keep the better value.
   const healedIds = new Set((healed.decks || [])
     .map((d) => d && d.id).filter(Boolean));
-  const localOnly = (local.decks || []).filter(
-    (d) => d && d.id && !healedIds.has(d.id));
+  const baseDecks = new Map(((base && base.decks) || [])
+    .filter((d) => d && d.id).map((d) => [d.id, d]));
+  const localOnly = (local.decks || []).filter((d) => {
+    if (!d || !d.id || healedIds.has(d.id)) return false;
+    // v3.10.16: deleted in the other tab and untouched
+    // here since base — deletion wins, no resurrection.
+    // A deck this tab actually edited since base is kept.
+    if (base && baseDecks.has(d.id) &&
+        sameJson(d, baseDecks.get(d.id))) return false;
+    return true;
+  });
   const merged = { ...healed, stats, daily,
     decks: [...(healed.decks || []), ...localOnly] };
+  // v3.10.16: settings three-way merge against the
+  // last-saved base.  Local == base: adopt remote.
+  // Remote == base: keep the pending local change (a
+  // theme/language/goal switch inside the coalescing
+  // window used to revert itself).  Both changed: the
+  // pending local intent wins for scalars/plan/folders/
+  // covers/active deck.
+  if (base) {
+    for (const key of ["lang", "theme", "mode", "shuffle",
+                       "haptics", "dailyGoal", "folders",
+                       "studyPlan", "deckCovers", "activeDeck",
+                       "planNotify"]) {
+      if (!sameJson(local[key], base[key])) {
+        merged[key] = local[key];
+      }
+    }
+    if (merged.activeDeck != null) {
+      merged.activeDeck = clampActiveDeck(
+        merged.activeDeck, merged.decks.length);
+    }
+  }
   for (const key of Object.keys(local)) {
     if (key === "sprintBest" || key === "blocksBest") {
       merged[key] = Math.max(safeNum(local[key]),
@@ -5942,6 +6041,7 @@ function recoveryNoticeKind(input) {
 if (typeof module !== "undefined" && module.exports) {
   module.exports = { SAMPLE_DECK, parseDeck, cardId, sm2Update, isDue,
                      searchCards, filterCards, formatDeck, streakDays, hintFor,
+                     visibleTags, tagLeaksAnswer,
                      speechText, detectSpeechLanguage, makeMultipleChoice,
                      examReport, makeBackup, parseBackup, mergeBackupData,
                      deckSummary, classifyCardGesture, swipeThreshold,
@@ -6945,6 +7045,9 @@ if (typeof document !== "undefined") {
   let hintShown = false;
   let pendingPhoto = null;
   let editingCard = null;
+  let editingBase = null;  // v3.10.16 stale-form snapshot
+  let addDeckId = null;    // deck the add form opened from
+  let goalBase = null;
   // v3.4 practice kinds
   let practiceKind = "normal";  // normal | mc | exam | learn
   let mcCurrent = null, mcAnswered = false, mcFeedback = "";
@@ -7105,7 +7208,7 @@ if (typeof document !== "undefined") {
     setText($("storage"), t("storage", { mb }));
     return json === lastSavedJson;
   }
-  // v3.10.15: imports flush synchronously and report a
+  // v3.10.16: imports flush synchronously and report a
   // persistence failure instead of a false success toast.
   function flushSaveChecked() {
     persistScheduler.cancel();
@@ -8598,7 +8701,11 @@ if (typeof document !== "undefined") {
             ? typed.prompt : card.q;
         const qTier = cardTextTier(promptText, "question").className;
         const hintText = hintShown && !revealed
-          ? hintFor(card, state.lang) : "";
+          ? hintFor(card, state.lang,
+                    !!(learnQ && learnQ.reverse)) : "";
+        const shownTags = revealed ? card.tags
+          : visibleTags(card,
+              learnQ && learnQ.reverse ? card.q : card.a);
         const hintTier = hintText
           ? cardTextTier(hintText, "hint").className : "";
         const aTier = revealed
@@ -8609,8 +8716,8 @@ if (typeof document !== "undefined") {
         `<div class="q${qTier ? " " + qTier : ""}">${
           renderRich(promptText)}</div>` +
         pips + typedChip + dictationFirst + testChip +
-        (card.tags.length
-          ? `<div class="tags">${card.tags.map((x) => "#" + esc(x.toUpperCase())).join("  ")}</div>` : "") +
+        (shownTags.length
+          ? `<div class="tags">${shownTags.map((x) => "#" + esc(x.toUpperCase())).join("  ")}</div>` : "") +
         (isLeech(rec) ? `<div><span class="leech">${t("leechBadge")}</span></div>` : "") +
         (hintShown && !revealed
           ? `<div class="label answer-label">${t("hint")}</div>` +
@@ -11936,6 +12043,17 @@ if (typeof document !== "undefined") {
     // Old backups have no folders/covers fields: keep local.
     // With decks, remap through backupIdMap; without decks
     // (desktop backup) local folders/covers stay untouched.
+    // v3.10.16: overwrite replaced the decks but the backup
+    // carries no folders/covers — clear the local ones
+    // instead of re-attaching them to reused deck ids.
+    if (mode === "overwrite" && backupIdMap &&
+        !Array.isArray(settings.folders)) {
+      state.folders = [];
+    }
+    if (mode === "overwrite" && backupIdMap &&
+        !("deck_covers" in settings)) {
+      state.deckCovers = {};
+    }
     if (backupIdMap &&
         (Array.isArray(settings.folders) ||
          "deck_covers" in settings)) {
@@ -11961,7 +12079,7 @@ if (typeof document !== "undefined") {
       state.sprintBest = Math.max(state.sprintBest || 0,
                                    settings.sprint_best);
     }
-    // v3.10.15: mode/shuffle were exported but never restored;
+    // v3.10.16: mode/shuffle were exported but never restored;
     // blocks/match bests now restore (best = max / min time).
     if (typeof settings.mode === "string") {
       state.mode = cleanScope(settings.mode);
@@ -12031,6 +12149,9 @@ if (typeof document !== "undefined") {
   // add card (text + photo)
   function openSheet(photo) {
     pendingPhoto = photo || null;
+    editingBase = null;
+    addDeckId = state.decks[state.activeDeck]
+      ? state.decks[state.activeDeck].id : null;
     showSheet("sheet");
     $("photo-preview").hidden = !pendingPhoto;
     if (pendingPhoto) $("photo-preview").src = pendingPhoto;
@@ -12041,6 +12162,7 @@ if (typeof document !== "undefined") {
   }
   function closeSheet() {
     hideSheet("sheet"); pendingPhoto = null; editingCard = null;
+    editingBase = null; addDeckId = null;
   }
   $("add").addEventListener("click", () => {
     if (folderPractice) { toast(t("folderReadonly")); return; }
@@ -12059,20 +12181,43 @@ if (typeof document !== "undefined") {
       .map((x) => x.replace(/^#/, "").toLowerCase()).filter(Boolean);
     const hint = $("f-hint").value.trim();
     if (editingCard) {
-      // Photo syntax lives in q/a text and is preserved verbatim;
-      // stats migrate to the edited card's new id.
-      const oldId = cardId(editingCard);
-      editingCard.q = q;
-      editingCard.a = a;
+      // v3.10.16: resolve the target in its own deck by the
+      // base id; a vanished/renamed target keeps the form
+      // open (input is never silently discarded), and only
+      // fields the user actually changed are applied, so
+      // the other tab's hint/tags survive an untouched save.
+      const base = editingBase || { q: editingCard.q,
+        a: editingCard.a, hint: editingCard.hint || "",
+        tags: [...(editingCard.tags || [])],
+        deckId: state.decks[state.activeDeck]
+          ? state.decks[state.activeDeck].id : null };
+      const deck = state.decks.find((d) => d.id === base.deckId)
+        || state.decks[state.activeDeck];
+      const target = deck && deck.cards.find(
+        (c) => cardId(c) === cardId(base));
+      if (!target) { toast(t("storageSynced")); return; }
+      const oldId = cardId(target);
+      if (q !== base.q) target.q = q;
+      if (a !== base.a) target.a = a;
       deckListEpoch++;  // new id: due/mastery may shift
-      editingCard.hint = hint;
-      editingCard.tags = tags;
-      const newId = cardId(editingCard);
+      if (hint !== base.hint) target.hint = hint;
+      if (JSON.stringify(tags) !== JSON.stringify(base.tags)) {
+        target.tags = tags;
+      }
+      const newId = cardId(target);
       if (newId !== oldId && state.stats[oldId]) {
-        state.stats[newId] = state.stats[oldId];
+        // Never clobber an existing record at the new id.
+        if (!state.stats[newId] ||
+            recordStrength(state.stats[oldId]) >
+              recordStrength(state.stats[newId])) {
+          state.stats[newId] = state.stats[oldId];
+        }
         delete state.stats[oldId];
       }
-      const card = editingCard;
+      if (deck === state.decks[state.activeDeck]) {
+        state.cards = deck.cards;
+      }
+      const card = target;
       $("f-q").value = $("f-a").value = $("f-hint").value =
         $("f-tags").value = "";
       closeSheet();
@@ -12083,6 +12228,24 @@ if (typeof document !== "undefined") {
     const question = pendingPhoto
       ? `![photo](${pendingPhoto})` + (q ? "\n" + q : "") : q;
     const card = { q: question, a, tags, hint };
+    // v3.10.16: write to the deck the form was opened
+    // from, even if another tab switched decks meanwhile.
+    const targetDeck = addDeckId
+      ? state.decks.find((d) => d.id === addDeckId) : null;
+    if (addDeckId && !targetDeck) {
+      toast(t("storageSynced")); return;
+    }
+    if (targetDeck &&
+        targetDeck !== state.decks[state.activeDeck]) {
+      targetDeck.cards.push(card);
+      deckListEpoch++;
+      $("f-q").value = $("f-a").value = $("f-hint").value =
+        $("f-tags").value = "";
+      closeSheet();
+      save(); renderDecks();
+      toast(t("added"));
+      return;
+    }
     state.cards.push(card);
     $("f-q").value = $("f-a").value = $("f-hint").value =
       $("f-tags").value = "";
@@ -12137,6 +12300,11 @@ if (typeof document !== "undefined") {
   function openEditSheet(card) {
     if (!card || assessmentBlocked()) return;
     editingCard = card;
+    editingBase = { q: card.q, a: card.a,
+      hint: card.hint || "", tags: [...(card.tags || [])],
+      deckId: state.decks[state.activeDeck]
+        ? state.decks[state.activeDeck].id : null };
+    addDeckId = null;
     pendingPhoto = null;
     showSheet("sheet");
     $("photo-preview").hidden = true;
@@ -12182,13 +12350,30 @@ if (typeof document !== "undefined") {
     if (folderPractice) { toast(t("folderReadonly")); return; }
     const card = current();
     if (!card) { toast(t("moreNoCard")); return; }
+    const deleteId = cardId(card);
+    const deleteDeckId = state.decks[state.activeDeck]
+      ? state.decks[state.activeDeck].id : null;
     askConfirm(t("deleteConfirm"), () => {
-      state.cards = state.cards.filter((c) => c !== card);
-      toast(t("cardDeleted"));
+      // v3.10.16: resolve by id at confirm time — after a
+      // cross-tab sync the captured object is detached and
+      // identity filtering deleted nothing yet said deleted.
+      const deck = state.decks.find((d) => d.id === deleteDeckId);
+      let removed = 0;
+      if (deck) {
+        const before = deck.cards.length;
+        deck.cards = deck.cards.filter(
+          (c) => cardId(c) !== deleteId);
+        removed = before - deck.cards.length;
+        if (deck === state.decks[state.activeDeck]) {
+          state.cards = deck.cards;
+        }
+      }
+      toast(t(removed ? "cardDeleted" : "storageSynced"));
       start();
     });
   });
   $("goal-edit").addEventListener("click", () => {
+    goalBase = state.dailyGoal;
     $("goal-input").value = state.dailyGoal;
     showSheet("goal-sheet");
   });
@@ -12196,6 +12381,16 @@ if (typeof document !== "undefined") {
     hideSheet("goal-sheet");
   });
   $("goal-save").addEventListener("click", () => {
+    // v3.10.16: untouched form must not revert a goal the
+    // other tab changed while this sheet was open.
+    if (goalBase !== null &&
+        cleanDailyGoal($("goal-input").value) === goalBase &&
+        state.dailyGoal !== goalBase) {
+      hideSheet("goal-sheet");
+      toast(t("goalSaved", { goal: state.dailyGoal }));
+      render(); renderStats();
+      return;
+    }
     state.dailyGoal = cleanDailyGoal($("goal-input").value);
     hideSheet("goal-sheet");
     toast(t("goalSaved", { goal: state.dailyGoal }));
@@ -12936,10 +13131,25 @@ if (typeof document !== "undefined") {
     if (!healed) return;
     const wasAssessment = currentAssessmentLock().locked;
     const wasFolderPractice = !!folderPractice;
+    // v3.10.16: pending = local state differs from the
+    // last-saved base (covers quota-failed writes whose
+    // scheduler already fired), and that base drives the
+    // three-way settings/deck/stats merge.
+    if (!folderPractice && state.decks &&
+        state.decks[state.activeDeck]) {
+      state.decks[state.activeDeck].cards = state.cards;
+    }
+    let base = null;
+    try {
+      base = lastSavedJson
+        ? healState(JSON.parse(lastSavedJson)) : null;
+    } catch (err) { base = null; }
     const hadPendingWrite = persistScheduler.pending ||
-      !!chromeSaveTimer;
+      !!chromeSaveTimer ||
+      (lastSavedJson !== null &&
+       serializeState(state) !== lastSavedJson);
     state = hadPendingWrite
-      ? mergePendingProgress(state, healed) : healed;
+      ? mergePendingProgress(state, healed, base) : healed;
     folderPractice = null;
     if (chromeSaveTimer) {  // adopted state supersedes it
       clearTimeout(chromeSaveTimer);
@@ -12963,14 +13173,17 @@ if (typeof document !== "undefined") {
     // the other tab's newer edit with a stale snapshot.
     if (!$("browser-sheet").hidden) renderBrowser();
     if (!$("folder-sheet").hidden) renderFolders();
+    // v3.10.16: deck rows capture index/deck objects —
+    // re-render so a tap cannot switch to the wrong deck.
+    if (!$("deck-sheet").hidden) renderDecks(true);
     if (editingCard) {
+      // v3.10.16: rebind when possible; when the card was
+      // renamed/deleted remotely, keep the form (and the
+      // user's input) — save resolves by base id and
+      // reports instead of silently discarding.
       const fresh = state.cards.find(
         (c) => cardId(c) === cardId(editingCard));
-      editingCard = fresh || null;
-      if (!fresh && !$("sheet").hidden) {
-        hideSheet("sheet");
-        toast(t("storageSynced"));
-      }
+      if (fresh) editingCard = fresh;
     }
     if (coverEditing &&
         !state.decks.some((d) => d.id === coverEditing.deckId)) {
