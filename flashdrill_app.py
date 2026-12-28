@@ -744,11 +744,9 @@ def atomic_write_text(path: Path, text: str, *,
         raise
 
 
-def save_settings(settings: dict, path: Optional[Path] = None) -> None:
+def save_settings(settings: dict, path: Optional[Path] = None,
+                  base: Optional[dict] = None) -> None:
     path = path or settings_path()
-    # Serialise first: unserialisable junk fails before touching disk.
-    text = json.dumps(clean_settings(settings), indent=2,
-                      ensure_ascii=False, allow_nan=False)
     target = Path(path)
     try:
         raw = target.read_bytes()
@@ -764,6 +762,15 @@ def save_settings(settings: dict, path: Optional[Path] = None) -> None:
                 target, raw):
             raise OSError(
                 "corrupt settings backup failed; original kept")
+        elif base is not None and isinstance(existing, dict):
+            # v3.10.17: another instance / sync folder changed
+            # settings since load — merge per key instead of
+            # overwriting external changes with stale state.
+            settings = flashdrill.merge_settings_external(
+                settings, existing, base)
+    # Serialise before touching disk.
+    text = json.dumps(clean_settings(settings), indent=2,
+                      ensure_ascii=False, allow_nan=False)
     atomic_write_text(target, text)
 
 
@@ -2390,6 +2397,8 @@ class AppState:
         # cache is consumed by that load (or dropped on save), so
         # the duplicate payload never outlives startup.
         self._stats_payload_cache: tuple = (None, None)
+        self._stats_base: dict = {}
+        self._daily_base: dict = {}
         try:
             payload = self._read_stats_payload()
             self.daily: dict[str, dict] = self._daily_from_payload(
@@ -2505,6 +2514,9 @@ class AppState:
             self._stats_payload_cache = (None, None)
         if keep_stats is not None:
             self.stats, self.daily = keep_stats
+        import copy as _copy
+        self._stats_base = _copy.deepcopy(self.stats)
+        self._daily_base = _copy.deepcopy(self.daily)
         self.load_warnings = warnings
         self._data_revision += 1
         self._dashboard_cache = {}
@@ -2539,8 +2551,30 @@ class AppState:
         """
         Path(self.stats_file).parent.mkdir(parents=True,
                                            exist_ok=True)
+        # v3.10.17: external change (second instance / sync
+        # folder) since load — merge instead of last-writer
+        # -wins wiping the other side's progress.
+        try:
+            payload = flashdrill._read_stats_payload(
+                self.stats_file, strict_backup=True)
+        except Exception:
+            payload = {}
+        if isinstance(payload, dict) and payload:
+            file_stats = self._stats_from_payload(
+                payload, self.cards)
+            file_daily = self._daily_from_payload(payload)
+            if file_stats != self._stats_base or \
+                    file_daily != self._daily_base:
+                self.stats, self.daily = \
+                    flashdrill.merge_stats_external(
+                        self.stats, self.daily,
+                        file_stats, file_daily,
+                        self._stats_base, self._daily_base)
         flashdrill.save_stats(self.stats, self.stats_file,
                               daily=self.daily)
+        import copy as _copy
+        self._stats_base = _copy.deepcopy(self.stats)
+        self._daily_base = _copy.deepcopy(self.daily)
         self._stats_pending = False
         self._stats_payload_cache = (None, None)
 
@@ -2984,6 +3018,19 @@ class AppState:
             cards, lambda text, group: flashdrill.add_tags_in_text(
                 text, group, list(tags)))
 
+    def preview_import_file(self, path: Path) -> dict:
+        """Import preview + encoding warning (v3.10.17):
+        nothing lands until the user confirms the sample."""
+        path = Path(path)
+        text, decode_warning = \
+            flashdrill.decode_text_bytes_with_info(
+                path.read_bytes())
+        preview = flashdrill.import_preview(
+            text, fmt=path.suffix, source=str(path),
+            existing=self.cards)
+        preview["decode_warning"] = decode_warning
+        return preview
+
     def import_file(self, path: Path) -> tuple[Path, list[Card], list[str]]:
         """Import CSV/TSV/Anki txt as a new deck in app-data.
 
@@ -2991,10 +3038,23 @@ class AppState:
         with warnings.  Returns (deck path, imported, warnings).
         """
         path = Path(path)
+        text, decode_warning = \
+            flashdrill.decode_text_bytes_with_info(
+                path.read_bytes())
         imported, warnings = flashdrill.parse_import_text(
-            flashdrill.decode_text_bytes(path.read_bytes()),
-            fmt=path.suffix,
+            text, fmt=path.suffix,
             source=str(path), existing=self.cards)
+        if decode_warning == "gbk":
+            warnings = ["encoding: GBK simplified Chinese "
+                        "detected and decoded as GB18030 "
+                        "（偵測為 GBK 簡體，已以 GB18030 解碼）",
+                        *warnings]
+        elif decode_warning:
+            warnings = ["encoding: Big5/GBK ambiguous — "
+                        "decoded as Big5; check the preview "
+                        "sample for mojibake（Big5/GBK 無法"
+                        "確定，已以 Big5 解碼，請檢查預覽）",
+                        *warnings]
         target_dir = app_data_dir() / "decks" / "imported"
         target_dir.mkdir(parents=True, exist_ok=True)
         if not imported:
@@ -7953,6 +8013,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self.state = state or AppState()
         self.settings_file = settings_file or settings_path()
         self.settings = load_settings(self.settings_file)
+        import copy as _copy
+        self._settings_base = _copy.deepcopy(self.settings)
         self.language = self.settings.get("language", language)
         if not isinstance(self.language, str) \
                 or self.language not in STRINGS:
@@ -8314,7 +8376,11 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
 
     def _save_settings_quiet(self, flash: bool = True) -> bool:
         try:
-            save_settings(self.settings, self.settings_file)
+            save_settings(self.settings, self.settings_file,
+                          base=getattr(self, "_settings_base",
+                                       None))
+            import copy as _copy
+            self._settings_base = _copy.deepcopy(self.settings)
             # An immediate write also covers any pending resume.
             if getattr(self, "_settings_dirty", False):
                 self._settings_dirty = False
@@ -10129,11 +10195,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self.theme = apply_theme(
             "night" if self.theme == "light" else "light")
         self.settings["theme"] = self.theme
-        saved = True
-        try:
-            save_settings(self.settings, self.settings_file)
-        except Exception:
-            saved = False
+        saved = self._save_settings_quiet(flash=False)
         try:
             self._rebuild_ui()
         finally:
@@ -10332,11 +10394,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         direction = 1 if index == 1 else -1
         self.language = "zh" if index == 0 else "en"
         self.settings["language"] = self.language
-        saved = True
-        try:
-            save_settings(self.settings, self.settings_file)
-        except Exception:
-            saved = False
+        saved = self._save_settings_quiet(flash=False)
         self._apply_language("slide", direction)
         if not saved:
             self._flash_summary(self._t("save_failed"), kind="error")
@@ -10763,25 +10821,34 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         never a crash (v3.8.1).  Returns True on success."""
         # v3.10.16: never let an export overwrite a loaded
         # deck / settings / stats file.
+        # v3.10.17: fail CLOSED — a symlink loop in any
+        # protected path used to raise inside resolve(),
+        # get swallowed, and the export then overwrote the
+        # very files this check protects.
         try:
-            target = Path(path).resolve()
-            protected = {Path(d).resolve()
-                         for d in self.state.deck_paths}
-            for attr in ("settings_file",):
-                value = getattr(self, attr, None)
-                if value:
-                    protected.add(Path(value).resolve())
+            target = flashdrill._resolve_write_target(Path(path))
+            protected = set()
+            candidates = list(self.state.deck_paths)
+            if getattr(self, "settings_file", None):
+                candidates.append(self.settings_file)
             if getattr(self.state, "stats_file", None):
-                protected.add(
-                    Path(self.state.stats_file).resolve())
+                candidates.append(self.state.stats_file)
+            for candidate in candidates:
+                protected.add(flashdrill._resolve_write_target(
+                    Path(candidate)))
             if target in protected:
                 self._show_notice(
                     title, self._t("export_failed", error=str(path)))
                 return False
-        except Exception:
-            pass
+        except Exception as error:
+            self._show_notice(
+                title,
+                self._t("export_failed", error=str(error)))
+            return False
         try:
-            atomic_write_text(Path(path), text,
+            # Write the resolved target checked above (no
+            # check/write symlink swap window).
+            atomic_write_text(target, text,
                               new_file_mode=0o644)
         except OSError as error:
             self._show_notice(
@@ -14576,7 +14643,14 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                  wraplength=460).pack(anchor="w", pady=(20, 22))
 
         def apply(mode: str):
-            raw_settings = self.state.apply_backup(backup, mode)
+            try:
+                raw_settings = self.state.apply_backup(
+                    backup, mode)
+            except (OSError, ValueError) as error:
+                self._show_notice(
+                    self._t("backup_title"),
+                    self._t("backup_bad", error=str(error)))
+                return
             # v3.10.12: only keys actually in the backup — clean_
             # settings({}) defaults used to reset theme/language/
             # reduce-motion when restoring an old/mobile backup,
@@ -17116,31 +17190,65 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                        ("All files", "*.*")])
         if not chosen:
             return
+        # v3.10.17: preview (sample + encoding warning)
+        # before anything lands — GBK mojibake used to import
+        # silently with no chance to back out.
         try:
-            deck, imported, warnings = self.state.import_file(
+            preview = self.state.preview_import_file(
                 Path(chosen))
         except (OSError, ValueError) as error:
             self._show_notice(
                 self._t("import_title"),
                 self._t("import_failed", error=str(error)))
             return
-        if not imported:
+        if not preview["total"]:
             body = self._t("import_none")
-            if warnings:
-                body += "\n\n" + "\n".join(warnings)
+            if preview["warnings"]:
+                body += "\n\n" + "\n".join(preview["warnings"])
             self._show_text_dialog(self._t("import_title"), body)
             return
-        self.settings["recent_decks"] = [
-            str(p) for p in self.state.deck_paths]
-        self._save_settings_quiet()
-        self._after_library_change()
-        message = self._t("import_done", count=len(imported),
-                          deck=deck.name)
-        self._flash_summary(message)
-        if warnings:
-            self._show_text_dialog(
-                self._t("import_title"),
-                message + "\n\n" + "\n".join(warnings))
+        lines = [self._t("quizlet_preview",
+                         count=preview["total"])]
+        for card in preview["cards"]:
+            lines.append(f"{card.question} → {card.answer}")
+        if preview.get("decode_warning") == "gbk":
+            lines.append(
+                "偵測為 GBK 簡體，已以 GB18030 解碼 / "
+                "GBK detected, decoded as GB18030")
+        elif preview.get("decode_warning"):
+            lines.append(
+                "Big5/GBK 無法確定，已以 Big5 解碼，"
+                "請檢查上方樣本是否亂碼 / Big5-GBK "
+                "ambiguous, decoded as Big5 — check sample")
+        if preview["warnings"]:
+            lines.extend(preview["warnings"])
+
+        def confirm_import():
+            if self._assessment_blocked():
+                return
+            try:
+                deck, imported, warnings = \
+                    self.state.import_file(Path(chosen))
+            except (OSError, ValueError) as error:
+                self._show_notice(
+                    self._t("import_title"),
+                    self._t("import_failed", error=str(error)))
+                return
+            self.settings["recent_decks"] = [
+                str(p) for p in self.state.deck_paths]
+            self._save_settings_quiet()
+            self._after_library_change()
+            message = self._t("import_done",
+                              count=len(imported),
+                              deck=deck.name)
+            self._flash_summary(message)
+            if warnings:
+                self._show_text_dialog(
+                    self._t("import_title"),
+                    message + "\n\n" + "\n".join(warnings))
+
+        self._confirm_sheet(self._t("import_title"),
+                            "\n".join(lines), confirm_import)
 
     def _export_print(self) -> None:
         if self._assessment_blocked():
@@ -17552,7 +17660,13 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                      anchor="w", pady=(18, 18))
 
         def confirm():
-            target, cards = self.state.import_share_pack(parsed)
+            try:
+                target, cards = self.state.import_share_pack(parsed)
+            except (OSError, ValueError) as error:
+                self._show_notice(
+                    self._t("share_title"),
+                    self._t("import_failed", error=str(error)))
+                return
             window.destroy()
             self._refresh_tags()
             self._refresh_status()
@@ -18381,8 +18495,9 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             self._update_session_resume()
             # Flush synchronously — save_stats() alone would only
             # schedule the debounced write (v3.7.6).
-            self._stats_dirty = True
-            self._settings_dirty = True
+            # v3.10.17: do not force dirty — closing an
+            # untouched session must not overwrite external
+            # stats/settings changes with stale memory.
             self._flush_pending_saves()
         finally:
             self.destroy()

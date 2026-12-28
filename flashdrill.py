@@ -119,7 +119,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import unquote as _url_unquote
 
-__version__ = "3.10.16"
+__version__ = "3.10.17"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 
@@ -739,6 +739,18 @@ def strip_bom(text: str) -> str:
     return text.lstrip("\ufeff")
 
 
+_DECODE_WARNING: list = [None]
+
+
+def decode_text_bytes_with_info(raw: bytes):
+    """(text, warning) — warning is "gbk" when GB18030 was
+    used, "ambiguous-big5-gbk" when both Big5 and GBK fit
+    (cp950 kept), else None (v3.10.17)."""
+    _DECODE_WARNING[0] = None
+    text = decode_text_bytes(raw)
+    return text, _DECODE_WARNING[0]
+
+
 def decode_text_bytes(raw: bytes) -> str:
     """Decode an import/backup/share file (v3.10.16).
 
@@ -774,7 +786,55 @@ def decode_text_bytes(raw: bytes) -> str:
     try:
         return raw.decode("utf-8")
     except UnicodeDecodeError:
-        return raw.decode("cp950")
+        pass
+    # v3.10.17: GBK (simplified) bytes usually also decode
+    # as cp950 — silently, into mojibake.  Try both: only
+    # GB18030 fits -> use it; both fit differently -> keep
+    # cp950 (Taiwan default) but warn so previews can say
+    # "check the sample" instead of landing garbage cards.
+    cp_text = gb_text = None
+    try:
+        cp_text = raw.decode("cp950")
+    except UnicodeDecodeError:
+        pass
+    try:
+        gb_text = raw.decode("gb18030")
+    except UnicodeDecodeError:
+        pass
+    if cp_text is not None and gb_text is not None \
+            and cp_text != gb_text:
+        # Simplified/traditional marker scoring: a real GBK
+        # file reads as clear simplified under GB18030 and
+        # marker-free mojibake under cp950 (and vice versa
+        # for Big5), so only genuinely unclear files warn.
+        simp = ("学习汉语问题答案这国时个们为来对开关系现实"
+                "发进过还远运达选适逻郑邓邮邻钟钱铁银铜铝"
+                "钢镜长门问间阅队阳阴阵阶阻际陆陈险随隐难"
+                "雾静韩页顶项顺须顾顿颁预领题颜风飞饭饮馆"
+                "马鸟鱼龙龟")
+        trad = ("學習漢語問題答案這國時個們為來對開關係現實"
+                "發進過還遠運達選適邏鄭鄧郵鄰鐘錢鐵銀銅鋁"
+                "鋼鏡長門問間閱隊陽陰陣階阻際陸陳險隨隱難"
+                "霧靜韓頁頂項順須顧頓頒預領題顏風飛飯飲館"
+                "馬鳥魚龍龜")
+        def score(text, marks, other):
+            return sum(c in marks for c in text) \
+                - sum(c in other for c in text)
+        gb_score = score(gb_text, simp, trad)
+        cp_score = score(cp_text, trad, simp)
+        if gb_score >= 3 and gb_score > cp_score + 2:
+            _DECODE_WARNING[0] = "gbk"
+            return gb_text
+        if cp_score >= 3 and cp_score > gb_score + 2:
+            return cp_text
+        _DECODE_WARNING[0] = "ambiguous-big5-gbk"
+        return cp_text
+    if cp_text is not None:
+        return cp_text
+    if gb_text is not None:
+        _DECODE_WARNING[0] = "gbk"
+        return gb_text
+    return raw.decode("cp950")  # raises with a clear codec
 
 
 def safe_stem_bytes(name: str, max_bytes: int = 180) -> str:
@@ -1379,6 +1439,8 @@ def collect_deck_files(paths: list[Path]) -> tuple[list[Path], list[Path]]:
     seen_missing: set[Path] = set()
     seen_spellings: set[Path] = set()
 
+    seen_inodes: set = set()
+
     def add_file(path: Path) -> None:
         # Same spelling twice needs no resolve() syscall
         # round-trip (v3.8.5 startup with many decks listed
@@ -1386,9 +1448,23 @@ def collect_deck_files(paths: list[Path]) -> tuple[list[Path], list[Path]]:
         if path in seen_spellings:
             return
         seen_spellings.add(path)
-        key = path.resolve()
-        if key not in seen_files:
+        # v3.10.17: a symlink loop raised RuntimeError out of
+        # resolve() and sank the whole load; hardlink aliases
+        # loaded the same deck twice, doubling every card.
+        try:
+            key = path.resolve()
+        except (OSError, RuntimeError):
+            key = Path(os.path.abspath(path))
+        try:
+            info = path.stat()
+            inode = (info.st_dev, info.st_ino)
+        except OSError:
+            inode = None
+        if key not in seen_files and \
+                (inode is None or inode not in seen_inodes):
             seen_files.add(key)
+            if inode is not None:
+                seen_inodes.add(inode)
             files.append(path)
 
     for path in paths:
@@ -1396,7 +1472,10 @@ def collect_deck_files(paths: list[Path]) -> tuple[list[Path], list[Path]]:
             continue  # junk entry: not a deck path (v3.8.1)
         path = Path(path)
         if not path.exists():
-            key = path.resolve()
+            try:
+                key = path.resolve()
+            except (OSError, RuntimeError):
+                key = Path(os.path.abspath(path))
             if key not in seen_missing:
                 seen_missing.add(key)
                 missing.append(path)
@@ -2582,6 +2661,72 @@ def _atomic_write_text(path: Path, text: str, *,
         except OSError:
             pass
         raise
+
+
+def merge_stats_external(local_stats, local_daily,
+                         file_stats, file_daily,
+                         base_stats, base_daily):
+    """Three-way stats merge vs an externally changed file
+    (v3.10.17): untouched locally -> file wins; untouched
+    in file -> local wins; both changed -> more answers /
+    larger reviewed wins, favourite is OR-ed.  Returns
+    (stats, daily) cleaned copies."""
+    def answers(rec):
+        if not isinstance(rec, dict):
+            return 0
+        total = 0
+        for key in ("right", "wrong"):
+            value = rec.get(key)
+            if isinstance(value, (int, float)) \
+                    and not isinstance(value, bool):
+                total += value
+        return total
+    local_stats = _clean_stats(local_stats or {})
+    file_stats = _clean_stats(file_stats or {})
+    base_stats = _clean_stats(base_stats or {})
+    stats = dict(file_stats)
+    for card_id, rec in local_stats.items():
+        base = base_stats.get(card_id)
+        current = stats.get(card_id)
+        if rec == base:
+            continue
+        if current is None or current == base:
+            stats[card_id] = rec
+        elif answers(rec) > answers(current):
+            stats[card_id] = rec
+        elif rec.get("favorite") and not current.get("favorite"):
+            stats[card_id] = {**current, "favorite": True}
+    local_daily = _clean_daily(local_daily or {})
+    file_daily = _clean_daily(file_daily or {})
+    base_daily = _clean_daily(base_daily or {})
+    daily = dict(file_daily)
+    for day, entry in local_daily.items():
+        if entry == base_daily.get(day):
+            continue
+        current = daily.get(day)
+        if current is None or current == base_daily.get(day) \
+                or (entry.get("reviewed", 0)
+                    > current.get("reviewed", 0)):
+            daily[day] = entry
+    return stats, daily
+
+
+def merge_settings_external(local, existing, base):
+    """Key-level three-way settings merge (v3.10.17):
+    external unknown keys survive; only keys this process
+    changed since ``base`` overwrite the file."""
+    merged = dict(existing) if isinstance(existing, dict) else {}
+    local = local if isinstance(local, dict) else {}
+    base = base if isinstance(base, dict) else {}
+    for key in set(local) | set(base):
+        if local.get(key) == base.get(key) \
+                and (key in local) == (key in base):
+            continue
+        if key in local:
+            merged[key] = local[key]
+        else:
+            merged.pop(key, None)
+    return merged
 
 
 def save_stats(stats: dict[str, dict], path: Path = STATS_FILE,
@@ -10361,7 +10506,7 @@ def _same_file_path(first: Path, second: Path) -> bool:
     try:
         if Path(first).resolve() == Path(second).resolve():
             return True
-    except OSError:
+    except (OSError, RuntimeError):
         pass
     try:
         return Path(first).exists() and Path(second).exists() \

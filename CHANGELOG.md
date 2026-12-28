@@ -2,6 +2,56 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.17] - 2026-12-29
+
+Night sweep continued (Learn/MC assessment lock,
+folder/cover/study-plan per-field three-way merge,
+desktop external-change conflicts, GBK import warning,
+export symlink fail-closed, icons checked one by one;
+older changelog entries re-aligned between English and
+Chinese). Mobile: Learn and MC rounds now join the
+assessment lock locally and across tabs, so search, the
+card browser, edit, export, backup, share, print and
+Quizlet preview cannot leak answers mid-round; a remote
+lock purges revealed answers and closes games/edit
+sheets; folder, cover and study-plan forms apply only
+fields the user changed, and cross-tab sync merges
+folders/covers/plan per id and per field instead of
+whole objects; pending local deck edits survive a
+cross-tab sync; destructive confirmations re-check the
+lock and resolve by card id. Desktop: stats/settings
+writes detect external changes (another instance or a
+sync folder) and merge instead of silently overwriting,
+closing no longer force-saves stale state, GBK-encoded
+imports are recognised with a preview warning instead
+of landing as Big5 mojibake, CSV import shows a preview
+before writing, and export protection fails closed when
+a path cannot be resolved (symlink loops included).
+Still owed: elementFromPoint hit-test real-browser
+proof, AAB dispatch evidence, and the user's
+real-device check. Only the Show-answer button
+reveals; tapping the card does nothing.
+夜間續掃（Learn/MC assessment lock、folder/cover/
+學習計畫逐欄三方合併、桌面外部變更衝突、GBK 匯入
+警告、匯出 symlink fail-closed、圖示逐一核對；舊版
+更新日誌中英範圍對齊）。Mobile：Learn 與 MC 回合
+納入 assessment lock（本分頁與跨分頁），搜尋、卡片
+瀏覽、編輯、匯出、備份、分享、列印、Quizlet 預覽
+不能在回合中洩答；遠端 lock 會清除已顯示答案並關閉
+遊戲/編輯表單；資料夾、封面、學習計畫表單只套用
+使用者改過的欄位，跨分頁 sync 以 id 與逐欄合併
+folders/covers/計畫而非整包；pending 的本機牌組
+編輯在跨分頁 sync 後保留；破壞性確認會重查 lock 並
+以 card id 解析。桌面：stats/settings 寫入偵測外部
+變更（另一實例或同步資料夾）並合併，不再靜默覆寫；
+關閉不再強制存 stale 狀態；GBK 編碼匯入會辨識並在
+預覽警告，不再以 Big5 亂碼落地；CSV 匯入寫入前先
+預覽；匯出保護在路徑無法解析（包含 symlink loop）
+時 fail-closed。仍欠：elementFromPoint hit-test
+真瀏覽器證據、AAB dispatch 證據、使用者真機抽查。
+只有「顯示答案」按鈕顯示答案，點字卡本身不顯示、
+不晃動。
+
 ## [3.10.16] - 2026-12-29
 
 Night sweep continued (stale-form conflicts, backup
@@ -114,11 +164,12 @@ assessment lock 涵蓋搜尋、瀏覽、編輯、刪除（原本
 長檔名依 UTF-8 byte 截斷。Mobile：空備份覆蓋擋下；
 備份 mode/shuffle/blocks/match 最佳成績匯出與還原；
 assessment lock TTL 抗背景計時節流；pending 跨分頁
-sync 保留本機獨有牌組與最佳成績；CSV 匯入與備份
-還原 flush 持久化、失敗會回報而非假成功。仍欠：
+sync 保留本機獨有牌組與最佳成績；CSV／Markdown／
+Quizlet／分享包匯入與備份還原都會 flush 持久化，
+失敗會回報而非假成功。仍欠：
 elementFromPoint hit-test 真瀏覽器證據、AAB dispatch
 證據、使用者真機抽查。只有「顯示答案」按鈕顯示
-答案，點字卡本身不會顯示答案。
+答案，點字卡本身不顯示、不晃動。
 
 ## [3.10.14] - 2026-12-29
 
@@ -320,7 +371,7 @@ reveals; tapping the card does nothing.
 round cap、currentColor）：喇叭／慢速／提示按鈕、八個
 牌組封面圖示、十二個成就徽章（含 streak 火焰／星／
 皇冠）、資料夾標記。語意與 aria 標籤不變（SVG
-aria-hidden；按鈕保留標籤、徽章保留朗讀名稱／進度、
+aria-hidden；按鈕保留標籤、徽章保留朗讀名稱／詳細資訊、
 封面 radio 保留名稱）。只是裝飾訊息文字的 Emoji 不是
 圖示，保留。還欠：elementFromPoint hit-test 真瀏覽器
 證據、AAB dispatch 證據、使用者真機抽查。只有
