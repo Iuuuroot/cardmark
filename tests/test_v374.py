@@ -58,9 +58,9 @@ class MobileToolbarTests(unittest.TestCase):
         self.assertEqual(len(ids), len(set(ids)))
 
     def test_version_374(self):
-        self.assertIn('const CACHE = "cardmark-v3.10.10"',
+        self.assertIn('const CACHE = "cardmark-v3.10.11"',
                       read("mobile", "sw.js"))
-        self.assertIn('app_version: "3.10.10"', read("mobile", "app.js"))
+        self.assertIn('app_version: "3.10.11"', read("mobile", "app.js"))
 
 
 class DesktopToolbarTests(unittest.TestCase):

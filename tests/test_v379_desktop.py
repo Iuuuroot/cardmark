@@ -43,7 +43,7 @@ class SearchLogicTests(unittest.TestCase):
         self.assertEqual(app.card_list_line(card), "Q  →  B   #t1")
         photo_only = flashdrill.Card(
             question="![x](a.png)", answer="A")
-        self.assertTrue(app.card_list_line(photo_only).startswith("🖼"))
+        self.assertTrue(app.card_list_line(photo_only).startswith("(image)"))
 
     def test_search_rendering_constants(self):
         self.assertGreaterEqual(app.SEARCH_DEBOUNCE_MS, 50)
