@@ -915,7 +915,7 @@ function tagLeaksAnswer(tag, expected) {
   if (!want) return false;
   const got = squash(tag);
   return !!got && (got.includes(want) || want.includes(got) &&
-                   got.length >= 2);
+                   (got.length >= 2 || /[\u3400-\u9fff]/.test(got)));
 }
 function visibleTags(card, expected) {
   return (Array.isArray(card && card.tags) ? card.tags : [])
@@ -2679,7 +2679,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.16",
+    app_version: "3.10.17",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -4421,7 +4421,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   }
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.16",
+    share_version: SHARE_VERSION, app_version: "3.10.17",
     name: displaySafe(String(name || "")).trim().slice(0, 120) ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -5092,7 +5092,8 @@ function focusTrapTarget(count, currentIndex, shiftKey) {
 function assessmentLock(sessions) {
   const s = sessions && typeof sessions === "object" ? sessions : {};
   const kind = s.exam ? "exam" : s.test ? "test"
-    : s.typed ? "typed" : null;
+    : s.typed ? "typed" : s.learn ? "learn"
+    : s.mc ? "mc" : null;
   return { locked: !!kind, kind, showAnswers: !kind };
 }
 function isExamLocked(exam) { return !!exam; }
@@ -5105,7 +5106,7 @@ function isExamLocked(exam) { return !!exam; }
 // 15s TTL expired mid-exam and unlocked other tabs.
 const ASSESSMENT_LOCK_TTL_MS = 90000;
 function makeAssessmentLockRecord(kind, tabId, now = Date.now()) {
-  if (!["exam", "test", "typed"].includes(kind)) return null;
+  if (!["exam", "test", "typed", "learn", "mc"].includes(kind)) return null;
   const at = Number(now);
   if (!Number.isFinite(at) || !tabId) return null;
   return { kind, tabId: String(tabId),
@@ -5121,7 +5122,7 @@ function parseAssessmentLockRecord(raw, now = Date.now(),
   if (!data || typeof data !== "object" || Array.isArray(data)) {
     return null;
   }
-  if (!["exam", "test", "typed"].includes(data.kind)) return null;
+  if (!["exam", "test", "typed", "learn", "mc"].includes(data.kind)) return null;
   if (!data.tabId || String(data.tabId) === String(ownTabId)) {
     return null;
   }
@@ -5992,8 +5993,48 @@ function mergePendingProgress(local, healed, base) {
         sameJson(d, baseDecks.get(d.id))) return false;
     return true;
   });
+  // v3.10.17: pending edits to an EXISTING deck survive:
+  // per deck id three-way against base; both sides changed
+  // merges cards by id (local add/edit wins its card,
+  // remote-only cards stay, deletions by either side of a
+  // card the other side never touched stand).
+  const localDecks = new Map((local.decks || [])
+    .filter((d) => d && d.id).map((d) => [d.id, d]));
+  const mergedDecks = (healed.decks || []).map((deck) => {
+    const loc = deck && localDecks.get(deck.id);
+    const bas = deck && baseDecks.get(deck.id);
+    if (!loc || !bas || sameJson(loc, bas)) return deck;
+    if (sameJson(deck, bas)) return loc;
+    const baseCards = new Map((bas.cards || [])
+      .map((c) => [cardId(c), c]));
+    const localCards = new Map((loc.cards || [])
+      .map((c) => [cardId(c), c]));
+    const cards = [];
+    for (const card of deck.cards || []) {
+      const id = cardId(card);
+      const l = localCards.get(id), b = baseCards.get(id);
+      if (l && b && !sameJson(l, b) && sameJson(card, b)) {
+        cards.push(l);
+      } else if (!l && b && sameJson(card, b)) {
+        continue;  // deleted locally, untouched remotely
+      } else cards.push(card);
+    }
+    const healedIds2 = new Set((deck.cards || [])
+      .map((c) => cardId(c)));
+    for (const card of loc.cards || []) {
+      const id = cardId(card);
+      if (healedIds2.has(id)) continue;
+      const b = baseCards.get(id);
+      if (b && sameJson(card, b)) continue;  // remote delete
+      cards.push(card);
+    }
+    return { ...deck, cards,
+             name: loc.name !== bas.name ? loc.name : deck.name,
+             favorite: loc.favorite !== bas.favorite
+               ? loc.favorite : deck.favorite };
+  });
   const merged = { ...healed, stats, daily,
-    decks: [...(healed.decks || []), ...localOnly] };
+    decks: [...mergedDecks, ...localOnly] };
   // v3.10.16: settings three-way merge against the
   // last-saved base.  Local == base: adopt remote.
   // Remote == base: keep the pending local change (a
@@ -6003,12 +6044,88 @@ function mergePendingProgress(local, healed, base) {
   // covers/active deck.
   if (base) {
     for (const key of ["lang", "theme", "mode", "shuffle",
-                       "haptics", "dailyGoal", "folders",
-                       "studyPlan", "deckCovers", "activeDeck",
-                       "planNotify"]) {
+                       "haptics", "dailyGoal", "planNotify",
+                       "planRemindedDate"]) {
       if (!sameJson(local[key], base[key])) {
         merged[key] = local[key];
       }
+    }
+    // v3.10.17: folders/covers/plan merge per id and per
+    // field — a local change to one folder no longer
+    // reverts (or resurrects) every other folder.
+    const threeWay = (loc, bas, hea) =>
+      sameJson(loc, bas) ? hea : loc;
+    const byId = (list) => new Map((Array.isArray(list)
+      ? list : []).filter((f) => f && f.id)
+      .map((f) => [f.id, f]));
+    const bF = byId(base.folders), lF = byId(local.folders);
+    const folders = [];
+    for (const folder of healed.folders || []) {
+      const l = lF.get(folder.id), b = bF.get(folder.id);
+      if (!l || !b) { folders.push(folder); continue; }
+      if (sameJson(l, b)) { folders.push(folder); continue; }
+      const baseSet = new Set(b.decks || []);
+      const localSet = new Set(l.decks || []);
+      const decks = (folder.decks || []).filter(
+        (id) => !baseSet.has(id) || localSet.has(id));
+      for (const id of localSet) {
+        if (!baseSet.has(id) && !decks.includes(id)) {
+          decks.push(id);
+        }
+      }
+      folders.push({ ...folder,
+        name: threeWay(l.name, b.name, folder.name),
+        decks: decks.slice(0, MAX_FOLDER_DECKS) });
+    }
+    for (const folder of local.folders || []) {
+      if (!folder || folders.some((f) => f.id === folder.id)) {
+        continue;
+      }
+      const b = bF.get(folder.id);
+      if (b && sameJson(folder, b)) continue;  // remote delete
+      folders.push(folder);
+    }
+    merged.folders = folders;
+    const covers = { ...(healed.deckCovers || {}) };
+    for (const [id, cover] of Object.entries(
+        local.deckCovers || {})) {
+      const b = (base.deckCovers || {})[id];
+      const h = covers[id];
+      if (!b) { if (!h) covers[id] = cover; continue; }
+      if (sameJson(cover, b)) continue;
+      if (!h) { covers[id] = cover; continue; }
+      covers[id] = {
+        color: threeWay(cover.color, b.color, h.color),
+        icon: threeWay(cover.icon, b.icon, h.icon) };
+    }
+    for (const id of Object.keys(base.deckCovers || {})) {
+      if (!(id in (local.deckCovers || {})) &&
+          sameJson(covers[id], base.deckCovers[id])) {
+        delete covers[id];  // local reset, remote untouched
+      }
+    }
+    merged.deckCovers = covers;
+    const bP = base.studyPlan, lP = local.studyPlan,
+          hP = healed.studyPlan;
+    if (!sameJson(lP, bP)) {
+      if (!lP) {
+        if (sameJson(hP, bP)) merged.studyPlan = null;
+      } else if (!hP || !bP) {
+        merged.studyPlan = lP;
+      } else {
+        merged.studyPlan = { ...hP };
+        for (const f of ["target_date", "daily_new",
+                         "daily_review", "reminder"]) {
+          merged.studyPlan[f] = threeWay(lP[f], bP[f], hP[f]);
+        }
+      }
+    }
+    // activeDeck is an index: map through the deck id.
+    if (!sameJson(local.activeDeck, base.activeDeck)) {
+      const want = (local.decks || [])[local.activeDeck];
+      const at = want ? merged.decks.findIndex(
+        (d) => d && d.id === want.id) : -1;
+      if (at >= 0) merged.activeDeck = at;
     }
     if (merged.activeDeck != null) {
       merged.activeDeck = clampActiveDeck(
@@ -6490,6 +6607,7 @@ if (typeof document !== "undefined") {
       coverColor: "封面色", coverIcon: "圖示",
       coverReset: "恢復預設", coverDone: "完成",
       coverSaved: "✓ 封面已更新",
+      changedElsewhere: "另一分頁已修改，已保留較新的內容",
       ariaToday: "今日推薦", ariaCover: "自訂牌組封面",
       shortcut_today: "今日推薦一鍵開始",
       ariaSprint: "打字競速答案",
@@ -6898,6 +7016,7 @@ if (typeof document !== "undefined") {
       coverColor: "Colour", coverIcon: "Icon",
       coverReset: "Reset to default", coverDone: "Done",
       coverSaved: "\u2713 Cover updated",
+      changedElsewhere: "Changed in another tab — kept the newer version",
       ariaToday: "Today's picks", ariaCover: "Customise deck cover",
       shortcut_today: "Start today's picks",
       ariaSprint: "Typing sprint answer",
@@ -8258,7 +8377,7 @@ if (typeof document !== "undefined") {
      the disabled row can leak answers).  render() refreshes
      on lock-state change, so starting, finishing, timing
      out, or leaving for another mode locks/unlocks itself. */
-  const ASSESSMENT_LOCKED_ROWS = ["browser", "edit-card",
+  const ASSESSMENT_LOCKED_ROWS = ["add", "browser", "edit-card",
     "export", "backup-export", "share-open", "print-export",
     "quizlet-open"];
   const ASSESSMENT_KEY = "cardmark.assessment.v1";
@@ -8276,7 +8395,11 @@ if (typeof document !== "undefined") {
       exam,
       test: test && practiceKind === "test" ? test : null,
       typed: typed && TYPED_MODES.includes(practiceKind)
-        ? typed : null });
+        ? typed : null,
+      learn: practiceKind === "learn" && learn && !learn.done
+        ? learn : null,
+      mc: practiceKind === "mc" && mcCurrent && !mcAnswered
+        ? mcCurrent : null });
   }
   function currentAssessmentLock() {
     const local = localAssessmentLock();
@@ -8435,9 +8558,17 @@ if (typeof document !== "undefined") {
     lastExamLocked = locked;
     if (locked) {
       // Purge anything already on screen that shows answers.
-      if (currentAssessmentLock().remote && revealed) {
+      if (currentAssessmentLock().remote) {
+        // v3.10.17: purge revealed answers (the card face is
+        // #card, there is no #answer), close answer-showing
+        // games and the edit sheet with its filled answer.
         revealed = false; hintShown = false;
-        const ans = $("answer"); if (ans) ans.textContent = "";
+        for (const id of ["match-page", "blocks-page",
+                          "sprint-page"]) {
+          const page = $(id); if (page) page.hidden = true;
+        }
+        if (!$("sheet").hidden && editingCard) closeSheet();
+        render();
       }
       $("search").value = "";
       const box = $("results");
@@ -9316,6 +9447,7 @@ if (typeof document !== "undefined") {
   }
   // ---- v3.5.8 folders ----
   let editingFolderId = null;
+  let editingFolderBase = null;  // v3.10.17 form snapshot
   function renderFolders() {
     ensureDeckIds(state);
     $("folder-name").placeholder = t("folderNamePh");
@@ -9404,6 +9536,8 @@ if (typeof document !== "undefined") {
     const folder = state.folders.find((f) => f.id === folderId);
     if (!folder) return;
     editingFolderId = folderId;
+    editingFolderBase = { name: folder.name,
+                          decks: [...folder.decks] };
     ensureDeckIds(state);
     $("folder-edit-name").value = folder.name;
     $("folder-edit-name").placeholder = t("folderNamePh");
@@ -9451,6 +9585,7 @@ if (typeof document !== "undefined") {
   function closeFolderEdit() {
     hideSheet("folder-edit-sheet");
     editingFolderId = null;
+    editingFolderBase = null;
   }
   // ---- v3.5.8 Quizlet import ----
   let quizletSep = { term: "tab", card: "newline" };
@@ -10470,6 +10605,7 @@ if (typeof document !== "undefined") {
     }
   }
   let planReminderOn = true;
+  let planBase = null;  // v3.10.17 form snapshot
   function draftPlan() {
     return cleanStudyPlan({
       target_date: $("plan-target").value.trim(),
@@ -10510,6 +10646,8 @@ if (typeof document !== "undefined") {
     $("plan-daily-review").value =
       plan.daily_review ?? PLAN_DEFAULT_REVIEW;
     planReminderOn = plan.reminder !== false;
+    planBase = state.studyPlan
+      ? { ...state.studyPlan } : null;
     refreshPlanPreview();
     showSheet("plan-sheet");
   }
@@ -11223,7 +11361,9 @@ if (typeof document !== "undefined") {
     ensureDeckIds(state);
     const cover = deckCoverFor(state.deckCovers, deckId);
     coverEditing = { deckId, name: deckName || "",
-                     color: cover.color, icon: cover.icon };
+                     color: cover.color, icon: cover.icon,
+                     base: { color: cover.color,
+                             icon: cover.icon } };
     const colors = $("cover-colors");
     colors.innerHTML = "";
     for (const [name, hex] of DECK_COVER_COLORS) {
@@ -11293,13 +11433,31 @@ if (typeof document !== "undefined") {
   });
   $("cover-save").addEventListener("click", () => {
     if (!coverEditing) return;
+    // v3.10.17: apply only fields the user changed — the
+    // other tab's icon/colour survives an untouched save.
+    const now = deckCoverFor(state.deckCovers,
+                             coverEditing.deckId);
+    const base = coverEditing.base || now;
     state.deckCovers = setDeckCover(state.deckCovers,
-      coverEditing.deckId, coverEditing.color, coverEditing.icon);
+      coverEditing.deckId,
+      coverEditing.color !== base.color
+        ? coverEditing.color : now.color,
+      coverEditing.icon !== base.icon
+        ? coverEditing.icon : now.icon);
     save(); closeCoverSheet(); render();
     toast(t("coverSaved"));
   });
   $("cover-reset").addEventListener("click", () => {
     if (!coverEditing) return;
+    const now = deckCoverFor(state.deckCovers,
+                             coverEditing.deckId);
+    const base = coverEditing.base || now;
+    if (now.color !== base.color || now.icon !== base.icon) {
+      // Remote changed it while the sheet was open: keep it.
+      closeCoverSheet(); render();
+      toast(t("changedElsewhere"));
+      return;
+    }
     state.deckCovers = setDeckCover(state.deckCovers,
       coverEditing.deckId, null, null);
     save(); closeCoverSheet(); render();
@@ -11347,12 +11505,43 @@ if (typeof document !== "undefined") {
       toast(t("planBadDate"));
       return;
     }
-    state.studyPlan = draftPlan();
+    // v3.10.17: only fields the user changed are applied;
+    // untouched fields keep the other tab's newer values,
+    // and a remotely deleted plan is not resurrected by an
+    // untouched save.
+    const draft = draftPlan();
+    if (planBase && !state.studyPlan &&
+        JSON.stringify(draft) ===
+          JSON.stringify(cleanStudyPlan(planBase))) {
+      closePlanSheet(); render();
+      toast(t("changedElsewhere"));
+      return;
+    }
+    if (planBase && state.studyPlan) {
+      const mergedPlan = { ...state.studyPlan };
+      for (const f of ["target_date", "daily_new",
+                       "daily_review", "reminder"]) {
+        if (draft[f] !== cleanStudyPlan(planBase)[f]) {
+          mergedPlan[f] = draft[f];
+        }
+      }
+      state.studyPlan = cleanStudyPlan(mergedPlan);
+    } else {
+      state.studyPlan = draft;
+    }
     closePlanSheet();
     toast(t("planSaved"));
     render();
   });
   $("plan-clear").addEventListener("click", () => {
+    // v3.10.17: clear only the plan this sheet opened on.
+    if (planBase && state.studyPlan &&
+        JSON.stringify(cleanStudyPlan(state.studyPlan)) !==
+          JSON.stringify(cleanStudyPlan(planBase))) {
+      closePlanSheet(); render();
+      toast(t("changedElsewhere"));
+      return;
+    }
     state.studyPlan = null;
     closePlanSheet();
     toast(t("planCleared"));
@@ -11492,10 +11681,35 @@ if (typeof document !== "undefined") {
     if (picked.length > MAX_FOLDER_DECKS) {
       toast(t("folderDeckLimit", { n: MAX_FOLDER_DECKS }));
     }
-    state.folders = renameFolder(state.folders, editingFolderId,
-      $("folder-edit-name").value.trim());
+    // v3.10.17: per-field against the open-time base — an
+    // untouched name/membership never reverts the other
+    // tab, and a remotely deleted folder is not fake-saved.
+    const current = state.folders.find(
+      (f) => f.id === editingFolderId);
+    if (!current) {
+      closeFolderEdit(); renderFolders();
+      toast(t("changedElsewhere"));
+      return;
+    }
+    const base = editingFolderBase ||
+      { name: current.name, decks: [...current.decks] };
+    const typedName = $("folder-edit-name").value.trim();
+    if (typedName !== base.name) {
+      state.folders = renameFolder(state.folders,
+        editingFolderId, typedName);
+    }
+    const baseSet = new Set(base.decks);
+    const pickedSet = new Set(picked);
+    const members = current.decks.filter(
+      (id) => !baseSet.has(id) || pickedSet.has(id));
+    for (const id of picked) {
+      if (!baseSet.has(id) && !members.includes(id)) {
+        members.push(id);
+      }
+    }
     state.folders = setFolderDecks(
-      state.folders, editingFolderId, picked);
+      state.folders, editingFolderId,
+      members.slice(0, MAX_FOLDER_DECKS));
     if (folderPractice &&
         folderPractice.id === editingFolderId) {
       folderPractice = state.folders.find(
@@ -12165,6 +12379,7 @@ if (typeof document !== "undefined") {
     editingBase = null; addDeckId = null;
   }
   $("add").addEventListener("click", () => {
+    if (assessmentBlocked()) return;
     if (folderPractice) { toast(t("folderReadonly")); return; }
     openSheet(null);
   });
@@ -12343,7 +12558,9 @@ if (typeof document !== "undefined") {
   $("confirm-ok").addEventListener("click", () => {
     const action = confirmAction;
     closeConfirm();
-    if (action) action();
+    // v3.10.17: a lock may have arrived while the confirm
+    // sheet was open — destructive actions re-check.
+    if (action && !assessmentBlocked()) action();
   });
   $("delete-card").addEventListener("click", () => {
     if (assessmentBlocked()) return;
@@ -12613,10 +12830,14 @@ if (typeof document !== "undefined") {
     if (folderPractice) { toast(t("folderReadonly")); return; }
     const cards = browserSelected();
     if (!cards.length) return;
+    const dropIds = new Set(cards.map((c) => cardId(c)));
     askConfirm(t("deleteManyConfirm", { n: cards.length }), () => {
-      const drop = new Set(cards);
-      state.cards = state.cards.filter((c) => !drop.has(c));
-      toast(t("cardsDeleted", { n: cards.length }));
+      const before = state.cards.length;
+      state.cards = state.cards.filter(
+        (c) => !dropIds.has(cardId(c)));
+      const removed = before - state.cards.length;
+      toast(t(removed ? "cardsDeleted" : "storageSynced",
+              { n: removed }));
       renderBrowser();
       start();
     });
