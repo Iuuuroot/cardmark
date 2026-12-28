@@ -2635,7 +2635,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.5",
+    app_version: "3.10.6",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -4146,7 +4146,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   }
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.5",
+    share_version: SHARE_VERSION, app_version: "3.10.6",
     name: String(name || "").trim().slice(0, 120) ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -7427,6 +7427,7 @@ if (typeof document !== "undefined") {
     sheet.inert = false;
     sheet.querySelectorAll(".sheet-card").forEach((card) => {
       card.inert = false;
+      card.style.opacity = "";  // v3.10.6: drop exit snapshot
     });
     sheet.removeAttribute("aria-hidden");
     sheet.hidden = false;
@@ -7469,6 +7470,15 @@ if (typeof document !== "undefined") {
     sheet.dataset.sheetToken =
       String(Number(sheet.dataset.sheetToken || 0) + 1);
     const token = sheet.dataset.sheetToken;
+    // v3.10.6 F: snapshot card opacity BEFORE .show drops
+    // it, hold it inline through the exit — forcing
+    // opacity:1 jumped when closing mid-entrance/drag, and
+    // letting it transition double-faded with the container.
+    // Only the container fades now.  Cleared on reopen.
+    sheet.querySelectorAll(".sheet-card").forEach((card) => {
+      card.style.opacity =
+        getComputedStyle(card).opacity;
+    });
     sheet.classList.remove("show");
     // Synchronously dead to taps and Tab while it fades; the
     // .closing layer also drops below any sheet opened next.
@@ -7477,6 +7487,11 @@ if (typeof document !== "undefined") {
     // and taps would fall through to reveal/grade behind,
     // pointer-events:auto notwithstanding.  The container
     // stays live and catches every tap until it hides.
+    // Closing-blocked tradeoff (stated plainly): that means
+    // ALL taps are blocked for the 220ms exit, legitimate
+    // taps on the UI beneath included — accepted so no tap
+    // can fall through to reveal/grade; it ends on hide or
+    // when another sheet opens (cross-tier finish).
     sheet.classList.add("closing");
     deactivateFocusTrap(id);
     sheet.inert = false;

@@ -2347,3 +2347,24 @@ button,.pill,.more-row,.mode-tile,.modes .mode,.grade,
   to{opacity:1;transform:translate3d(0,0,0)}}
 @media (prefers-reduced-motion:reduce){
   .recovery-banner.banner-in{animation:none}}
+
+/* ---- v3.10.6 More-menu icon clipping (real-device shot) ----
+   .sheet-card is a flex column height-capped with
+   overflow-y:auto, but flex items shrink by default: when
+   the menu is taller than the cap, group cards compressed
+   below content height and .more-group overflow:hidden
+   sliced the last row's icon chip flat at the rounded edge
+   (single-row groups clipped too).  Groups/rows never
+   shrink now — the card scrolls, chips stay whole.
+   Closing card: opacity is snapshotted inline by hideSheet
+   and held (no transition, no forced 1) while only the
+   container fades — no mid-entrance/drag jump, no double
+   fade.  Closing-blocked tradeoff: the closing layer blocks
+   ALL taps for its 220ms exit, legitimate ones included,
+   so none can fall through to reveal/grade. */
+#more-sheet .more-card>*,#image-sheet .more-card>*{flex:none}
+.more-group{flex:none}
+.more-row{flex:none;min-height:66px;box-sizing:border-box}
+.more-row::before{flex:0 0 var(--icon-chip);align-self:center}
+[id$="-sheet"].closing .sheet-card,#sheet.closing .sheet-card{
+  transition:transform .36s var(--fluid)}
