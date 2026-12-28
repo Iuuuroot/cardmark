@@ -2635,7 +2635,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.9",
+    app_version: "3.10.10",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -3113,6 +3113,49 @@ function masterySummary(cards, stats) {
              ? (counts.mastered + 0.5 * counts.learning) / total
              : 0 };
 }
+
+/* ---- v3.10.10: unified SVG icons (viewBox 24, stroke 1.9,
+   round caps, currentColor) replacing colour-emoji icons.
+   Decorative only: every host keeps its aria label. ---- */
+const SVG_ICON_PATHS = {
+  speaker: '<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path d="M15 9.5a4 4 0 0 1 0 5M17.5 7a7.5 7.5 0 0 1 0 10"/>',
+  speakerLow: '<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path d="M15 9.5a4 4 0 0 1 0 5"/>',
+  turtle: '<path d="M5 16.5a7 5.5 0 0 1 14 0z"/><path d="M12 11v5.5M7.5 13l3 3.5M16.5 13l-3 3.5"/><circle cx="20" cy="14.5" r="1.6"/><path d="M6 19.5h.01M17 19.5h.01"/>',
+  bulb: '<path d="M12 3.8a6 6 0 0 1 3.4 10.9c-.8.7-1.4 1.4-1.4 2.3H10c0-.9-.6-1.6-1.4-2.3A6 6 0 0 1 12 3.8z"/><path d="M9.8 19.5h4.4M10.6 21.8h2.8"/>',
+  book: '<path d="M12 6c-1.8-1.4-4-2-7.5-2v14c3.5 0 5.7.6 7.5 2 1.8-1.4 4-2 7.5-2V4C16 4 13.8 4.6 12 6z"/><path d="M12 6v14"/>',
+  star: '<path d="M12 3.6l2.6 5.4 5.9.8-4.3 4.1 1 5.8L12 17l-5.2 2.7 1-5.8L3.5 9.8l5.9-.8z"/>',
+  flame: '<path d="M12 3.5c.8 3.2-.6 4.8-2 6.4-1.2 1.4-2.5 2.9-2.5 5.1a4.5 4.5 0 0 0 9 0c0-1.6-.7-2.8-1.5-4-.6 1-1.3 1.7-2.3 2.2.6-3.2.2-6.7-.7-9.7z"/>',
+  globe: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.4 2.4 3.6 5.2 3.6 8.5s-1.2 6.1-3.6 8.5c-2.4-2.4-3.6-5.2-3.6-8.5s1.2-6.1 3.6-8.5z"/>',
+  target: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.4"/>',
+  cards: '<rect x="7.5" y="4" width="12.5" height="15.5" rx="2.5"/><path d="M4 7v10.5A2.5 2.5 0 0 0 6.5 20H17"/>',
+  moon: '<path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z"/>',
+  sprout: '<path d="M12 21v-8"/><path d="M12 13c0-3.5-2.6-5.5-6.5-5.5 0 4 2 6.5 6.5 5.5z"/><path d="M12 10.5c0-3.2 2.4-5 6-5 0 3.6-1.8 5.8-6 5z"/>',
+  books: '<path d="M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.7A1.7 1.7 0 0 0 5 19.7z"/><path d="M5 18.5A1.5 1.5 0 0 1 6.5 17H19v3.5H6.5A1.5 1.5 0 0 1 5 19z"/>',
+  trophy: '<path d="M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M7 5.5H4.5a2.8 2.8 0 0 0 2.9 4.4M17 5.5h2.5a2.8 2.8 0 0 1-2.9 4.4"/><path d="M12 14v3.5M8.5 20.5h7M10 17.5h4l.7 3H9.3z"/>',
+  crown: '<path d="M4 17.5L3 7l5.5 3.5L12 5l3.5 5.5L21 7l-1 10.5z"/><path d="M4.5 20.5h15"/>',
+  brain: '<path d="M9.5 4.5A3.5 3.5 0 0 0 6 8a4 4 0 0 0-1.5 6.5A4 4 0 0 0 8 19.5c.9 0 1.5-.5 1.5-1.5V6c0-.8.3-1.3 1-1.5z"/><path d="M14.5 4.5A3.5 3.5 0 0 1 18 8a4 4 0 0 1 1.5 6.5A4 4 0 0 1 16 19.5c-.9 0-1.5-.5-1.5-1.5V6c0-.8-.3-1.3-1-1.5z"/>',
+  gem: '<path d="M7 4h10l3.5 5L12 20.5 3.5 9z"/><path d="M3.5 9h17M12 20.5L8.5 9 12 4l3.5 5z"/>',
+  cap: '<path d="M2.5 9.5L12 5l9.5 4.5L12 14z"/><path d="M6.5 11.5V16c0 1.4 2.5 2.5 5.5 2.5s5.5-1.1 5.5-2.5v-4.5"/><path d="M21.5 9.5V15"/>',
+  bolt: '<path d="M13 2.8L4.8 13.5H11L9.8 21.2l8.4-10.7H12z"/>',
+  rocket: '<path d="M12 3c3 2 4.5 5.6 4.5 9.5l-4.5 4.5-4.5-4.5C7.5 8.6 9 5 12 3z"/><circle cx="12" cy="9" r="1.8"/><path d="M7.5 13.5L4.5 17l3.2-.6M16.5 13.5l3 3.5-3.2-.6M10.5 19c.4 1 .9 1.7 1.5 2.2.6-.5 1.1-1.2 1.5-2.2"/>',
+  folder: '<path d="M3 18.5V6.5A1.5 1.5 0 0 1 4.5 5H9l2.5 3H19.5A1.5 1.5 0 0 1 21 9.5v9A1.5 1.5 0 0 1 19.5 20h-15A1.5 1.5 0 0 1 3 18.5z"/>',
+};
+function svgIcon(name, cls) {
+  const paths = SVG_ICON_PATHS[name];
+  if (!paths) return "";
+  return '<svg class="svg-icon' + (cls ? " " + cls : "") +
+    '" viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
+    'stroke-width="1.9" stroke-linecap="round" ' +
+    'stroke-linejoin="round" aria-hidden="true" ' +
+    'focusable="false">' + paths + "</svg>";
+}
+const BADGE_ICON_NAMES = {
+  first_steps: "sprout", answers_100: "books",
+  answers_500: "target", answers_1000: "trophy",
+  streak_3: "flame", streak_7: "star", streak_30: "crown",
+  mastered_10: "brain", mastered_50: "gem",
+  mastered_100: "cap", match_60: "bolt", match_30: "rocket",
+};
 /* ---- v3.6.1: achievement badges (mirrors flashdrill.py) ----
    Pure derivation from existing data; names live in STR. */
 const ACHIEVEMENT_BADGES = [
@@ -3826,7 +3869,7 @@ function markdownToHtml(text) {
 function printableHtml(cards, title = "CardMark", lang = "zh") {
   const rows = (cards || []).map((c, i) =>
     `<tr><td class="num">${i + 1}</td><td>${markdownToHtml(c.q)}` +
-    (c.hint ? `<div class="hint">💡 ${markdownToHtml(c.hint)}</div>` : "") +
+    (c.hint ? `<div class="hint">${svgIcon("bulb", "hint-icon")} ${markdownToHtml(c.hint)}</div>` : "") +
     `<div class="tags">${escapeHtml((c.tags || [])
       .map((t) => "#" + t).join(" "))}</div></td>` +
     `<td>${markdownToHtml(c.a)}</td></tr>`).join("");
@@ -4146,7 +4189,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   }
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.9",
+    share_version: SHARE_VERSION, app_version: "3.10.10",
     name: String(name || "").trim().slice(0, 120) ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -4475,8 +4518,9 @@ const DECK_COVER_COLORS = [
 ];
 const DECK_COVER_ICONS = ["book", "star", "flame", "globe",
                           "target", "cards", "bulb", "moon"];
-const DECK_COVER_GLYPHS = { book: "📖", star: "⭐", flame: "🔥",
-  globe: "🌐", target: "🎯", cards: "🃏", bulb: "💡", moon: "🌙" };
+const DECK_COVER_GLYPHS = { book: "book", star: "star",
+  flame: "flame", globe: "globe", target: "target",
+  cards: "cards", bulb: "bulb", moon: "moon" };
 const DECK_COVER_MAX = 200;
 function coverHash(text) {
   let h = 0x811c9dc5;
@@ -5675,6 +5719,7 @@ if (typeof module !== "undefined" && module.exports) {
                      createSprintGame, checkTypedForCard,
                      DECK_COVER_COLORS, DECK_COVER_ICONS,
                      DECK_COVER_GLYPHS, cleanDeckCover,
+                     SVG_ICON_PATHS, svgIcon, BADGE_ICON_NAMES,
                      cleanDeckCovers, deckCoverFor, setDeckCover,
                      smartShuffle, todayRecommendation,
                      TODAY_DEFAULT_REVIEW, TODAY_DEFAULT_NEW,
@@ -5753,11 +5798,11 @@ if (typeof document !== "undefined") {
       done: "練習完成！", again: "再練一次", revealHint: "按「顯示答案」看答案 · 顯示後左右滑評分",
       required: "題目和答案都要填", storage: "儲存空間約 {mb} MB（照片多時請留意）",
       sample: "範例", themeLight: "☀ 淺色", themeNight: "☾ 夜晚",
-      hint: "💡 提示", next: "下一題 →", album: "選圖", camera: "拍照",
+      hint: "提示", next: "下一題 →", album: "選圖", camera: "拍照",
       more: "⋯ 更多", moreTitle: "更多", image: "圖片",
       imageTitle: "圖片", moreGroupAdd: "新增與匯入", moreGroupDeck: "牌組",
       moreGroupIo: "匯入匯出", moreGroupOther: "其他",
-      speakQ: "🔊 朗讀題目", speakA: "🔊 朗讀答案",
+      speakQ: "朗讀題目", speakA: "朗讀答案",
       ttsNo: "這台裝置不支援語音朗讀", ttsEmpty: "沒有可朗讀的文字",
       mcMode: "選擇題", examMode: "計時考試",
       learnMode: "學習模式", matchMode: "配對遊戲",
@@ -5791,7 +5836,7 @@ if (typeof document !== "undefined") {
       writeDone: "書寫完成！完成 {m}/{n} · 一次答對率 {acc} · 用時 {time}",
       spellDone: "拼字完成！完成 {m}/{n} · 一次答對率 {acc} · 用時 {time}",
       writeAgain: "再寫一輪", spellAgain: "再拼一輪",
-      spellReplay: "🔊 重播",
+      spellReplay: "重播",
       dictationMode: "聽寫模式",
       dictationBar: "聽寫模式 · 已完成 {m}/{n} · 聽語音寫下來",
       dictationChip: "🎧 聽語音，寫下聽到的內容",
@@ -5801,7 +5846,7 @@ if (typeof document !== "undefined") {
       dictationNo: "沒有適合聽寫的卡片（太長或只有圖片）",
       dictationDone: "聽寫完成！完成 {m}/{n} · 一次答對率 {acc} · 用時 {time}",
       dictationAgain: "再聽一輪",
-      dictationReplay: "🔊 重播", dictationSlow: "🐢 慢速",
+      dictationReplay: "重播", dictationSlow: "慢速",
       dictationHintBtn: "首字提示",
       dictationHintText: "首字提示：「{first}」· 共 {characters} 字",
       dictationNoTts: "這台裝置不支援語音朗讀；可看題目線索＋首字提示繼續，或換裝置練習聽寫",
@@ -6147,11 +6192,11 @@ if (typeof document !== "undefined") {
       required: "Fill in both fields",
       storage: "Storage ≈ {mb} MB (watch photo cards)", sample: "Sample",
       themeLight: "☀ Light", themeNight: "☾ Night",
-      hint: "💡 Hint", next: "Next →", album: "Album", camera: "Camera",
+      hint: "Hint", next: "Next →", album: "Album", camera: "Camera",
       more: "⋯ More", moreTitle: "More", image: "Image",
       imageTitle: "Image", moreGroupAdd: "Add & import", moreGroupDeck: "Deck",
       moreGroupIo: "Import & export", moreGroupOther: "Other",
-      speakQ: "🔊 Read question", speakA: "🔊 Read answer",
+      speakQ: "Read question", speakA: "Read answer",
       ttsNo: "Speech is not supported on this device",
       ttsEmpty: "Nothing to read aloud",
       mcMode: "Multiple choice", examMode: "Timed exam",
@@ -6187,7 +6232,7 @@ if (typeof document !== "undefined") {
       writeDone: "Write complete! {m}/{n} done · first-try {acc} · {time}",
       spellDone: "Spell complete! {m}/{n} done · first-try {acc} · {time}",
       writeAgain: "Write again", spellAgain: "Spell again",
-      spellReplay: "🔊 Replay",
+      spellReplay: "Replay",
       dictationMode: "Dictation",
       dictationBar: "Dictation · done {m}/{n} · type what you hear",
       dictationChip: "🎧 Listen, then type what you hear",
@@ -6197,7 +6242,7 @@ if (typeof document !== "undefined") {
       dictationNo: "No cards suit Dictation (too long or photo-only)",
       dictationDone: "Dictation complete! {m}/{n} done · first-try {acc} · {time}",
       dictationAgain: "Dictate again",
-      dictationReplay: "🔊 Replay", dictationSlow: "🐢 Slow",
+      dictationReplay: "Replay", dictationSlow: "Slow",
       dictationHintBtn: "First-letter hint",
       dictationHintText: "Starts with \u201c{first}\u201d · {characters} characters",
       dictationNoTts: "Speech is not supported here; use the clue + first-letter hint, or try Dictation on another device",
@@ -8521,7 +8566,7 @@ if (typeof document !== "undefined") {
         t("badge_" + badge.id) + " · " + detail + " · " +
         t(badge.unlocked ? "badgeUnlocked" : "badgeLocked"));
       cell.innerHTML =
-        `<span class="badge-icon" aria-hidden="true">${badge.icon}</span>` +
+        `<span class="badge-icon" aria-hidden="true">${svgIcon(BADGE_ICON_NAMES[badge.id] || "star")}</span>` +
         `<span class="badge-name" aria-hidden="true">${esc(t("badge_" + badge.id))}</span>` +
         `<span class="badge-detail" aria-hidden="true">${esc(detail)}</span>` +
         `<span class="badge-bar" aria-hidden="true"><i style="transform:scaleX(` +
@@ -8604,7 +8649,7 @@ if (typeof document !== "undefined") {
     }
     if (folderPractice) {
       setText($("deck-name"),
-        "📁 " + folderPractice.name + ` (${state.cards.length})`);
+        folderPractice.name + ` (${state.cards.length})`);
       setText($("deck-meta"), masteryLine(header.mastery));
     } else {
       setText($("deck-name"),
@@ -8618,7 +8663,7 @@ if (typeof document !== "undefined") {
         ? folderPractice.name : active.name));
     const activeCover = deckCoverFor(state.deckCovers, active.id);
     const coverEl = $("deck-cover");
-    setText(coverEl, activeCover.glyph);
+    coverEl.innerHTML = svgIcon(activeCover.glyph);
     coverEl.style.background = activeCover.colorHex;
     setText($("deck-star"), active.favorite ? "★" : "☆");
     $("deck-star").classList.toggle("on", !!active.favorite);
@@ -8672,7 +8717,7 @@ if (typeof document !== "undefined") {
       const cover = deckCoverFor(state.deckCovers, d.id);
       const coverBtn = document.createElement("button");
       coverBtn.className = "deck-item-cover";
-      coverBtn.textContent = cover.glyph;
+      coverBtn.innerHTML = svgIcon(cover.glyph);
       coverBtn.style.background = cover.colorHex;
       coverBtn.dataset.deckId = d.id;
       coverBtn.setAttribute("aria-label",
@@ -8776,7 +8821,7 @@ if (typeof document !== "undefined") {
       const head = document.createElement("div");
       head.className = "folder-item-head";
       head.innerHTML =
-        `<span class="deck-item-name">📁 ${esc(folder.name)}</span>` +
+        `<span class="deck-item-name">${svgIcon("folder", "folder-icon")} ${esc(folder.name)}</span>` +
         `<span class="deck-item-meta">${esc(t("folderMeta", {
           decks: summary.deckCount, cards: summary.cards,
           due: summary.due }))}</span>` +
@@ -9348,11 +9393,12 @@ if (typeof document !== "undefined") {
         ? "typedCopyCheck" : "typedCheck");
     const replay = $("typed-replay");
     replay.hidden = !(spell || dictation);
-    replay.textContent = t(dictation ? "dictationReplay"
-                                     : "spellReplay");
+    replay.innerHTML = svgIcon("speaker", "btn-icon") + " " +
+      esc(t(dictation ? "dictationReplay" : "spellReplay"));
     const slow = $("typed-slow");
     slow.hidden = !dictation;
-    slow.textContent = t("dictationSlow");
+    slow.innerHTML = svgIcon("turtle", "btn-icon") + " " +
+      esc(t("dictationSlow"));
     const hintBtn = $("typed-hint");
     hintBtn.hidden = !dictation;
     hintBtn.textContent = t("dictationHintBtn");
@@ -10541,7 +10587,7 @@ if (typeof document !== "undefined") {
     ensureDeckIds(state);
     const cover = deckCoverFor(state.deckCovers, deck.id);
     const coverBtn = $("today-cover");
-    coverBtn.textContent = cover.glyph;
+    coverBtn.innerHTML = svgIcon(cover.glyph);
     coverBtn.style.background = cover.colorHex;
     const resume = resumeInfo();
     const mix = rec.total
@@ -10583,7 +10629,7 @@ if (typeof document !== "undefined") {
     const hex = (DECK_COVER_COLORS.find(
       ([name]) => name === coverEditing.color) || [])[1];
     const preview = $("cover-preview");
-    preview.textContent = DECK_COVER_GLYPHS[coverEditing.icon];
+    preview.innerHTML = svgIcon(DECK_COVER_GLYPHS[coverEditing.icon]);
     preview.style.background = hex;
     $("cover-hint").textContent =
       t("coverHint", { name: coverEditing.name });
@@ -10626,7 +10672,7 @@ if (typeof document !== "undefined") {
       const btn = document.createElement("button");
       btn.className = "cover-icon-btn";
       btn.dataset.icon = name;
-      btn.textContent = DECK_COVER_GLYPHS[name];
+      btn.innerHTML = svgIcon(DECK_COVER_GLYPHS[name]);
       btn.setAttribute("role", "radio");
       btn.setAttribute("aria-label", name);
       btn.addEventListener("click", () => {

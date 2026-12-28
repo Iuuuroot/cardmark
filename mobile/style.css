@@ -2419,3 +2419,24 @@ button,.pill,.more-row,.mode-tile,.modes .mode,.grade,
 @keyframes skeleton-sweep{to{transform:translateX(100%)}}
 @media (prefers-reduced-motion:reduce){
   .skeleton-line::after,.skeleton-row::after{animation:none}}
+
+/* v3.10.10 unified SVG icons */
+.svg-icon{width:22px;height:22px;flex:none;vertical-align:-4px}
+.icon-btn .svg-icon{width:24px;height:24px;vertical-align:middle}
+.btn-icon{width:18px;height:18px}
+.hint-icon{width:18px;height:18px;color:var(--orange,#ff9f0a)}
+.folder-icon{width:18px;height:18px;color:var(--accent)}
+.badge-icon{display:inline-flex;color:var(--accent)}
+.badge-icon .svg-icon{width:28px;height:28px}
+.badge-cell.locked .badge-icon{color:var(--muted)}
+.deck-cover{color:#fff}
+.deck-cover .svg-icon{width:18px;height:18px;vertical-align:middle}
+.deck-item-cover{color:#fff}
+.deck-item-cover .svg-icon{width:26px;height:26px}
+.cover-preview{color:#fff}
+.cover-preview .svg-icon{width:46px;height:46px}
+.cover-icon-btn{display:inline-flex;align-items:center;justify-content:center;color:var(--fg)}
+.cover-icon-btn .svg-icon{width:26px;height:26px}
+.cover-icon-btn.on{color:#fff}
+#today-cover{color:#fff}
+#today-cover .svg-icon{width:24px;height:24px;vertical-align:middle}
