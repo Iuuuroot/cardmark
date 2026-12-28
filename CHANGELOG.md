@@ -2,6 +2,70 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.12] - 2026-12-28
+
+Night error sweep (data / answer-bypass / interaction /
+desktop / mobile, icons checked one by one). Desktop:
+reloading decks inside the stats debounce window no longer
+discards just-graded progress; the desktop stats flush now
+goes through the core writer, so a corrupt/future-version
+stats file is backed up before rebuild and in-memory records
+are cleaned instead of failing every flush; backup restore
+applies daily_goal and only the settings keys actually in
+the backup (an old/mobile backup no longer resets theme,
+language or reduce-motion); importing a file with zero
+cards writes no empty deck; an import target occupied by a
+dangling symlink is treated as taken instead of writing
+outside the imported folder; desktop achievement badges
+draw vector icons instead of colour emoji; the leading-
+emoji stripper knows BMP symbols and no longer eats astral
+CJK; unknown icon names fall back instead of crashing the
+paint; junk Animator durations settle instead of spinning
+forever; the printable hint marker is a plain label.
+Mobile: cross-tab sync inside the save-coalescing window
+merges pending progress instead of cancelling the local
+write and losing a just-graded card; Esc closes the sheet
+actually on top (focus-stack order) instead of a fixed
+priority; the haptics switch toggles in place without
+closing the More menu; long English sheet-action labels
+wrap instead of overflowing the sheet; Ctrl+Z undo is
+blocked inside MC/exam/learn/typed/test (it revealed the
+answer and let an exam miss be re-answered) and while
+typing; exam time-up inside the MC feedback pause commits
+the answered question; backup merge drops stale
+question/answer so edited cards keep their progress; share
+packs clean bidi/control like other imports; empty states
+use SVG icons; light deck covers get glyph contrast.
+Still owed:
+elementFromPoint hit-test real-browser proof,
+AAB dispatch evidence, and the user's real-device check.
+Only the Show-answer button reveals; tapping the card does
+nothing.
+夜間錯誤續掃（資料／答案繞過／互動／桌面／mobile，
+圖示逐一核對）。桌面：stats debounce 期間 reload 牌組
+不再丟失剛評分的進度；桌面 stats flush 改走 core
+writer，損壞／未來版本 stats 檔重建前先備份、in-memory
+紀錄先清理不再每 flush 失敗；備份還原套用 daily_goal，
+且只套用備份中實際存在的設定鍵（舊／mobile 備份不再
+重置主題、語言、減少動態）；匯入零卡檔案不再寫空牌組；
+匯入目標被 dangling symlink 佔用時視為已佔用，不再寫到
+imported 資料夾外；桌面成就徽章改向量圖示不再彩色
+Emoji；leading-emoji 剝除認得 BMP 符號且不再誤刪 astral
+漢字；未知圖示名 fallback 不再讓繪製崩潰；junk Animator
+duration 會 settle 不再永遠轉；列印版提示標記改純文字。
+Mobile：跨分頁 sync 在存檔 coalescing 窗口內合併待寫
+進度，不再取消本地寫入丟失剛評分的卡；Esc 關實際最上層
+sheet（focus stack 順序）不再固定優先序；觸感開關原地
+切換不關 More 選單；英文 sheet-action 長標籤換行不再
+橫向溢出；Ctrl+Z undo 在 MC/exam/learn/typed/test 內
+封鎖（原本會顯示答案讓考試錯題重答）、打字時也不觸發；
+考試時間到落在 MC feedback 停頓內會先結算已答題；備份
+合併清除舊 question/answer，編輯卡後進度不脫鉤；分享包
+與其他匯入一樣清 bidi/control；empty state 改 SVG 圖示；
+淺色牌組封面圖示對比加強。還欠：elementFromPoint hit-test 真瀏覽器證據、AAB
+dispatch 證據、使用者真機抽查。只有「顯示答案」按鈕
+顯示答案，點字卡不反應。
+
 ## [3.10.11] - 2026-12-28
 
 Residual colour-emoji icon prefixes removed: the write /

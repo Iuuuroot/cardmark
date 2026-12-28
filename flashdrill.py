@@ -119,7 +119,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import unquote as _url_unquote
 
-__version__ = "3.10.11"
+__version__ = "3.10.12"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 
@@ -5635,6 +5635,8 @@ def shortcut_action(key, *, ctrl: bool = False, meta: bool = False,
         if "\uff01" <= char <= "\uff5e" else char
         for char in _scalar_text(key))
     lowered = raw.lower()
+    if (ctrl or meta) and typing and lowered == "z":
+        return None  # v3.10.12: text undo while typing
     if ctrl or meta:
         if shift and lowered != "/":
             return None
@@ -9909,7 +9911,6 @@ def printable_html(cards: list[Card], title: str = "CardMark",
             (_single_line(tag)
              for tag in _tag_items(card.tags)) if text)
         hint = (f'<div class="hint">'
-                f'<span aria-hidden="true">💡</span> '
                 f'提示 / Hint: {markdown_to_html(card.hint)}</div>'
                 ) if card.hint else ""
         tag_html = (f'<div class="tags">'

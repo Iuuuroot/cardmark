@@ -2255,6 +2255,7 @@ class AppState:
         # instead of paying it on every grade.  Headless use keeps
         # the synchronous write.  flush_stats() always writes now.
         self.deferred_save = None
+        self._stats_pending = False  # v3.10.12: deferred, not on disk
         # Dashboard data cache (v3.7.8): dashboard metrics, plan
         # forecast and today recommendation are each O(deck) and
         # the strip redraws on resize/theme/language/grade.  Every
@@ -2345,6 +2346,17 @@ class AppState:
         Non-UTF-8 / unreadable decks and stats are skipped with a
         recorded warning (``load_warnings``) instead of crashing.
         """
+        # v3.10.12: a reload inside the debounce window used to
+        # re-read the stale stats file over just-graded progress
+        # (edit/delete/import all reload).  Land pending stats
+        # first; if the flush fails keep the in-memory records
+        # rather than overwriting them with the old file.
+        keep_stats = None
+        if getattr(self, "_stats_pending", False):
+            try:
+                self.flush_stats()
+            except Exception:
+                keep_stats = (self.stats, self.daily)
         files, missing = flashdrill.collect_deck_files(
             [Path(p) for p in paths])
         cards: list[Card] = []
@@ -2382,6 +2394,8 @@ class AppState:
             # Consumed: the raw payload duplicates the cleaned
             # records, so it never outlives the load.
             self._stats_payload_cache = (None, None)
+        if keep_stats is not None:
+            self.stats, self.daily = keep_stats
         self.load_warnings = warnings
         self._data_revision += 1
         self._dashboard_cache = {}
@@ -2400,26 +2414,25 @@ class AppState:
         # dashboard aggregates are stale until recomputed.
         self._data_revision += 1
         if self.deferred_save is not None:
+            self._stats_pending = True
             self.deferred_save()
             return
         self.flush_stats()
 
     def flush_stats(self) -> None:
-        """Write stats synchronously, bypassing any debounce."""
-        # Same v3 payload core writes, atomically (temp +
-        # os.replace); core save_stats is atomic too now, but
-        # the desktop writes its in-memory records as-is.
-        # Compact separators (v3.8.5): indent=2 made a 20,000-
-        # record file ~6.5 MB and serialising it froze the UI
-        # ~5x longer than the compact form (~4.4 MB) on every
-        # debounced save mid-session.  The JSON payload is
-        # identical; every reader (core/mobile) parses either.
-        payload = {"version": 3, "cards": self.stats,
-                   "daily": self.daily}
-        atomic_write_text(
-            self.stats_file,
-            json.dumps(payload, ensure_ascii=False,
-                       separators=(",", ": "), allow_nan=False))
+        """Write stats synchronously, bypassing any debounce.
+
+        v3.10.12: go through the core writer — it backs up a
+        corrupt / future-version stats file before rebuilding
+        over it and cleans in-memory records (a NaN used to make
+        every desktop flush fail with allow_nan=False, dirty
+        forever).  The desktop writer bypassed both guards.
+        """
+        Path(self.stats_file).parent.mkdir(parents=True,
+                                           exist_ok=True)
+        flashdrill.save_stats(self.stats, self.stats_file,
+                              daily=self.daily)
+        self._stats_pending = False
         self._stats_payload_cache = (None, None)
 
     # -- queries -------------------------------------------------------
@@ -2663,7 +2676,7 @@ class AppState:
         target_dir.mkdir(parents=True, exist_ok=True)
         target = target_dir / (stem + ".md")
         suffix = 2
-        while target.exists():
+        while os.path.lexists(target):  # v3.10.12 dangling link = taken
             target = target_dir / f"{stem}-{suffix}.md"
             suffix += 1
         atomic_write_text(target, flashdrill.cards_to_deck_text(
@@ -2822,9 +2835,13 @@ class AppState:
             source=str(path), existing=self.cards)
         target_dir = app_data_dir() / "decks" / "imported"
         target_dir.mkdir(parents=True, exist_ok=True)
+        if not imported:
+            # v3.10.12: zero-card import wrote an empty deck file
+            # every time (bad.md, bad-2.md, ...).  Write nothing.
+            return target_dir / (path.stem + ".md"), imported, warnings
         target = target_dir / (path.stem + ".md")
         suffix = 2
-        while target.exists():
+        while os.path.lexists(target):
             target = target_dir / f"{path.stem}-{suffix}.md"
             suffix += 1
         atomic_write_text(target, flashdrill.cards_to_deck_text(
@@ -2887,7 +2904,7 @@ class AppState:
         target_dir.mkdir(parents=True, exist_ok=True)
         target = target_dir / (stem + ".md")
         suffix = 2
-        while target.exists():
+        while os.path.lexists(target):  # v3.10.12 dangling link = taken
             target = target_dir / f"{stem}-{suffix}.md"
             suffix += 1
         atomic_write_text(target, flashdrill.cards_to_deck_text(
@@ -3512,12 +3529,21 @@ class Spring:
     def __init__(self, value: float = 0.0, target: Optional[float] = None,
                  stiffness: float = 260.0, damping: float = 30.0,
                  mass: float = 1.0, velocity: float = 0.0) -> None:
-        self.value = float(value)
-        self.target = float(value if target is None else target)
-        self.velocity = float(velocity)
-        self.stiffness = float(stiffness)
-        self.damping = float(damping)
-        self.mass = float(mass)
+        # v3.10.12: junk (nan/inf/<=0) parameters settle instead
+        # of emitting nan forever and never finishing.
+        def _pos(v, fallback):
+            v = float(v)
+            return v if math.isfinite(v) and v > 0 else fallback
+        def _fin(v, fallback=0.0):
+            v = float(v)
+            return v if math.isfinite(v) else fallback
+        self.value = _fin(value)
+        self.target = _fin(value if target is None else target,
+                           self.value)
+        self.velocity = _fin(velocity)
+        self.stiffness = _pos(stiffness, 260.0)
+        self.damping = _pos(damping, 30.0)
+        self.mass = _pos(mass, 1.0)
 
     @property
     def damping_ratio(self) -> float:
@@ -3562,9 +3588,13 @@ class Animation:
 
     def __init__(self, start: float, target: float, duration_ms: float,
                  easing, start_time: float) -> None:
-        self.start = float(start)
-        self.target = float(target)
-        self.duration = max(0.0, float(duration_ms)) / 1000.0
+        self.start = float(start) if math.isfinite(float(start)) else 0.0
+        self.target = (float(target)
+                       if math.isfinite(float(target)) else self.start)
+        _d = float(duration_ms)
+        # v3.10.12: inf/nan duration never finished; settle now.
+        self.duration = (max(0.0, _d) / 1000.0
+                         if math.isfinite(_d) else 0.0)
         self.easing = easing
         self.start_time = float(start_time)
 
@@ -3790,7 +3820,9 @@ class Animator:
             return
         if existing is not None and existing["kind"] == "spring":
             spring = existing["spring"]
-            spring.stiffness, spring.damping = stiffness, damping
+            _clean = Spring(0, stiffness=stiffness, damping=damping)
+            spring.stiffness = _clean.stiffness
+            spring.damping = _clean.damping
             spring.retarget(target)  # velocity preserved: true redirect
         elif existing is not None:
             # Tween -> spring handoff keeps value and velocity.
@@ -4120,16 +4152,23 @@ def ellipsize_to_width(text: str, max_width: float, measure) -> str:
     return text[:lo].rstrip() + "…" if lo else "…"
 
 
+_LEADING_SYMBOL_GLYPHS = frozenset(
+    "🎉🏆🔥⭐✅✓★☆✗⚠☕⏰📅🎓🌱🔒🔀💥🏁♥♡○")
 def without_leading_emoji(text: str) -> str:
     """Drop a leading emoji/check glyph + space (pure, v3.7.8).
 
     Goal/plan copy is drawn with a vector glyph beside it now;
     any legacy string still carrying 🎉/✓ must not double up.
+    v3.10.12: explicit glyph set — the old ord>0xFFFF rule
+    missed BMP symbols (☕⏰⚠✗ stayed, doubling the vector
+    icon) and ate astral CJK (𠀀 is a hanzi, not an emoji).
     """
     stripped = (text or "").lstrip()
-    while stripped and (ord(stripped[0]) > 0xFFFF
-                        or stripped[0] in "🎉🏆🔥⭐✅✓★"):
+    while stripped and (stripped[0] in _LEADING_SYMBOL_GLYPHS
+                        or 0x1F000 <= ord(stripped[0]) <= 0x1FAFF):
         stripped = stripped[1:].lstrip()
+        if stripped[:1] == "\ufe0f":  # variation selector
+            stripped = stripped[1:].lstrip()
     return stripped
 
 
@@ -5502,6 +5541,18 @@ ICONS: dict[str, tuple] = {
                               (11.5, 9)), 1)),
 }
 
+# Desktop achievement badges wear vector glyphs (v3.10.12);
+# core badge["icon"] emoji stays for other surfaces.  Mobile
+# switched in v3.10.10, desktop stats page still drew emoji.
+BADGE_ICONS = {
+    "first_steps": "play", "answers_100": "book",
+    "answers_500": "target", "answers_1000": "complete",
+    "streak_3": "flame", "streak_7": "star",
+    "streak_30": "star_filled", "mastered_10": "bulb",
+    "mastered_50": "shield", "mastered_100": "chart",
+    "match_60": "clock", "match_30": "restart",
+}
+
 # Which glyph each control wears — one registry, no ad-hoc choices.
 CONTROL_ICONS = {
     "open_files": "doc", "open_folder": "folder", "photo": "camera",
@@ -5612,7 +5663,8 @@ def _scaled_icon_primitives(name: str, size: float, scale: float):
                 (y - ICON_GRID / 2.0) * factor)
 
     scaled = []
-    for kind, data, layer in ICONS[name]:
+    # v3.10.12: unknown name falls back, never KeyError mid-paint
+    for kind, data, layer in ICONS.get(name) or ICONS["bulb"]:
         if kind in ("line", "curve", "fill"):
             coords = tuple(pt(x, y) for x, y in data)
         elif kind == "rect":
@@ -14246,13 +14298,38 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                  wraplength=460).pack(anchor="w", pady=(20, 22))
 
         def apply(mode: str):
-            settings = clean_settings(
-                self.state.apply_backup(backup, mode))
+            raw_settings = self.state.apply_backup(backup, mode)
+            # v3.10.12: only keys actually in the backup — clean_
+            # settings({}) defaults used to reset theme/language/
+            # reduce-motion when restoring an old/mobile backup,
+            # and daily_goal was exported but never restored.
+            settings = clean_settings(raw_settings)
+            present = set(raw_settings) if isinstance(
+                raw_settings, dict) else set()
             for key in ("language", "theme", "reduce_motion",
-                        "deck_history", "favorite_decks", "folders",
+                        "daily_goal", "deck_history",
+                        "favorite_decks", "folders",
                         "study_plan", "sprint_best", "deck_covers"):
-                if key in settings:
+                if key in present and key in settings:
                     self.settings[key] = settings[key]
+            if "daily_goal" in present:
+                self.daily_goal = flashdrill.clean_daily_goal(
+                    self.settings.get("daily_goal"))
+                self.settings["daily_goal"] = self.daily_goal
+            theme_changed = ("theme" in present and
+                             self.settings.get("theme") != self.theme)
+            if theme_changed:
+                self.theme = apply_theme(self.settings.get("theme"))
+                self.settings["theme"] = self.theme
+            if "reduce_motion" in present:
+                self._reduce_motion_setting = bool(
+                    self.settings.get("reduce_motion"))
+                self._reduce_motion = resolve_reduce_motion(
+                    self._reduce_motion_setting,
+                    getattr(self, "_reduce_motion_env", None),
+                    getattr(self, "_reduce_motion_system", None))
+                if self._reduce_motion:
+                    self.animator.finish_all()
             self._save_settings_quiet()
             if isinstance(settings.get("language"), str) \
                     and settings["language"] in STRINGS:
@@ -14262,6 +14339,11 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             self.deck_covers = flashdrill.clean_deck_covers(
                 self.settings.get("deck_covers"))
             window.destroy()
+            if theme_changed:
+                try:
+                    self._rebuild_ui()
+                finally:
+                    self._ui_rebuilding = False
             self._refresh_tags()
             self._refresh_status()
             self._apply_language()
@@ -17720,10 +17802,9 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 canvas, x, cy, cell_w, cell_h - 10, RADIUS["control"],
                 fill=COLORS["badge"] if unlocked else COLORS["bg"],
                 outline=COLORS["hairline"])
-            canvas.create_text(
-                x + 26, cy + 24, text=badge["icon"],
-                fill=COLORS["fg"] if unlocked else COLORS["faint"],
-                font=(FONT_DISPLAY, 20))
+            draw_icon(canvas, BADGE_ICONS.get(badge["id"], "star"),
+                      x + 26, cy + 24, 24,
+                      COLORS["fg"] if unlocked else COLORS["faint"])
             name = self._t(f"badge_{badge['id']}")
             name_font = self._ui_font(name, 12, semibold=unlocked)
             # Long English names/details ellipsize inside the
