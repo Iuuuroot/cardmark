@@ -203,7 +203,7 @@ class DeferredSaveTests(unittest.TestCase):
             self.assertFalse(path.exists())  # nothing written yet
             state.flush_stats()
             self.assertTrue(path.exists())
-            self.assertIn('"right": 1',
+            self.assertIn('"right":1',  # core compact separators
                           path.read_text(encoding="utf-8"))
 
     def test_appstate_without_hook_writes_synchronously(self):

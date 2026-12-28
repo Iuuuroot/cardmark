@@ -76,8 +76,8 @@ class PrintableAccessibilityTests(unittest.TestCase):
         self.assertIn('<td dir="auto">', html)
         # Hint/tag are words, not icon/colour alone; the emoji
         # itself is hidden from assistive tech.
-        self.assertIn('<span aria-hidden="true">💡</span> '
-                      '提示 / Hint: 想想看', html)
+        self.assertIn('提示 / Hint: 想想看', html)
+        self.assertNotIn('💡', html)  # v3.10.12 plain label
         self.assertIn('<span class="sr-only">標籤 / Tags: </span>'
                       '#生物', html)
 

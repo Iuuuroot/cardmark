@@ -85,8 +85,7 @@ class DeadSelectorAndScenario4Pins(unittest.TestCase):
 
     def test_esc_order_pinned(self):
         at = self.js.index('if (action === "close")')
-        body = self.js[at:self.js.index("if (action ===", at + 10)
-                       if False else at + 2600]
+        body = self.js[at:at + 5200]
         order = re.findall(r'\["([a-z-]+)",', body)
         # topmost first: confirm/shortcuts before content
         # sheets, browser before its More launcher, add/edit
@@ -94,8 +93,10 @@ class DeadSelectorAndScenario4Pins(unittest.TestCase):
         self.assertEqual(order[0], "confirm-sheet")
         self.assertLess(order.index("browser-sheet"),
                         order.index("more-sheet"))
-        self.assertLess(order.index("stats-page"),
-                        order.index("more-sheet"))
+        # v3.10.12: Esc closes focus-stack topmost first; the
+        # fixed list remains only as page fallback
+        self.assertIn("sheetFocusStack.length - 1", body)
+        self.assertIn('"stats-page"', body)
         self.assertEqual(order[-1], "sheet")
         # every Esc-closable id exists in the markup
         for oid in order:
@@ -318,14 +319,14 @@ class PhotoCounterRace(unittest.TestCase):
 
 class VersionAndRules(unittest.TestCase):
     def test_version_and_changelog(self):
-        self.assertEqual(flashdrill.__version__, "3.10.11")
-        self.assertIn('__version__ = "3.10.11"',
+        self.assertEqual(flashdrill.__version__, "3.10.12")
+        self.assertIn('__version__ = "3.10.12"',
                       read("flashdrill.py"))
-        self.assertIn("cardmark-v3.10.11", read("mobile", "sw.js"))
+        self.assertIn("cardmark-v3.10.12", read("mobile", "sw.js"))
         js = read("mobile", "app.js")
-        self.assertIn('app_version: "3.10.11"', js)
-        self.assertIn('version = "3.10.11"', read("pyproject.toml"))
-        self.assertIn('"version": "3.10.11"', read("package.json"))
+        self.assertIn('app_version: "3.10.12"', js)
+        self.assertIn('version = "3.10.12"', read("pyproject.toml"))
+        self.assertIn('"version": "3.10.12"', read("package.json"))
         head = read("CHANGELOG.md").split("## [3.9.8]")[0]
         self.assertIn("## [3.9.9]", head)
         self.assertIn("Only the Show-answer button reveals", head)
@@ -333,7 +334,7 @@ class VersionAndRules(unittest.TestCase):
         for name in ("build-exe.yml", "build-apk.yml"):
             body = read(".github", "workflows", name)
             notes = re.findall(r"- \*\*v(\d+\.\d+\.\d+) —", body)
-            self.assertEqual(notes[0], "3.10.11", name)
+            self.assertEqual(notes[0], "3.10.12", name)
 
     def test_rules_kept(self):
         css = read("mobile", "style.css")
