@@ -6,19 +6,19 @@ def read(*p): return ROOT.joinpath(*p).read_text(encoding="utf-8")
 
 class V31020(unittest.TestCase):
     def test_version_and_notes(self):
-        self.assertEqual(flashdrill.__version__, "3.10.20")
-        self.assertIn('version = "3.10.20"', read("pyproject.toml"))
-        self.assertIn('"version": "3.10.20"', read("package.json"))
-        self.assertIn("cardmark-v3.10.20", read("mobile", "sw.js"))
-        self.assertIn('app_version: "3.10.20"', read("mobile", "app.js"))
+        self.assertEqual(flashdrill.__version__, "3.10.21")
+        self.assertIn('version = "3.10.21"', read("pyproject.toml"))
+        self.assertIn('"version": "3.10.21"', read("package.json"))
+        self.assertIn("cardmark-v3.10.21", read("mobile", "sw.js"))
+        self.assertIn('app_version: "3.10.21"', read("mobile", "app.js"))
         for wf in ("build-apk.yml", "build-exe.yml"):
             body = read(".github", "workflows", wf)
             notes = re.findall(r"- \*\*v(\d+\.\d+\.\d+) —", body)
-            self.assertEqual(notes[0], "3.10.20", wf)
+            self.assertEqual(notes[0], "3.10.21", wf)
             self.assertLessEqual(len(notes), 8, wf)
             self.assertIn("牌組封面＋今日推薦", body)
         log = read("CHANGELOG.md")
-        entry = log[log.index("## [3.10.20]"):log.index("## [3.10.19]")]
+        entry = log[log.index("## [3.10.21]"):log.index("## [3.10.19]")]
         self.assertIn("remote-lock answer purge", entry)
         self.assertIn("遠端鎖定", entry)
         self.assertIn("Show-answer", entry)

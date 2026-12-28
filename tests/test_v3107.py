@@ -3,8 +3,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 def read(*p): return ROOT.joinpath(*p).read_text(encoding="utf-8")
 class V3107(unittest.TestCase):
     def test_version(self):
-        self.assertIn('__version__ = "3.10.20"', read("flashdrill.py"))
-        self.assertIn("cardmark-v3.10.20", read("mobile/sw.js"))
+        self.assertIn('__version__ = "3.10.21"', read("flashdrill.py"))
+        self.assertIn("cardmark-v3.10.21", read("mobile/sw.js"))
     def test_glass_spec(self):
         css = read("mobile/style.css")
         self.assertIn("blur(24px) saturate(1.6)", css)
