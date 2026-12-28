@@ -111,11 +111,11 @@ class V394Tests(unittest.TestCase):
 
     def test_animator_omega_finite_capped(self):
         self.assertAlmostEqual(app.animator_omega(300), 9.2 / 0.3)
-        self.assertEqual(app.animator_omega(80), 60.0)
+        self.assertAlmostEqual(app.animator_omega(80), 9.2 / 0.08)  # v3.10.5 short duration honoured
         for junk in (0, -5, float("nan"), float("inf"), None, "x"):
             value = app.animator_omega(junk)
             self.assertTrue(math.isfinite(value))
-            self.assertLessEqual(value, 60.0)
+            self.assertLessEqual(value, 140.0)
 
     def test_chip_coordinates_scale(self):
         src = read("flashdrill_app.py")
@@ -131,12 +131,12 @@ class V394Tests(unittest.TestCase):
         self.assertIn("MIT", read("LICENSE"))
 
     def test_version_and_changelog(self):
-        self.assertEqual(flashdrill.__version__, "3.10.4")
-        self.assertIn('__version__ = "3.10.4"', read("flashdrill.py"))
-        self.assertIn("cardmark-v3.10.4", read("mobile", "sw.js"))
-        self.assertIn('app_version: "3.10.4"', self.js)
-        self.assertIn('version = "3.10.4"', read("pyproject.toml"))
-        self.assertIn('"version": "3.10.4"', read("package.json"))
+        self.assertEqual(flashdrill.__version__, "3.10.5")
+        self.assertIn('__version__ = "3.10.5"', read("flashdrill.py"))
+        self.assertIn("cardmark-v3.10.5", read("mobile", "sw.js"))
+        self.assertIn('app_version: "3.10.5"', self.js)
+        self.assertIn('version = "3.10.5"', read("pyproject.toml"))
+        self.assertIn('"version": "3.10.5"', read("package.json"))
         head = read("CHANGELOG.md").split("## [3.9.3]")[0]
         self.assertIn("## [3.9.6]", head)
         self.assertIn("Only the Show-answer button reveals", head)
