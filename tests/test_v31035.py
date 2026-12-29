@@ -1,4 +1,4 @@
-"""v3.10.70: paste-text auto-split into cards."""
+"""v3.10.72: paste-text auto-split into cards."""
 import unittest
 
 import flashdrill as f
