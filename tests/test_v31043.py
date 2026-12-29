@@ -1,4 +1,4 @@
-"""v3.10.44: Anki .apkg import."""
+"""v3.10.49: Anki .apkg import."""
 import os
 import sqlite3
 import tempfile
@@ -44,7 +44,7 @@ class ApkgTests(unittest.TestCase):
         self.assertTrue(warnings)
 
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.44")
+        self.assertEqual(f.__version__, "3.10.49")
 
 
 if __name__ == "__main__":
