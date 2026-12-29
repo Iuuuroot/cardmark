@@ -2,6 +2,31 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.27] - 2026-12-29
+
+Workflow maintenance only; no app behaviour change.
+GitHub Actions upgraded off the deprecated Node 20
+action runtime: checkout v7, setup-node v7, setup-java
+v6, upload-artifact v7, setup-python v7 and
+action-gh-release v3 (latest stable majors, verified
+against each action's releases). AAB dispatch evidence
+landed (Build Play Store AAB run #1 succeeded), so the
+stale "AAB still owed" release-notes wording is retired.
+EXE size verified unchanged: 23,759,610 bytes
+(23.76 MB / 22.66 MiB) for v3.10.26, identical across
+v3.10.19-v3.10.26 — packaging contents did not change.
+User real-device check still pending.
+Workflow 維護版，應用行為零改動。GitHub Actions 升級
+離開已棄用的 Node 20 action runtime：checkout v7、
+setup-node v7、setup-java v6、upload-artifact v7、
+setup-python v7、action-gh-release v3（皆查證為最新
+穩定 major）。AAB dispatch 證據已落地（Build Play
+Store AAB run #1 成功），移除過時的「AAB 仍欠」
+release notes 字句。EXE 體積查證未變：v3.10.26 為
+23,759,610 bytes（23.76 MB／22.66 MiB），
+v3.10.19–v3.10.26 皆相同，打包內容無改。
+真機抽查仍待使用者。
+
 ## [3.10.26] - 2026-12-29
 
 Text-glyph icons retired. Theme sun/moon, favourite star
