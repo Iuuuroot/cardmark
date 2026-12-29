@@ -256,12 +256,12 @@ class WiringTests(unittest.TestCase):
         self.assertIn("MIT", read("LICENSE"))
 
     def test_version_and_changelog(self):
-        self.assertEqual(flashdrill.__version__, "3.10.26")
-        self.assertIn('__version__ = "3.10.26"', read("flashdrill.py"))
-        self.assertIn("cardmark-v3.10.26", self.sw)
-        self.assertIn('app_version: "3.10.26"', self.js)
-        self.assertIn('version = "3.10.26"', read("pyproject.toml"))
-        self.assertIn('"version": "3.10.26"', read("package.json"))
+        self.assertEqual(flashdrill.__version__, "3.10.27")
+        self.assertIn('__version__ = "3.10.27"', read("flashdrill.py"))
+        self.assertIn("cardmark-v3.10.27", self.sw)
+        self.assertIn('app_version: "3.10.27"', self.js)
+        self.assertIn('version = "3.10.27"', read("pyproject.toml"))
+        self.assertIn('"version": "3.10.27"', read("package.json"))
         log = read("CHANGELOG.md")
         head = log.split("## [3.9.0]")[0]
         self.assertIn("## [3.9.1]", head)
