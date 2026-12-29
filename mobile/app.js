@@ -2956,7 +2956,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.66",
+    app_version: "3.10.68",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -4883,7 +4883,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   }
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.66",
+    share_version: SHARE_VERSION, app_version: "3.10.68",
     name: displaySafe(String(name || "")).trim().slice(0, 120) ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -7902,7 +7902,7 @@ if (typeof document !== "undefined") {
     }
     el.textContent = "";
     const frag = document.createDocumentFragment();
-    // v3.10.66: group each non-digit run into one nf-char
+    // v3.10.68: group each non-digit run into one nf-char
     // span — dashboard/stats strong is flex with gap:4px,
     // so per-letter spans spaced "days" out as "d a y s".
     const parts = value.match(/[0-9]|[^0-9]+/g) || [];
@@ -10121,6 +10121,15 @@ if (typeof document !== "undefined") {
       learning: mastery.learning, mastered: mastery.mastered,
       percent: Math.round(100 * mastery.progress) });
   }
+  // v3.10.68: meta lines wrap only at their " · "
+  // separators — each segment stays whole instead of
+  // breaking mid-phrase ("目前/牌組", "已/掌握") when
+  // cover + star + check squeeze the deck column.
+  function metaSegs(text) {
+    return String(text).split(" · ")
+      .map((seg) => `<span class="meta-seg">${esc(seg)}</span>`)
+      .join(" · ");
+  }
   function masteryBarHtml(mastery) {
     const f = mastery.fractions;
     // Full-width segments, transform-only: learning scales
@@ -10229,11 +10238,11 @@ if (typeof document !== "undefined") {
       }
       main.innerHTML =
         `<span class="deck-item-name">${esc(d.name)}</span>` +
-        `<span class="deck-item-meta">${esc(t("deckMeta",
-          { cards: dsum.cards, due: dsum.due }))}` +
-        (i === state.activeDeck && !folderPractice
-          ? ` · ${esc(t("deckCurrent"))}` : "") + "</span>" +
-        `<span class="deck-item-meta">${esc(
+        `<span class="deck-item-meta">${metaSegs(
+          t("deckMeta", { cards: dsum.cards, due: dsum.due }) +
+          (i === state.activeDeck && !folderPractice
+            ? ` · ${t("deckCurrent")}` : ""))}</span>` +
+        `<span class="deck-item-meta">${metaSegs(
           masteryLine(dsum.mastery))}</span>` +
         masteryBarHtml(dsum.mastery);
       main.addEventListener("click", () => {
@@ -10361,10 +10370,10 @@ if (typeof document !== "undefined") {
       head.className = "folder-item-head";
       head.innerHTML =
         `<span class="deck-item-name">${svgIcon("folder", "folder-icon")} ${esc(folder.name)}</span>` +
-        `<span class="deck-item-meta">${esc(t("folderMeta", {
-          decks: summary.deckCount, cards: summary.cards,
-          due: summary.due }))}</span>` +
-        `<span class="deck-item-meta">${esc(
+        `<span class="deck-item-meta">${metaSegs(
+          t("folderMeta", { decks: summary.deckCount,
+            cards: summary.cards, due: summary.due }))}</span>` +
+        `<span class="deck-item-meta">${metaSegs(
           masteryLine(summary.mastery))}</span>` +
         masteryBarHtml(summary.mastery);
       const actions = document.createElement("div");
@@ -10452,9 +10461,9 @@ if (typeof document !== "undefined") {
           ? "✓" : "○"}</span>` +
         `<span class="folder-deck-main">` +
         `<span class="deck-item-name">${esc(deck.name)}</span>` +
-        `<span class="deck-item-meta">${esc(t("deckMeta", {
-          cards: sum.cards, due: sum.due }))} · ${esc(
-          masteryLine(sum.mastery))}</span>` +
+        `<span class="deck-item-meta">${metaSegs(
+          t("deckMeta", { cards: sum.cards, due: sum.due }) +
+          " · " + masteryLine(sum.mastery))}</span>` +
         masteryBarHtml(sum.mastery) + "</span>";
       row.addEventListener("click", () => {
         // v3.7.2 QA (M10): cap checked while picking, with a
@@ -13965,14 +13974,26 @@ if (typeof document !== "undefined") {
       box.dataset.id = cardId(card);
       // v3.10.64: duplicates share an id; select by row index.
       box.dataset.idx = String(idx);
+      // v3.10.68: long Q/A clamps to four lines so one
+      // huge card cannot make every browser row 270px;
+      // due/accuracy/tags live on their own meta line so
+      // the clamp never eats them.
       const text = document.createElement("span");
-      text.textContent =
+      text.className = "browser-main";
+      const main = document.createElement("span");
+      main.className = "browser-text";
+      main.textContent =
         (rec.favorite ? "★ " : "") + (isLeech(rec) ? "⚠ " : "") +
-        speechText(card.q) + " → " + speechText(card.a) +
-        `  [${rec.due || "new"}${acc !== null
+        speechText(card.q) + " → " + speechText(card.a);
+      const meta = document.createElement("span");
+      meta.className = "browser-meta";
+      meta.textContent =
+        `[${rec.due || "new"}${acc !== null
           ? " · " + Math.round(acc * 100) + "%" : ""}]` +
         (card.tags.length
           ? " " + card.tags.map((x) => "#" + x).join(" ") : "");
+      text.appendChild(main);
+      text.appendChild(meta);
       row.appendChild(box);
       row.appendChild(text);
       frag.appendChild(row);

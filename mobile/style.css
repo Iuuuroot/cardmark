@@ -2860,3 +2860,23 @@ body.sheet-open #toast{bottom:auto;
 body.stats-open #toast{top:auto;
   bottom:calc(28px + env(safe-area-inset-bottom))}
 .plan-switch{min-width:120px}
+
+/* v3.10.68: big-font/long-content screenshot audit.
+   Stats week chart: flex:1 columns kept their 42px
+   min-content, so at 360px + html 21px the seventh
+   column was pushed offscreen (L360 R385); columns
+   may now shrink below content. Browser rows: long
+   Q/A clamps to four lines, due/acc/tags on a meta
+   line the clamp cannot eat (rows were ~270px). */
+.week-col{min-width:0}
+.browser-main{flex:1 1 auto;min-width:0;display:flex;
+  flex-direction:column;gap:2px}
+.browser-text{display:-webkit-box;-webkit-line-clamp:4;
+  -webkit-box-orient:vertical;overflow:hidden;
+  overflow-wrap:anywhere}
+.browser-meta{font-size:var(--text-xs);color:var(--muted);
+  overflow-wrap:anywhere}
+
+/* v3.10.68: deck/folder meta segments never break
+   mid-phrase; lines wrap only at the " · " joins. */
+.meta-seg{white-space:nowrap}
