@@ -242,7 +242,7 @@ class OfflinePwaTests(unittest.TestCase):
 
     def test_service_worker_hardening(self):
         sw = read("mobile", "sw.js")
-        self.assertIn('const CACHE = "cardmark-v3.10.58"', sw)
+        self.assertIn('const CACHE = "cardmark-v3.10.60"', sw)
         self.assertNotIn(".addAll(", sw)  # per-asset precache
         # v3.9.1: precache bypasses the HTTP cache
         self.assertIn('new Request(url, { cache: "reload" })', sw)
@@ -280,7 +280,7 @@ class ModeSheetUiTests(unittest.TestCase):
         self.assertIn('id="starred-count"', html)
         # 6 scope chips since v3.6.1 added the mistake book.
         self.assertEqual(html.count('class="mode scope'), 6)
-        # 4 tiles since v3.10.58 kept only working modes.
+        # 4 tiles since v3.10.60 kept only working modes.
         self.assertEqual(html.count('class="mode-tile"'), 4)
         for mode_id in ("learn-mode", "mc-mode", "exam-mode",
                         "match-mode"):
@@ -327,12 +327,12 @@ class ModeSheetUiTests(unittest.TestCase):
 
 class VersionTests(unittest.TestCase):
     def test_version_everywhere(self):
-        self.assertEqual(flashdrill.__version__, "3.10.58")
-        self.assertIn('version = "3.10.58"',
+        self.assertEqual(flashdrill.__version__, "3.10.60")
+        self.assertIn('version = "3.10.60"',
                       read("pyproject.toml"))
-        self.assertIn('"version": "3.10.58"', read("package.json"))
-        self.assertIn("cardmark-v3.10.58", read("mobile", "sw.js"))
-        self.assertIn('app_version: "3.10.58"',
+        self.assertIn('"version": "3.10.60"', read("package.json"))
+        self.assertIn("cardmark-v3.10.60", read("mobile", "sw.js"))
+        self.assertIn('app_version: "3.10.60"',
                       read("mobile", "app.js"))
         changelog = read("CHANGELOG.md")
         self.assertIn("## [3.6.1]", changelog)
