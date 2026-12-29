@@ -104,22 +104,22 @@ class WindowsLoopRefused(unittest.TestCase):
 
 class VersionAndRules(unittest.TestCase):
     def test_version_3103(self):
-        self.assertEqual(flashdrill.__version__, "3.10.23")
-        self.assertEqual(app.__version__, "3.10.23")
-        self.assertIn('"3.10.23"', read("package.json"))
-        self.assertIn('version = "3.10.23"',
+        self.assertEqual(flashdrill.__version__, "3.10.24")
+        self.assertEqual(app.__version__, "3.10.24")
+        self.assertIn('"3.10.24"', read("package.json"))
+        self.assertIn('version = "3.10.24"',
                       read("pyproject.toml"))
-        self.assertIn("cardmark-v3.10.23",
+        self.assertIn("cardmark-v3.10.24",
                       read("mobile", "sw.js"))
-        self.assertIn('app_version: "3.10.23"',
+        self.assertIn('app_version: "3.10.24"',
                       read("mobile", "app.js"))
         head = read("CHANGELOG.md")[:1200]
-        self.assertIn("## [3.10.23]", head)
+        self.assertIn("## [3.10.24]", head)
         for name in ("build-exe.yml", "build-apk.yml"):
             notes = [ln for ln in read(
                 ".github", "workflows", name).splitlines()
                 if "**v" in ln]
-            self.assertIn("**v3.10.23 —", notes[0], name)
+            self.assertIn("**v3.10.24 —", notes[0], name)
 
 
 if __name__ == "__main__":

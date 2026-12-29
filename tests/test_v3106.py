@@ -102,18 +102,18 @@ class ChipScaleAndWording(unittest.TestCase):
             self.assertNotIn("hit-test verified", wf, name)
             self.assertNotIn("hit-test 驗證", wf, name)
             first = wf.split("- **v", 1)[1]
-            self.assertTrue(first.startswith("3.10.23"), name)
+            self.assertTrue(first.startswith("3.10.24"), name)
             self.assertIn("牌組封面＋今日推薦", wf, name)
 
     def test_version_everywhere(self):
-        self.assertEqual(flashdrill.__version__, "3.10.23")
-        self.assertIn('version = "3.10.23"',
+        self.assertEqual(flashdrill.__version__, "3.10.24")
+        self.assertIn('version = "3.10.24"',
                       read("pyproject.toml"))
-        self.assertIn('"version": "3.10.23"',
+        self.assertIn('"version": "3.10.24"',
                       read("package.json"))
-        self.assertIn("cardmark-v3.10.23",
+        self.assertIn("cardmark-v3.10.24",
                       read("mobile", "sw.js"))
-        self.assertIn('app_version: "3.10.23"',
+        self.assertIn('app_version: "3.10.24"',
                       read("mobile", "app.js"))
         self.assertIn("## [3.10.12]", read("CHANGELOG.md"))
 
