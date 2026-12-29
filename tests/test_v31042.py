@@ -1,4 +1,4 @@
-"""v3.10.58: desktop FSRS optimizer button."""
+"""v3.10.60: desktop FSRS optimizer button."""
 import pathlib
 import unittest
 
@@ -15,7 +15,7 @@ class DesktopOptimizerTests(unittest.TestCase):
         self.assertIn('self.settings["fsrs_scale"]', APP)
 
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.58")
+        self.assertEqual(f.__version__, "3.10.60")
 
 
 if __name__ == "__main__":

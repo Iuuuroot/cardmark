@@ -1,4 +1,4 @@
-"""v3.10.58: motion system reduced-motion coverage."""
+"""v3.10.60: motion system reduced-motion coverage."""
 import pathlib, unittest
 import flashdrill as f
 ROOT=pathlib.Path(__file__).resolve().parent.parent
@@ -11,5 +11,5 @@ class MotionCoverageTests(unittest.TestCase):
         js=(ROOT/"mobile/app.js").read_text(encoding="utf-8")
         self.assertIn("reduceMotion()",js)  # rollNumber + flipReorder
         self.assertGreaterEqual(js.count("reduceMotion()"),2)
-    def test_version(self): self.assertEqual(f.__version__,"3.10.58")
+    def test_version(self): self.assertEqual(f.__version__,"3.10.60")
 if __name__=="__main__": unittest.main()
