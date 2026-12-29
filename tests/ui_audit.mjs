@@ -486,7 +486,10 @@ async function run(W,H,dark){
      todayH:Math.round(t.getBoundingClientRect().height),
      cardTop:c?Math.round(c.getBoundingClientRect().top+scrollY):0,
      matchCols:(()=>{const g=document.createElement('div');g.className='match-grid';g.style.visibility='hidden';document.body.appendChild(g);const n=getComputedStyle(g).gridTemplateColumns.split(' ').length;g.remove();return n})(),
-     statsCols:(()=>{const e=document.querySelector('.stats-metrics');return e?getComputedStyle(e).gridTemplateColumns.split(' ').length:0})()}})()`);
+     statsCols:(()=>{const e=document.querySelector('.stats-metrics');return e?getComputedStyle(e).gridTemplateColumns.split(' ').length:0})(),
+     sheetW:(()=>{const e=document.createElement('div');e.className='sheet-card';e.style.visibility='hidden';document.body.appendChild(e);const w=Math.round(e.getBoundingClientRect().width);e.remove();return w})(),
+     modeCols:(()=>{const e=document.createElement('div');e.className='mode-grid';e.style.visibility='hidden';document.body.appendChild(e);const n=getComputedStyle(e).gridTemplateColumns.split(' ').length;e.remove();return n})(),
+     moreCols:(()=>{const e=document.createElement('div');e.className='more-group';e.style.visibility='hidden';document.body.appendChild(e);const n=getComputedStyle(e).gridTemplateColumns.split(' ').length;e.remove();return n})()}})()`);
  await shot('stats');
  // stats page if openable
  const statsBtn=await ev(`(()=>{const b=[...document.querySelectorAll('button')].find(x=>/stats|統計/i.test(x.id+' '+x.textContent));return b?b.id||b.textContent.trim():null})()`);
@@ -530,7 +533,7 @@ for(const [w,h,d] of [[390,844,false],[360,740,true],[412,915,true],[360,640,tru
     if(k==='banner-geometry'&&v.innerW<=360&&v.textW<155){console.log('BANNER TEXT SQUEEZED',v);failures++}
     if(k==='split-placeholder-geometry'&&(!v.namePh||!v.textPh)){console.log('SPLIT PLACEHOLDER MISSING',v);failures++}
     if(k==='textarea-geometry'&&(Math.abs(v.q.h-(3*v.q.line+v.q.pad+2))>3||Math.abs(v.hint.h-(2*v.hint.line+v.hint.pad+2))>3)){console.log('TEXTAREA HALF LINE',v);failures++}
-    if(k==='landscape-geometry'&&v.innerW>v.innerH&&v.innerH<=500&&(v.cols!==4||v.dashH>130||v.todayH>120||v.matchCols!==4||v.statsCols!==4)){console.log('LANDSCAPE HOME TALL',v);failures++}
+    if(k==='landscape-geometry'&&v.innerW>v.innerH&&v.innerH<=500&&(v.cols!==4||v.dashH>130||v.todayH>120||v.matchCols!==4||v.statsCols!==4||v.sheetW<700||v.modeCols!==4||v.moreCols!==2)){console.log('LANDSCAPE HOME TALL',v);failures++}
     if(k==='palette-hint-geometry'&&(v.count<1||v.maxH>30||v.wrap!=='nowrap')){console.log('PALETTE HINT WRAPPED',v);failures++}
     if(k==='seg-geometry'){for(const [step,g] of Object.entries(v)){
       if(g.err||g.fallback||g.dx>2||g.dy>2||g.dw>2||g.dh>2){
