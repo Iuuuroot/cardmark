@@ -9,11 +9,11 @@ def png_size(p):
 
 class V31015(unittest.TestCase):
     def test_version_global(self):
-        self.assertEqual(flashdrill.__version__, "3.10.104")
-        self.assertIn('version = "3.10.104"', read("pyproject.toml"))
-        self.assertIn('"version": "3.10.104"', read("package.json"))
-        self.assertIn("cardmark-v3.10.104", read("mobile", "sw.js"))
-        self.assertIn('app_version: "3.10.104"', read("mobile", "app.js"))
+        self.assertEqual(flashdrill.__version__, "3.10.106")
+        self.assertIn('version = "3.10.106"', read("pyproject.toml"))
+        self.assertIn('"version": "3.10.106"', read("package.json"))
+        self.assertIn("cardmark-v3.10.106", read("mobile", "sw.js"))
+        self.assertIn('app_version: "3.10.106"', read("mobile", "app.js"))
 
     def test_ios_pwa_gaps(self):
         html = read("mobile", "index.html")
@@ -122,7 +122,7 @@ class V31015(unittest.TestCase):
         for wf in ("build-apk.yml", "build-exe.yml"):
             body = read(".github", "workflows", wf)
             notes = re.findall(r"- \*\*v(\d+\.\d+\.\d+) —", body)
-            self.assertEqual(notes[0], "3.10.104", wf)
+            self.assertEqual(notes[0], "3.10.106", wf)
             self.assertLessEqual(len(notes), 8, wf)
             first = body.split("- **v", 1)[1].split("\n")[0]
             self.assertIn("牌組封面＋今日推薦", first, wf)
