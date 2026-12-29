@@ -1,4 +1,4 @@
-"""v3.10.82: browser batch pills wrap instead of crushing."""
+"""v3.10.84: browser batch pills wrap instead of crushing."""
 import pathlib, unittest
 import flashdrill as f
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -12,6 +12,6 @@ class BrowserActionsTests(unittest.TestCase):
         audit = (ROOT / "tests/ui_audit.mjs").read_text(encoding="utf-8")
         self.assertIn("browser-actions-geometry", audit)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.82")
+        self.assertEqual(f.__version__, "3.10.84")
 if __name__ == "__main__":
     unittest.main()

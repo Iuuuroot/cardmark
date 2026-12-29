@@ -266,7 +266,7 @@ async function run(W,H,dark){
      cols:getComputedStyle(g).gridTemplateColumns.split(' ').length,
      innerW:innerWidth};
    g.remove();return out})()`);
- // v3.10.82 browser-actions guard: batch pills keep
+ // v3.10.84 browser-actions guard: batch pills keep
  // >=100px each with long English labels (flex:1 1 0
  // crushed them to ~80px, labels broke mid-word).
  report['browser-actions-geometry']=await ev(`(async()=>{const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -281,6 +281,36 @@ async function run(W,H,dark){
    btns.forEach((b,i)=>b.textContent=old[i]);
    sh.hidden=true;sh.classList.remove('show');
    return out})()`);
+ // v3.10.84 cover-actions guard: three-button sheet
+ // action rows keep >=100px per pill (flex:1 1 0
+ // crushed cover Reset/Cancel/Done to 75px each and
+ // "Reset to default" broke mid-word at 320px).
+ report['cover-actions-geometry']=await ev(`(async()=>{const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+   document.querySelectorAll('[id$="-sheet"],#sheet').forEach(x=>{x.hidden=true;x.classList.remove('show')});
+   const sh=document.getElementById('cover-sheet');sh.hidden=false;sh.classList.add('show');
+   const btns=['cover-reset','cover-cancel','cover-save'].map(id=>document.getElementById(id));
+   const old=btns.map(b=>b.textContent);
+   btns[0].textContent='Reset to default';btns[1].textContent='Cancel';btns[2].textContent='Done';
+   await sleep(150);
+   const out={minW:Math.round(Math.min(...btns.map(b=>b.getBoundingClientRect().width))),
+     maxH:Math.round(Math.max(...btns.map(b=>b.getBoundingClientRect().height)))};
+   btns.forEach((b,i)=>b.textContent=old[i]);
+   sh.hidden=true;sh.classList.remove('show');
+   return out})()`);
+ // v3.10.84 folder-actions guard: primary pill takes
+ // the full first row, Edit/Delete share the second
+ // (390px used to wrap Practice+cramped Edit, then a
+ // full-width Delete). Measured on a temporary row
+ // with the real classes.
+ report['folder-actions-geometry']=await ev(`(()=>{const g=document.createElement('div');
+   g.className='folder-actions';g.style.visibility='hidden';
+   g.innerHTML='<button class="pill black">Practice whole folder</button><button class="pill ghost">Edit</button><button class="pill ghost">Delete</button>';
+   document.body.appendChild(g);
+   const b=[...g.querySelectorAll('.pill')].map(x=>x.getBoundingClientRect());
+   const out={primaryW:Math.round(b[0].width),rowW:Math.round(g.getBoundingClientRect().width),
+     editW:Math.round(b[1].width),deleteW:Math.round(b[2].width),
+     sameRow:Math.abs(b[1].top-b[2].top)<2,primaryAbove:b[0].bottom<=b[1].top+2};
+   g.remove();return out})()`);
  await shot('stats');
  // stats page if openable
  const statsBtn=await ev(`(()=>{const b=[...document.querySelectorAll('button')].find(x=>/stats|統計/i.test(x.id+' '+x.textContent));return b?b.id||b.textContent.trim():null})()`);
@@ -310,6 +340,8 @@ for(const [w,h,d] of [[390,844,false],[360,740,true],[412,915,true],[360,640,tru
     if(k==='stats-hero-geometry'&&v.dateW<120){console.log('STATS HERO COLUMN SQUEEZED',v);failures++}
     if(k==='badges-geometry'&&v.cellW<80){console.log('BADGE CELL SQUEEZED',v);failures++}
     if(k==='browser-actions-geometry'&&v.minW<100){console.log('BROWSER ACTIONS SQUEEZED',v);failures++}
+    if(k==='cover-actions-geometry'&&v.minW<100){console.log('COVER ACTIONS SQUEEZED',v);failures++}
+    if(k==='folder-actions-geometry'&&(!v.sameRow||!v.primaryAbove||v.primaryW<v.rowW-2||v.editW<100||v.deleteW<100)){console.log('FOLDER ACTIONS WRAP',v);failures++}
     if(k==='match-tile-geometry'&&v.innerW<=430&&(v.cols!==2||v.textW<90)){console.log('MATCH TILE SQUEEZED',v);failures++}
     if(k==='mode-tile-geometry'&&v.innerW<=360&&v.tileW<200){console.log('MODE TILE SQUEEZED',v);failures++}
     if(k==='palette-hint-geometry'&&(v.count<1||v.maxH>30||v.wrap!=='nowrap')){console.log('PALETTE HINT WRAPPED',v);failures++}
