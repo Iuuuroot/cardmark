@@ -1,4 +1,4 @@
-"""v3.10.60: FLIP layout + easing tokens."""
+"""v3.10.62: FLIP layout + easing tokens."""
 import pathlib, unittest
 import flashdrill as f
 ROOT=pathlib.Path(__file__).resolve().parent.parent
@@ -11,5 +11,5 @@ class FlipTests(unittest.TestCase):
         css=(ROOT/"mobile/style.css").read_text(encoding="utf-8")
         for tok in ("--ease-fluid","--ease-spring","--ease-out"):
             self.assertIn(tok,css)
-    def test_version(self): self.assertEqual(f.__version__,"3.10.60")
+    def test_version(self): self.assertEqual(f.__version__,"3.10.62")
 if __name__=="__main__": unittest.main()

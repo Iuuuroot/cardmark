@@ -1,4 +1,4 @@
-"""v3.10.60: four working modes only."""
+"""v3.10.62: four working modes only."""
 import pathlib, unittest
 import flashdrill as f
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -28,6 +28,6 @@ class FourModesTests(unittest.TestCase):
                      "btn_test","btn_blocks","btn_sprint"):
             self.assertNotIn(gone, app)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.60")
+        self.assertEqual(f.__version__, "3.10.62")
 if __name__ == "__main__":
     unittest.main()
