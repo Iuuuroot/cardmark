@@ -1,4 +1,4 @@
-"""v3.10.60: FSRS-4.5 scheduler alongside SM-2."""
+"""v3.10.62: FSRS-4.5 scheduler alongside SM-2."""
 import copy
 import unittest
 from datetime import date, timedelta
