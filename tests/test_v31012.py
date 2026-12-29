@@ -6,12 +6,12 @@ def read(*p): return ROOT.joinpath(*p).read_text(encoding="utf-8")
 
 class V31012(unittest.TestCase):
     def test_version(self):
-        self.assertIn('__version__ = "3.10.24"', read("flashdrill.py"))
-        self.assertIn("cardmark-v3.10.24", read("mobile/sw.js"))
-        self.assertIn('app_version: "3.10.24"', read("mobile/app.js"))
+        self.assertIn('__version__ = "3.10.25"', read("flashdrill.py"))
+        self.assertIn("cardmark-v3.10.25", read("mobile/sw.js"))
+        self.assertIn('app_version: "3.10.25"', read("mobile/app.js"))
         for wf in ("build-apk.yml", "build-exe.yml"):
             first = read(".github", "workflows", wf).split("- **v", 1)[1]
-            self.assertTrue(first.startswith("3.10.24"), wf)
+            self.assertTrue(first.startswith("3.10.25"), wf)
             self.assertIn("牌組封面＋今日推薦", first.split("\n")[0])
 
     def test_debounce_reload_keeps_progress(self):
