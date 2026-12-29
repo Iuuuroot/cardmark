@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
-// Per-interface clipping audit (v3.10.50): every sheet +
+// Per-interface clipping audit (v3.10.58): every sheet +
 // main + stats, three viewports, tall-content stress.
 // Usage: CHROME_BIN=/path/to/chrome node tests/ui_audit.mjs
 // Exit 1 when any clipping/overflow issue is found.
@@ -72,6 +72,32 @@ async function run(W,H,dark){
  report['modes-geometry']=await ev(`(()=>{const m=document.querySelector('#mode-sheet .modes');const ind=m.querySelector('.seg-indicator');const on=m.querySelector('.mode.scope.on');
    return {modesH:m.clientHeight,modesScrollH:m.scrollHeight,chipW:on.offsetWidth,indTransform:ind?ind.style.transform:null,indRect:ind?(()=>{const r=ind.getBoundingClientRect();return{w:Math.round(r.width),h:Math.round(r.height)}})():null}})()`);
  await shot('mode-sheet');
+ // v3.10.58 seg guard: capsule rect must match the active
+ // chip rect within 2px on every edge — on open, after
+ // clicking a wrapped-row scope, back, and at big font.
+ report['seg-geometry']=await ev(`(async()=>{const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+   const nav=document.querySelector('#mode-sheet .modes');
+   const check=()=>{const ind=nav.querySelector('.seg-indicator');
+     const on=nav.querySelector('.mode.scope.on');
+     if(!ind||!on)return{err:'missing'};
+     const a=ind.getBoundingClientRect(),b=on.getBoundingClientRect();
+     return{on:on.dataset.mode,
+       dx:Math.round(Math.abs(a.x-b.x)),dy:Math.round(Math.abs(a.y-b.y)),
+       dw:Math.round(Math.abs(a.width-b.width)),
+       dh:Math.round(Math.abs(a.height-b.height)),
+       fallback:nav.classList.contains('seg-fallback')}};
+   const out={open:check()};
+   nav.querySelector('.mode.scope[data-mode="leeches"]').click();
+   await sleep(550);out.leeches=check();
+   nav.querySelector('.mode.scope[data-mode="all"]').click();
+   await sleep(550);out.back=check();
+   document.documentElement.style.fontSize='21px';
+   window.dispatchEvent(new Event('resize'));
+   await sleep(550);out.bigfont=check();
+   document.documentElement.style.fontSize='';
+   window.dispatchEvent(new Event('resize'));
+   await sleep(300);
+   return out})()`);
  // stress: fill every sheet card with tall content, ensure no child compresses
  report['stress']=await ev(`(async()=>{const sleep=ms=>new Promise(r=>setTimeout(r,ms));const bad=[];
    for(const sh of document.querySelectorAll('[id$="-sheet"],#sheet')){
@@ -104,6 +130,9 @@ for(const [w,h,d] of [[390,844,false],[360,740,true],[412,915,true],[360,640,tru
     console.log(k,JSON.stringify(v));
     if(Array.isArray(v))failures+=v.filter(x=>!String(x).includes('sheet-grabber')).length;
     if(k==='modes-geometry'&&v.modesH<v.modesScrollH-2){console.log('MODES ROW COMPRESSED',v);failures++}
+    if(k==='seg-geometry'){for(const [step,g] of Object.entries(v)){
+      if(g.err||g.fallback||g.dx>2||g.dy>2||g.dw>2||g.dh>2){
+        console.log('SEG INDICATOR MISALIGNED',step,g);failures++}}}
   }
 }
 server.close();
