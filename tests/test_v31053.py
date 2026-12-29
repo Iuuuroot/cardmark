@@ -25,6 +25,6 @@ class ModeFixTests(unittest.TestCase):
         css = (ROOT/"mobile/style.css").read_text(encoding="utf-8")
         self.assertIn("env(safe-area-inset-top)", css)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.82")
+        self.assertEqual(f.__version__, "3.10.84")
 if __name__ == "__main__":
     unittest.main()

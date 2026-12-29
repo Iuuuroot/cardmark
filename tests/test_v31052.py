@@ -19,6 +19,6 @@ class PaletteTests(unittest.TestCase):
         self.assertIn("aria-activedescendant", html)
         self.assertIn('id="palette-open"', html)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.82")
+        self.assertEqual(f.__version__, "3.10.84")
 if __name__ == "__main__":
     unittest.main()
