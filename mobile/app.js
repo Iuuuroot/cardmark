@@ -2953,7 +2953,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.76",
+    app_version: "3.10.78",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -4880,7 +4880,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   }
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.76",
+    share_version: SHARE_VERSION, app_version: "3.10.78",
     name: displaySafe(String(name || "")).trim().slice(0, 120) ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -7145,7 +7145,7 @@ if (typeof document !== "undefined") {
       reminderPlanDone: "學習計畫全部完成，太強了！",
       reminderStartNew: "今天來學新卡吧，今日計畫還差 {remaining} 張。",
       reminderRest: "今天沒有到期卡，可以休息或預習新卡。",
-      share: "分享包", shareTitle: "分享包（.cardmark.json）",
+      share: "分享包", shareTitle: "分享包",
       shareHint: "把目前牌組匯出成單一分享包檔案，或複製分享文字／分享碼傳給朋友；匯入時會先預覽張數與名稱，確認後才加入。",
       shareCurrent: "目前牌組：{name} · {count} 張卡 · {images} 個圖片引用",
       shareExportFile: "匯出分享包檔案",
@@ -7253,7 +7253,7 @@ if (typeof document !== "undefined") {
       updateReady: "有新版本可用，重新開啟 App 就會更新" },
     en: { due: "Due today", total: "Total", acc: "Accuracy", streak: "Streak",
       days: "days", all: "All", dueM: "Due", missed: "Missed", fav: "Starred",
-      shuffle: "Shuffle", search: "Search question / answer / #tag",
+      shuffle: "Shuffle", search: "Search cards / #tag",
       haptics: "Haptic feedback",
       emptyDeckTitle: "This deck has no cards yet",
       emptyDeckHint: "Tap \u201cNew card\u201d below, or import a deck from More.",
@@ -7590,7 +7590,7 @@ if (typeof document !== "undefined") {
       reminderPlanDone: "Study plan fully complete. Amazing!",
       reminderStartNew: "Learn some new cards today — {remaining} left in today's plan.",
       reminderRest: "Nothing due today. Rest, or preview new cards.",
-      share: "Share pack", shareTitle: "Share pack (.cardmark.json)",
+      share: "Share pack", shareTitle: "Share pack",
       shareHint: "Export the current deck as one share-pack file, or copy share text / a share code for a friend; imports preview name and card count before anything is added.",
       shareCurrent: "Current deck: {name} · {count} cards · {images} image reference(s)",
       shareExportFile: "Export pack file",
@@ -7678,7 +7678,7 @@ if (typeof document !== "undefined") {
       dropUnknown: "Unsupported file type",
       shortcut_close: "Close sheet / go back",
       paletteTitle: "Command palette",
-      palettePh: "Search decks, modes or features…",
+      palettePh: "Search decks or modes…",
       paletteEmpty: "No matching items",
       paletteDeckHint: "Deck · {n} cards",
       paletteModeHint: "Practice mode",

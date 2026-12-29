@@ -3017,3 +3017,32 @@ body.stats-open #toast{top:auto;
    of text in a 216px single-line input at 320px;
    save normalises whitespace, Enter is harmless). */
 #folder-edit-name{height:calc(3.6em + var(--space-3)*2)}
+
+/* v3.10.77: stats-hero squeeze audit (320px, English,
+   night, html 21px, real open + screenshot). The date/
+   goal column was crushed to ~110px beside the 104px
+   ring ("0 / 20 cards today" wrapped to three lines,
+   goal sub one short phrase per line). On narrow
+   screens the ring steps down to 92px and hero padding/
+   gap tighten, returning ~24px to the text column;
+   the percent label clamps with the ring. */
+@media (max-width:380px){
+  .stats-hero{padding:20px;gap:12px}
+  .stats-date{flex:1 1 auto}
+  .stats-ring-wrap{width:92px;height:92px}
+  #stats-percent{font-size:24px}
+}
+
+/* v3.10.78: modes/deck row squeeze audit (320px,
+   English, night, html 21px, real open + screenshot).
+   The "Practice modes" label wrapped to two lines
+   because the nowrap "Now: Multiple choice" status
+   took the width and the label had no floor; the label
+   now stays on one line and the status ellipsizes.
+   Narrow padding/gap return width to the deck name. */
+#modes-open-label{white-space:nowrap;flex:0 0 auto}
+.modes-open-current{min-width:0;overflow:hidden;
+  text-overflow:ellipsis}
+@media (max-width:380px){
+  .modes-open,.deck-open{padding-inline:16px;gap:8px}
+}
