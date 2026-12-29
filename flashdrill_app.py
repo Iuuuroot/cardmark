@@ -9197,31 +9197,15 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             practice_row, anim, command=self._open_match,
             height=36, radius=RADIUS["pill"], fill=COLORS["badge"],
             bg=white, icon=CONTROL_ICONS["match"])
-        self.btn_write = AnimatedButton(
-            practice_row, anim, command=lambda: self._toggle_typed_mode("write"),
-            height=36, radius=RADIUS["pill"], fill=COLORS["badge"],
-            bg=white, icon=CONTROL_ICONS["write"])
-        self.btn_spell = AnimatedButton(
-            practice_row, anim, command=lambda: self._toggle_typed_mode("spell"),
-            height=36, radius=RADIUS["pill"], fill=COLORS["badge"],
-            bg=white, icon=CONTROL_ICONS["spell"])
         flow_row(practice_row, _badge_practice_row, self.lbl_practice,
-                 list((self.btn_mc, self.btn_exam, self.btn_learn,
-                    self.btn_match, self.btn_write, self.btn_spell)))
+                 list((self.btn_learn, self.btn_mc, self.btn_exam,
+                    self.btn_match)))
         divider(panel)
         # v3.5.7: Test generator + Blocks get their own row so the
         # practice row never squeezes buttons off in either language.
         practice2_row = row(panel)
         _badge_practice2_row, self.lbl_practice2, _ = row_label(
             practice2_row, CONTROL_ICONS["test"], "practice2")
-        self.btn_test = AnimatedButton(
-            practice2_row, anim, command=self._open_test_dialog,
-            height=36, radius=RADIUS["pill"], fill=COLORS["badge"],
-            bg=white, icon=CONTROL_ICONS["test"])
-        self.btn_blocks = AnimatedButton(
-            practice2_row, anim, command=self._open_blocks,
-            height=36, radius=RADIUS["pill"], fill=COLORS["badge"],
-            bg=white, icon=CONTROL_ICONS["blocks"])
         # v3.5.9: one-tap starred-only practice.  It just selects
         # the favourites scope, which now drives every mode.
         self.btn_starred = AnimatedButton(
@@ -9235,19 +9219,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             bg=white, icon=CONTROL_ICONS["mode_mistakes"])
         # v3.6.2: Dictation joins the second practice row so the
         # first row never squeezes in either language.
-        self.btn_dictation = AnimatedButton(
-            practice2_row, anim,
-            command=lambda: self._toggle_typed_mode("dictation"),
-            height=36, radius=RADIUS["pill"], fill=COLORS["badge"],
-            bg=white, icon=CONTROL_ICONS["dictation"])
-        self.btn_sprint = AnimatedButton(
-            practice2_row, anim, command=self._open_sprint,
-            height=36, radius=RADIUS["pill"], fill=COLORS["badge"],
-            bg=white, icon=CONTROL_ICONS["sprint"])
         flow_row(practice2_row, _badge_practice2_row, self.lbl_practice2,
-                 list((self.btn_test, self.btn_blocks,
-                    self.btn_starred, self.btn_mistakes,
-                    self.btn_dictation, self.btn_sprint)))
+                 list((self.btn_starred, self.btn_mistakes)))
         divider(panel)
         library_row = row(panel)
         _badge_library_row, self.lbl_library, _ = row_label(
@@ -10299,14 +10272,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self.btn_exam.configure(text=self._t("exam"))
         self.btn_learn.configure(text=self._t("learn"))
         self.btn_match.configure(text=self._t("match"))
-        self.btn_write.configure(text=self._t("write"))
-        self.btn_spell.configure(text=self._t("spell"))
-        self.btn_dictation.configure(text=self._t("dictation"))
-        self.btn_sprint.configure(text=self._t("sprint"))
         self.btn_plan.configure(text=self._t("plan"))
         self.btn_share.configure(text=self._t("share"))
-        self.btn_test.configure(text=self._t("test"))
-        self.btn_blocks.configure(text=self._t("blocks"))
         self.btn_starred.configure(text=self._t("starred_practice"))
         self.btn_mistakes.configure(text=self._t("mistakes_practice"))
         self.btn_backup_export.configure(text=self._t("backup_export"))

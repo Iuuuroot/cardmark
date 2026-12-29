@@ -2,6 +2,14 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.58] - 2026-12-29
+
+v3.10.58 — Suspend card (Anki-style, small & precise): park a card out of every practice scope, restore all in More; data-compatible suspended flag. v3.10.58 暫停這張：不想練的卡先擱置、更多裡一鍵還原。牌組封面＋今日推薦。
+
+## [3.10.57] - 2026-12-29
+
+v3.10.57 — Four working modes only: removed write/spell/dictation/test/blocks/sprint entries (TTS-dependent or typing-long-answer modes unusable on device; test sheet crashed via .test-kind selector collision, fixed); larger mode tiles with subtitles. v3.10.57 只留四個能用的模式：學習/選擇題/計時考試/配對，移除書寫/拼字/聽寫/測驗/方塊/打字競速入口，模式格加大加說明。
+
 ## [3.10.56] - 2026-12-29
 
 Stats chart entrance (Anime.js principle, native): staggered bar growth + heatmap fade, hover highlight with tooltips; ECharts not bundled (too heavy), reduced-motion direct.

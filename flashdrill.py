@@ -122,7 +122,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import unquote as _url_unquote
 
-__version__ = "3.10.56"
+__version__ = "3.10.58"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 
@@ -2272,6 +2272,11 @@ def _clean_record(rec) -> dict | None:
             out["favorite"] = True
         else:
             out.pop("favorite", None)
+    if "suspended" in out:
+        if _clean_bool(out["suspended"]):
+            out["suspended"] = True
+        else:
+            out.pop("suspended", None)
     for field in ("due", "last_reviewed", "last", "last_wrong",
                   "question", "answer"):
         if field in out and out[field] is not None:
@@ -3009,7 +3014,10 @@ def practice_scope_cards(cards: list[Card],
     silently practising the whole deck (v3.5.9 bug fix).
     """
     if scope not in PRACTICE_SCOPES or scope == "all":
-        return _only_cards(cards)
+        stats = _as_stats(stats)
+        return [c for c in _only_cards(cards)
+                if not _clean_bool(
+                    (stats.get(c.id) or {}).get("suspended"))]
     if scope == "mistakes":
         # Weakest first, not deck order — the book is a drill queue.
         return mistake_cards(_only_cards(cards), _as_stats(stats))
