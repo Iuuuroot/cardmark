@@ -2,6 +2,44 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.25] - 2026-12-29
+
+Shuffle switch visible again, safe-area completed, and the
+elementFromPoint hit-test real-browser proof landed. The
+shuffle toggle is a switch, not a scope chip: the sliding
+segmented indicator only tracks .mode.scope, so .mode.on's
+transparent background left shuffle-on text accent-fg on
+transparent (white by day, black at night — invisible).
+Non-scope .on now keeps the solid accent pill. Body
+safe-area covers top/left/right (viewport-fit=cover), the
+toast clears the home indicator, dashboard/stats/meta
+numbers are tabular, the sheet card no longer stacks a
+second backdrop blur over the scrim's, and
+prefers-reduced-transparency falls back to a solid
+surface. tests/hit_test.mjs drives headless Chrome over
+CDP: during the closing fade elementFromPoint hits the
+closing deck-sheet itself (taps intercepted), after the
+exit it hits the header behind it (released) — proof:
+{"opened":true,"closing":true,"duringId":"deck-sheet",
+"afterId":"header-actions","hiddenAfter":true}. Still
+owed: AAB dispatch evidence and the user's real-device
+check. Only the Show-answer button reveals; tapping the
+card does nothing and does not wobble.
+洗牌開關恢復可見、safe-area 補齊、elementFromPoint
+hit-test 真瀏覽器證據落地。洗牌是開關不是 scope chip：
+滑動指示器只追 .mode.scope，.mode.on 透明底讓洗牌開啟
+文字變成透明底上的 accent-fg（白天白字、夜間黑字，
+看不見）；非 scope 的 .on 改保留實色 accent 膠囊。
+body safe-area 補上/左/右（viewport-fit=cover）、toast
+避開 home indicator、dashboard/stats/meta 等寬數字、
+sheet 卡不再疊第二層毛玻璃、prefers-reduced-transparency
+實色回退。tests/hit_test.mjs 以 CDP 驅動 headless Chrome：
+closing 淡出期間 elementFromPoint 命中 closing 中的
+deck-sheet 本身（點擊被攔截），離場後命中後方 header
+（放行）。仍欠：AAB dispatch 證據、使用者真機抽查。
+只有「顯示答案」按鈕顯示答案，點字卡本身不顯示、
+不晃動。
+
 ## [3.10.24] - 2026-12-29
 
 Real-device report fix: the Show-answer white pill had

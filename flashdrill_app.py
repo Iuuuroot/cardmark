@@ -668,7 +668,7 @@ def load_settings(path: Optional[Path] = None) -> dict:
         return {}
     try:
         # utf-8-sig: a BOM'd settings file (Notepad re-save)
-        # is valid settings, not corruption (v3.10.24).
+        # is valid settings, not corruption (v3.10.25).
         data = json.loads(raw.decode("utf-8-sig"))
     except ValueError:
         # v3.10.16: back up corrupt settings like corrupt stats
@@ -754,7 +754,7 @@ def save_settings(settings: dict, path: Optional[Path] = None,
         raw = target.read_bytes()
     except FileNotFoundError:
         raw = None
-    # v3.10.24: other OSErrors (permission, transient sync
+    # v3.10.25: other OSErrors (permission, transient sync
     # lock) propagate — treating them as "no file" silently
     # overwrote external changes without merging.
     if raw:
@@ -778,7 +778,7 @@ def save_settings(settings: dict, path: Optional[Path] = None,
     text = json.dumps(written, indent=2,
                       ensure_ascii=False, allow_nan=False)
     atomic_write_text(target, text)
-    # v3.10.24: return what was actually written (cleaned +
+    # v3.10.25: return what was actually written (cleaned +
     # externally merged) so the caller's base matches disk.
     return written
 
@@ -3100,7 +3100,7 @@ class AppState:
             text, fmt=path.suffix, source=str(path),
             existing=self.cards)
         preview["decode_warning"] = decode_warning
-        # v3.10.24: keep the full parsed snapshot — confirm
+        # v3.10.25: keep the full parsed snapshot — confirm
         # writes exactly what was previewed, even if the
         # file changes (or vanishes) before confirming.
         imported, warnings = flashdrill.parse_import_text(
@@ -3112,7 +3112,7 @@ class AppState:
         return preview
 
     def import_previewed(self, preview: dict):
-        """Write a preview_import_file snapshot (v3.10.24)."""
+        """Write a preview_import_file snapshot (v3.10.25)."""
         imported = list(preview.get("_imported") or [])
         warnings = list(preview.get("_warnings") or [])
         decode_warning = preview.get("decode_warning")
@@ -8544,7 +8544,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                     self._settings_save_after = None
             return True
         except Exception:
-            # v3.10.24: stay dirty so close/flush retries.
+            # v3.10.25: stay dirty so close/flush retries.
             self._settings_dirty = True
             if flash:
                 try:
@@ -10311,7 +10311,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self._refresh_summary()
 
     def _on_shuffle(self) -> None:
-        # v3.10.24: shuffle restarts the session, so it is a
+        # v3.10.25: shuffle restarts the session, so it is a
         # session-ending entry like mode/tag — mid-round it
         # silently abandoned the exam/test/learn/MC round.
         # The switch already flipped the variable before this
@@ -10324,7 +10324,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self._start_session("fade")
 
     def _more_start(self) -> None:
-        # v3.10.24: More > Start practice restarts the
+        # v3.10.25: More > Start practice restarts the
         # session; same assessment guard as every other
         # session-ending entry.
         if self._assessment_blocked():
@@ -11885,7 +11885,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 if not session.revealed:
                     # v3.10.14: a tag containing the expected
                     # answer (#PARIS) leaked it before reveal.
-                    # Punctuation-ignoring compare (v3.10.24):
+                    # Punctuation-ignoring compare (v3.10.25):
                     # "#paris" must not leak the answer "Paris.".
                     folded = flashdrill._alnum_fold(session.expected)
                     shown_tags = [
@@ -14832,7 +14832,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         keep = ("language", "theme", "reduce_motion", "daily_goal",
                 "deck_history", "favorite_decks", "folders",
                 "study_plan", "sprint_best", "deck_covers",
-                # v3.10.24: game bests ride along like
+                # v3.10.25: game bests ride along like
                 # sprint_best; match bests are per-pair-count
                 # keys (match_best_<pairs>), collected below.
                 "blocks_best")
@@ -14914,7 +14914,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                         "study_plan", "sprint_best", "deck_covers"):
                 if key in present and key in settings:
                     self.settings[key] = settings[key]
-            # v3.10.24: blocks/match bests exported by
+            # v3.10.25: blocks/match bests exported by
             # _backup_settings restore too (clean_settings
             # already validated them above).
             for key in present:
@@ -16981,7 +16981,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         progress back through the shared stats (keyed by card id),
         so each deck sees the progress; deck files stay untouched.
         Duplicate cards across decks are practised once."""
-        # v3.10.24: guard first — _load's own guard returning
+        # v3.10.25: guard first — _load's own guard returning
         # used to fall through to merging + _start_session,
         # abandoning the round anyway.
         if self._assessment_blocked():
@@ -18740,7 +18740,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
     def _show_check(self) -> None:
         # Check output lists problem cards (answers included
         # in duplicate/missing reports) — answer-bearing
-        # during a round, like search/browse (v3.10.24).
+        # during a round, like search/browse (v3.10.25).
         if self._assessment_blocked():
             return
         problems = self.state.check()
