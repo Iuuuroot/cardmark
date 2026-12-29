@@ -3293,3 +3293,40 @@ body.stats-open #toast{top:auto;
    the scrollport. Internal scroll is unchanged. */
 #f-q,#f-a,#f-hint,#f-tags,#folder-edit-name{
   padding-bottom:4px}
+
+/* landscape home audit (844x390, zh-TW, light,
+   real open + screenshot). The portrait 2x2
+   dashboard is 191px tall -- half the 390px
+   landscape viewport -- and the today card's
+   full-width start row (a narrow-portrait fix)
+   makes it 154px, so the study card starts at
+   y=862px, over two viewport heights down.
+   Short landscape screens use the width instead:
+   dashboard four columns, start pill inline.
+   Portrait and tall screens unchanged. */
+@media (orientation:landscape) and (max-height:500px)
+  and (min-width:600px){
+  .dashboard{grid-template-columns:repeat(4,minmax(0,1fr));
+    padding:var(--space-3)}
+  .dashboard strong{font-size:28px}
+  .today-main{flex:1 1 200px}
+  .today-start{flex:0 0 auto}
+}
+
+/* landscape match/stats audit (844x390, zh-TW,
+   light, real play). The match page keeps the
+   portrait three-column grid in landscape, so
+   12 tiles scroll 647px in a 390px viewport and
+   the bottom row is never visible while pairing.
+   Stats metrics likewise stay 2x2. Short
+   landscape screens use four columns (tile text
+   ~170px, still wider than portrait two-column);
+   portrait unchanged. */
+@media (orientation:landscape) and (max-height:500px)
+  and (min-width:600px){
+  .match-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .match-tile{min-height:84px}
+  .stats-metrics{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .stats-metrics strong{font-size:32px}
+  #match-page,#stats-page{max-width:860px}
+}
