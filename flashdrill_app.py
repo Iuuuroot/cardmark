@@ -1393,6 +1393,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "shortcut_language": "切換繁中／English",
         "shortcut_undo": "復原上一次評分",
         "shortcut_new_card": "新增卡片",
+        "shortcut_palette": "開啟命令面板",
         "shortcut_close": "關閉彈窗／返回",
         "shortcut_sprint": "打字競速",
         "plan": "學習計畫",
@@ -1948,6 +1949,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "shortcut_language": "Toggle 繁中 / English",
         "shortcut_undo": "Undo last grade",
         "shortcut_new_card": "New card",
+        "shortcut_palette": "Open command palette",
         "shortcut_close": "Close sheet / go back",
         "shortcut_sprint": "Typing sprint",
         "plan": "Study plan",
@@ -12584,6 +12586,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             self._undo_grade()
         elif action == "new_card":
             self._open_new_card()
+        elif action == "palette":
+            self._open_search()
         elif action == "close":
             # One Esc hierarchy (v3.8.4, esc_layer): the
             # topmost surface only.  Summary/stats overlays

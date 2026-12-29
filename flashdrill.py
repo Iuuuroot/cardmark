@@ -122,7 +122,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import unquote as _url_unquote
 
-__version__ = "3.10.50"
+__version__ = "3.10.52"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 
@@ -6208,6 +6208,7 @@ KEYBOARD_SHORTCUTS = (
     ("language", "Shift+L"),
     ("undo", "Ctrl+Z"),
     ("new_card", "Ctrl+N"),
+    ("palette", "Ctrl+K"),
     ("close", "Esc"),
 )
 
@@ -6226,7 +6227,7 @@ _SHORTCUT_PLAIN = {
 }
 _SHORTCUT_SHIFT = {"r": "read_slow", "t": "theme", "l": "language"}
 _SHORTCUT_CTRL = {"z": "undo", "f": "search", "n": "new_card",
-                  "/": "shortcuts"}
+                  "k": "palette", "/": "shortcuts"}
 
 
 def shortcut_action(key, *, ctrl: bool = False, meta: bool = False,

@@ -2,6 +2,16 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.52] - 2026-12-29
+
+Command palette (cmdk principle, native): Ctrl/Cmd+K or More entry, search decks/modes/features, arrow keys + Enter, Esc closes, Radix-style dialog/listbox/option with aria-activedescendant and focus return.
+命令面板：Ctrl/Cmd+K 或更多入口，搜尋跳轉牌組/模式/功能，鍵盤上下+Enter、Esc 關閉，無障礙語意完整。
+
+## [3.10.51] - 2026-12-29
+
+Segmented capsule exact placement: scope labels owned by refreshModeSheet (no mid-render reset/re-wrap), capsule from target offsetLeft/Top/Width/Height, snap on open/resize/font, accent fallback when unmeasurable; UI audit fails if capsule rect differs from active chip by >2px.
+範圍選擇白色 indicator 精確對齊：標籤不再被重置重排、依按鈕實際位置大小定位多列、開啟即定位不飛 pill、量不到改按鈕底色。
+
 ## [3.10.50] - 2026-12-29
 
 Sheet clipping structural hardening: explicit
