@@ -12,6 +12,6 @@ class BrowserActionsTests(unittest.TestCase):
         audit = (ROOT / "tests/ui_audit.mjs").read_text(encoding="utf-8")
         self.assertIn("browser-actions-geometry", audit)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.104")
+        self.assertEqual(f.__version__, "3.10.106")
 if __name__ == "__main__":
     unittest.main()

@@ -1,4 +1,4 @@
-"""v3.10.104: short-landscape sheets widen, mode tiles one row."""
+"""v3.10.106: short-landscape sheets widen, mode tiles one row."""
 import pathlib, unittest
 import flashdrill as f
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -15,6 +15,6 @@ class LandscapeSheetTests(unittest.TestCase):
         self.assertIn("modeCols", audit)
         self.assertIn("moreCols", audit)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.104")
+        self.assertEqual(f.__version__, "3.10.106")
 if __name__ == "__main__":
     unittest.main()

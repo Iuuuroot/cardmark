@@ -1,4 +1,4 @@
-"""v3.10.104: foldable text-column reclaim."""
+"""v3.10.106: foldable text-column reclaim."""
 import pathlib, unittest
 import flashdrill as f
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -17,6 +17,6 @@ class FoldableTextColumnTests(unittest.TestCase):
         self.assertIn("plan-card-geometry'&&v.innerW<=360", audit)
         self.assertIn("banner-geometry'&&v.innerW<=360", audit)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.104")
+        self.assertEqual(f.__version__, "3.10.106")
 if __name__ == "__main__":
     unittest.main()

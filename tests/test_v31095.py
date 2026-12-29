@@ -15,6 +15,6 @@ class StatsHeroTests(unittest.TestCase):
         self.assertIn("STATS HERO COLUMN SQUEEZED", audit)
         self.assertIn("v.dateW<130", audit)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.104")
+        self.assertEqual(f.__version__, "3.10.106")
 if __name__ == "__main__":
     unittest.main()

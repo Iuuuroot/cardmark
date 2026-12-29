@@ -38,7 +38,12 @@ async function run(W,H,dark){
        issues.push(sel+' vclip '+el.clientHeight+'<'+el.scrollHeight);
      if(el.scrollWidth>el.clientWidth+2&&(cs.overflowX==='hidden'||cs.overflowX==='clip')&&cs.textOverflow!=='ellipsis'&&!el.classList.contains('seg-indicator'))
        issues.push(sel+' hclip '+el.clientWidth+'<'+el.scrollWidth);
-     if(r.right>innerWidth+2||r.left<-2)issues.push(sel+' offscreen L'+Math.round(r.left)+' R'+Math.round(r.right));
+     if(r.right>innerWidth+2||r.left<-2){
+       let inHScroll=false;
+       for(let a=el.parentElement;a;a=a.parentElement){
+         const o=getComputedStyle(a).overflowX;
+         if(o==='auto'||o==='scroll'){inHScroll=true;break}}
+       if(!inHScroll)issues.push(sel+' offscreen L'+Math.round(r.left)+' R'+Math.round(r.right));}
      // icon clipped by parent with overflow hidden
      if(el.tagName==='svg'||el.classList.contains('svg-icon')){
        const p=el.parentElement,pr=p.getBoundingClientRect(),pcs=getComputedStyle(p);
@@ -522,10 +527,10 @@ for(const [w,h,d] of [[390,844,false],[360,740,true],[412,915,true],[360,640,tru
     if(k==='badges-geometry'&&v.cellW<80){console.log('BADGE CELL SQUEEZED',v);failures++}
     if(k==='heatmap-geometry'&&(v.scrollW>v.clientW+2||v.countH>30||v.countWrap!=='nowrap')){console.log('HEATMAP OVERFLOW',v);failures++}
     if(k==='browser-actions-geometry'&&v.minW<100){console.log('BROWSER ACTIONS SQUEEZED',v);failures++}
-    if(k==='chip-geometry'&&v.innerW>=320&&v.innerW<=430&&(v.maxH>46||v.rows>4)){console.log('FILTER CHIPS TALL',v);failures++}
+    if(k==='chip-geometry'&&v.innerW<=430&&(v.maxH>46||v.rows>4)){console.log('FILTER CHIPS TALL',v);failures++}
     if(k==='cover-actions-geometry'&&v.minW<100){console.log('COVER ACTIONS SQUEEZED',v);failures++}
     if(k==='folder-actions-geometry'&&(!v.sameRow||!v.primaryAbove||v.primaryW<v.rowW-2||v.editW<100||v.deleteW<100)){console.log('FOLDER ACTIONS WRAP',v);failures++}
-    if(k==='match-tile-geometry'&&v.innerW>=320&&v.innerW<=430&&(v.cols!==2||v.textW<90)){console.log('MATCH TILE SQUEEZED',v);failures++}
+    if(k==='match-tile-geometry'&&v.innerW<=430&&(v.cols!==2||v.textW<90)){console.log('MATCH TILE SQUEEZED',v);failures++}
     if(k==='mode-tile-geometry'&&v.innerW<=360&&v.tileW<200){console.log('MODE TILE SQUEEZED',v);failures++}
     if(k==='grade-geometry'&&(v.count<4||v.overflow>2)){console.log('GRADE LABEL OVERFLOW',v);failures++}
     if(k==='sheet-head-geometry'&&(v.titleH>40||v.titleScrollW>v.titleW+2||v.gap<-2||v.exitH<44)){console.log('SHEET HEAD WRAPPED',v);failures++}
