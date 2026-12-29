@@ -2,6 +2,36 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.32] - 2026-12-29
+
+AA test blind spot fixed; no screen colour change, no
+feature or data change. The v3.10.31 contrast test only
+parsed the first :root block, but a later override layer
+(style.css:1465/1471) sets the effective values (light
+--faint #66676d, --orange #8a6535; night --faint
+#a7a7b0), so the test measured shadowed values and the
+desktop tokens matched those instead of the effective
+ones. The AA test now applies every :root layer in
+source order, includes --red-ink/--green-ink/
+--orange-ink/--teal-ink, and the desktop faint aligns with the mobile effective
+value (desktop orange stays its desaturated #84673e
+variant, saturation < 0.55, stated in the test); the
+shadowed first-layer values are updated to match, so
+nothing on screen changes. Effective values clear
+4.5:1 on bg/panel/badge in both themes (minimum
+4.58:1). User real-device check still pending.
+AA 測試盲點修正版，畫面顏色不變、功能與資料零改動。
+v3.10.31 對比測試只解析第一個 :root，但後段覆寫層
+（style.css:1465/1471）才是有效值（淺色 --faint
+#66676d、--orange #8a6535；夜間 --faint #a7a7b0），
+測試測的是被覆寫的值，桌面 token 也對齊錯對象。
+現在 AA 測試依序套用全部 :root 層取有效值，納入
+--red-ink/--green-ink/--orange-ink/--teal-ink，桌面 faint 與行動有效值對齊（桌面 orange 保留低飽和
+#84673e 變體、飽和度 <0.55，測試明說差異），被覆寫的第一層值
+一併更新一致，畫面無任何變化。有效值兩主題在
+bg/panel/badge 皆達 4.5:1（最低 4.58:1）。真機抽查
+仍待使用者。
+
 ## [3.10.31] - 2026-12-29
 
 Light-theme contrast; presentation tokens only, no
