@@ -41,7 +41,7 @@ class SqueezeFixTests(unittest.TestCase):
         self.assertIn("deck-geometry", audit)
         self.assertIn("DECK NAME SQUEEZED", audit)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.96")
+        self.assertEqual(f.__version__, "3.10.98")
 
 if __name__ == "__main__":
     unittest.main()
