@@ -2,6 +2,14 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.102] - 2026-12-30
+
+v3.10.102 — Foldable icon-row touch-floor fix (280x653, zh-TW, light + night 21px, screenshot): the five card-action icon buttons share one nowrap row, so at 280px each measures 35px wide, below the 44px touch floor every other control keeps. Very narrow screens (<=300px) wrap the row 3+2 with a 30% basis (each >=44px, capped at the usual 56px; measured 56px); 320px and up keep the single row. v3.10.102 摺疊屏修復：圖示鈕換行保 44px 觸控。 ui_audit gains a 280x653 viewport and an icon-button width guard (geometry floors calibrated at >=320px are scoped as such). Gemini (flash-lite) confirmed the defect and the wrap fix.
+
+## [3.10.101] - 2026-12-30
+
+v3.10.101 — Tablet body-width cap fix (768x1024, zh-TW, light, screenshot): the v3.5.2 responsive block set html,body max-width:100%, which silently defeated the body's 560px cap, so on tablets the whole app stretched edge to edge (720px dashboard, giant header pills) while sheets stayed 560px. The cap is restored and the app centers like its sheets; short landscape keeps full width (v3.10.97-99 use the width deliberately). v3.10.101 平板修復：內容回到 560px 置中，不再拉滿。 ui_audit gains a 768x1024 viewport and a body-width guard. Gemini (flash-lite) confirmed the defect and the fix.
+
 ## [3.10.100] - 2026-12-30
 
 v3.10.100 — Desktop dashboard overlap fix (Tkinter, Xvfb screenshot at 1040x1000): the dashboard canvas packs to 240px tall, below the 256px compact threshold, so compact spacing (48px metric rows, 20pt values, goal text at y=104) overlapped the row-2 label with row-1 value glyphs and the goal text with row-2 values, while ~60px sat blank below the today row. A compact canvas with room (>=220px) now spreads the rows (54px step, goal y=124, bar y=138, today row y=154); truly short canvases keep the tight layout with an 18pt value size; non-compact unchanged. Minimum-size window still hides the dashboard by design. v3.10.100 桌面儀表板修復：compact 間距放寬，文字不再重疊。 Gemini (flash-lite) confirmed the defect and the roomy/tight split. Four modes real-played on mobile; no console errors.
