@@ -2861,7 +2861,7 @@ body.stats-open #toast{top:auto;
   bottom:calc(28px + env(safe-area-inset-bottom))}
 .plan-switch{min-width:120px}
 
-/* v3.10.72: big-font/long-content screenshot audit.
+/* v3.10.74: big-font/long-content screenshot audit.
    Stats week chart: flex:1 columns kept their 42px
    min-content, so at 360px + html 21px the seventh
    column was pushed offscreen (L360 R385); columns
@@ -2877,11 +2877,11 @@ body.stats-open #toast{top:auto;
 .browser-meta{font-size:var(--text-xs);color:var(--muted);
   overflow-wrap:anywhere}
 
-/* v3.10.72: deck/folder meta segments never break
+/* v3.10.74: deck/folder meta segments never break
    mid-phrase; lines wrap only at the " · " joins. */
 .meta-seg{white-space:nowrap}
 
-/* v3.10.72: screenshot-audit squeeze fixes (320/360px,
+/* v3.10.74: screenshot-audit squeeze fixes (320/360px,
    long deck name, English). Card action row: five fixed
    56px icon buttons + gaps = 328px, so at 360px it sat
    edge-to-edge and at 320px the hint button was cut off
@@ -2898,7 +2898,7 @@ body.stats-open #toast{top:auto;
 .plan-main small{-webkit-line-clamp:3;
   overflow-wrap:anywhere}
 
-/* v3.10.72: plan subtitle unclamped (English at 320px
+/* v3.10.74: plan subtitle unclamped (English at 320px
    needed four lines; instruction shows in full).
    Match tile text clamps to five lines (long answers
    made 174px tiles); aria-label keeps full text. */
@@ -2908,7 +2908,7 @@ body.stats-open #toast{top:auto;
   -webkit-line-clamp:5;-webkit-box-orient:vertical;
   overflow:hidden;overflow-wrap:anywhere}
 
-/* v3.10.72: screenshot-audit squeeze fixes (320/360px,
+/* v3.10.74: screenshot-audit squeeze fixes (320/360px,
    long deck name, real open). Plan reminder switch: the
    .pill centering + nowrap made the long label overflow
    symmetrically over the switch track (first characters
@@ -2935,7 +2935,7 @@ body.stats-open #toast{top:auto;
 }
 .folder-item .deck-item-name{-webkit-line-clamp:3}
 
-/* v3.10.72: card edit fields are textareas. Long
+/* v3.10.74: card edit fields are textareas. Long
    questions/answers in single-line inputs were mostly
    invisible while editing (horizontal scroll only,
    measured scrollWidth 2303px in a 216px field at
@@ -2954,3 +2954,17 @@ body.stats-open #toast{top:auto;
    third line rendered half-clipped; size explicitly. */
 #f-q,#f-a{height:calc(5.4em + var(--space-3)*2)}
 #f-hint{height:calc(3.6em + var(--space-3)*2)}
+
+/* v3.10.74: screenshot-audit squeeze fixes (320px,
+   English). The FSRS optimize pill kept the global
+   .pill nowrap, so its long English label ("Optimize
+   FSRS from my review history", ~310px of text in a
+   ~272px button) overflowed both sides of the pill;
+   it wraps like the plan switch. Palette hints are
+   short fixed strings ("Deck · 24 cards", "Practice
+   mode"); the 38% max-width wrapped them to two lines
+   and doubled row height, so hints stay on one line
+   and the label clamp absorbs the squeeze. */
+#fsrs-optimize{white-space:normal;overflow-wrap:anywhere;
+  align-self:stretch}
+.palette-hint{white-space:nowrap;max-width:none}

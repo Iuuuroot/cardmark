@@ -2323,10 +2323,8 @@ const KEYBOARD_SHORTCUTS = [
   ["favorite", "F"], ["read_aloud", "R"],
   ["read_slow", "Shift+R"], ["scope_prev", "["],
   ["scope_next", "]"], ["mistakes", "K"], ["starred", "*"],
-  ["learn", "L"], ["write", "W"], ["spell", "S"],
-  ["dictation", "D"], ["choice", "C"], ["test", "T"],
-  ["exam", "X"], ["match", "G"], ["blocks", "B"],
-  ["sprint", "V"], ["today", "Y"],
+  ["learn", "L"], ["choice", "C"],
+  ["exam", "X"], ["match", "G"], ["today", "Y"],
   ["stats", "I"], ["search", "/"], ["theme", "Shift+T"],
   ["language", "Shift+L"], ["undo", "Ctrl+Z"],
   ["new_card", "Ctrl+N"], ["palette", "Ctrl+K"],
@@ -2384,9 +2382,8 @@ function shortcutAction(key, opts = {}) {
            h: "hint", f: "favorite", r: "read_aloud",
            "[": "scope_prev", "]": "scope_next",
            k: "mistakes", "*": "starred", l: "learn",
-           w: "write", s: "spell", d: "dictation",
-           c: "choice", t: "test", x: "exam", g: "match",
-           b: "blocks", v: "sprint", y: "today", i: "stats",
+           c: "choice", x: "exam", g: "match",
+           y: "today", i: "stats",
            "/": "search" }[lowered] ||
     null;
 }
@@ -2956,7 +2953,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.72",
+    app_version: "3.10.74",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -4883,7 +4880,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   }
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.72",
+    share_version: SHARE_VERSION, app_version: "3.10.74",
     name: displaySafe(String(name || "")).trim().slice(0, 120) ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -7207,10 +7204,10 @@ if (typeof document !== "undefined") {
       shortcut_grade: "評分：再來一次／困難／良好／簡單",
       shortcut_option: "選擇題選項 A–D",
       shortcut_next: "下一題（不評分）",
-      shortcut_hint: "提示（聽寫：首字提示）",
+      shortcut_hint: "提示",
       shortcut_favorite: "收藏或取消收藏",
       shortcut_read_aloud: "朗讀／重播",
-      shortcut_read_slow: "慢速重播（聽寫）",
+      shortcut_read_slow: "慢速重播",
       shortcut_scope_prev: "上一個練習範圍",
       shortcut_scope_next: "下一個練習範圍",
       shortcut_mistakes: "錯題本專練",
@@ -7652,10 +7649,10 @@ if (typeof document !== "undefined") {
       shortcut_grade: "Grade Again / Hard / Good / Easy",
       shortcut_option: "Pick multiple-choice option A–D",
       shortcut_next: "Next card (no grade)",
-      shortcut_hint: "Hint (Dictation: first letter)",
+      shortcut_hint: "Hint",
       shortcut_favorite: "Star / unstar card",
       shortcut_read_aloud: "Read aloud / replay",
-      shortcut_read_slow: "Slow replay (Dictation)",
+      shortcut_read_slow: "Slow replay",
       shortcut_scope_prev: "Previous practice scope",
       shortcut_scope_next: "Next practice scope",
       shortcut_mistakes: "Mistake-book practice",
@@ -7902,7 +7899,7 @@ if (typeof document !== "undefined") {
     }
     el.textContent = "";
     const frag = document.createDocumentFragment();
-    // v3.10.72: group each non-digit run into one nf-char
+    // v3.10.74: group each non-digit run into one nf-char
     // span — dashboard/stats strong is flex with gap:4px,
     // so per-letter spans spaced "days" out as "d a y s".
     const parts = value.match(/[0-9]|[^0-9]+/g) || [];
@@ -10121,7 +10118,7 @@ if (typeof document !== "undefined") {
       learning: mastery.learning, mastered: mastery.mastered,
       percent: Math.round(100 * mastery.progress) });
   }
-  // v3.10.72: meta lines wrap only at their " · "
+  // v3.10.74: meta lines wrap only at their " · "
   // separators — each segment stays whole instead of
   // breaking mid-phrase ("目前/牌組", "已/掌握") when
   // cover + star + check squeeze the deck column.
@@ -10902,7 +10899,7 @@ if (typeof document !== "undefined") {
     match.tiles.forEach((tile, i) => {
       const btn = document.createElement("button");
       btn.className = "match-tile";
-      // v3.10.72: text in a span so CSS can clamp long
+      // v3.10.74: text in a span so CSS can clamp long
       // tiles; aria-label below keeps the full text.
       const tileText = document.createElement("span");
       tileText.className = "match-tile-text";
@@ -13979,7 +13976,7 @@ if (typeof document !== "undefined") {
       box.dataset.id = cardId(card);
       // v3.10.64: duplicates share an id; select by row index.
       box.dataset.idx = String(idx);
-      // v3.10.72: long Q/A clamps to four lines so one
+      // v3.10.74: long Q/A clamps to four lines so one
       // huge card cannot make every browser row 270px;
       // due/accuracy/tags live on their own meta line so
       // the clamp never eats them.
