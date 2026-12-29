@@ -5,11 +5,11 @@ def read(*p): return ROOT.joinpath(*p).read_text(encoding="utf-8")
 
 class V31014(unittest.TestCase):
     def test_version_global(self):
-        self.assertEqual(flashdrill.__version__, "3.10.60")
-        self.assertIn('version = "3.10.60"', read("pyproject.toml"))
-        self.assertIn('"version": "3.10.60"', read("package.json"))
-        self.assertIn("cardmark-v3.10.60", read("mobile", "sw.js"))
-        self.assertIn('app_version: "3.10.60"', read("mobile", "app.js"))
+        self.assertEqual(flashdrill.__version__, "3.10.62")
+        self.assertIn('version = "3.10.62"', read("pyproject.toml"))
+        self.assertIn('"version": "3.10.62"', read("package.json"))
+        self.assertIn("cardmark-v3.10.62", read("mobile", "sw.js"))
+        self.assertIn('app_version: "3.10.62"', read("mobile", "app.js"))
 
     def test_release_notes_dedupe_both_workflows(self):
         for wf, kind in (("build-apk.yml", "apk"), ("build-exe.yml", "exe")):
@@ -30,7 +30,7 @@ class V31014(unittest.TestCase):
             self.assertIn(": > release-notes.md", body, wf)
             # notes head is current version, capped, bilingual pointer
             notes = re.findall(r"- \*\*v(\d+\.\d+\.\d+) —", body)
-            self.assertEqual(notes[0], "3.10.60", wf)
+            self.assertEqual(notes[0], "3.10.62", wf)
             self.assertLessEqual(len(notes), 8, wf)
             first = body.split("- **v", 1)[1].split("\n")[0]
             self.assertIn("牌組封面＋今日推薦", first, wf)
