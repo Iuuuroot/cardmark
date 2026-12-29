@@ -3330,3 +3330,20 @@ body.stats-open #toast{top:auto;
   .stats-metrics strong{font-size:32px}
   #match-page,#stats-page{max-width:860px}
 }
+
+/* landscape sheet audit (844x390, en, night, real
+   open + screenshot). Sheets keep the portrait
+   560px cap in short landscape, so the mode sheet
+   scrolls 753px through a 343px window and the
+   four mode tiles sit below two full-width
+   banners; the more sheet scrolls 1631px. Short
+   landscape screens widen sheets to 760px, put
+   the four mode tiles in one row and the more
+   groups in two columns; portrait unchanged. */
+@media (orientation:landscape) and (max-height:500px)
+  and (min-width:600px){
+  .sheet-card{width:min(760px,100%)}
+  .mode-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .more-group{display:grid;
+    grid-template-columns:1fr 1fr;gap:0 var(--space-3)}
+}
