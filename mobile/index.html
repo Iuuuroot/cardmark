@@ -298,6 +298,7 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
       <label class="more-row" tabindex="0" role="button" for="import-csv-file" data-icon="table" data-i18n="importCsv">匯入 CSV</label>
       <input id="import-csv-file" type="file" accept=".csv,.tsv,.txt,text/csv" hidden>
       <button id="quizlet-open" class="more-row" data-icon="cards" data-i18n="importQuizlet">匯入 Quizlet</button>
+      <button id="split-open" class="more-row" data-icon="scissors" data-i18n="importSplit">貼上文字切卡</button>
       <button id="export" class="more-row" data-icon="export" data-i18n="export">匯出 .md</button>
       <button id="backup-export" class="more-row" data-icon="drive" data-i18n="backupExport">匯出備份</button>
       <label class="more-row" tabindex="0" role="button" for="backup-file" data-icon="restore" data-i18n="backupImport">匯入備份</label>
@@ -388,6 +389,13 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
     <div class="sheet-grabber" aria-hidden="true"></div>
     <h2 id="goal-title" data-i18n="dailyGoalTitle">每日目標（張）</h2>
     <input id="goal-input" type="number" min="1" max="500" value="20" data-i18n-aria="dailyGoalTitle">
+    <label for="scheduler-retention" data-i18n="schedulerTitle">排程演算法</label>
+    <div class="test-kind-grid" role="group" data-i18n-aria="schedulerTitle">
+      <button id="scheduler-sm2" class="test-kind" aria-pressed="true">SM-2</button>
+      <button id="scheduler-fsrs" class="test-kind" aria-pressed="false">FSRS</button>
+    </div>
+    <label for="scheduler-retention" data-i18n="retentionTitle">FSRS 目標保留率（%）</label>
+    <input id="scheduler-retention" type="number" min="80" max="97" step="1" value="90" data-i18n-aria="retentionTitle">
     <div class="sheet-actions">
       <button id="goal-cancel" class="pill ghost" data-i18n="cancel">取消</button>
       <button id="goal-save" class="pill black" data-i18n="save">儲存</button>
@@ -552,6 +560,23 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
     <div class="sheet-actions">
       <button id="folder-edit-cancel" class="pill ghost" data-i18n="cancel">取消</button>
       <button id="folder-edit-save" class="pill black" data-i18n="folderSave">儲存資料夾</button>
+    </div>
+  </div>
+</div>
+
+<div id="split-sheet" hidden>
+  <div class="sheet-card quizlet-card" role="dialog" aria-modal="true" data-i18n-aria="splitTitle">
+    <div class="sheet-grabber" aria-hidden="true"></div>
+    <h2 data-i18n="splitTitle">貼上文字自動切卡</h2>
+    <p class="folder-hint" data-i18n="splitHint">貼上筆記：每行「詞彙 - 定義」、Q:/A: 區塊，或 **粗體** 變填空卡。本地解析，不連網。</p>
+    <input id="split-name" type="text" autocomplete="off" data-i18n-aria="splitTitle">
+    <textarea id="split-text" rows="8" autocomplete="off"
+              autocapitalize="off" autocorrect="off" spellcheck="false"
+              data-i18n-aria="splitTitle"></textarea>
+    <p id="split-preview" class="quizlet-preview-label" aria-live="polite"></p>
+    <div class="sheet-actions">
+      <button id="split-cancel" class="pill ghost" data-i18n="cancel">取消</button>
+      <button id="split-confirm" class="pill black" data-i18n="save">儲存</button>
     </div>
   </div>
 </div>

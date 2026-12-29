@@ -80,10 +80,17 @@ function parseDeck(text) {
     if (q === null) return;
     let question = q.join("\n").trim();
     let answer = (a || []).join("\n").trim();
-    const cloze = [...question.matchAll(/\{\{(.+?)\}\}/gs)];
+    const cloze = [...question.matchAll(/\{\{(.+?)\}\}/gs)]
+      .filter((m) => !/^occ:/i.test(m[1].trim()));
     if (cloze.length) {
-      question = question.replace(/\{\{(.+?)\}\}/gs, "[...]");
+      question = question.replace(/\{\{(.+?)\}\}/gs,
+        (m, c) => /^occ:/i.test(c.trim()) ? m : "[...]");
       if (!answer) answer = cloze.map((m) => m[1].trim()).join("; ");
+    }
+    if (!answer) {
+      const labels = parseOcclusions(question)
+        .map((o) => o.label).filter(Boolean);
+      if (labels.length) answer = labels.join("; ");
     }
     if (question && answer) {
       // v3.10.4: Markdown decks clean like imported fields —
@@ -608,6 +615,9 @@ function healState(raw) {
   Object.defineProperty(state, "healDropped",
     { value: healDropped, enumerable: false });
   state.dailyGoal = cleanDailyGoal(raw.dailyGoal);
+  state.schedulerAlgorithm =
+    cleanSchedulerAlgorithm(raw.schedulerAlgorithm);
+  state.fsrsRetention = cleanRetention(raw.fsrsRetention);
   state.studyPlan = cleanStudyPlan(raw.studyPlan);
   state.deckCovers = cleanDeckCovers(raw.deckCovers);
   for (const key of Object.keys(state)) {
@@ -727,6 +737,132 @@ function sm2Update(rec, grade, today = new Date()) {
   rec.recent_results = recent.slice(-RECENT_RESULTS_MAX);
   if (quality < 3) rec.last_wrong = rec.last;
   return rec;
+}
+
+// v3.10.35 FSRS-4.5 scheduler (mirrors flashdrill.fsrs_update):
+// published default weights, desired retention 0.80-0.97.
+// Additive record fields fsrs_stability/fsrs_difficulty;
+// interval/ease/reps/due stay maintained so switching back to
+// SM-2 never loses progress.  Old records seed stability from
+// their SM-2 interval and difficulty from ease.
+const FSRS_WEIGHTS = [0.4872, 1.4003, 3.7145, 13.8206, 5.1618,
+  1.2298, 0.8975, 0.031, 1.6474, 0.1367, 1.0461, 2.1072,
+  0.0793, 0.3246, 1.587, 0.2272, 2.8755];
+const FSRS_DECAY = -0.5, FSRS_FACTOR = 19 / 81;
+function cleanSchedulerAlgorithm(value) {
+  return typeof value === "string" &&
+    value.trim().toLowerCase() === "fsrs" ? "fsrs" : "sm2";
+}
+function cleanRetention(value) {
+  let n = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(n)) return 0.9;
+  if (n > 1) n /= 100;
+  return Math.min(0.97, Math.max(0.8, n));
+}
+const fsrsClampD = (d) => Math.min(10, Math.max(1, d));
+const fsrsInitS = (g) => FSRS_WEIGHTS[g - 1];
+const fsrsInitD = (g) =>
+  fsrsClampD(FSRS_WEIGHTS[4] - (g - 1) * FSRS_WEIGHTS[5]);
+function fsrsRetrievability(elapsed, stability) {
+  const s = Math.max(0.01, stability || 1);
+  return Math.pow(1 + FSRS_FACTOR * Math.max(0, elapsed || 0) / s,
+                  FSRS_DECAY);
+}
+function fsrsInterval(stability, retention) {
+  const s = Math.max(0.01, stability || 1);
+  const days = s / FSRS_FACTOR *
+    (Math.pow(cleanRetention(retention), 1 / FSRS_DECAY) - 1);
+  return Math.min(36500, Math.max(1, Math.round(days)));
+}
+function fsrsSeed(rec, grade) {
+  const s = Number(rec.fsrs_stability), d = Number(rec.fsrs_difficulty);
+  if (s > 0 && d >= 1 && d <= 10) return [Math.min(36500, s), d];
+  const interval = safeNum(rec.interval), reps = safeNum(rec.reps);
+  if (interval > 0 || reps > 0) {
+    return [Math.max(0.1, interval || 1),
+            fsrsClampD((3.2 - safeEase(rec.ease ?? 2.5)) / 0.18)];
+  }
+  return [fsrsInitS(grade), fsrsInitD(grade)];
+}
+function fsrsUpdate(rec, grade, today = new Date(), retention = 0.9) {
+  if (typeof grade !== "number" || !Number.isInteger(grade) ||
+      !(grade in GRADES)) {
+    throw new Error("invalid grade: " + String(grade) +
+      " (expected int 1-4: 1 Again, 2 Hard, 3 Good, 4 Easy)");
+  }
+  const w = FSRS_WEIGHTS;
+  const legacyInBook = !recentResults(rec).length &&
+    mistakeScore(rec) > 0;
+  const todayKey = localDayKey(today);
+  const lastKey = isIsoDay(rec.last_reviewed) ? rec.last_reviewed
+    : isIsoDay(rec.last) ? rec.last : null;
+  const sameDay = lastKey === todayKey;
+  const oldReps = safeNum(rec.reps), oldInterval = safeNum(rec.interval);
+  let [stability, difficulty] = fsrsSeed(rec, grade);
+  const isNew = !(oldReps || oldInterval ||
+                  Number(rec.fsrs_stability) > 0);
+  const elapsed = lastKey
+    ? Math.max(0, Math.round((Date.parse(todayKey) -
+        Date.parse(lastKey)) / 86400000)) : 0;
+  const dueIn = (days) => {
+    const due = new Date(today);
+    due.setDate(due.getDate() + days);
+    return localDayKey(due);
+  };
+  const nextDifficulty = () => fsrsClampD(
+    w[7] * fsrsInitD(4) + (1 - w[7]) *
+    (difficulty - w[6] * (grade - 3)));
+  if (grade === 1) {
+    if (!isNew) {
+      const r = fsrsRetrievability(elapsed, stability);
+      difficulty = nextDifficulty();
+      stability = Math.min(stability, w[11] *
+        Math.pow(difficulty, -w[12]) *
+        (Math.pow(stability + 1, w[13]) - 1) *
+        Math.exp(w[14] * (1 - r)));
+    }
+    rec.reps = 0; rec.interval = 1;
+    rec.wrong = safeNum(rec.wrong) + 1;
+    rec.due = dueIn(1);
+  } else if (sameDay && !isNew) {
+    rec.reps = oldReps > 0 ? oldReps : 1;
+    rec.interval = Math.min(36500, Math.max(1, oldInterval));
+    if (!(typeof rec.due === "string" && isIsoDay(rec.due) &&
+          rec.due > todayKey)) rec.due = dueIn(rec.interval);
+    rec.right = safeNum(rec.right) + 1;
+  } else {
+    if (!isNew) {
+      const r = fsrsRetrievability(elapsed, stability);
+      difficulty = nextDifficulty();
+      stability = stability * (Math.exp(w[8]) * (11 - difficulty) *
+        Math.pow(stability, -w[9]) *
+        (Math.exp(w[10] * (1 - r)) - 1) *
+        (grade === 2 ? w[15] : 1) * (grade === 4 ? w[16] : 1) + 1);
+    }
+    stability = Math.min(36500, Math.max(0.01, stability));
+    rec.reps = oldReps + 1;
+    rec.interval = fsrsInterval(stability, retention);
+    rec.right = safeNum(rec.right) + 1;
+    rec.due = dueIn(rec.interval);
+  }
+  rec.fsrs_stability =
+    Math.round(Math.min(36500, Math.max(0.01, stability)) * 10000) / 10000;
+  rec.fsrs_difficulty = Math.round(fsrsClampD(difficulty) * 10000) / 10000;
+  rec.ease = Math.round(Math.min(10, Math.max(1.3,
+    3.2 - 0.18 * rec.fsrs_difficulty)) * 1000) / 1000;
+  rec.last_reviewed = todayKey;
+  rec.last = todayKey;
+  const recent = recentResults(rec);
+  if (!recent.length && legacyInBook) recent.push(0);
+  recent.push(grade === 1 ? 0 : 1);
+  rec.recent_results = recent.slice(-RECENT_RESULTS_MAX);
+  if (grade === 1) rec.last_wrong = rec.last;
+  return rec;
+}
+function scheduleUpdate(rec, grade, today, algorithm, retention) {
+  return cleanSchedulerAlgorithm(algorithm) === "fsrs"
+    ? fsrsUpdate(rec, grade, today, retention)
+    : sm2Update(rec, grade, today);
 }
 
 function isDue(rec, today = new Date()) {
@@ -2713,13 +2849,16 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.32",
+    app_version: "3.10.35",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
                 mode: state.mode, shuffle: !!state.shuffle,
                 haptics: state.haptics !== false,
                 daily_goal: cleanDailyGoal(state.dailyGoal),
+                scheduler_algorithm:
+                  cleanSchedulerAlgorithm(state.schedulerAlgorithm),
+                fsrs_retention: cleanRetention(state.fsrsRetention),
                 folders: cleanFolders(state.folders),
                 study_plan: cleanStudyPlan(state.studyPlan),
                 deck_covers: cleanDeckCovers(state.deckCovers),
@@ -2838,6 +2977,13 @@ function parseBackup(data) {
         Number.isFinite(settings.daily_goal)) {
       settings.daily_goal = cleanDailyGoal(settings.daily_goal);
     } else delete settings.daily_goal;
+  }
+  if ("scheduler_algorithm" in settings) {
+    settings.scheduler_algorithm =
+      cleanSchedulerAlgorithm(settings.scheduler_algorithm);
+  }
+  if ("fsrs_retention" in settings) {
+    settings.fsrs_retention = cleanRetention(settings.fsrs_retention);
   }
   if ("folders" in settings) {
     if (Array.isArray(settings.folders)) {
@@ -4080,8 +4226,100 @@ function escapeHtml(s) {
 /* Safe Markdown subset -> HTML.  Everything is escaped first;
    only **bold**, *italic*, `code`, [link](http…), lists and
    images become markup.  javascript:/data:text hrefs stay text. */
+
+
+// v3.10.35 paste-text auto-split (mirrors flashdrill.text_to_cards):
+// Q:/A: blocks, "term - definition" / tab / colon lines, and
+// **bold** spans becoming cloze cards.  Fully local, no API.
+function textToCards(text) {
+  const cards = [], seen = new Set();
+  let skipped = 0;
+  const add = (q, a) => {
+    q = String(q || "").trim(); a = String(a || "").trim();
+    if (!q || !a || q.length > 500) return false;
+    const key = normalizeQuestion(q);
+    if (!key || seen.has(key)) return false;
+    seen.add(key);
+    cards.push({ q, a, tags: [], hint: "" });
+    return true;
+  };
+  const separators = ["\t", " — ", " – ", " - ", "：", ": ", "＝", " = "];
+  for (const block of String(text || "").split(/\n\s*\n/)) {
+    let lines = block.split("\n").map((l) => l.trim()).filter(Boolean);
+    if (!lines.length) continue;
+    if (lines.some((l) => /^q\s*[:：]/i.test(l))) {
+      let segment = [];
+      const plain = [];
+      const flush = () => {
+        if (!segment.length) return;
+        for (const card of parseDeck(segment.join("\n"))) {
+          if (!add(card.q, card.a)) skipped++;
+        }
+        segment = [];
+      };
+      for (const line of lines) {
+        if (/^q\s*[:：]/i.test(line)) { flush(); segment.push(line); }
+        else if (segment.length && /^(a|hint)\s*[:：]/i.test(line)) {
+          segment.push(line);
+        } else if (segment.length) { flush(); plain.push(line); }
+        else plain.push(line);
+      }
+      flush();
+      lines = plain;
+      if (!lines.length) continue;
+    }
+    for (let line of lines) {
+      line = line.replace(/^[-*+]\s+/, "").replace(/^\d+[.)]\s+/, "");
+      const bold = [...line.matchAll(/\*\*([^*]{1,80})\*\*/g)];
+      if (bold.length) {
+        const q = line.replace(/\*\*([^*]{1,80})\*\*/g,
+          (m, c) => "{{" + c.trim() + "}}");
+        if (!add(q, bold.map((m) => m[1].trim()).join("; "))) skipped++;
+        continue;
+      }
+      let done = false;
+      for (const sep of separators) {
+        const at = line.indexOf(sep);
+        if (at >= 0) {
+          done = add(line.slice(0, at), line.slice(at + sep.length));
+          break;
+        }
+      }
+      if (!done) skipped++;
+    }
+  }
+  return { cards, skipped };
+}
+// v3.10.35 image occlusion (mirrors flashdrill.parse_occlusions):
+// {{occ:x,y,w,h:label}} percent rectangles hidden until reveal.
+const OCCLUSION_RE =
+  /\{\{occ:\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)(?:\s*:\s*([^{}]*?))?\s*\}\}/g;
+function parseOcclusions(text) {
+  const out = [];
+  for (const m of String(text || "").matchAll(OCCLUSION_RE)) {
+    let [x, y, w, h] = m.slice(1, 5).map(Number);
+    x = Math.min(99, Math.max(0, x)); y = Math.min(99, Math.max(0, y));
+    w = Math.min(100 - x, Math.max(1, w));
+    h = Math.min(100 - y, Math.max(1, h));
+    out.push({ x, y, w, h, label: (m[5] || "").trim() });
+  }
+  return out;
+}
+function stripOcclusions(text) {
+  return String(text || "").replace(OCCLUSION_RE, "").trim();
+}
+function occlusionHtml(html, occlusions) {
+  if (!occlusions.length || !html.includes('class="card-img"')) {
+    return html;
+  }
+  const covers = occlusions.map((o) =>
+    `<span class="occ-cover" aria-hidden="true" style="left:${o.x}%;` +
+    `top:${o.y}%;width:${o.w}%;height:${o.h}%"></span>`).join("");
+  return html.replace(/(<img class="card-img"[^>]*>)/,
+    `<span class="occ-wrap">$1${covers}</span>`);
+}
 function markdownToHtml(text) {
-  const lines = String(text || "").split("\n");
+  const lines = stripOcclusions(text).split("\n");
   const out = [];
   let inFence = false, inList = false;
   const inline = (raw) => {
@@ -4465,7 +4703,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   }
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.32",
+    share_version: SHARE_VERSION, app_version: "3.10.35",
     name: displaySafe(String(name || "")).trim().slice(0, 120) ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -6155,7 +6393,8 @@ function mergePendingProgress(local, healed, base) {
   // covers/active deck.
   if (base) {
     for (const key of ["lang", "theme", "mode", "shuffle",
-                       "haptics", "dailyGoal", "planNotify",
+                       "haptics", "dailyGoal", "schedulerAlgorithm",
+                       "fsrsRetention", "planNotify",
                        "planRemindedDate"]) {
       if (!sameJson(local[key], base[key])) {
         merged[key] = local[key];
@@ -6295,6 +6534,10 @@ function recoveryNoticeKind(input) {
 
 if (typeof module !== "undefined" && module.exports) {
   module.exports = { SAMPLE_DECK, parseDeck, cardId, sm2Update, isDue,
+                     fsrsUpdate, scheduleUpdate, fsrsInterval,
+                     fsrsRetrievability, cleanSchedulerAlgorithm,
+                     cleanRetention, parseOcclusions,
+                     stripOcclusions, occlusionHtml, textToCards,
                      searchCards, filterCards, formatDeck, streakDays, hintFor,
                      visibleTags, tagLeaksAnswer,
                      speechText, detectSpeechLanguage, makeMultipleChoice,
@@ -6536,6 +6779,9 @@ if (typeof document !== "undefined") {
       backupExported: "✓ 備份已匯出",
       leeches: "困難卡", leechBadge: "⚠ 困難卡",
       dailyGoal: "每日目標", dailyGoalTitle: "每日目標（張）",
+      schedulerTitle: "排程演算法",
+      retentionTitle: "FSRS 目標保留率（%）",
+      schedulerSaved: "✓ 排程已設為 {algorithm}",
       goalProgress: "今日目標 {today}/{goal}",
       goalReached: "今日目標達成！{today}/{goal}",
       goalSaved: "✓ 每日目標已設為 {goal} 張", heatmap: "近 12 週",
@@ -6638,7 +6884,12 @@ if (typeof document !== "undefined") {
       masteryAll: "全部掌握度", masteryUnseen: "未學",
       masteryLearning: "學習中", masteryMastered: "已掌握",
       masteryLine: "未學 {unseen} · 學習中 {learning} · 已掌握 {mastered}（{percent}%）",
-      importQuizlet: "匯入 Quizlet", quizletTitle: "匯入 Quizlet 格式",
+      importQuizlet: "匯入 Quizlet", importSplit: "貼上文字切卡",
+      splitTitle: "貼上文字自動切卡",
+      splitHint: "貼上筆記：每行「詞彙 - 定義」、Q:/A: 區塊，或 **粗體** 變填空卡。本地解析，不連網。",
+      splitPreview: "可切出 {n} 張卡（跳過 {s} 行）",
+      splitNone: "切不出卡片，試試「詞彙 - 定義」格式",
+      splitDone: "✓ 已切出 {n} 張卡到「{name}」", quizletTitle: "匯入 Quizlet 格式",
       quizletHint: "貼上 Quizlet 匯出的文字（或選檔案），選分隔方式，先預覽再匯入成新牌組。",
       quizletPastePh: "貼上詞彙與定義…", quizletFile: "選檔案",
       quizletNamePh: "新牌組名稱",
@@ -6941,6 +7192,9 @@ if (typeof document !== "undefined") {
       backupExported: "✓ Backup exported",
       leeches: "Leeches", leechBadge: "⚠ Leech",
       dailyGoal: "Daily goal", dailyGoalTitle: "Daily goal (cards)",
+      schedulerTitle: "Scheduler",
+      retentionTitle: "FSRS desired retention (%)",
+      schedulerSaved: "✓ Scheduler set to {algorithm}",
       goalProgress: "Today {today}/{goal}",
       goalReached: "Daily goal reached! {today}/{goal}",
       goalSaved: "✓ Daily goal set to {goal} cards",
@@ -7048,7 +7302,12 @@ if (typeof document !== "undefined") {
       masteryAll: "All mastery", masteryUnseen: "Unseen",
       masteryLearning: "Learning", masteryMastered: "Mastered",
       masteryLine: "Unseen {unseen} · Learning {learning} · Mastered {mastered} ({percent}%)",
-      importQuizlet: "Import Quizlet",
+      importQuizlet: "Import Quizlet", importSplit: "Paste text to cards",
+      splitTitle: "Paste text, auto-split cards",
+      splitHint: "Paste notes: one \"term - definition\" per line, Q:/A: blocks, or **bold** for cloze. Parsed locally, no network.",
+      splitPreview: "{n} card(s) found ({s} line(s) skipped)",
+      splitNone: "No cards found — try \"term - definition\" lines",
+      splitDone: "✓ Split {n} card(s) into \"{name}\"",
       quizletTitle: "Import Quizlet format",
       quizletHint: "Paste a Quizlet export (or pick a file), choose the separators, preview, then import as a new deck.",
       quizletPastePh: "Paste terms and definitions…",
@@ -9087,7 +9346,9 @@ if (typeof document !== "undefined") {
         `<div class="label">${learnQ && learnQ.reverse
           ? t("learnReverse") : t("question")}</div>` +
         `<div class="q${qTier ? " " + qTier : ""}">${
-          renderRich(promptText)}</div>` +
+          revealed ? renderRich(promptText)
+            : occlusionHtml(renderRich(promptText),
+                            parseOcclusions(promptText))}</div>` +
         pips + typedChip + dictationFirst + testChip +
         (shownTags.length
           ? `<div class="tags">${shownTags.map((x) => "#" + esc(x.toUpperCase())).join("  ")}</div>` : "") +
@@ -9261,7 +9522,8 @@ if (typeof document !== "undefined") {
       rec = state.stats[id] = {};
     }
     if (rec.favorite) { /* keep star across reviews */ }
-    sm2Update(rec, g);
+    scheduleUpdate(rec, g, new Date(),
+                   state.schedulerAlgorithm, state.fsrsRetention);
     const day = localDayKey();
     const entry = dailyEntry(state.daily, day);
     state.daily[day] = entry;
@@ -10152,7 +10414,8 @@ if (typeof document !== "undefined") {
     // or a finished Write/Spell card) — never per retry.
     const id = cardId(card);
     const rec = state.stats[id] || (state.stats[id] = {});
-    sm2Update(rec, g);
+    scheduleUpdate(rec, g, new Date(),
+                   state.schedulerAlgorithm, state.fsrsRetention);
     const day = localDayKey();
     const entry = state.daily[day] ||
       (state.daily[day] = { reviewed: 0, correct: 0 });
@@ -12070,6 +12333,36 @@ if (typeof document !== "undefined") {
     if (flushOrWarn()) toast(t("folderSaved"));
   });
   $("quizlet-open").addEventListener("click", openQuizletImport);
+  const refreshSplitPreview = () => {
+    const { cards, skipped } = textToCards($("split-text").value);
+    $("split-preview").textContent = cards.length
+      ? t("splitPreview", { n: cards.length, s: skipped })
+      : t("splitNone");
+  };
+  $("split-open").addEventListener("click", () => {
+    if (assessmentBlocked()) return;
+    refreshSplitPreview();
+    showSheet("split-sheet");
+  });
+  $("split-cancel").addEventListener("click", () => {
+    hideSheet("split-sheet");
+  });
+  $("split-text").addEventListener("input", refreshSplitPreview);
+  $("split-confirm").addEventListener("click", () => {
+    if (assessmentBlocked()) return;
+    const { cards } = textToCards($("split-text").value);
+    if (!cards.length) { toast(t("splitNone")); return; }
+    const name = uniqueDeckName(
+      $("split-name").value.trim() || t("splitTitle"),
+      state.decks.map((d) => d.name));
+    const snapshot = snapshotState();
+    state.decks.push({ name, favorite: false, cards });
+    ensureDeckIds(state);
+    hideSheet("split-sheet");
+    switchDeck(state.decks.length - 1);
+    if (!flushSaveChecked()) { rollbackState(snapshot); return; }
+    toast(t("splitDone", { n: cards.length, name }));
+  });
   $("quizlet-cancel").addEventListener("click",
     closeQuizletImport);
   $("quizlet-confirm").addEventListener("click",
@@ -12595,6 +12888,13 @@ if (typeof document !== "undefined") {
     if (settings.daily_goal != null) {
       state.dailyGoal = cleanDailyGoal(settings.daily_goal);
     }
+    if (settings.scheduler_algorithm != null) {
+      state.schedulerAlgorithm =
+        cleanSchedulerAlgorithm(settings.scheduler_algorithm);
+    }
+    if (settings.fsrs_retention != null) {
+      state.fsrsRetention = cleanRetention(settings.fsrs_retention);
+    }
     if (settings.theme === "light" || settings.theme === "night") {
       state.theme = settings.theme;
       applyTheme();
@@ -12946,9 +13246,29 @@ if (typeof document !== "undefined") {
       start();
     });
   });
+  let schedulerDraft = "sm2";
+  const paintScheduler = () => {
+    for (const [id, value] of [["scheduler-sm2", "sm2"],
+                               ["scheduler-fsrs", "fsrs"]]) {
+      const on = schedulerDraft === value;
+      $(id).classList.toggle("on", on);
+      $(id).setAttribute("aria-pressed", String(on));
+    }
+    $("scheduler-retention").disabled = schedulerDraft !== "fsrs";
+  };
+  $("scheduler-sm2").addEventListener("click", () => {
+    schedulerDraft = "sm2"; paintScheduler();
+  });
+  $("scheduler-fsrs").addEventListener("click", () => {
+    schedulerDraft = "fsrs"; paintScheduler();
+  });
   $("goal-edit").addEventListener("click", () => {
     goalBase = state.dailyGoal;
     $("goal-input").value = state.dailyGoal;
+    schedulerDraft = cleanSchedulerAlgorithm(state.schedulerAlgorithm);
+    $("scheduler-retention").value =
+      Math.round(cleanRetention(state.fsrsRetention) * 100);
+    paintScheduler();
     showSheet("goal-sheet");
   });
   $("goal-cancel").addEventListener("click", () => {
@@ -12966,6 +13286,9 @@ if (typeof document !== "undefined") {
       return;
     }
     state.dailyGoal = cleanDailyGoal($("goal-input").value);
+    state.schedulerAlgorithm = schedulerDraft;
+    state.fsrsRetention =
+      cleanRetention(Number($("scheduler-retention").value) / 100);
     hideSheet("goal-sheet");
     if (flushOrWarn()) {
       toast(t("goalSaved", { goal: state.dailyGoal }));
