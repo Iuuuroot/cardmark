@@ -658,6 +658,9 @@ def clean_settings(data) -> dict:
     if "fsrs_retention" in cleaned:
         cleaned["fsrs_retention"] = flashdrill.clean_retention(
             cleaned["fsrs_retention"])
+    if "fsrs_scale" in cleaned:
+        cleaned["fsrs_scale"] = flashdrill.clean_fsrs_scale(
+            cleaned["fsrs_scale"])
     if SESSION_RESUME_KEY in cleaned:
         resume = clean_session_resume(cleaned[SESSION_RESUME_KEY])
         if resume is None:
@@ -1264,6 +1267,10 @@ STRINGS: dict[str, dict[str, str]] = {
         "daily_goal_title": "每日目標（張）",
         "scheduler_title": "排程演算法",
         "retention_title": "FSRS 目標保留率（%）",
+        "fsrs_optimize": "依我的複習紀錄優化 FSRS",
+        "fsrs_optimize_need": "需要至少 50 筆 FSRS 複習紀錄（目前 {samples} 筆）",
+        "fsrs_optimize_done": "✓ 已依 {samples} 筆紀錄優化：間隔倍率 {scale}",
+        "fsrs_optimize_keep": "已檢查 {samples} 筆紀錄，預設參數已適合你",
         "goal_progress": "今日目標 {today}/{goal}",
         "goal_reached": "今日目標達成！{today}/{goal}",
         "goal_saved": "✓ 每日目標已設為 {goal} 張",
@@ -1286,6 +1293,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "stats_heatmap_less": "少",
         "stats_heatmap_more": "多",
         "stats_week": "近 7 天",
+        "stats_forecast": "未來 14 天到期",
         "stats_cards_unit": "張",
         "sort_due": "排序：到期",
         "sort_accuracy": "排序：正確率",
@@ -1813,6 +1821,10 @@ STRINGS: dict[str, dict[str, str]] = {
         "daily_goal_title": "Daily goal (cards)",
         "scheduler_title": "Scheduler",
         "retention_title": "FSRS desired retention (%)",
+        "fsrs_optimize": "Optimize FSRS from my review history",
+        "fsrs_optimize_need": "Needs 50+ logged FSRS reviews (have {samples})",
+        "fsrs_optimize_done": "✓ Optimized from {samples} reviews: scale {scale}",
+        "fsrs_optimize_keep": "Checked {samples} reviews; defaults already fit",
         "goal_progress": "Today {today}/{goal}",
         "goal_reached": "Daily goal reached! {today}/{goal}",
         "goal_saved": "✓ Daily goal set to {goal} cards",
@@ -1835,6 +1847,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "stats_heatmap_less": "Less",
         "stats_heatmap_more": "More",
         "stats_week": "Last 7 days",
+        "stats_forecast": "Due in the next 14 days",
         "stats_cards_unit": "cards",
         "sort_due": "Sort: due",
         "sort_accuracy": "Sort: accuracy",
@@ -2066,6 +2079,7 @@ class SessionController:
         daily: Optional[dict] = None,
         scheduler_algorithm: str = "sm2",
         fsrs_retention: float = flashdrill.DEFAULT_RETENTION,
+        fsrs_scale: float = 1.0,
     ) -> None:
         self.cards = list(cards)
         self.stats = stats
@@ -2076,6 +2090,7 @@ class SessionController:
         self.scheduler_algorithm = \
             flashdrill.clean_scheduler_algorithm(scheduler_algorithm)
         self.fsrs_retention = flashdrill.clean_retention(fsrs_retention)
+        self.fsrs_scale = flashdrill.clean_fsrs_scale(fsrs_scale)
         self._clock = clock
         self._started = clock()
         self.index = 0
@@ -2227,7 +2242,8 @@ class SessionController:
         record["question"], record["answer"] = card.question, card.answer
         flashdrill.schedule_update(
             record, grade, algorithm=self.scheduler_algorithm,
-            retention=self.fsrs_retention)
+            retention=self.fsrs_retention,
+            scale=getattr(self, "fsrs_scale", 1.0))
         if self.daily is not None:
             # Same explicit day the snapshot took, so a grade
             # landing on midnight still undoes the day it moved.
@@ -3662,8 +3678,53 @@ def _rounded_photo(image, radius: int, background: str):
     return backdrop
 
 
+def occlusion_pixel_rects(occlusions, width: int,
+                          height: int) -> list[tuple[int, int, int, int]]:
+    """Percent occlusion rects -> clamped pixel (x1,y1,x2,y2) (pure).
+
+    Mirrors the mobile overlay: each rect covers x%/y%..(x+w)%/(y+h)%
+    of the displayed image, always at least 1px and inside bounds.
+    """
+    rects = []
+    if width <= 0 or height <= 0:
+        return rects
+    for occ in occlusions or ():
+        try:
+            x, y = float(occ["x"]), float(occ["y"])
+            w, h = float(occ["w"]), float(occ["h"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        x1 = min(width - 1, max(0, round(x / 100 * width)))
+        y1 = min(height - 1, max(0, round(y / 100 * height)))
+        x2 = min(width, max(x1 + 1, round((x + w) / 100 * width)))
+        y2 = min(height, max(y1 + 1, round((y + h) / 100 * height)))
+        rects.append((x1, y1, x2, y2))
+    return rects
+
+
+def _paint_occlusions(image, occlusions, cover: str, accent: str):
+    """Draw opaque covers on a Pillow image (v3.10.36 desktop).
+
+    Same look as mobile .occ-cover: panel fill, accent outline,
+    small radius.  Painted into the bitmap, so the covered pixels
+    never reach the screen before reveal.
+    """
+    rects = occlusion_pixel_rects(occlusions, image.width, image.height)
+    if not rects:
+        return image
+    draw = ImageDraw.Draw(image)
+    for x1, y1, x2, y2 in rects:
+        r = max(0, min(6, (x2 - x1) // 2, (y2 - y1) // 2))
+        draw.rounded_rectangle(
+            (x1, y1, x2 - 1, y2 - 1), radius=r,
+            fill=cover, outline=accent, width=2)
+    return image
+
+
 def load_tk_photo(path: Path, max_width: int, max_height: int,
-                  background: str = "#fbfcfb", radius: int = 24):
+                  background: str = "#fbfcfb", radius: int = 24,
+                  occlusions=(), cover: str = "#f7f7f8",
+                  accent: str = "#111111"):
     """Decode ``path`` to a Tk image fitted in the box, or ``None``.
 
     Phone photos get EXIF orientation applied and rounded corners;
@@ -3685,6 +3746,7 @@ def load_tk_photo(path: Path, max_width: int, max_height: int,
                 image = image.resize(size, Image.LANCZOS)
             image = _rounded_photo(
                 image, min(radius, size[0] // 2, size[1] // 2), background)
+            image = _paint_occlusions(image, occlusions, cover, accent)
             return ImageTk.PhotoImage(image)
         if plan == "tk" and tk is not None:
             image = tk.PhotoImage(file=str(path))
@@ -3692,6 +3754,11 @@ def load_tk_photo(path: Path, max_width: int, max_height: int,
                          -(-image.height() // max(1, max_height)))
             if factor > 1:
                 image = image.subsample(factor, factor)
+            # No Pillow: Tk PhotoImage.put fills a rectangle, so the
+            # cover is still opaque (square corners, no outline).
+            for x1, y1, x2, y2 in occlusion_pixel_rects(
+                    occlusions, image.width(), image.height()):
+                image.put(cover, to=(x1, y1, x2, y2))
             return image
     except Exception:  # corrupt/unsupported photo -> placeholder
         return None
@@ -8207,6 +8274,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 self.settings.get("scheduler_algorithm"))
         self.fsrs_retention = flashdrill.clean_retention(
             self.settings.get("fsrs_retention"))
+        self.fsrs_scale = flashdrill.clean_fsrs_scale(
+            self.settings.get("fsrs_scale"))
         self.study_plan = flashdrill.clean_study_plan(
             self.settings.get("study_plan"))
         # v3.7.1: deck covers (additive settings, local only).
@@ -11636,8 +11705,13 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 room = self.txt_card.winfo_height() - 202
                 max_h = max(140, min(cap, room)) if room > 0 else cap
                 self._card_photo_width = max_w
-                image = load_tk_photo(path, max_w, max_h,
-                                      background=COLORS["card"])
+                occ = md_styles if isinstance(md_styles, tuple) \
+                    and md_styles and isinstance(md_styles[0], dict) \
+                    else ()
+                image = load_tk_photo(
+                    path, max_w, max_h, background=COLORS["card"],
+                    occlusions=occ, cover=COLORS["panel"],
+                    accent=COLORS["accent"])
                 if image is None:
                     key = "photo_needs_pillow" \
                         if photo_decode_plan(path) == "none" \
@@ -11698,11 +11772,18 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                   secondary=icon_secondary(faded, COLORS["card"]))
 
     def _content_chunks(self, text: str, source: str,
-                        tag: Optional[str]) -> list[tuple[str, Optional[str]]]:
+                        tag: Optional[str],
+                        occlusions=()) -> list[tuple[str, Optional[str]]]:
         """Card content as chunks, photos embedded where Markdown puts
         them; surrounding text keeps its tag, photos resolve relative
-        to the deck file the card came from."""
+        to the deck file the card came from.  ``occlusions`` (v3.10.36)
+        ride on the first photo chunk only, like the mobile overlay
+        covering the first card image."""
         chunks: list[tuple] = []
+        pending_occ = tuple(occlusions or ())
+        # The {{occ:...:label}} syntax itself (and its label, often
+        # the answer) must never render as prompt text.
+        text = flashdrill.strip_occlusions(text)
         for segment in flashdrill.split_image_segments(text):
             if segment[0] == "text":
                 if segment[1].strip():
@@ -11712,9 +11793,13 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                         if md["kind"] == "image":
                             path = flashdrill.resolve_image_path(
                                 source, md["src"])
-                            chunks.append(
-                                (f"\0photo:{path}", tag) if path
-                                else (f"[{md['src']}]\n", "muted"))
+                            if path:
+                                chunks.append(
+                                    (f"\0photo:{path}", tag, pending_occ))
+                                pending_occ = ()
+                            else:
+                                chunks.append(
+                                    (f"[{md['src']}]\n", "muted"))
                         elif md["text"]:
                             chunks.append(
                                 (md["text"], tag,
@@ -11726,7 +11811,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 if path is None:
                     chunks.append((f"[{reference}]\n", "muted"))
                 else:
-                    chunks.append((f"\0photo:{path}", tag))
+                    chunks.append((f"\0photo:{path}", tag, pending_occ))
+                    pending_occ = ()
         if not chunks:
             chunks.append(("\n", tag))
         return chunks
@@ -11869,8 +11955,13 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 if self.typed is not None \
                 and self.practice_kind == "dictation" \
                 else session.prompt
+            # v3.10.36: desktop occlusion covers, hidden until
+            # reveal exactly like mobile; revealed re-render passes
+            # none, so the covers come off.
             chunks.extend(self._content_chunks(
-                prompt_text, card.source, None))
+                prompt_text, card.source, None,
+                occlusions=() if session.revealed else
+                flashdrill.parse_occlusions(prompt_text)))
             if test_item is not None \
                     and test_item["kind"] == "truefalse":
                 chunks.append((
@@ -13303,7 +13394,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             on_grade=lambda *_: self.state.save_stats(),
             daily=self.state.daily,
             scheduler_algorithm=self.scheduler_algorithm,
-            fsrs_retention=self.fsrs_retention)
+            fsrs_retention=self.fsrs_retention,
+            fsrs_scale=getattr(self, "fsrs_scale", 1.0))
         self.ent_typed.delete(0, "end")
         self._show_current(transition, 1)
 
@@ -13324,7 +13416,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             flashdrill.schedule_update(
                 record, event["grade"],
                 algorithm=self.scheduler_algorithm,
-                retention=self.fsrs_retention)
+                retention=self.fsrs_retention,
+            scale=getattr(self, "fsrs_scale", 1.0))
             flashdrill.record_review_day(
                 self.state.daily, event["grade"])
             self._save_stats_quiet()
@@ -13477,7 +13570,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             on_grade=lambda *_: self.state.save_stats(),
             daily=self.state.daily,
             scheduler_algorithm=self.scheduler_algorithm,
-            fsrs_retention=self.fsrs_retention)
+            fsrs_retention=self.fsrs_retention,
+            fsrs_scale=getattr(self, "fsrs_scale", 1.0))
         self.ent_typed.delete(0, "end")
         self._refresh_typed_labels()
         self._show_current(transition, 1)
@@ -13534,7 +13628,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             flashdrill.schedule_update(
                 record, event["grade"],
                 algorithm=self.scheduler_algorithm,
-                retention=self.fsrs_retention)
+                retention=self.fsrs_retention,
+            scale=getattr(self, "fsrs_scale", 1.0))
             flashdrill.record_review_day(
                 self.state.daily, event["grade"])
             self._save_stats_quiet()
@@ -13835,7 +13930,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             on_grade=lambda *_: self.state.save_stats(),
             daily=self.state.daily,
             scheduler_algorithm=self.scheduler_algorithm,
-            fsrs_retention=self.fsrs_retention)
+            fsrs_retention=self.fsrs_retention,
+            fsrs_scale=getattr(self, "fsrs_scale", 1.0))
         self.ent_typed.delete(0, "end")
         self.btn_check_typed.configure(state="normal")
         self._refresh_typed_labels()
@@ -13861,7 +13957,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         flashdrill.schedule_update(
                 record, event["grade"],
                 algorithm=self.scheduler_algorithm,
-                retention=self.fsrs_retention)
+                retention=self.fsrs_retention,
+            scale=getattr(self, "fsrs_scale", 1.0))
         flashdrill.record_review_day(self.state.daily, event["grade"])
         self._save_stats_quiet()
         goal = flashdrill.daily_goal_progress(
@@ -14019,7 +14116,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                     on_grade=lambda *_: self.state.save_stats(),
                     daily=self.state.daily,
             scheduler_algorithm=self.scheduler_algorithm,
-            fsrs_retention=self.fsrs_retention)
+            fsrs_retention=self.fsrs_retention,
+            fsrs_scale=getattr(self, "fsrs_scale", 1.0))
                 self._show_current("slide", 1)
                 self._persist_session_resume()
 
@@ -14638,7 +14736,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             on_grade=lambda *_: self.state.save_stats(),
             daily=self.state.daily,
             scheduler_algorithm=self.scheduler_algorithm,
-            fsrs_retention=self.fsrs_retention)
+            fsrs_retention=self.fsrs_retention,
+            fsrs_scale=getattr(self, "fsrs_scale", 1.0))
         self._clear_session_resume()
         self._show_current("slide", 1)
         self._exam_tick()
@@ -14746,7 +14845,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                     on_grade=lambda *_: self.state.save_stats(),
                     daily=self.state.daily,
             scheduler_algorithm=self.scheduler_algorithm,
-            fsrs_retention=self.fsrs_retention)
+            fsrs_retention=self.fsrs_retention,
+            fsrs_scale=getattr(self, "fsrs_scale", 1.0))
                 self._show_current("slide", 1)
                 self._persist_session_resume()
 
@@ -16478,7 +16578,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             on_grade=lambda *_: self.state.save_stats(),
             daily=self.state.daily,
             scheduler_algorithm=self.scheduler_algorithm,
-            fsrs_retention=self.fsrs_retention)
+            fsrs_retention=self.fsrs_retention,
+            fsrs_scale=getattr(self, "fsrs_scale", 1.0))
         self.ent_typed.delete(0, "end")
         self._show_current("slide", 1)
         self._persist_session_resume()
@@ -18316,6 +18417,34 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         retention_entry.pack(fill="x")
         retention_entry.insert(
             0, str(round(self.fsrs_retention * 100)))
+        optimize_status = tk.Label(
+            body, text="", bg=COLORS["panel"],
+            fg=COLORS["muted"], font=(FONT_CJK, 12),
+            wraplength=420, justify="left")
+
+        def optimize_fsrs():
+            result = flashdrill.fsrs_optimize(self.state.stats)
+            if result["samples"] < 50:
+                text = self._t("fsrs_optimize_need",
+                               samples=result["samples"])
+            elif result["adopted"]:
+                self.fsrs_scale = result["scale"]
+                self.settings["fsrs_scale"] = self.fsrs_scale
+                self._save_settings_quiet()
+                text = self._t("fsrs_optimize_done",
+                               samples=result["samples"],
+                               scale=result["scale"])
+            else:
+                text = self._t("fsrs_optimize_keep",
+                               samples=result["samples"])
+            optimize_status.configure(text=text)
+
+        AnimatedButton(
+            body, self.animator, text=self._t("fsrs_optimize"),
+            command=optimize_fsrs, height=44,
+            radius=RADIUS["pill"], fill=COLORS["badge"],
+            bg=COLORS["panel"]).pack(fill="x", pady=(14, 0))
+        optimize_status.pack(anchor="w", pady=(6, 0))
 
         def save():
             self.daily_goal = flashdrill.clean_daily_goal(entry.get())
@@ -18794,6 +18923,46 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             canvas.create_text(
                 cx, base_y + 18, text=wd, fill=COLORS["faint"],
                 font=self._ui_font(wd, 12))
+        # --- next 14 days due forecast (v3.10.37) ---
+        y += week_h + 18
+        fc = data.get("forecast") or []
+        _round_rect(canvas, pad, y, inner_w, week_h, RADIUS["panel"],
+                    fill=COLORS["panel"], outline=COLORS["hairline"],
+                    width=HAIRLINE_W * UI_SCALE)
+        fc_label = self._t("stats_forecast")
+        canvas.create_text(
+            pad + 30, y + 30, anchor="w",
+            text=letterspace(fc_label), fill=COLORS["fg"],
+            font=self._ui_font(fc_label, 14))
+        if fc:
+            fc_peak = max(1, max(d["due"] for d in fc))
+            fc_base = y + week_h - 44
+            fc_top = y + 74
+            fc_slot = chart_w / len(fc)
+            fc_bar_w = min(30, fc_slot * 0.55)
+            for i, day in enumerate(fc):
+                cx = chart_x + fc_slot * i + fc_slot / 2
+                bar_h = (fc_base - fc_top) * day["due"] / fc_peak
+                if bar_h > 0:
+                    _round_rect(
+                        canvas, cx - fc_bar_w / 2, fc_base - bar_h,
+                        fc_bar_w, bar_h, 7,
+                        fill=COLORS["accent"] if day["is_today"]
+                        else lerp_color(COLORS["track"],
+                                        COLORS["green"], 0.65),
+                        outline="")
+                else:
+                    _round_rect(canvas, cx - fc_bar_w / 2,
+                                fc_base - 5, fc_bar_w, 5, 2,
+                                fill=COLORS["track"], outline="")
+                canvas.create_text(
+                    cx, fc_base - bar_h - 14, text=str(day["due"]),
+                    fill=COLORS["fg"], font=(FONT_NUM, 11))
+                wd = weekdays[day["weekday"]] \
+                    if day["weekday"] < len(weekdays) else ""
+                canvas.create_text(
+                    cx, fc_base + 18, text=wd,
+                    fill=COLORS["faint"], font=self._ui_font(wd, 10))
         canvas.configure(scrollregion=(0, 0, w, y + week_h + 16))
 
     def _toggle_stats(self) -> None:

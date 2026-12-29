@@ -111,7 +111,9 @@ import os
 import random
 import re
 import sys
+import sqlite3
 import tempfile
+import zipfile
 import time
 import unicodedata
 import zlib
@@ -120,7 +122,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import unquote as _url_unquote
 
-__version__ = "3.10.35"
+__version__ = "3.10.44"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 
@@ -3296,6 +3298,7 @@ def dashboard_stats(cards: list[Card], stats: dict[str, dict],
         "week": last_n_days(daily, 7, today),
     }
 
+
 def sm2_update(rec: dict, grade: int, today: date | None = None) -> dict:
     """Apply one SM-2 review. Grade: 1 Again, 2 Hard, 3 Good, 4 Easy.
 
@@ -3500,8 +3503,17 @@ def _fsrs_ease_mirror(difficulty: float) -> float:
     return round(min(10.0, max(MIN_EASE, 3.2 - 0.18 * difficulty)), 3)
 
 
+def clean_fsrs_scale(value) -> float:
+    """Personalised stability scale from the optimizer,
+    clamped to 0.5-2.0 (1.0 = published default weights)."""
+    number = _safe_float(value, 1.0)
+    if number != number or number in (float("inf"), float("-inf")):
+        return 1.0
+    return min(2.0, max(0.5, number))
+
+
 def fsrs_update(rec: dict, grade: int, today: date | None = None,
-                retention=DEFAULT_RETENTION) -> dict:
+                retention=DEFAULT_RETENTION, scale=1.0) -> dict:
     """Apply one FSRS review; bookkeeping mirrors sm2_update
     (same-day freeze, mistake book, right/wrong counters)."""
     grade = _validate_grade(grade)
@@ -3521,6 +3533,15 @@ def fsrs_update(rec: dict, grade: int, today: date | None = None,
     is_new = not (old_reps or old_interval
                   or _safe_float(rec.get("fsrs_stability"), 0.0) > 0)
     elapsed = max(0, (today - last).days) if last else 0
+    if not is_new and elapsed > 0:
+        # Optimizer training sample: days since last review,
+        # grade, stability before this review. Capped so stats
+        # files stay small; old backups simply lack the field.
+        log = rec.get("fsrs_log")
+        if not isinstance(log, list):
+            log = []
+        log.append([elapsed, grade, round(stability, 4)])
+        rec["fsrs_log"] = log[-200:]
     if grade == 1:
         if not is_new:
             retrievability = fsrs_retrievability(elapsed, stability)
@@ -3546,7 +3567,8 @@ def fsrs_update(rec: dict, grade: int, today: date | None = None,
                 difficulty, stability, retrievability, grade)
         stability = min(36500.0, max(0.01, stability))
         rec["reps"] = old_reps + 1
-        rec["interval"] = fsrs_interval(stability, target)
+        rec["interval"] = fsrs_interval(
+            stability * clean_fsrs_scale(scale), target)
         rec["right"] = max(0, _safe_int(rec.get("right", 0))) + 1
         rec["due"] = _shift_day(today, rec["interval"]).isoformat()
     rec["fsrs_stability"] = round(min(36500.0, max(0.01, stability)), 4)
@@ -3565,11 +3587,70 @@ def fsrs_update(rec: dict, grade: int, today: date | None = None,
 
 
 def schedule_update(rec: dict, grade: int, today: date | None = None,
-                    algorithm="sm2", retention=DEFAULT_RETENTION) -> dict:
+                    algorithm="sm2", retention=DEFAULT_RETENTION,
+                    scale=1.0) -> dict:
     """Grade one review with the chosen scheduler (default SM-2)."""
     if clean_scheduler_algorithm(algorithm) == "fsrs":
-        return fsrs_update(rec, grade, today, retention)
+        return fsrs_update(rec, grade, today, retention, scale)
     return sm2_update(rec, grade, today)
+
+
+FSRS_OPTIMIZE_MIN_SAMPLES = 50
+
+
+def _fsrs_log_loss(samples, scale: float) -> float:
+    total = 0.0
+    for elapsed, grade, stability in samples:
+        r = fsrs_retrievability(elapsed, stability * scale)
+        r = min(0.999, max(0.001, r))
+        total += -math.log(r) if grade > 1 else -math.log(1 - r)
+    return total / len(samples)
+
+
+def fsrs_optimize(records) -> dict:
+    """Fit a personal stability scale to the review log.
+
+    Grid search over scale 0.50-2.00 minimising recall log
+    loss. Needs >=50 logged reviews; adopts the scale only
+    when it beats the default (1.0) by a real margin, so a
+    noisy history never makes scheduling worse.
+    """
+    samples = []
+    if isinstance(records, dict):
+        records = records.values()
+    for rec in records or []:
+        if not isinstance(rec, dict):
+            continue
+        log = rec.get("fsrs_log")
+        if not isinstance(log, list):
+            continue
+        for entry in log:
+            try:
+                elapsed, grade, stability = entry
+                elapsed = float(elapsed); grade = int(grade)
+                stability = float(stability)
+            except (TypeError, ValueError):
+                continue
+            if elapsed > 0 and 1 <= grade <= 4 and stability > 0:
+                samples.append((elapsed, grade, stability))
+    result = {"samples": len(samples), "scale": 1.0,
+              "adopted": False, "log_loss": None,
+              "baseline": None}
+    if len(samples) < FSRS_OPTIMIZE_MIN_SAMPLES:
+        return result
+    baseline = _fsrs_log_loss(samples, 1.0)
+    best_scale, best_loss = 1.0, baseline
+    step = 0.50
+    while step <= 2.001:
+        loss = _fsrs_log_loss(samples, step)
+        if loss < best_loss:
+            best_scale, best_loss = round(step, 2), loss
+        step += 0.05
+    result.update({"baseline": round(baseline, 4),
+                   "log_loss": round(best_loss, 4)})
+    if baseline - best_loss > 0.001:
+        result.update({"scale": best_scale, "adopted": True})
+    return result
 
 
 _ISO_DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -3705,6 +3786,41 @@ def heatmap_data(daily: dict[str, dict], weeks: int = 12,
     return out
 
 
+def due_forecast(cards: list[Card], stats: dict[str, dict],
+                 days: int = 14, today: date | None = None) -> list[dict]:
+    """Cards coming due over the next ``days`` days (v3.10.37).
+
+    Day 0 folds in everything overdue (it is all due today);
+    new/unreviewed cards have no due date and are excluded, as
+    are junk due values.  Duplicate card ids count once.
+    Scheduler-agnostic: SM-2 and FSRS both maintain ``due``.
+    """
+    today = _clean_today(today)
+    days = max(1, min(60, _safe_int(days) or 14))
+    stats = _as_stats(stats)
+    counts = [0] * days
+    seen: set[str] = set()
+    for card in _only_cards(cards):
+        if card.id in seen:
+            continue
+        seen.add(card.id)
+        rec = stats.get(card.id)
+        if not isinstance(rec, dict):
+            continue
+        due = _parse_day(rec.get("due"))
+        if due is None:
+            continue
+        offset = (due - today).days
+        if offset < 0:
+            offset = 0
+        if offset < days:
+            counts[offset] += 1
+    return [{"date": _shift_day(today, i).isoformat(),
+             "weekday": _shift_day(today, i).weekday(),
+             "due": counts[i], "is_today": i == 0}
+            for i in range(days)]
+
+
 def statistics_page_data(cards: list[Card], stats: dict[str, dict],
                          daily: dict[str, dict] | None = None,
                          goal=DEFAULT_DAILY_GOAL,
@@ -3747,6 +3863,7 @@ def statistics_page_data(cards: list[Card], stats: dict[str, dict],
         "favorites": dash["favorites"], "leeches": dash["leeches"],
         "heatmap": heatmap_data(daily, weeks=12, today=today),
         "week": last_n_days(daily, 7, today),
+        "forecast": due_forecast(cards, stats, 14, today),
     }
 
 
@@ -9082,6 +9199,89 @@ def import_summary(cards, warnings) -> dict:
     }
 
 
+_ANKI_CLOZE_RE = re.compile(r"\{\{c\d+::(.*?)(?:::[^{}]*)?\}\}",
+                            re.DOTALL)
+
+
+def parse_apkg(path) -> tuple[list[Card], list[str]]:
+    """Parse an Anki .apkg package into cards (stdlib only).
+
+    Reads collection.anki21/anki2 (SQLite) from the zip,
+    takes each note's first two fields as Q/A and its tags;
+    Anki cloze {{c1::x}} becomes CardMark {{x}}. Media files
+    are not extracted (noted in warnings). Never executes
+    anything from the package.
+    """
+    warnings: list[str] = []
+    cards: list[Card] = []
+    try:
+        archive = zipfile.ZipFile(path)
+    except (OSError, zipfile.BadZipFile):
+        return [], ["not a valid .apkg file "
+                    "（不是有效的 .apkg 檔）"]
+    names = archive.namelist()
+    db_name = next((n for n in ("collection.anki21",
+                                "collection.anki2")
+                    if n in names), None)
+    if db_name is None:
+        return [], ["no Anki collection inside .apkg "
+                    "（.apkg 內找不到 Anki 資料庫）"]
+    media = [n for n in names if n not in (db_name, "media")
+             and not n.endswith("/")]
+    tmp = None
+    try:
+        with tempfile.NamedTemporaryFile(
+                suffix=".anki2", delete=False) as handle:
+            handle.write(archive.read(db_name))
+            tmp = handle.name
+        conn = sqlite3.connect(f"file:{tmp}?mode=ro", uri=True)
+        try:
+            rows = conn.execute(
+                "SELECT flds, tags FROM notes").fetchall()
+        finally:
+            conn.close()
+    except (OSError, sqlite3.Error, KeyError) as exc:
+        return [], [f"cannot read .apkg collection: {exc} "
+                    "（讀不到 .apkg 資料庫）"]
+    finally:
+        if tmp:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+    seen: set[str] = set()
+    for flds, tags in rows:
+        fields = str(flds or "").split("\x1f")
+        question = _clean_import_field(fields[0]) if fields else ""
+        answer = _clean_import_field(fields[1]) \
+            if len(fields) > 1 else ""
+        question = _ANKI_CLOZE_RE.sub(r"{{\1}}", question)
+        answer = _ANKI_CLOZE_RE.sub(r"{{\1}}", answer)
+        if not answer and "{{" in question:
+            answer = question  # cloze note: answer is the card
+        if not question or not answer:
+            continue
+        key = normalize_question(question)
+        if key in seen:
+            continue
+        seen.add(key)
+        tag_list = [tag for tag in str(tags or "").split()
+                    if tag]
+        cards.append(Card(question=question, answer=answer,
+                          tags=tag_list,
+                          cloze="{{" in question))
+        if len(cards) >= IMPORT_MAX_CARDS:
+            warnings.append(
+                f"import capped at {IMPORT_MAX_CARDS} cards "
+                "（匯入已達上限）")
+            break
+    if media:
+        warnings.append(
+            f"{len(media)} media file(s) in .apkg not imported "
+            "（.apkg 內的媒體檔未匯入）")
+    return cards, warnings
+
+
 def parse_import_text(text: str, fmt: str | None = None,
                       source: str = "<import>",
                       existing: list[Card] | None = None,
@@ -11020,13 +11220,22 @@ def main(argv: list[str] | None = None) -> int:
                 [args.import_file, args.stats_file,
                  *args.decks, *deck_files]):
             return 2
-        import_text = _cli_read_text(args.import_file)
-        if import_text is None:
-            return 2
-        imported, warnings = parse_import_text(
-            import_text,
-            fmt=args.import_file.suffix, source=str(args.import_file),
-            existing=existing)
+        if args.import_file.suffix.lower() == ".apkg":
+            imported, warnings = parse_apkg(args.import_file)
+            known = {normalize_question(card.question)
+                      for card in existing}
+            imported = [card for card in imported
+                        if normalize_question(card.question)
+                        not in known]
+        else:
+            import_text = _cli_read_text(args.import_file)
+            if import_text is None:
+                return 2
+            imported, warnings = parse_import_text(
+                import_text,
+                fmt=args.import_file.suffix,
+                source=str(args.import_file),
+                existing=existing)
         for warning in warnings:
             _cli_warning(warning)
         if not imported:

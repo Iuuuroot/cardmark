@@ -46,13 +46,14 @@ no cloud, your decks stay plain files you own.
 | 🧠 FSRS scheduling (v3.10.35) | Optional FSRS-4.5 scheduler (desired retention 80–97%) beside SM-2; switch in the daily-goal sheet, progress migrates both ways |
 | 🏷️ Tags | Inline `#tag` or `Tags:` lines; filter drills by topic |
 | ✂️ Cloze deletions | `{{answer}}` in a question becomes a fill-in-the-blank card |
+| 🖼️ Image occlusion (v3.10.36) | `{{occ:x,y,w,h:label}}` percent rectangles cover a question image until reveal, on mobile and desktop |
 | 💻 Code blocks | Multi-line answers with fenced code blocks, blank lines included |
 | ⌨️ Typed answers | Type your answer and get it checked with forgiving normalization |
 | 🔄 Reverse mode | Recall the question from the answer |
 | 🎯 Focused review | `--due-only`, `--missed-only`, `--tag`, `--limit`, seeded `--shuffle` |
 | 📚 Many decks at once | Multiple files, or a whole directory loaded recursively |
 | ✅ Deck checking | `--check` finds missing answers, duplicates, unclosed fences |
-| 📊 Statistics | `--stats` reports reviewed / due / mastered / accuracy / tags |
+| 📊 Statistics | `--stats` reports reviewed / due / mastered / accuracy / tags; Statistics page adds heatmap, 7-day bars and a 14-day due forecast |
 | 📤 Export | CSV, or Anki-importable TSV (`--export csv\|anki`) |
 | 🎨 Terminal polish | Progress bar, colors (`NO_COLOR` honored), streaks, session summary |
 | 🖥️ Desktop GUI | Pure-white light + night themes, tkinter app: clean one-focus layout, whisper-grey floating cards, black/white pill actions, SF Symbols-grade icons, iOS fluid motion, fashion editorial typography (bundled Playfair Display + Inter + rounded jf open huninn for Chinese), EN/繁中 UI |
@@ -585,13 +586,14 @@ both via the official Google Fonts repository, plus **jf open
 | 🧠 FSRS 排程（v3.10.35） | 可選 FSRS-4.5 排程（目標保留率 80–97%），與 SM-2 並存；在每日目標 sheet 切換，進度雙向遷移 |
 | 🏷️ 標籤 | 題目內 `#tag` 或 `Tags:` 行，依主題過濾練習 |
 | ✂️ Cloze 填空 | 題目中的 `{{答案}}` 自動變成填空卡 |
+| 🖼️ 圖片遮擋（v3.10.36） | `{{occ:x,y,w,h:標籤}}` 百分比矩形在揭曉前遮住題目圖片，行動版與桌面版皆支援 |
 | 💻 程式碼區塊 | 多行答案支援 fenced code block，含空行也不會切斷卡片 |
 | ⌨️ 打字作答 | 輸入答案自動批改，比對時忽略大小寫與標點差異 |
 | 🔄 反向模式 | 先看答案，回想問題 |
 | 🎯 專注複習 | `--due-only`、`--missed-only`、`--tag`、`--limit`、可重現的 `--seed` 洗牌 |
 | 📚 多牌組 | 可傳入多個檔案，或整個目錄遞迴載入 |
 | ✅ 牌組檢查 | `--check` 找出缺答案、重複卡、未關閉的 code fence |
-| 📊 統計報告 | `--stats` 顯示已複習／到期／已精通／正確率／標籤 |
+| 📊 統計報告 | `--stats` 顯示已複習／到期／已精通／正確率／標籤；統計頁含 heatmap、近 7 天與未來 14 天到期預測 |
 | 📤 匯出 | CSV，或可匯入 Anki 的 TSV（`--export csv\|anki`） |
 | 🎨 終端體驗 | 進度條、顏色（支援 `NO_COLOR`）、連勝、session 總結 |
 | 🖥️ 桌面 GUI | 純白淺色 + 夜晚主題 tkinter 應用：簡潔單焦點版面、淺灰卡浮層、黑白膠囊主按鈕、SF Symbols 級圖示、iOS 流體動效、時尚編輯排版（內嵌 Playfair Display + Inter + jf open 粉圓圓體中文）、中英雙語介面 |

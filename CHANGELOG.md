@@ -2,6 +2,117 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.44] - 2026-12-29
+
+Built-in per-interface UI audit. tests/ui_audit.mjs drives
+headless Chrome over every sheet plus main and Statistics
+at three viewports, with a tall-content stress pass, and
+fails on any clipping/overflow — the check that caught
+the v3.10.39 scope-row bug, now runnable every release.
+內建逐介面 UI 檢查。tests/ui_audit.mjs 以 headless
+Chrome 量測所有 sheet、主畫面與統計頁（三種視窗尺寸
+＋長內容壓力測試），裁切/溢出即失敗——就是抓到
+v3.10.39 範圍列 bug 的那套檢查，現在每版都能跑。
+
+## [3.10.43] - 2026-12-29
+
+Anki .apkg import (desktop CLI). `--import deck.apkg`
+reads the package's SQLite collection with the standard
+library only: first two fields become Q/A, tags carry over,
+Anki cloze {{c1::x}} becomes {{x}}, duplicates skipped.
+Media files are not extracted (warned). Mobile import of
+.apkg is not included yet.
+Anki .apkg 匯入（桌面 CLI）。`--import deck.apkg` 只用
+標準函式庫讀套件內的 SQLite：前兩欄位為問答、標籤保留、
+Anki 填空 {{c1::x}} 轉 {{x}}、重複跳過。媒體檔不解出
+（會警告）。行動版 .apkg 匯入尚未包含。
+
+## [3.10.42] - 2026-12-29
+
+Desktop FSRS optimizer. The daily-goal dialog gains the
+same "Optimize FSRS from my review history" button as
+mobile, with the same 50-review minimum and adopt-only-
+when-better rule; the fitted scale persists in settings.
+桌面 FSRS 優化器。每日目標對話框新增與行動版相同的
+「依我的複習紀錄優化 FSRS」按鈕，50 筆門檻與優於預設
+才採用規則一致；倍率存入設定。
+
+## [3.10.41] - 2026-12-29
+
+Occlusion editor. In the add-card sheet, drag on the photo
+to box the area to hide; CardMark appends the {{occ:...}}
+syntax (labelled with the answer when filled) — no
+hand-typing. Covers still reveal exactly as before.
+遮擋編輯器。新增卡片時在圖片上拖曳框選要遮住的區域，
+自動加入 {{occ:...}} 語法（答案已填時自動標籤），不用
+手打。揭曉行為不變。
+
+## [3.10.40] - 2026-12-29
+
+FSRS optimizer. FSRS reviews now log (elapsed, grade,
+stability) per card (capped); the goal sheet gains
+"Optimize FSRS from my review history", which grid-searches
+a personal interval scale (0.5-2.0) minimising recall log
+loss. Needs 50+ logged reviews and adopts only when it
+beats the published defaults. Desktop applies the same
+scale from settings/backup.
+FSRS 優化器。FSRS 複習開始記錄（間隔天數、評分、穩定度，
+有上限）；每日目標 sheet 新增「依我的複習紀錄優化
+FSRS」，以 grid search 擬合個人間隔倍率（0.5–2.0）最小化
+回憶 log loss。需 50+ 筆紀錄且優於預設才採用。桌面版
+由設定/備份套用同一倍率。
+
+## [3.10.39] - 2026-12-29
+
+Sheet clipping fix (real-device report). The practice-mode
+sheet's scope-chip row was compressed to 2px and sliced off:
+sheet cards are height-capped flex columns and flex items
+shrink by default, while .modes' legacy overflow-y:hidden
+zeroed its automatic minimum size. No direct sheet child
+shrinks now (generalising the v3.10.6 More-menu fix); the
+sheet scrolls instead. Every sheet re-measured headlessly
+at three viewports, plus a tall-content stress pass.
+裁切修復（真機回報）。練習模式 sheet 的範圍選擇列被壓成
+2px 切掉：sheet 是限高 flex column、子元素預設可壓縮，
+而 .modes 舊的 overflow-y:hidden 讓自動最小高度歸零。
+現在 sheet 直接子元素一律不壓縮（v3.10.6 More 修法
+一般化），改由 sheet 捲動。所有 sheet 以三種視窗尺寸
+headless 逐一量測，並做長內容壓力測試。
+
+## [3.10.38] - 2026-12-29
+
+Audit pass. The due forecast is computed only for the
+Statistics page, not on every dashboard refresh (one less
+full-deck pass at 20,000 cards); workflow YAML, icon,
+contrast and reduced-motion checks re-verified. No feature
+or data change.
+全面檢查。到期預測只在統計頁計算，不再每次 dashboard
+刷新都跑（20,000 張牌組少一趟全掃描）；workflow YAML、
+圖示、對比與 reduced-motion 檢查重新驗證。無功能或
+資料變更。
+
+## [3.10.37] - 2026-12-29
+
+Due forecast. The Statistics page gains a next-14-days due
+chart (mobile + desktop): overdue folds into today, new and
+junk-due cards excluded; works under SM-2 and FSRS alike.
+到期預測。統計頁新增未來 14 天到期圖（行動版＋桌面版）：
+逾期併入今天，新卡與異常到期日不計；SM-2 與 FSRS 皆適用。
+
+## [3.10.36] - 2026-12-29
+
+Desktop image occlusion. The {{occ:...}} covers now paint
+opaquely onto the question image on desktop too (panel fill,
+accent outline, same as mobile), hidden until reveal and
+removed on the revealed re-render; without Pillow, Tk
+PhotoImage.put still fills the rectangle. The occlusion
+syntax/label no longer renders as prompt text on desktop.
+桌面圖片遮擋。{{occ:...}} 覆蓋層在桌面版也會不透明地
+畫在題目圖片上（panel 填色、accent 外框，與行動版一致），
+揭曉前遮住、揭曉重繪時移除；無 Pillow 時以 Tk
+PhotoImage.put 填滿矩形。遮擋語法／標籤不再以題面文字
+顯示於桌面版。
+
 ## [3.10.35] - 2026-12-29
 
 Paste-text auto-split. Paste notes and CardMark splits
