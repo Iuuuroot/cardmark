@@ -2,6 +2,14 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.76] - 2026-12-30
+
+v3.10.76 — Stats/home long-content fixes (320px, English, night, html 21px, 84 days of daily data + long deck/folder names seeded, real open + screenshots): due-forecast weekday labels no longer overlap — 14 English labels ("Tue"…) in the ~208px card rendered as an unreadable strip, alternate labels now hide at ≤430px (bars, counts and per-day title tooltips unchanged; zh single-char labels unaffected in practice); home deck name wraps to a two-line clamp instead of single-line ellipsis in a 95px column (~5 chars visible at 320px/21px, name height 27px→49px, twice the name readable); folder-edit name is a two-line textarea (416px of name in a 216px single-line input; save normalises whitespace so Enter is harmless). ui_audit gains forecast-overlap and home-deck-wrap guards. Match/badge 3-column grids at 320px were measured (tiles 78×150px, badge cells ~200px tall, no clipping) and deliberately left alone — 2 columns would only add scroll. v3.10.76 統計/主頁長內容修復：預測圖英文星期標籤不再重疊（窄屏隔欄顯示）、主頁牌組名改兩行 clamp（原 95px 欄只看得到約 5 字）、資料夾編輯名稱改兩行 textarea；配對/徽章三欄量測無裁切、刻意不改。
+
+## [3.10.75] - 2026-12-30
+
+v3.10.75 — Long-content squeeze fixes (320px, English, night, html 21px, long deck/folder names, long Q/A/tags seeded, real open + screenshot/geometry audit across main/mode/deck/more/stats/browser/palette/split/share/goal/plan/folders/add/shortcuts/edit, 320/360/390px + landscape): deck-list name/meta column keeps a 150px floor — cover+star+check crushed it to 96px (row 245px, meta one segment per line), star/check now wrap to a second row and the column measures 174px with the full name visible; palette label gets the same floor (hint nowrap left it 99px, now 207px, hint wraps below only when squeezed); browser meta (due/tags) clamps to two lines (one long tag: meta 59px→40px, row 181px→161px); edit-sheet tags field is a two-line textarea like hint (1194px of tag text in a 216px single-line input; parser already splits on any whitespace). ui_audit gains deck-list/palette-label geometry guards. MC options with very long answers stay unclamped on purpose (clamping would hide the distinguishing text; page scrolls, no clipping). v3.10.75 長內容擠壓修復：牌組清單名稱欄保底 150px（原被擠到 96px）、命令面板標籤保底（99px→207px）、瀏覽器 meta 兩行 clamp、編輯標籤改兩行 textarea；選擇題長答案不 clamp，避免藏掉區別文字。
+
 ## [3.10.74] - 2026-12-30
 
 v3.10.74 — Removed-mode shortcuts purged: the ? sheet still listed W/S/D/T/B/V for write/spell/dictation/test/blocks/sprint (deleted in v3.10.57) — mobile keys did nothing, desktop keys still launched the deleted modes. The six actions leave the shared KEYBOARD_SHORTCUTS list, both plain-key maps and the desktop dispatch; hint/slow-replay labels drop the Dictation mention. Core mode logic and old records stay for data compatibility; the four working modes keep L/C/X/G. v3.10.74 已刪模式快捷鍵清除：? 一覽不再列書寫/拼字/聽寫/測驗/方塊/競速，桌面按鍵不再復活已刪模式，提示/慢速重播文案移除聽寫字樣。
