@@ -159,7 +159,7 @@ jobs:
           your browser/files app when prompted. Android may warn about
           an unknown developer — that is expected for a sideloaded
           open-source build.
-          - **v3.10.76 — Stats/home long-content fixes (320px, English, night, 21px font, real open): forecast weekday labels no longer overlap (alternate labels hide on narrow screens; bars/counts/tooltips unchanged), home deck name wraps to two lines instead of ~5 chars + ellipsis in a 95px column, folder-edit name is a two-line textarea. v3.10.76 統計/主頁長內容修復：預測圖星期標籤不再重疊、主頁牌組名兩行顯示、資料夾編輯名稱改兩行輸入。牌組封面＋今日推薦。**
+          - **v3.10.78 — Modes/deck row squeeze fixes (320px, English, night, 21px font, real open): the "Practice modes" label wrapped to two lines because the nowrap "Now: Multiple choice" status took the width; the label now stays on one line and the status ellipsizes instead, and narrow screens tighten row padding/gap so the deck name gets more room. v3.10.78 模式/牌組列擠壓修復：「Practice modes」標籤不再被擠成兩行，右側目前模式改省略號截斷；窄屏列內距收窄，牌組名欄更寬。牌組封面＋今日推薦。**
           - **v3.10.43 — Anki .apkg import (desktop CLI --import deck.apkg): notes, tags and cloze converted locally. v3.10.43 Anki .apkg 匯入（桌面 CLI --import deck.apkg）：筆記、標籤與填空本地轉換。牌組封面＋今日推薦。**
           - **v3.10.42 — Desktop FSRS optimizer button in the daily-goal dialog, matching mobile. v3.10.42 桌面版每日目標對話框新增 FSRS 優化按鈕，與行動版一致。牌組封面＋今日推薦。**
           - **v3.10.41 — Occlusion editor: drag on the photo in the add-card sheet to box a cover, no hand-typed syntax. v3.10.41 遮擋編輯器：新增卡片時在圖片上拖曳框選遮蓋，不用手打語法。牌組封面＋今日推薦。**
