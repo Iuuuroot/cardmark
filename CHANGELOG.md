@@ -2,6 +2,14 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.92] - 2026-12-30
+
+v3.10.92 — Sheet-title ellipsis fix (320px, English, night, 21px font, real open + screenshot): the v3.10.86 narrow header (18px nowrap title, Back pill padding-inline 14px) stopped the longest title "Keyboard shortcuts" wrapping to two lines, but at 320px it still ellipsized (clientWidth 160px vs scrollWidth 164px, "Keyboard shortc..."); all other sheet titles fit. Very narrow screens (<=340px) step the title to 17px and the Back pill to 12px inline padding on every sheet header alike, wider screens unchanged. v3.10.92 標題列修復：320px 最長標題完整顯示不再省略。 ui_audit sheet-head guard now also asserts title scrollWidth <= clientWidth. Gemini (flash-lite) confirmed the defect and the very-narrow fix. Four modes real-played; no console errors.
+
+## [3.10.91] - 2026-12-30
+
+v3.10.91 — Home deck-row squeeze fix (320px, English, night, 21px font, long deck name, real open + screenshot): the 265px row left the deck pill 205px after the 48px star and 12px gap, and inside it 16px padding, the 30px cover plus 8px margin, gaps and the chevron crushed the name column to 99px, below the 120px floor guarded at >=360px (390px gives 165px); very narrow screens reclaim ~24px (row gap 8px, pill padding-inline 12px, gap 6px, cover margin 0, star at the 44px touch floor), wider screens unchanged. Historical CSS/audit comment version labels mis-bumped by earlier global version replaces are restored (sheet header v3.10.86, heatmap v3.10.87, chip v3.10.88, toast v3.10.89). v3.10.91 牌組列修復：320px 長牌組名欄回到 120px 以上。 ui_audit gains a deck-row guard with a long injected name. Gemini (flash-lite) confirmed the defect and the reclaim fix. Four modes real-played; no console errors.
+
 ## [3.10.90] - 2026-12-30
 
 v3.10.90 — Split-sheet placeholder fix (320px, English, night, 21px font, real open + screenshot): the Paste-text auto-split sheet's name input and notes textarea had no placeholder and no visible label (both aria-labels duplicated the sheet title), so the two blank fields gave no hint which was which, unlike the sibling Quizlet import sheet; both now get localized placeholders on open (New deck name / Paste your notes…; 新牌組名稱／貼上筆記…) and distinct aria labels. v3.10.90 切卡欄位修復：名稱與筆記欄加上提示文字。 ui_audit gains a split-placeholder guard. Gemini (flash-lite) confirmed the defect and the Quizlet-mirroring fix. Four modes real-played; no console errors.
