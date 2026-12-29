@@ -19,7 +19,7 @@ def contrast(a, b):
 def theme_tokens(css, selector):
     # Cascade: later :root layers override earlier ones, so
     # apply every matching block in source order and keep
-    # the effective value (v3.10.58: the first block alone
+    # the effective value (v3.10.60: the first block alone
     # was shadowed by the contrast layer at style.css:1465).
     tokens = {}
     for block in re.findall(
@@ -31,20 +31,20 @@ def theme_tokens(css, selector):
 
 class V31031(unittest.TestCase):
     def test_version_and_notes(self):
-        self.assertEqual(flashdrill.__version__, "3.10.58")
-        self.assertIn('version = "3.10.58"', read("pyproject.toml"))
-        self.assertIn('"version": "3.10.58"', read("package.json"))
-        self.assertIn("cardmark-v3.10.58", read("mobile", "sw.js"))
-        self.assertIn('app_version: "3.10.58"',
+        self.assertEqual(flashdrill.__version__, "3.10.60")
+        self.assertIn('version = "3.10.60"', read("pyproject.toml"))
+        self.assertIn('"version": "3.10.60"', read("package.json"))
+        self.assertIn("cardmark-v3.10.60", read("mobile", "sw.js"))
+        self.assertIn('app_version: "3.10.60"',
                       read("mobile", "app.js"))
         for wf in ("build-apk.yml", "build-exe.yml"):
             body = read(".github", "workflows", wf)
             notes = re.findall(r"- \*\*v(\d+\.\d+\.\d+) —", body)
-            self.assertEqual(notes[0], "3.10.58", wf)
+            self.assertEqual(notes[0], "3.10.60", wf)
             self.assertLessEqual(len(notes), 8, wf)
             self.assertIn("牌組封面＋今日推薦", body)
         log = read("CHANGELOG.md")
-        entry = log[log.index("## [3.10.58]"):
+        entry = log[log.index("## [3.10.60]"):
                     log.index("## [3.10.30]")]
         self.assertIn("--faint", entry)
         self.assertIn("4.5:1", entry)

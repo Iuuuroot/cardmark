@@ -1,4 +1,4 @@
-"""v3.10.58: desktop image-occlusion covers."""
+"""v3.10.60: desktop image-occlusion covers."""
 import unittest
 
 import flashdrill as f
@@ -64,7 +64,7 @@ class DesktopWiringTests(unittest.TestCase):
         self.assertIn("pending_occ", src)
 
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.58")
+        self.assertEqual(f.__version__, "3.10.60")
 
 
 if __name__ == "__main__":
