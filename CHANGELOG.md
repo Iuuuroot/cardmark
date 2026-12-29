@@ -2,6 +2,14 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.104] - 2026-12-30
+
+v3.10.104 — Foldable stats/sheet reclaim (280x653, en/zh, light + night 21px, long content, screenshot): stats-hero date/goal column was 96px beside the 80px ring (goal text orphaned a character), the 12-week heatmap scrolled horizontally (205 > 168, today cell offscreen), badge cells were 78px, grade labels overflowed their pills by 4px, and the longest sheet title ellipsized (158 > 130) beside the Back pill. Very narrow screens (<=300px) tighten hero/panel padding, step the decorative ring to 56px, heatmap cells to 12px/2px, body inline padding to 10px with a 6px grade gap (11px type floor and 56px pill height stay), and stack sheet heads (Back pill above a full-width title) instead of shrinking the title below body size; measured date column 96 -> 130px, heatmap fits (184 = 184), badge cell 86px, grade overflow 0, title full 158px. Wider screens unchanged. v3.10.104 摺疊屏修復：統計 hero/熱力圖/評分/標題列在 280px 全部回到下限。 ui_audit stats-hero/badges/heatmap/grade/sheet-head guards now cover 280px. Gemini (flash-lite) confirmed the fixes and suggested stacking the sheet head. Four modes real-played; no console errors.
+
+## [3.10.103] - 2026-12-30
+
+v3.10.103 — Foldable text-column reclaim (280x653, en/zh, light + night 21px, long content, screenshot): the >=320px text floors still failed at 280px — deck-name column 87px, plan-card text 117px (subtitle four lines), banner text 124px. Very narrow screens (<=300px) hide the decorative aria-hidden chevron in tappable rows (~20px + gap), tighten padding/gaps, and step the deck cover to 26px and plan ring to 44px; measured deck name 87 -> 123px, plan text 117 -> 153px, banner text 124 -> 156px, all back over their floors. 320px and up keep chevrons and spacing. v3.10.103 摺疊屏修復：藏裝飾箭頭，牌組名/計畫/橫幅文字欄回到下限以上。 ui_audit deck-row/plan-card/banner guards now cover 280px. Gemini (flash-lite) confirmed hiding aria-hidden chevrons is safe.
+
 ## [3.10.102] - 2026-12-30
 
 v3.10.102 — Foldable icon-row touch-floor fix (280x653, zh-TW, light + night 21px, screenshot): the five card-action icon buttons share one nowrap row, so at 280px each measures 35px wide, below the 44px touch floor every other control keeps. Very narrow screens (<=300px) wrap the row 3+2 with a 30% basis (each >=44px, capped at the usual 56px; measured 56px); 320px and up keep the single row. v3.10.102 摺疊屏修復：圖示鈕換行保 44px 觸控。 ui_audit gains a 280x653 viewport and an icon-button width guard (geometry floors calibrated at >=320px are scoped as such). Gemini (flash-lite) confirmed the defect and the wrap fix.
