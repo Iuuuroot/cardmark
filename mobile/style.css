@@ -2628,3 +2628,44 @@ body{padding-top:calc(var(--space-5) + env(safe-area-inset-top));
 .modes .mode{flex:0 0 auto}
 body.sheet-open #toast{bottom:auto;
   top:calc(env(safe-area-inset-top) + 16px)}
+
+
+/* v3.10.51 segmented capsule exact placement: width/height
+   come from the target button's offsets (JS), transform only
+   translates.  Snap class kills the transition on open /
+   relabel / resize so the pill never flies to a stale spot.
+   Fallback: unmeasurable -> capsule hidden, active button
+   paints its own accent (always aligned by construction). */
+.seg-indicator{height:48px;transform-origin:left top;
+  transition:transform .32s var(--fluid),
+  opacity .18s var(--fluid)}
+.seg-indicator.seg-noanim{transition:none}
+.modes.seg-fallback .mode.scope.on{background:var(--accent);
+  color:var(--accent-fg)}
+#mode-sheet .folder-hint,#mode-sheet .mode-summary{
+  flex:0 0 auto;min-height:min-content;line-height:1.55}
+@media (prefers-reduced-motion:reduce){
+  .seg-indicator{transition:none}}
+
+/* v3.10.52 command palette (cmdk principle): restrained
+   glass sheet, one accent for the active row, list scrolls
+   inside its own cap so no row can compress (v3.10.50). */
+.more-row[data-icon="palette"]{--chip:#7a4fa3;--glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27white%27%20stroke-width%3D%271.9%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Ccircle%20cx%3D%2710.5%27%20cy%3D%2710.5%27%20r%3D%276.5%27%2F%3E%3Cpath%20d%3D%27M15.5%2015.5L21%2021%27%2F%3E%3C%2Fsvg%3E")}
+.palette-card{gap:12px}
+#palette-input{flex:0 0 auto;width:100%;box-sizing:border-box}
+.palette-list{flex:0 1 auto;min-height:0;overflow-y:auto;
+  overscroll-behavior:contain;display:flex;
+  flex-direction:column;gap:2px}
+.palette-item{flex:0 0 auto;display:flex;align-items:center;
+  gap:12px;min-height:48px;padding:8px 14px;border-radius:14px;
+  cursor:pointer;transition:background .14s var(--ease-out)}
+.palette-item.on{background:var(--mode)}
+.palette-label{flex:1 1 auto;min-width:0;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap;
+  font-size:var(--text-md);font-weight:500}
+.palette-hint{flex:0 0 auto;color:var(--faint);
+  font-size:var(--text-sm);font-variant-numeric:tabular-nums}
+.palette-empty{margin:0;padding:18px 14px;color:var(--faint);
+  font-size:14px;text-align:center}
+@media (prefers-reduced-motion:reduce){
+  .palette-item{transition:none}}

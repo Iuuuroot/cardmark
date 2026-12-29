@@ -2323,7 +2323,8 @@ const KEYBOARD_SHORTCUTS = [
   ["sprint", "V"], ["today", "Y"],
   ["stats", "I"], ["search", "/"], ["theme", "Shift+T"],
   ["language", "Shift+L"], ["undo", "Ctrl+Z"],
-  ["new_card", "Ctrl+N"], ["close", "Esc"],
+  ["new_card", "Ctrl+N"], ["palette", "Ctrl+K"],
+  ["close", "Esc"],
 ];
 function shortcutAction(key, opts = {}) {
   const { ctrl = false, meta = false, shift = false, alt = false,
@@ -2348,6 +2349,7 @@ function shortcutAction(key, opts = {}) {
     // new-card / search; Ctrl+Shift+/ is still the ? sheet.
     if (shift && lowered !== "/") return null;
     return { z: "undo", f: "search", n: "new_card",
+             k: "palette",
              "/": "shortcuts" }[lowered] || null;
   }
   if (lowered === "escape" || lowered === "esc") return "close";
@@ -2381,6 +2383,41 @@ function shortcutAction(key, opts = {}) {
            b: "blocks", v: "sprint", y: "today", i: "stats",
            "/": "search" }[lowered] ||
     null;
+}
+
+/* ---- v3.10.52: command palette (cmdk principle, native
+   reimplementation; Radix-style dialog/listbox semantics in
+   the UI layer).  Pure filtering/navigation only: items are
+   {id,label,hint,keywords}; matching is token-AND over the
+   label+hint+keywords, prefix matches rank first, original
+   order breaks ties.  No feature logic lives here. ---- */
+function paletteFilter(items, query) {
+  const list = Array.isArray(items) ? items : [];
+  const tokens = String(query || "").trim().toLowerCase()
+    .split(/\s+/).filter(Boolean);
+  if (!tokens.length) return list.slice();
+  const scored = [];
+  list.forEach((item, at) => {
+    const label = String(item && item.label || "").toLowerCase();
+    const hay = (label + " " +
+      String(item && item.hint || "") + " " +
+      String(item && item.keywords || "")).toLowerCase();
+    if (!tokens.every((tok) => hay.includes(tok))) return;
+    const rank = tokens.every((tok) => label.startsWith(tok))
+      ? 0 : tokens.some((tok) => label.includes(tok)) ? 1 : 2;
+    scored.push({ item, at, rank });
+  });
+  scored.sort((a, b) => a.rank - b.rank || a.at - b.at);
+  return scored.map((s) => s.item);
+}
+function paletteNavIndex(key, at, count) {
+  if (!count) return -1;
+  if (key === "ArrowDown") return at < 0 ? 0 : (at + 1) % count;
+  if (key === "ArrowUp")
+    return at < 0 ? count - 1 : (at - 1 + count) % count;
+  if (key === "Home") return 0;
+  if (key === "End") return count - 1;
+  return at;
 }
 
 /* ---- v3.5.7: Test generator + Blocks falling-word game ----
@@ -2897,7 +2934,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.50",
+    app_version: "3.10.52",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -4791,7 +4828,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   }
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.50",
+    share_version: SHARE_VERSION, app_version: "3.10.52",
     name: displaySafe(String(name || "")).trim().slice(0, 120) ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -6648,6 +6685,7 @@ if (typeof module !== "undefined" && module.exports) {
                      DICTATION_NORMAL_RATE, DICTATION_SLOW_RATE,
                      cleanSpeechRate, dictationPlan, dictationHint,
                      KEYBOARD_SHORTCUTS, shortcutAction,
+                     paletteFilter, paletteNavIndex,
                      BACKUP_KIND,
                      cleanTestKinds, cleanTestCount, testKindCounts,
                      falseStatement,
@@ -7125,7 +7163,14 @@ if (typeof document !== "undefined") {
       shortcut_language: "切換繁中／English",
       shortcut_undo: "復原上一次評分",
       shortcut_new_card: "新增卡片",
+      shortcut_palette: "開啟命令面板",
       shortcut_close: "關閉彈窗／返回",
+      paletteTitle: "命令面板",
+      palettePh: "搜尋牌組、模式或功能…",
+      paletteEmpty: "沒有符合的項目",
+      paletteDeckHint: "牌組 · {n} 張",
+      paletteModeHint: "練習模式",
+      paletteFeatureHint: "功能",
       ariaCard: "字卡", ariaProgress: "練習進度",
       ariaScope: "練習範圍", ariaDashboard: "學習總覽",
       ariaStar: "收藏這張卡", ariaStarDeck: "收藏這個牌組",
@@ -7556,7 +7601,14 @@ if (typeof document !== "undefined") {
       shortcut_language: "Toggle 繁中 / English",
       shortcut_undo: "Undo last grade",
       shortcut_new_card: "New card",
+      shortcut_palette: "Open command palette",
       shortcut_close: "Close sheet / go back",
+      paletteTitle: "Command palette",
+      palettePh: "Search decks, modes or features…",
+      paletteEmpty: "No matching items",
+      paletteDeckHint: "Deck · {n} cards",
+      paletteModeHint: "Practice mode",
+      paletteFeatureHint: "Feature",
       ariaCard: "Flashcard", ariaProgress: "Practice progress",
       ariaScope: "Practice scope", ariaDashboard: "Study overview",
       ariaStar: "Star this card", ariaStarDeck: "Star this deck",
@@ -8687,7 +8739,12 @@ if (typeof document !== "undefined") {
     refreshModeSheet();
     showSheet("mode-sheet");
     // Measure after unhiding: hidden chips report offsetWidth 0.
+    // Snap (no transition): the capsule must already sit on
+    // the active chip while the sheet slides in, never fly
+    // across it.  Re-measure once the entrance settles.
     syncSegIndicator(true);
+    requestAnimationFrame(() => syncSegIndicator(true));
+    setTimeout(() => syncSegIndicator(true), 460);
     $("modes-open").setAttribute("aria-expanded", "true");
   }
   function closeModeSheet() {
@@ -8784,6 +8841,11 @@ if (typeof document !== "undefined") {
     const label = t(kindKeys[practiceKind] || scopeKeys[scope]);
     setText($("modes-open-current"),
       t("modesCurrent", { mode: label }));
+    // Count labels decide chip widths/wrap: re-place the
+    // capsule on the active chip after every relabel
+    // (transition kept: render() already aimed it, this
+    // only corrects for any width the relabel changed).
+    syncSegIndicator();
   }
   function start(jumpTo, keepKind, cardsOverride) {
     pendingExamAnswer = null;  // v3.10.14: never carry across sessions
@@ -9301,19 +9363,22 @@ if (typeof document !== "undefined") {
   }
   // iOS segmented control: one sliding capsule indicator,
   // retargetable mid-flight (transition re-aims, never queues).
+  // v3.10.51 root-cause fix: render() used to reset scope
+  // chip labels to the plain i18n text, syncSegIndicator
+  // measured THAT narrower/wrapped-differently layout, then
+  // the aggregate refresh restored the count labels
+  // ("到期（6）") and re-wrapped the chips — leaving the
+  // capsule on the wrong row/size (real-device video).
+  // Now: chip labels are owned by refreshModeSheet alone,
+  // the capsule is placed from the target button's exact
+  // offsetLeft/Top/Width/Height (multi-row wrap included),
+  // every relabel/font/resize re-measures, opening snaps
+  // (no flying pill during the sheet entrance), and an
+  // unmeasurable target hides the capsule and falls back
+  // to the button's own accent background — always aligned.
   let segNavs = null;  // static shell: query once, not per render
-  let lastSegKey = null;
-  function syncSegIndicator(force) {
-    // Scope + language + viewport decide chip geometry; when
-    // none changed the capsule is already placed, so skip the
-    // offset* layout reads (they forced a reflow after every
-    // render's DOM writes).  Opening the sheet forces a sync:
-    // hidden chips measured 0 and never recorded a key.
-    const key = cleanScope(state.mode) + "|" + state.lang +
-      "|" + window.innerWidth;
-    if (!force && key === lastSegKey) return;
+  function syncSegIndicator(snap) {
     if (!segNavs) segNavs = document.querySelectorAll(".modes");
-    let measured = false;
     segNavs.forEach((nav) => {
       let ind = nav.querySelector(".seg-indicator");
       if (!ind) {
@@ -9323,32 +9388,54 @@ if (typeof document !== "undefined") {
         nav.prepend(ind);
       }
       const on = nav.querySelector(".mode.scope.on");
-      if (!on || !on.offsetWidth) {
-        if (!on) ind.style.opacity = "0";
-        return;  // hidden sheet: keep the last good transform
+      const host = nav.closest('[id$="-sheet"], #sheet');
+      const visible = !host || (!host.hidden &&
+        !host.classList.contains("closing"));
+      if (!visible || !on || !on.offsetWidth ||
+          !on.offsetHeight) {
+        // Unmeasurable: never show a guessed capsule.
+        ind.style.opacity = "0";
+        nav.classList.add("seg-fallback");
+        return;
       }
-      measured = true;
-      ind.style.opacity = "1";
-      // Fixed 72px capsule (see .seg-indicator): width morphs
-      // via scaleX so the slide stays transform-only, and
-      // offsetTop puts it on the chip's own row when the
-      // scope chips wrap to a second line.
-      ind.style.transform =
-        "translate3d(" + on.offsetLeft + "px," +
-        on.offsetTop + "px,0) scaleX(" +
-        (on.offsetWidth / 72) + ")";
+      nav.classList.remove("seg-fallback");
+      const place = () => {
+        // Base capsule is 72x48 (CSS); scale to the target's
+        // exact offset size so motion stays transform-only.
+        ind.style.transform = "translate3d(" +
+          on.offsetLeft + "px," + on.offsetTop + "px,0)" +
+          " scale(" + (on.offsetWidth / 72) + "," +
+          (on.offsetHeight / 48) + ")";
+        ind.style.opacity = "1";
+      };
+      if (snap) {
+        ind.classList.add("seg-noanim");
+        place();
+        // Flush so the snap lands before transitions return.
+        void ind.offsetWidth;
+        ind.classList.remove("seg-noanim");
+      } else {
+        place();
+      }
     });
-    if (measured) lastSegKey = key;
   }
   let segResizeQueued = false;
-  window.addEventListener("resize", () => {
+  const queueSegSync = () => {
     if (segResizeQueued) return;
     segResizeQueued = true;
     requestAnimationFrame(() => {
       segResizeQueued = false;
       syncSegIndicator(true);
     });
-  });
+  };
+  window.addEventListener("resize", queueSegSync);
+  window.addEventListener("orientationchange", queueSegSync);
+  if (window.visualViewport)
+    window.visualViewport.addEventListener(
+      "resize", queueSegSync);
+  // Webfont swap changes chip widths after first paint.
+  if (document.fonts && document.fonts.ready)
+    document.fonts.ready.then(() => syncSegIndicator(true));
   let lastCardHtmlKey = null;
   // v3.8.5 frame budget: the aggregate surfaces (dashboard
   // metrics, plan/today cards, scope counts, stats page)
@@ -9379,7 +9466,14 @@ if (typeof document !== "undefined") {
     const chromeOnly = !!(opts && opts.chromeOnly);
     scheduleAggregateRefresh(chromeOnly);
     refreshRecoveryNotice();
-    I18N_NODES.forEach((el) => setText(el, t(el.dataset.i18n)));
+    I18N_NODES.forEach((el) => {
+      // Scope chips carry count labels owned by
+      // refreshModeSheet; resetting them here shrank and
+      // re-wrapped the row mid-render (v3.10.51).
+      if (el.classList && el.classList.contains("scope"))
+        return;
+      setText(el, t(el.dataset.i18n));
+    });
     I18N_ARIA_NODES.forEach((el) => {
       const label = t(el.dataset.i18nAria);
       if (el.getAttribute("aria-label") !== label) {
@@ -13824,6 +13918,144 @@ if (typeof document !== "undefined") {
   $("shortcuts-sheet").addEventListener("click", (e) => {
     if (e.target === $("shortcuts-sheet")) closeShortcuts();
   });
+
+
+  // ---- v3.10.52 command palette (cmdk principle) ----
+  // One search box jumping to decks / modes / features.
+  // Radix-style semantics: role=dialog sheet, input owns
+  // aria-activedescendant, listbox/option rows, focus
+  // returns to the opener via the shared sheet trap.
+  let paletteItems = [], paletteShown = [], paletteAt = -1;
+  function paletteCatalog() {
+    const items = [];
+    state.decks.forEach((deck, i) => items.push({
+      id: "deck:" + i, label: deck.name,
+      hint: t("paletteDeckHint", { n: deck.cards.length }),
+      keywords: "deck 牌組",
+      run: () => switchDeck(i) }));
+    for (const [id, key] of [
+        ["learn-mode", "learnMode"], ["mc-mode", "mcMode"],
+        ["write-mode", "writeMode"],
+        ["spell-mode", "spellMode"],
+        ["dictation-mode", "dictationMode"],
+        ["test-mode", "testMode"], ["exam-mode", "examMode"],
+        ["match-mode", "matchMode"],
+        ["blocks-mode", "blocksMode"],
+        ["sprint-mode", "sprintMode"]]) {
+      items.push({ id: "mode:" + id, label: t(key),
+        hint: t("paletteModeHint"), keywords: "mode 模式",
+        run: () => $(id).click() });
+    }
+    for (const [id, label, run] of [
+        ["stats", t("statsPage"), () => openStats()],
+        ["add", t("add"), () => $("add").click()],
+        ["browser", t("browser"), () => $("browser").click()],
+        ["folders", t("folders"),
+          () => $("folders-open").click()],
+        ["plan", t("plan"), () => $("plan-open").click()],
+        ["split", t("importSplit"),
+          () => $("split-open").click()],
+        ["share", t("share"), () => $("share-open").click()],
+        ["theme", t("shortcut_theme"),
+          () => $("theme").click()],
+        ["lang", t("shortcut_language"),
+          () => $("lang").click()],
+        ["search", t("shortcut_search"),
+          () => $("search").focus()],
+        ["shortcuts", t("shortcutsTitle"),
+          () => openShortcuts()]]) {
+      items.push({ id: "feature:" + id, label,
+        hint: t("paletteFeatureHint"),
+        keywords: "feature 功能", run });
+    }
+    return items;
+  }
+  function renderPalette() {
+    const input = $("palette-input");
+    paletteShown = paletteFilter(paletteItems, input.value);
+    if (paletteAt >= paletteShown.length)
+      paletteAt = paletteShown.length - 1;
+    if (paletteAt < 0 && paletteShown.length) paletteAt = 0;
+    const list = $("palette-list");
+    list.innerHTML = "";
+    if (!paletteShown.length) {
+      const row = document.createElement("p");
+      row.className = "palette-empty";
+      row.textContent = t("paletteEmpty");
+      list.appendChild(row);
+    }
+    paletteShown.forEach((item, i) => {
+      const row = document.createElement("div");
+      row.className = "palette-item" +
+        (i === paletteAt ? " on" : "");
+      row.id = "palette-opt-" + i;
+      row.setAttribute("role", "option");
+      row.setAttribute("aria-selected",
+        String(i === paletteAt));
+      const label = document.createElement("span");
+      label.className = "palette-label";
+      label.textContent = item.label;
+      const hint = document.createElement("span");
+      hint.className = "palette-hint";
+      hint.textContent = item.hint;
+      row.append(label, hint);
+      row.addEventListener("pointermove", () => {
+        if (paletteAt !== i) { paletteAt = i; renderPalette(); }
+      });
+      row.addEventListener("click", () => runPaletteItem(i));
+      list.appendChild(row);
+    });
+    input.setAttribute("aria-activedescendant",
+      paletteAt >= 0 ? "palette-opt-" + paletteAt : "");
+    input.setAttribute("aria-expanded",
+      String(paletteShown.length > 0));
+    const on = list.querySelector(".palette-item.on");
+    if (on) on.scrollIntoView({ block: "nearest" });
+  }
+  function openPalette() {
+    if (!$("palette-sheet").hidden) { closePalette(); return; }
+    if (assessmentBlocked()) return;
+    paletteItems = paletteCatalog();
+    paletteAt = 0;
+    $("palette-input").value = "";
+    $("palette-input").placeholder = t("palettePh");
+    showSheet("palette-sheet");
+    renderPalette();
+    $("palette-input").focus({ preventScroll: true });
+  }
+  function closePalette() { hideSheet("palette-sheet"); }
+  function runPaletteItem(i) {
+    const item = paletteShown[i];
+    if (!item) return;
+    closePalette();
+    item.run();
+  }
+  $("palette-input").addEventListener("input", () => {
+    paletteAt = 0; renderPalette();
+  });
+  $("palette-input").addEventListener("keydown", (e) => {
+    if (e.isComposing || e.keyCode === 229) return;
+    if (["ArrowDown", "ArrowUp", "Home", "End"]
+        .includes(e.key)) {
+      e.preventDefault();
+      paletteAt = paletteNavIndex(
+        e.key, paletteAt, paletteShown.length);
+      renderPalette();
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      runPaletteItem(paletteAt);
+    } else if (e.key === "Escape") {
+      e.preventDefault(); e.stopPropagation();
+      closePalette();
+    }
+  });
+  $("palette-open").addEventListener("click", () => {
+    closeMoreSheet();
+    openPalette();
+  });
+  $("palette-sheet").addEventListener("click", (e) => {
+    if (e.target === $("palette-sheet")) closePalette();
+  });
   function anySheetOpen() {
     // v3.10.0 fail-open: a DOM surprise here must not throw
     // into shortcut/sync handlers or defer commits forever.
@@ -13860,6 +14092,7 @@ if (typeof document !== "undefined") {
       // the assessment lock is never bypassed.
       const closeById = Object.fromEntries([
           ["confirm-sheet", closeConfirm],
+          ["palette-sheet", closePalette],
           ["shortcuts-sheet", closeShortcuts],
           ["share-preview-sheet", closeSharePreview],
           ["cover-sheet", closeCoverSheet],
@@ -13897,6 +14130,7 @@ if (typeof document !== "undefined") {
       }
       for (const [id, close] of [
           ["confirm-sheet", closeConfirm],
+          ["palette-sheet", closePalette],
           ["shortcuts-sheet", closeShortcuts],
           ["share-preview-sheet", closeSharePreview],
           ["cover-sheet", closeCoverSheet],
@@ -13936,6 +14170,11 @@ if (typeof document !== "undefined") {
       return true;
     }
     if (action === "shortcuts") { openShortcuts(); return true; }
+    if (action === "palette") {
+      if (!$("palette-sheet").hidden) { closePalette(); return true; }
+      if (anySheetOpen()) return false;
+      openPalette(); return true;
+    }
     if (anySheetOpen()) {
       // Desktop parity: theme/language still work over an open
       // sheet (the sheet re-renders with it), and I toggles the

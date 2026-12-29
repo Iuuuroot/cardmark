@@ -309,6 +309,7 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
     <p class="more-group-title" data-i18n="moreGroupOther">其他</p>
     <div class="more-group" style="--i:3">
       <button id="haptics-toggle" class="more-row" data-icon="vibrate" role="switch" aria-checked="true">觸感回饋 <svg class="svg-icon btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 12.5l5 5L20 6.5"/></svg></button>
+      <button id="palette-open" class="more-row" data-icon="palette" data-i18n="paletteTitle">命令面板</button>
       <button id="sample" class="more-row" data-icon="bulb" data-i18n="sample">範例</button>
       <button id="recovery-open" class="more-row" data-icon="recovery" data-i18n="recoveryOpen" hidden>損壞資料救援</button>
     </div>
@@ -716,6 +717,18 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
     </div>
     <p class="folder-hint" data-i18n="shortcutsHint"></p>
     <div id="shortcuts-list" class="shortcuts-list"></div>
+  </div>
+</div>
+<div id="palette-sheet" hidden>
+  <div class="sheet-card palette-card" role="dialog"
+       aria-modal="true" data-i18n-aria="paletteTitle">
+    <div class="sheet-grabber" aria-hidden="true"></div>
+    <input id="palette-input" type="search" autocomplete="off"
+           enterkeyhint="go" role="combobox"
+           aria-expanded="false" aria-controls="palette-list"
+           aria-activedescendant="" data-i18n-aria="paletteTitle">
+    <div id="palette-list" class="palette-list" role="listbox"
+         data-i18n-aria="paletteTitle"></div>
   </div>
 </div>
 <div id="sr-announcer" class="sr-only" aria-live="polite" aria-atomic="true"></div>
