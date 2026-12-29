@@ -2,6 +2,14 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.62] - 2026-12-30
+
+v3.10.62 — Desktop dashboard metrics sync with mobile: 2x2 label-on-top big numbers; goal/plan/today rows shift down, hit rects follow. v3.10.62 桌面統計同步行動端 2x2 大數字；目標/計畫/今日列下移、點擊區跟隨。
+
+## [3.10.61] - 2026-12-30
+
+v3.10.61 — P1 fixes: IME composition Enter no longer submits typed/blocks/sprint; batch delete removes exactly the selected occurrences (duplicates sharing an id no longer all vanish); palette and split sheets get real overlay positioning so taps cannot fall through. v3.10.61 P1 修復：IME 組字 Enter 不再誤送；批次刪除只刪選取的張數、重複卡不再全滅；命令面板與切卡 sheet 補上覆蓋定位、不再穿透。
+
 ## [3.10.60] - 2026-12-29
 
 v3.10.60 — Metric digits truly big: scoped label selectors so NumberFlow digits inherit the large size; today title wraps instead of truncating. v3.10.60 大數字修正：標籤 selector 限直接子層，數字不再被縮小；今日推薦標題可換行。

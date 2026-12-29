@@ -8938,7 +8938,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         # total / accuracy / streak + goal bar.  The 12-week
         # heatmap lives on the dedicated Statistics page now.
         self.dashboard = tk.Canvas(
-            self, height=scaled_px(240), bg=COLORS["bg"],
+            self, height=scaled_px(296), bg=COLORS["bg"],
             highlightthickness=0, bd=0, takefocus=1)
         self.dashboard.pack(fill="x", padx=page, pady=(10, 0))
         self.dashboard.bind("<Configure>", lambda _e: self._draw_dashboard())
@@ -15283,36 +15283,39 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
              self._t("dashboard_days", days=data["streak_days"]),
              "flame"),
         ]
-        compact = h < scaled_px(200)
+        compact = h < scaled_px(256)
         pad = DASH_PAD * UI_SCALE
-        # v3.5.1: no heatmap here — metrics span the full strip.
-        cell = (w - 2 * pad) / len(metrics)
+        # v3.10.62: desktop metrics sync with mobile 2x2 —
+        # label on top, big tabular value below, two columns.
+        cell = (w - 2 * pad) / 2
         icon_colour = COLORS["muted"]
         for i, (label, value, glyph) in enumerate(metrics):
-            x = pad + i * cell
+            x = pad + (i % 2) * cell
+            row = i // 2
+            label_y = scaled_px((14 if compact else 18)
+                                + row * (48 if compact else 56))
+            value_y = scaled_px((36 if compact else 44)
+                                + row * (48 if compact else 56))
+            canvas.create_text(
+                x, label_y, anchor="w", text=label,
+                fill=COLORS["faint"], font=self._ui_named_font(label, 10))
             # Secondary tone anchored to the panel with a contrast
             # floor: night glyphs no longer sink into the surface.
-            draw_icon(canvas, glyph, x + scaled_px(9),
-                      scaled_px(22 if compact else 26),
+            draw_icon(canvas, glyph, x + scaled_px(9), value_y,
                       18 * UI_SCALE, icon_colour,
                       secondary=icon_secondary(
                           icon_colour, COLORS["panel"]))
             # A value carrying CJK ("0 天") must not go through the
             # display serif: Playfair has no CJK glyphs, so Tk fell
             # back to a mismatched face at full size (v3.8.0).
-            value_size = 18 if compact else 20
+            value_size = 20 if compact else 24
             canvas.create_text(
-                x + scaled_px(24),
-                scaled_px(22 if compact else 26), anchor="w",
+                x + scaled_px(24), value_y, anchor="w",
                 text=value, fill=COLORS["fg"],
                 font=self._ui_named_font(value, value_size,
                                          semibold=True)
                 if contains_cjk(value)
                 else self._named_font(FONT_DISPLAY, value_size))
-            canvas.create_text(
-                x, scaled_px(44 if compact else 52),
-                anchor="w", text=label,
-                fill=COLORS["faint"], font=self._ui_named_font(label, 10))
         # Daily goal: vector glyph (target -> complete) in a fixed
         # slot so the text never jumps when the goal lands; no
         # emoji in the copy any more (v3.7.8).
@@ -15321,7 +15324,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         goal_text = without_leading_emoji(self._t(
             "goal_reached" if goal["reached"] else "goal_progress",
             today=goal["today"], goal=goal["goal"]))
-        goal_y = scaled_px(64 if compact else 76)
+        goal_y = scaled_px(104 if compact else 132)
         goal_colour = COLORS["green"] if goal["reached"] \
             else COLORS["muted"]
         draw_icon(canvas,
@@ -15336,7 +15339,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             font=self._ui_named_font(
                 goal_text, 11, semibold=goal["reached"]))
         bar_x = pad
-        bar_y = scaled_px(78 if compact else 92)
+        bar_y = scaled_px(118 if compact else 148)
         bar_w = max(scaled_px(120), w - 2 * pad)
         _round_rect(canvas, bar_x, bar_y, bar_w, scaled_px(10),
                     scaled_px(5), fill=COLORS["track"], outline="")
@@ -15351,18 +15354,18 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             # Short window: metrics + goal + today row only; the
             # plan card returns at full height.
             self._draw_today_row(
-                canvas, w, h, row_y=scaled_px(96), rec=rec)
+                canvas, w, h, row_y=scaled_px(136), rec=rec)
             self._maybe_plan_reminder(info)
             self._draw_dashboard_focus()
             return
         today_text = self._t("dashboard_today",
                              count=data["today_reviewed"])
         canvas.create_text(
-            pad, scaled_px(112), anchor="w", text=today_text,
+            pad, scaled_px(168), anchor="w", text=today_text,
             fill=COLORS["muted"], font=self._ui_named_font(today_text, 10))
         # --- v3.7.0 today plan card: completion ring + quota ---
         # Aligned to the same content column as everything else.
-        plan_y = scaled_px(124)
+        plan_y = scaled_px(180)
         _round_rect(canvas, pad, plan_y, w - 2 * pad,
                     scaled_px(48),
                     RADIUS["control"] * UI_SCALE,
@@ -15456,7 +15459,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         if rec is None:
             rec = self.state.today_recommendation(self.study_plan)
         if row_y is None:
-            row_y = scaled_px(180)
+            row_y = scaled_px(236)
         pad = DASH_PAD * UI_SCALE
         cover = self._deck_cover(self._current_deck_key())
         deck_name = self.state.deck_display_name()
@@ -15473,7 +15476,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         pill_y, pill_h = row_y + scaled_px(2), hit_height(36)
         # Cover chip: coloured rounded square + contrast glyph.
         chip_x = pad
-        chip_d = scaled_px(36 if row_y < scaled_px(180) else 40)
+        chip_d = scaled_px(36 if row_y < scaled_px(236) else 40)
         _round_rect(canvas, chip_x, row_y, chip_d, chip_d,
                     scaled_px(13),
                     fill=cover["color_hex"],
@@ -15533,9 +15536,9 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             "cover": (chip_x, row_y, chip_x + chip_d, row_y + chip_d),
             "start": (pill_x, pill_y, pill_x + pill_w,
                       pill_y + pill_h),
-            "plan": (pad, scaled_px(124), w - pad,
-                     scaled_px(172))
-                    if row_y >= scaled_px(180) else (0, 0, 0, 0),
+            "plan": (pad, scaled_px(180), w - pad,
+                     scaled_px(228))
+                    if row_y >= scaled_px(236) else (0, 0, 0, 0),
         }
 
     def _dashboard_hit(self, x: float, y: float):
@@ -15551,7 +15554,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                     and box[0] <= x <= box[2] \
                     and box[1] <= y <= box[3]:
                 return name
-        if scaled_px(118) <= y < scaled_px(180):
+        if scaled_px(174) <= y < scaled_px(236):
             return "plan"
         return None
 
@@ -15573,9 +15576,9 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         box = rects.get(name)
         if not box or box[2] <= box[0]:
             if name == "plan":
-                box = (DASH_PAD * UI_SCALE, scaled_px(124),
+                box = (DASH_PAD * UI_SCALE, scaled_px(180),
                        canvas.winfo_width() - DASH_PAD * UI_SCALE,
-                       scaled_px(172))
+                       scaled_px(228))
             else:
                 return
         # Outline-only wash: a filled overlay would cover the
