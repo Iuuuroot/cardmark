@@ -46,7 +46,7 @@ class TypographyTests(unittest.TestCase):
 
     def test_version(self):
         import flashdrill
-        self.assertEqual(flashdrill.__version__, "3.10.30")
+        self.assertEqual(flashdrill.__version__, "3.10.31")
 
 
 if __name__ == "__main__":
