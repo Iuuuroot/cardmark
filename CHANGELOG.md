@@ -2,6 +2,14 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.106] - 2026-12-30
+
+v3.10.106 — Foldable filter-chip rows (280x653, en, light, real open + screenshot): the card browser's eight mastery/sort pills wrapped to five rows at 280px (44px touch floor kept), eating the sheet before the card list starts. Very narrow screens (<=300px) put each group on one horizontally scrolling row (two rows total, pills keep size and padding, the cut-off pill peeks as the scroll cue); wider screens keep wrapping. v3.10.106 摺疊屏修復：篩選 chips 改單列橫捲，不再佔五列。 ui_audit chip guard now covers 280px and the clipping scan treats horizontal-scroll content as reachable. Gemini (flash-lite) recommended the single-row scroll over tighter padding. Four modes real-played; no console errors.
+
+## [3.10.105] - 2026-12-30
+
+v3.10.105 — Foldable match-tile reclaim (280x653, en, light, real play + screenshot): the two-column match grid left the tile text column 83px at 280px, below the 90px floor guarded at >=320px, so long words broke mid-word. Very narrow screens (<=300px) reclaim inline space: match page padding 16 -> 12px, grid gap 12 -> 8px, tile inline padding 12 -> 8px (tile height and touch size unchanged); wider screens unchanged. v3.10.105 摺疊屏修復：配對磚文字欄回到 90px 以上。 ui_audit match-tile guard now covers 280px. Gemini (flash-lite) confirmed the reclaim fix. Four modes real-played; no console errors.
+
 ## [3.10.104] - 2026-12-30
 
 v3.10.104 — Foldable stats/sheet reclaim (280x653, en/zh, light + night 21px, long content, screenshot): stats-hero date/goal column was 96px beside the 80px ring (goal text orphaned a character), the 12-week heatmap scrolled horizontally (205 > 168, today cell offscreen), badge cells were 78px, grade labels overflowed their pills by 4px, and the longest sheet title ellipsized (158 > 130) beside the Back pill. Very narrow screens (<=300px) tighten hero/panel padding, step the decorative ring to 56px, heatmap cells to 12px/2px, body inline padding to 10px with a 6px grade gap (11px type floor and 56px pill height stay), and stack sheet heads (Back pill above a full-width title) instead of shrinking the title below body size; measured date column 96 -> 130px, heatmap fits (184 = 184), badge cell 86px, grade overflow 0, title full 158px. Wider screens unchanged. v3.10.104 摺疊屏修復：統計 hero/熱力圖/評分/標題列在 280px 全部回到下限。 ui_audit stats-hero/badges/heatmap/grade/sheet-head guards now cover 280px. Gemini (flash-lite) confirmed the fixes and suggested stacking the sheet head. Four modes real-played; no console errors.
