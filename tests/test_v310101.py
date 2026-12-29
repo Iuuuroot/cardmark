@@ -1,4 +1,4 @@
-"""v3.10.102: tablet body-width cap restored."""
+"""v3.10.104: tablet body-width cap restored."""
 import pathlib, unittest
 import flashdrill as f
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -18,6 +18,6 @@ class TabletBodyCapTests(unittest.TestCase):
         self.assertIn("[768,1024,false]", audit)
         self.assertIn("BODY CAP DEFEATED", audit)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.102")
+        self.assertEqual(f.__version__, "3.10.104")
 if __name__ == "__main__":
     unittest.main()
