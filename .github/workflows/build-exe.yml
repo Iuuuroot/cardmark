@@ -95,7 +95,7 @@ jobs:
           No Python installation is required.
 
           - Desktop GUI (English / 繁體中文) with SM-2 spaced repetition
-          - **v3.10.80 — Mode tile squeeze fix: very narrow screens stack mode tiles in one column (subtitle column was 85px at 320px). v3.10.80 模式磚擠壓修復：極窄屏改單欄。牌組封面＋今日推薦。**
+          - **v3.10.82 — Browser batch-action squeeze fix: batch pills wrap instead of crushing to ~80px and breaking labels mid-word. v3.10.82 瀏覽器批次按鈕擠壓修復：窄屏換行，標籤不再斷詞。牌組封面＋今日推薦。**
           - **v3.10.43 — Anki .apkg import (desktop CLI --import deck.apkg): notes, tags and cloze converted locally. v3.10.43 Anki .apkg 匯入（桌面 CLI --import deck.apkg）：筆記、標籤與填空本地轉換。牌組封面＋今日推薦。**
           - **v3.10.42 — Desktop FSRS optimizer button in the daily-goal dialog, matching mobile. v3.10.42 桌面版每日目標對話框新增 FSRS 優化按鈕，與行動版一致。牌組封面＋今日推薦。**
           - **v3.10.41 — Occlusion editor: drag on the photo in the add-card sheet to box a cover, no hand-typed syntax. v3.10.41 遮擋編輯器：新增卡片時在圖片上拖曳框選遮蓋，不用手打語法。牌組封面＋今日推薦。**
