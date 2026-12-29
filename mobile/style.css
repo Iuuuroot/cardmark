@@ -1122,7 +1122,7 @@ select:focus-visible,a:focus-visible,[tabindex]:focus-visible{
 
 /* iOS Fluid Interfaces motion system (transform/opacity only,
    interruptible transitions, GPU-composited). */
-:root{--fluid:cubic-bezier(.22,1,.36,1);
+:root{--ease-fluid:cubic-bezier(.22,1,.36,1);--ease-spring:cubic-bezier(.34,1.32,.42,1);--ease-out:cubic-bezier(.16,1,.3,1);--fluid:var(--ease-fluid);
   --fluid-switch:cubic-bezier(.34,1.32,.42,1)}
 .modes{position:relative;isolation:isolate}
 .seg-indicator{position:absolute;top:0;left:0;height:48px;width:72px;
@@ -2585,3 +2585,26 @@ body{padding-top:calc(var(--space-5) + env(safe-area-inset-top));
 #photo-wrap #photo-preview{display:block;width:100%;height:auto;max-height:none;object-fit:fill}
 #photo-preview{touch-action:none;cursor:crosshair}
 .occ-draft{pointer-events:none;opacity:.85}
+
+/* v3.10.45 rolling digits */
+.nf-digit{display:inline-block;height:1em;overflow:hidden;vertical-align:baseline;font-variant-numeric:tabular-nums}
+.nf-strip{display:flex;flex-direction:column;transition:transform .55s var(--ease-fluid);will-change:transform}
+.nf-strip>span{height:1em;line-height:1em}
+.nf-char{white-space:pre}
+@media (prefers-reduced-motion:reduce){.nf-strip{transition:none}}
+
+/* v3.10.47 Liquid Glass edge specular (principle only):
+   restrained inset highlights, no extra blur cost. */
+:root{--glass-spec:rgba(255,255,255,.55);--glass-spec-soft:rgba(255,255,255,.18)}
+:root[data-theme="night"]{--glass-spec:rgba(255,255,255,.22);--glass-spec-soft:rgba(255,255,255,.06)}
+.sheet-card{box-shadow:inset 0 1px 0 var(--glass-spec),inset 1px 0 0 var(--glass-spec-soft),inset -1px 0 0 var(--glass-spec-soft),0 -12px 40px rgba(0,0,0,.18)}
+.glass,.frosted{box-shadow:inset 0 1px 0 var(--glass-spec-soft),inset 0 -1px 0 rgba(0,0,0,.04)}
+@media (prefers-reduced-transparency:reduce){.sheet-card,.glass,.frosted{box-shadow:none}}
+
+/* v3.10.48 Animate-UI switch rebound + React-Bits-style
+   restrained title entrance (principles only). */
+.plan-switch::after{transition:transform .34s var(--ease-spring)}
+@keyframes title-in{from{opacity:0;transform:translateY(6px);letter-spacing:.02em}to{opacity:1;transform:none}}
+.masthead h1{animation:title-in .6s var(--ease-out) both}
+.masthead .kicker{animation:title-in .6s var(--ease-out) .06s both}
+@media (prefers-reduced-motion:reduce){.masthead h1,.masthead .kicker{animation:none}.plan-switch::after{transition:none}}

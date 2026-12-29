@@ -789,7 +789,7 @@ function cleanFsrsScale(value) {
   const n = Number(value);
   return Number.isFinite(n) ? Math.min(2, Math.max(0.5, n)) : 1;
 }
-// v3.10.44 FSRS optimizer: grid-search a personal stability
+// v3.10.49 FSRS optimizer: grid-search a personal stability
 // scale over the review log (mirrors flashdrill.fsrs_optimize).
 function fsrsOptimize(records) {
   const samples = [];
@@ -2897,7 +2897,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.44",
+    app_version: "3.10.49",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -4791,7 +4791,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   }
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.44",
+    share_version: SHARE_VERSION, app_version: "3.10.49",
     name: displaySafe(String(name || "")).trim().slice(0, 120) ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -7755,6 +7755,71 @@ if (typeof document !== "undefined") {
   // Only write text that actually changed: re-setting the same
   // textContent still replaces the node and dirties layout on
   // every render (language/theme switches touch every label).
+
+  // v3.10.49 NumberFlow-style rolling digits (principle only,
+  // native reimplementation): each digit is a 0-9 strip moved
+  // with transform; tabular-nums keeps columns aligned.
+  // Reduced motion / non-numeric text: plain text instantly.
+  const reduceMotion = () => window.matchMedia &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  function rollNumber(el, text) {
+    if (!el) return;
+    const value = String(text);
+    if (el.dataset.nfValue === value) return;
+    el.dataset.nfValue = value;
+    el.setAttribute("aria-label", value);
+    if (reduceMotion() || !/[0-9]/.test(value)) {
+      el.textContent = value; return;
+    }
+    el.textContent = "";
+    const frag = document.createDocumentFragment();
+    for (const ch of value) {
+      if (ch >= "0" && ch <= "9") {
+        const col = document.createElement("span");
+        col.className = "nf-digit"; col.setAttribute("aria-hidden","true");
+        const strip = document.createElement("span");
+        strip.className = "nf-strip";
+        for (let d = 0; d <= 9; d++) {
+          const s = document.createElement("span");
+          s.textContent = String(d); strip.appendChild(s);
+        }
+        strip.style.transform = "translateY(0)";
+        col.appendChild(strip); frag.appendChild(col);
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          strip.style.transform = "translateY(-" + ch + "em)";
+        }));
+      } else {
+        const s = document.createElement("span");
+        s.className = "nf-char"; s.textContent = ch;
+        s.setAttribute("aria-hidden","true"); frag.appendChild(s);
+      }
+    }
+    el.appendChild(frag);
+  }
+
+  // v3.10.49 Motion-style FLIP layout animation (principle
+  // only): record positions, mutate DOM, invert with
+  // transform, play to identity. Reduced motion: instant.
+  function flipReorder(container, selector, mutate) {
+    if (!container || reduceMotion()) { mutate(); return; }
+    const els = [...container.querySelectorAll(selector)];
+    const first = new Map(els.map(el => [el, el.getBoundingClientRect()]));
+    mutate();
+    for (const el of els) {
+      if (!el.isConnected) continue;
+      const a = first.get(el), b = el.getBoundingClientRect();
+      const dx = a.left - b.left, dy = a.top - b.top;
+      if (!dx && !dy) continue;
+      el.style.transition = "none";
+      el.style.transform = `translate(${dx}px,${dy}px)`;
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        el.style.transition = "transform .38s var(--ease-fluid)";
+        el.style.transform = "";
+        el.addEventListener("transitionend", () => {
+          el.style.transition = ""; }, { once: true });
+      }));
+    }
+  }
   function setText(el, text) {
     const value = String(text);
     if (el && el.textContent !== value) el.textContent = value;
@@ -8187,10 +8252,10 @@ if (typeof document !== "undefined") {
         streak: streakDays(state.daily) };
       lastDashCounts = counts;
     }
-    setText($("m-due"), counts.due);
-    setText($("m-total"), counts.total);
-    setText($("m-acc"), counts.acc);
-    setText($("m-streak"), counts.streak + " " + t("days"));
+    rollNumber($("m-due"), counts.due);
+    rollNumber($("m-total"), counts.total);
+    rollNumber($("m-acc"), counts.acc);
+    rollNumber($("m-streak"), counts.streak + " " + t("days"));
     renderPlanCard();
     renderTodayCard();
   }
@@ -9702,7 +9767,7 @@ if (typeof document !== "undefined") {
       ? t("goalReached", { today: data.todayReviewed,
                            goal: data.dailyGoal })
       : t("statsGoalRemaining", { count: data.goalRemaining });
-    $("stats-percent").textContent = data.goalPercent + "%";
+    rollNumber($("stats-percent"), data.goalPercent + "%");
     const ringWrap = $("stats-ring-wrap");
     if (ringWrap) {
       ringWrap.setAttribute("aria-valuenow",
@@ -9716,11 +9781,11 @@ if (typeof document !== "undefined") {
     ring.style.strokeDashoffset =
       circumference * (1 - data.goalRatio);
     ring.classList.toggle("reached", data.goalReached);
-    $("s-streak").textContent = data.streakDays + " " + t("days");
-    $("s-total-reviewed").textContent = data.totalReviewed;
-    $("s-acc").textContent = (data.right + data.wrong)
-      ? Math.round(data.accuracy * 100) + "%" : "—";
-    $("s-due").textContent = data.due;
+    rollNumber($("s-streak"), data.streakDays + " " + t("days"));
+    rollNumber($("s-total-reviewed"), data.totalReviewed);
+    rollNumber($("s-acc"), (data.right + data.wrong)
+      ? Math.round(data.accuracy * 100) + "%" : "—");
+    rollNumber($("s-due"), data.due);
     // v3.8.1 insight strip: last-7-days rhythm + what to do
     // next, plus the raw right/wrong behind the accuracy %.
     const insight = statsInsight(data);
@@ -10045,8 +10110,10 @@ if (typeof document !== "undefined") {
           return otherFav === !!d.favorite &&
             Number(other.dataset.deckIndex) > i;
         });
-        if (before) list.insertBefore(row, before);
-        else list.appendChild(row);
+        flipReorder(list, ".deck-item", () => {
+          if (before) list.insertBefore(row, before);
+          else list.appendChild(row);
+        });
         if (hadFocus) star.focus({ preventScroll: true });
       });
       const check = document.createElement("span");
@@ -13169,7 +13236,7 @@ if (typeof document !== "undefined") {
     openSheet(null);
   });
   $("sheet-cancel").addEventListener("click", closeSheet);
-  // v3.10.44 occlusion editor: drag on the photo to box a
+  // v3.10.49 occlusion editor: drag on the photo to box a
   // cover; appends {{occ:...}} (labelled with the answer when
   // filled) to the question instead of hand-typing syntax.
   (() => {
