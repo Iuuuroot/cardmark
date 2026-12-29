@@ -424,6 +424,41 @@ async function run(W,H,dark){
      textPh:document.getElementById('split-text').placeholder};
    document.getElementById('split-cancel')?.click();await sleep(300);
    return out})()`);
+ // plan-card guard: the text column keeps >=150px
+ // on narrow screens with the long English subtitle
+ // (125px at 320px wrapped it to four lines).
+ report['plan-card-geometry']=await ev(`(async()=>{const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+   const main=document.querySelector('.plan-main');
+   const sub=document.getElementById('plan-sub');
+   const title=document.getElementById('plan-today');
+   const os=sub.textContent,ot=title.textContent;
+   title.textContent='Study plan';
+   sub.textContent='No study plan yet \u2014 tap to set a target date and daily quotas';
+   await sleep(150);
+   const out={mainW:Math.round(main.getBoundingClientRect().width),
+     subH:Math.round(sub.getBoundingClientRect().height),
+     ringW:Math.round(document.querySelector('.plan-ring-wrap').getBoundingClientRect().width),
+     innerW:innerWidth};
+   sub.textContent=os;title.textContent=ot;await sleep(80);
+   return out})()`);
+ // banner guard: mode-sheet banner text column
+ // keeps >=155px on narrow screens with the long
+ // English labels (140px at 320px, three-line sub).
+ report['banner-geometry']=await ev(`(async()=>{const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+   document.querySelectorAll('[id$="-sheet"],#sheet').forEach(x=>{x.hidden=true;x.classList.remove('show')});
+   const sh=document.getElementById('mode-sheet');sh.hidden=false;sh.classList.add('show');
+   const txt=document.querySelector('#mistakes-practice .starred-banner-text');
+   const strong=txt.querySelector('strong'),small=document.getElementById('mistakes-count');
+   const os=strong.textContent,oc=small.textContent;
+   strong.textContent='Mistake book';
+   small.textContent='Auto-collected misses \u00b7 0 cards (two correct in a row to graduate)';
+   await sleep(150);
+   const out={textW:Math.round(txt.getBoundingClientRect().width),
+     bannerH:Math.round(document.getElementById('mistakes-practice').getBoundingClientRect().height),
+     innerW:innerWidth};
+   strong.textContent=os;small.textContent=oc;
+   sh.hidden=true;sh.classList.remove('show');await sleep(80);
+   return out})()`);
  await shot('stats');
  // stats page if openable
  const statsBtn=await ev(`(()=>{const b=[...document.querySelectorAll('button')].find(x=>/stats|統計/i.test(x.id+' '+x.textContent));return b?b.id||b.textContent.trim():null})()`);
@@ -463,6 +498,8 @@ for(const [w,h,d] of [[390,844,false],[360,740,true],[412,915,true],[360,640,tru
     if(k==='grade-geometry'&&(v.count<4||v.overflow>2)){console.log('GRADE LABEL OVERFLOW',v);failures++}
     if(k==='sheet-head-geometry'&&(v.titleH>40||v.titleScrollW>v.titleW+2||v.gap<-2||v.exitH<44)){console.log('SHEET HEAD WRAPPED',v);failures++}
     if(k==='toast-geometry'&&(v.w<v.innerW*0.6||v.left<-2||v.right>v.innerW+2)){console.log('TOAST SQUEEZED',v);failures++}
+    if(k==='plan-card-geometry'&&v.innerW<=360&&v.mainW<150){console.log('PLAN CARD TEXT SQUEEZED',v);failures++}
+    if(k==='banner-geometry'&&v.innerW<=360&&v.textW<155){console.log('BANNER TEXT SQUEEZED',v);failures++}
     if(k==='split-placeholder-geometry'&&(!v.namePh||!v.textPh)){console.log('SPLIT PLACEHOLDER MISSING',v);failures++}
     if(k==='palette-hint-geometry'&&(v.count<1||v.maxH>30||v.wrap!=='nowrap')){console.log('PALETTE HINT WRAPPED',v);failures++}
     if(k==='seg-geometry'){for(const [step,g] of Object.entries(v)){

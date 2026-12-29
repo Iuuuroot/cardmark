@@ -12,6 +12,6 @@ class MatchTileTests(unittest.TestCase):
         audit = (ROOT / "tests/ui_audit.mjs").read_text(encoding="utf-8")
         self.assertIn("match-tile-geometry", audit)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.92")
+        self.assertEqual(f.__version__, "3.10.94")
 if __name__ == "__main__":
     unittest.main()
