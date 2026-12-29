@@ -298,7 +298,7 @@ body.stats-open{overflow:hidden}
    never squeezed/overlapped) with the Statistics pill on its
    right; row 2: Night + language as two equal-width pills, so
    EN/ZH are exactly the same size and never wrap vertical. */
-html,body{max-width:100%}
+html{max-width:100%}
 body{width:100%}
 img,svg,input,textarea,select{max-width:100%}
 header{flex-direction:column;align-items:stretch;gap:10px;min-width:0}
@@ -3346,4 +3346,30 @@ body.stats-open #toast{top:auto;
   .mode-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
   .more-group{display:grid;
     grid-template-columns:1fr 1fr;gap:0 var(--space-3)}
+}
+
+/* tablet audit (768x1024, zh-TW, light, screenshot):
+   the v3.5.2 responsive block set html,body
+   max-width:100%, which silently defeated the
+   body's 560px cap, so on tablets the whole app
+   stretched edge to edge (720px dashboard, giant
+   header pills) while sheets stayed 560px. The cap
+   is restored; short landscape keeps full width
+   (v3.10.97-99 use the width deliberately). */
+@media (orientation:landscape) and (max-height:500px)
+  and (min-width:600px){
+  body{max-width:100%}
+}
+
+/* foldable audit (280x653, zh-TW, light + night
+   21px, screenshot): the five card-action icon
+   buttons share one nowrap row, so at 280px each
+   measures 35px wide, below the 44px touch floor
+   every other control keeps. Very narrow screens
+   wrap the row 3+2 with a 30% basis (each >=44px,
+   capped at the usual 56px); 320px and up keep
+   the single row. */
+@media (max-width:300px){
+  .hint-next.icon-row{flex-wrap:wrap}
+  .hint-next.icon-row .icon-btn{flex:1 1 30%}
 }
