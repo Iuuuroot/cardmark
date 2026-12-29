@@ -31,7 +31,7 @@ class SheetClippingTests(unittest.TestCase):
             CSS.index("overflow-y:hidden"))
 
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.78")
+        self.assertEqual(f.__version__, "3.10.80")
 
 
 if __name__ == "__main__":
