@@ -2,6 +2,14 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.80] - 2026-12-30
+
+v3.10.80 — Mode tile squeeze fix (320px, English, night, 21px font, real open): two columns left the subtitle column 85px wide, so "Pair questions & answers" wrapped to three lines; very narrow screens (<=360px) now stack the four mode tiles in one column. v3.10.80 模式磚擠壓修復：極窄屏改單欄，副標題不再擠成三行。 ui_audit gains a mode-tile geometry guard. Gemini (flash-lite) confirmed the defect; one-column stacking chosen over shrinking text below readable size. Four modes real-played; no console errors.
+
+## [3.10.79] - 2026-12-30
+
+v3.10.79 — Badges grid squeeze fix (320px, English, night, 21px font, real open + screenshot): three columns left each badge cell 61px wide with a 43px detail column, so names/details wrapped to 3-5 lines and cells became tall capsules; narrow screens (<=430px) now use two columns. v3.10.79 徽章格擠壓修復：窄屏改兩欄，名稱與說明不再擠成多行。 ui_audit gains a badges geometry guard (cell >=80px). Gemini (flash-lite) confirmed the defect and the two-column fix. Four modes real-played (learn reveal/grade, MC answer, exam start/answer/exit, match 12 tiles); no console errors.
+
 ## [3.10.78] - 2026-12-30
 
 v3.10.78 — Modes/deck row squeeze fixes (320px, English, night, 21px font, real open): the "Practice modes" label wrapped to two lines because the nowrap "Now: Multiple choice" status took the width; the label now stays on one line and the status ellipsizes instead, and narrow screens tighten row padding/gap so the deck name gets more room. v3.10.78 模式/牌組列擠壓修復：「Practice modes」標籤不再被擠成兩行，右側目前模式改省略號截斷；窄屏列內距收窄，牌組名欄更寬。牌組封面＋今日推薦。 ui_audit gains a modes-open geometry guard (long English label stays one line, button inside viewport). Gemini (flash-lite) confirmed the defect; overflow risk it flagged is covered by the status ellipsis (min-width:0). Four modes real-played with long content (learn reveal, MC answer, exam start/answer/exit, match correctly refuses long Q/A pairs with a clear toast); no console errors.
