@@ -106,6 +106,7 @@ import heapq
 import html as _html
 import io
 import json
+import math
 import os
 import random
 import re
@@ -119,7 +120,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import unquote as _url_unquote
 
-__version__ = "3.10.32"
+__version__ = "3.10.35"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 
@@ -203,6 +204,39 @@ def _cloze_spans(text: str) -> list[tuple[int, int, str]]:
         spans.append((start, close + 2, text[start + 2:close]))
         pos = close + 2
 
+
+
+# --- Image occlusion (v3.10.35) ------------------------------------
+# {{occ:x,y,w,h}} or {{occ:x,y,w,h:label}} in a question with an
+# image: percent coordinates of a rectangle hidden until reveal
+# (Anki-style image occlusion).  The syntax stays in the stored
+# question, so decks/backups/share packs round-trip unchanged;
+# parsers exclude it from cloze, renderers cover the rectangle.
+_OCCLUSION_RE = re.compile(
+    r"\{\{occ:\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)"
+    r"\s*,\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)"
+    r"(?:\s*:\s*([^{}]*?))?\s*\}\}")
+
+
+def parse_occlusions(text: str) -> list[dict]:
+    """Occlusion rectangles in ``text``, clamped to the image."""
+    out = []
+    for m in _OCCLUSION_RE.finditer(text or ""):
+        x, y, w, h = (float(m.group(i)) for i in range(1, 5))
+        x = min(99.0, max(0.0, x)); y = min(99.0, max(0.0, y))
+        w = min(100.0 - x, max(1.0, w)); h = min(100.0 - y, max(1.0, h))
+        out.append({"x": x, "y": y, "w": w, "h": h,
+                    "label": (m.group(5) or "").strip()})
+    return out
+
+
+def strip_occlusions(text: str) -> str:
+    """Question text with occlusion syntax removed (display)."""
+    return _OCCLUSION_RE.sub("", text or "").strip()
+
+
+def _is_occlusion_content(content: str) -> bool:
+    return content.strip().lower().startswith("occ:")
 
 def _has_cloze(text: str) -> bool:
     return bool(_cloze_spans(text or ""))
@@ -990,13 +1024,22 @@ def parse_text(text: str, source: str = "<text>") -> tuple[list[Card], list[Issu
                     else "\n".join(q_lines)).strip()
         answer = (a_lines[0] if len(a_lines) == 1
                   else "\n".join(a_lines)).strip()
-        cloze_answers = [c for _s, _e, c in _cloze_spans(question)] \
+        cloze_answers = [c for _s, _e, c in _cloze_spans(question)
+                         if not _is_occlusion_content(c)] \
             if "{{" in question else []
         is_cloze = bool(cloze_answers)
         if is_cloze:
-            question = _sub_cloze(question, "[...]")
+            question = _sub_cloze(
+                question,
+                lambda c: "{{" + c + "}}"
+                if _is_occlusion_content(c) else "[...]")
             if not answer:
                 answer = "; ".join(a.strip() for a in cloze_answers)
+        if not answer:
+            labels = [o["label"] for o in parse_occlusions(question)
+                      if o["label"]]
+            if labels:
+                answer = "; ".join(labels)
         if not question:
             issues.append(Issue(source, card_line, _bilingual(
                 "card with an empty question",
@@ -1550,7 +1593,7 @@ def normalize_question(text: str) -> str:
     Images, Markdown emphasis, case, punctuation and whitespace
     differences do not make two questions different cards.
     """
-    text = strip_images(text)
+    text = strip_occlusions(strip_images(text))
     # v3.7.2 perf: compiled patterns + skip markdown passes on
     # plain questions (duplicate check over 5000 cards).
     if "{{" in text:
@@ -3341,6 +3384,192 @@ def sm2_update(rec: dict, grade: int, today: date | None = None) -> dict:
     if quality < 3:
         rec["last_wrong"] = today.isoformat()
     return rec
+
+
+# --- FSRS scheduler (v3.10.35) -------------------------------------
+# FSRS-4.5 (Free Spaced Repetition Scheduler, open-spaced-
+# repetition) with the published default weights.  Additive: a
+# record gains fsrs_stability / fsrs_difficulty, while interval /
+# ease / reps / due keep being maintained exactly as SM-2 wrote
+# them, so switching algorithms back and forth never loses
+# progress and old backups stay readable.
+FSRS_WEIGHTS = (0.4872, 1.4003, 3.7145, 13.8206, 5.1618,
+                1.2298, 0.8975, 0.031, 1.6474, 0.1367, 1.0461,
+                2.1072, 0.0793, 0.3246, 1.587, 0.2272, 2.8755)
+FSRS_DECAY = -0.5
+FSRS_FACTOR = 19 / 81
+DEFAULT_RETENTION = 0.90
+MIN_RETENTION = 0.80
+MAX_RETENTION = 0.97
+SCHEDULER_ALGORITHMS = ("sm2", "fsrs")
+
+
+def clean_scheduler_algorithm(value) -> str:
+    """"fsrs" only when explicitly chosen; anything else is SM-2,
+    so old settings/backups keep the historical behaviour."""
+    return "fsrs" if isinstance(value, str) and \
+        value.strip().lower() == "fsrs" else "sm2"
+
+
+def clean_retention(value) -> float:
+    """Desired retention clamped to 0.80-0.97 (default 0.90).
+    Values above 1 read as percents (90 -> 0.90)."""
+    number = _safe_float(value, DEFAULT_RETENTION)
+    if number > 1:
+        number /= 100.0
+    if number != number or number in (float("inf"), float("-inf")):
+        return DEFAULT_RETENTION
+    return min(MAX_RETENTION, max(MIN_RETENTION, number))
+
+
+def _fsrs_clamp_difficulty(value: float) -> float:
+    return min(10.0, max(1.0, value))
+
+
+def _fsrs_init_stability(grade: int) -> float:
+    return FSRS_WEIGHTS[grade - 1]
+
+
+def _fsrs_init_difficulty(grade: int) -> float:
+    return _fsrs_clamp_difficulty(
+        FSRS_WEIGHTS[4] - (grade - 1) * FSRS_WEIGHTS[5])
+
+
+def fsrs_retrievability(elapsed_days: float, stability: float) -> float:
+    stability = max(0.01, _safe_float(stability, 1.0))
+    elapsed = max(0.0, _safe_float(elapsed_days, 0.0))
+    return (1 + FSRS_FACTOR * elapsed / stability) ** FSRS_DECAY
+
+
+def fsrs_interval(stability: float, retention=DEFAULT_RETENTION) -> int:
+    """Whole days until retrievability falls to the target."""
+    stability = max(0.01, _safe_float(stability, 1.0))
+    target = clean_retention(retention)
+    days = stability / FSRS_FACTOR * \
+        (target ** (1 / FSRS_DECAY) - 1)
+    return min(36500, max(1, round(days)))
+
+
+def _fsrs_next_difficulty(difficulty: float, grade: int) -> float:
+    w = FSRS_WEIGHTS
+    moved = difficulty - w[6] * (grade - 3)
+    reverted = w[7] * _fsrs_init_difficulty(4) + (1 - w[7]) * moved
+    return _fsrs_clamp_difficulty(reverted)
+
+
+def _fsrs_recall_stability(difficulty, stability, retrievability,
+                           grade) -> float:
+    w = FSRS_WEIGHTS
+    hard_penalty = w[15] if grade == 2 else 1.0
+    easy_bonus = w[16] if grade == 4 else 1.0
+    return stability * (math.exp(w[8]) * (11 - difficulty)
+                        * stability ** (-w[9])
+                        * (math.exp(w[10] * (1 - retrievability)) - 1)
+                        * hard_penalty * easy_bonus + 1)
+
+
+def _fsrs_forget_stability(difficulty, stability, retrievability) -> float:
+    w = FSRS_WEIGHTS
+    forgotten = (w[11] * difficulty ** (-w[12])
+                 * ((stability + 1) ** w[13] - 1)
+                 * math.exp(w[14] * (1 - retrievability)))
+    return min(forgotten, stability)
+
+
+def _fsrs_seed(rec: dict, grade: int):
+    """(stability, difficulty) for a record: stored FSRS state,
+    else estimated from the SM-2 interval/ease so migrated cards
+    keep roughly their current schedule, else initial values."""
+    stability = _safe_float(rec.get("fsrs_stability"), 0.0)
+    difficulty = _safe_float(rec.get("fsrs_difficulty"), 0.0)
+    if stability > 0 and 1 <= difficulty <= 10:
+        return min(36500.0, stability), difficulty
+    interval = max(0, _safe_int(rec.get("interval", 0)))
+    reps = max(0, _safe_int(rec.get("reps", 0)))
+    if interval > 0 or reps > 0:
+        ease = min(10.0, max(MIN_EASE, _safe_float(
+            rec.get("ease", DEFAULT_EASE), DEFAULT_EASE)))
+        seeded_difficulty = _fsrs_clamp_difficulty((3.2 - ease) / 0.18)
+        return max(0.1, float(interval or 1)), seeded_difficulty
+    return _fsrs_init_stability(grade), _fsrs_init_difficulty(grade)
+
+
+def _fsrs_ease_mirror(difficulty: float) -> float:
+    """Keep the SM-2 ease field meaningful under FSRS (leech
+    detection and switching back both read it)."""
+    return round(min(10.0, max(MIN_EASE, 3.2 - 0.18 * difficulty)), 3)
+
+
+def fsrs_update(rec: dict, grade: int, today: date | None = None,
+                retention=DEFAULT_RETENTION) -> dict:
+    """Apply one FSRS review; bookkeeping mirrors sm2_update
+    (same-day freeze, mistake book, right/wrong counters)."""
+    grade = _validate_grade(grade)
+    if not isinstance(rec, dict):
+        rec = {}
+    today = _clean_today(today)
+    target = clean_retention(retention)
+    _legacy_in_book = (not _recent_results(rec)
+                       and mistake_score(rec) > 0)
+    today_iso = today.isoformat()
+    last = _parse_day(rec.get("last_reviewed")) or \
+        _parse_day(rec.get("last"))
+    same_day = last == today
+    old_reps = max(0, _safe_int(rec.get("reps", 0)))
+    old_interval = max(0, _safe_int(rec.get("interval", 0)))
+    stability, difficulty = _fsrs_seed(rec, grade)
+    is_new = not (old_reps or old_interval
+                  or _safe_float(rec.get("fsrs_stability"), 0.0) > 0)
+    elapsed = max(0, (today - last).days) if last else 0
+    if grade == 1:
+        if not is_new:
+            retrievability = fsrs_retrievability(elapsed, stability)
+            difficulty = _fsrs_next_difficulty(difficulty, grade)
+            stability = _fsrs_forget_stability(
+                difficulty, stability, retrievability)
+        rec["reps"] = 0
+        rec["interval"] = 1
+        rec["wrong"] = max(0, _safe_int(rec.get("wrong", 0))) + 1
+        rec["due"] = _shift_day(today, 1).isoformat()
+    elif same_day and not is_new:
+        rec["reps"] = old_reps if old_reps > 0 else 1
+        rec["interval"] = min(36500, max(1, old_interval))
+        parsed_due = _parse_day(rec.get("due"))
+        if not (parsed_due is not None and parsed_due > today):
+            rec["due"] = _shift_day(today, rec["interval"]).isoformat()
+        rec["right"] = max(0, _safe_int(rec.get("right", 0))) + 1
+    else:
+        if not is_new:
+            retrievability = fsrs_retrievability(elapsed, stability)
+            difficulty = _fsrs_next_difficulty(difficulty, grade)
+            stability = _fsrs_recall_stability(
+                difficulty, stability, retrievability, grade)
+        stability = min(36500.0, max(0.01, stability))
+        rec["reps"] = old_reps + 1
+        rec["interval"] = fsrs_interval(stability, target)
+        rec["right"] = max(0, _safe_int(rec.get("right", 0))) + 1
+        rec["due"] = _shift_day(today, rec["interval"]).isoformat()
+    rec["fsrs_stability"] = round(min(36500.0, max(0.01, stability)), 4)
+    rec["fsrs_difficulty"] = round(
+        _fsrs_clamp_difficulty(difficulty), 4)
+    rec["ease"] = _fsrs_ease_mirror(rec["fsrs_difficulty"])
+    rec["last_reviewed"] = today_iso
+    recent = _recent_results(rec)
+    if not recent and _legacy_in_book:
+        recent = [0]
+    recent.append(0 if grade == 1 else 1)
+    rec["recent_results"] = recent[-RECENT_RESULTS_MAX:]
+    if grade == 1:
+        rec["last_wrong"] = today_iso
+    return rec
+
+
+def schedule_update(rec: dict, grade: int, today: date | None = None,
+                    algorithm="sm2", retention=DEFAULT_RETENTION) -> dict:
+    """Grade one review with the chosen scheduler (default SM-2)."""
+    if clean_scheduler_algorithm(algorithm) == "fsrs":
+        return fsrs_update(rec, grade, today, retention)
+    return sm2_update(rec, grade, today)
 
 
 _ISO_DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -10346,6 +10575,90 @@ def progress_bar(done: int, total: int, width: int = 20) -> str:
     return "[" + "█" * filled + "░" * (width - filled) + f"] {done}/{total}"
 
 
+
+# --- Paste-text auto-split (v3.10.35) ------------------------------
+# Local, deterministic card generation from pasted notes (no API):
+# Q:/A: blocks via parse_text, "term - definition" / tab / colon
+# lines, and **bold** spans becoming cloze cards.
+_SPLIT_SEPARATORS = ("\t", " — ", " – ", " - ", "：", ": ", "＝", " = ")
+_SPLIT_BOLD_RE = re.compile(r"\*\*([^*]{1,80})\*\*")
+
+
+def text_to_cards(text: str) -> tuple[list[Card], int]:
+    """(cards, skipped_lines) from pasted plain text."""
+    cards: list[Card] = []
+    seen: set[str] = set()
+    skipped = 0
+
+    def add(question: str, answer: str) -> bool:
+        question, answer = question.strip(), answer.strip()
+        if not question or not answer or len(question) > 500:
+            return False
+        key = normalize_question(question)
+        if not key or key in seen:
+            return False
+        seen.add(key)
+        cards.append(Card(question=question, answer=answer))
+        return True
+
+    blocks = re.split(r"\n\s*\n", text or "")
+    for block in blocks:
+        lines = [line.strip() for line in block.splitlines()
+                 if line.strip()]
+        if not lines:
+            continue
+        if any(re.match(r"(?i)^q\s*[:：]", line) for line in lines):
+            # Q:/A: segment(s) plus plain lines around them.
+            segment: list[str] = []
+            plain: list[str] = []
+
+            def flush_segment() -> None:
+                nonlocal skipped
+                if segment:
+                    parsed, _issues = parse_text("\n".join(segment))
+                    for card in parsed:
+                        if not add(card.question, card.answer):
+                            skipped += 1
+                    segment.clear()
+
+            for line in lines:
+                if re.match(r"(?i)^q\s*[:：]", line):
+                    flush_segment()
+                    segment.append(line)
+                elif segment and re.match(
+                        r"(?i)^(a|hint)\s*[:：]", line):
+                    segment.append(line)
+                elif segment:
+                    flush_segment()
+                    plain.append(line)
+                else:
+                    plain.append(line)
+            flush_segment()
+            lines = plain
+            if not lines:
+                continue
+        for line in lines:
+            line = re.sub(r"^[-*+]\s+", "", line)
+            line = re.sub(r"^\d+[.)]\s+", "", line)
+            bold = _SPLIT_BOLD_RE.findall(line)
+            if bold:
+                question = _SPLIT_BOLD_RE.sub(
+                    lambda m: "{{" + m.group(1).strip() + "}}", line)
+                if not add(question, "; ".join(
+                        b.strip() for b in bold)):
+                    skipped += 1
+                continue
+            done = False
+            for sep in _SPLIT_SEPARATORS:
+                if sep in line:
+                    left, right = line.split(sep, 1)
+                    if add(left, right):
+                        done = True
+                    break
+            if not done:
+                skipped += 1
+    return cards, skipped
+
 def parse_grade(text: str) -> int | None:
     text = _scalar_text(text).strip().lower()
     if text in ("1", "2", "3", "4"):
@@ -10357,6 +10670,8 @@ def run_drill(cards: list[Card], stats: dict[str, dict], *,
               reverse: bool = False, type_mode: bool = False,
               palette: Palette | None = None,
               daily: dict[str, dict] | None = None,
+              algorithm: str = "sm2",
+              retention: float = DEFAULT_RETENTION,
               input_fn=input, print_fn=print) -> dict:
     palette = palette or Palette(False)
     total = len(cards)
@@ -10418,7 +10733,8 @@ def run_drill(cards: list[Card], stats: dict[str, dict], *,
 
             rec = stats.setdefault(card.id, _blank_record(card))
             rec["question"], rec["answer"] = card.question, card.answer
-            sm2_update(rec, grade)
+            schedule_update(rec, grade, algorithm=algorithm,
+                            retention=retention)
             if daily is not None:
                 record_review_day(daily, grade)
             grade_counts[grade] += 1
@@ -10546,6 +10862,17 @@ def build_parser() -> argparse.ArgumentParser:
                              "（匯出 CSV／Anki／列印 HTML／分享包）")
     parser.add_argument("--output", type=Path, default=None,
                         help="Write --export output to this file instead of stdout（輸出寫入檔案）")
+    parser.add_argument("--split-text", type=Path, default=None,
+                        metavar="FILE",
+                        help="Split a text file into cards and write"
+                             " a deck (貼上文字自動切卡）")
+    parser.add_argument("--scheduler", choices=("sm2", "fsrs"),
+                        default="sm2",
+                        help="Scheduling algorithm（排程演算法）")
+    parser.add_argument("--retention", type=float,
+                        default=DEFAULT_RETENTION,
+                        help="FSRS desired retention 0.80-0.97"
+                             "（FSRS 目標保留率）")
     parser.add_argument("--no-color", action="store_true",
                         help="Disable ANSI colors (also honors NO_COLOR)（關閉顏色）")
     parser.add_argument("--import-share", type=Path, default=None,
@@ -10648,6 +10975,32 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Imported {parsed['card_count']} card(s) "
                   f"from share pack '{parsed['name']}' "
                   f"to {args.output}.（已從分享包匯入）")
+        else:
+            sys.stdout.write(deck_text)
+        return 0
+
+    if args.split_text is not None:
+        if not args.split_text.is_file():
+            return _cli_error(
+                f"file not found -> {args.split_text}"
+                "（找不到檔案，請確認路徑是否正確）")
+        if _output_overwrites_input(
+                args.output, [args.split_text, args.stats_file]):
+            return 2
+        split_source = _cli_read_text(args.split_text)
+        if split_source is None:
+            return 2
+        split_cards, split_skipped = text_to_cards(split_source)
+        if not split_cards:
+            return 1
+        deck_text = cards_to_deck_text(
+            split_cards, title=args.split_text.stem or "Split")
+        if args.output:
+            if not _cli_write_text(args.output, deck_text):
+                return 2
+            print(f"Split {len(split_cards)} card(s) to "
+                  f"{args.output} ({split_skipped} line(s) "
+                  "skipped).（切卡完成）")
         else:
             sys.stdout.write(deck_text)
         return 0
@@ -10856,7 +11209,9 @@ def main(argv: list[str] | None = None) -> int:
                      and "NO_COLOR" not in os.environ)
     result = run_drill(selected, stats, reverse=args.reverse,
                        type_mode=args.type_mode,
-                       palette=Palette(color_enabled), daily=daily)
+                       palette=Palette(color_enabled), daily=daily,
+                       algorithm=args.scheduler,
+                       retention=args.retention)
     # Only a session that actually reviewed something may rewrite
     # the stats file (v3.7.5): quitting at the first card used to
     # overwrite a corrupt / future-version file with the healed

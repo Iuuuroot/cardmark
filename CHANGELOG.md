@@ -2,6 +2,49 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.35] - 2026-12-29
+
+Paste-text auto-split. Paste notes and CardMark splits
+them into cards locally (term - definition lines, Q:/A:
+blocks, **bold** cloze), preview first, import as a new
+deck (mobile More sheet; CLI --split-text). No network,
+no API.
+貼上文字切卡。貼上筆記本地自動切卡（詞彙 - 定義行、
+Q:/A: 區塊、**粗體** 填空），先預覽再匯入新牌組
+（行動版「更多」sheet；CLI --split-text）。不連網、
+不用 API。
+
+## [3.10.34] - 2026-12-29
+
+Image occlusion. {{occ:x,y,w,h:label}} percent rectangles
+over a question image stay covered until reveal (mobile);
+labels become the answer when no A: line exists; syntax
+round-trips in decks/backups/share packs and is excluded
+from cloze. Desktop strips the syntax from display (no
+overlay yet).
+圖片遮擋。{{occ:x,y,w,h:標籤}} 百分比矩形在揭曉前遮住
+題目圖片（行動版）；無 A: 時標籤即答案；語法在牌組／
+備份／分享包完整保留且不算 cloze。桌面顯示時移除語法
+（尚無覆蓋層）。
+
+## [3.10.33] - 2026-12-29
+
+FSRS scheduler. Optional FSRS-4.5 scheduling (published
+default weights, desired retention 80-97%, default 90%)
+alongside SM-2 on desktop, mobile and CLI
+(--scheduler/--retention); switch in the daily-goal
+sheet/dialog. Old records seed stability/difficulty from
+their SM-2 interval/ease; interval/ease/reps/due stay
+maintained under FSRS, so switching back loses nothing.
+SM-2 remains the default; backups carry the setting.
+FSRS 排程。新增可選 FSRS-4.5 排程（公開預設權重、目標
+保留率 80–97%、預設 90%），桌面、行動與 CLI
+（--scheduler/--retention）皆支援，在每日目標
+sheet／對話框切換。舊紀錄由 SM-2 interval/ease 推估
+stability/difficulty；FSRS 下 interval/ease/reps/due
+持續維護，切回 SM-2 不遺失進度。預設仍為 SM-2；
+備份會帶著設定。
+
 ## [3.10.32] - 2026-12-29
 
 AA test blind spot fixed; no screen colour change, no

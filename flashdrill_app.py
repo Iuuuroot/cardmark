@@ -651,6 +651,13 @@ def clean_settings(data) -> dict:
                 del cleaned[key]
             else:
                 cleaned[key] = best
+    if "scheduler_algorithm" in cleaned:
+        cleaned["scheduler_algorithm"] = \
+            flashdrill.clean_scheduler_algorithm(
+                cleaned["scheduler_algorithm"])
+    if "fsrs_retention" in cleaned:
+        cleaned["fsrs_retention"] = flashdrill.clean_retention(
+            cleaned["fsrs_retention"])
     if SESSION_RESUME_KEY in cleaned:
         resume = clean_session_resume(cleaned[SESSION_RESUME_KEY])
         if resume is None:
@@ -1255,6 +1262,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "print_title": "儲存列印 HTML",
         "daily_goal": "每日目標",
         "daily_goal_title": "每日目標（張）",
+        "scheduler_title": "排程演算法",
+        "retention_title": "FSRS 目標保留率（%）",
         "goal_progress": "今日目標 {today}/{goal}",
         "goal_reached": "今日目標達成！{today}/{goal}",
         "goal_saved": "✓ 每日目標已設為 {goal} 張",
@@ -1802,6 +1811,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "print_title": "Save printable HTML",
         "daily_goal": "Daily goal",
         "daily_goal_title": "Daily goal (cards)",
+        "scheduler_title": "Scheduler",
+        "retention_title": "FSRS desired retention (%)",
         "goal_progress": "Today {today}/{goal}",
         "goal_reached": "Daily goal reached! {today}/{goal}",
         "goal_saved": "✓ Daily goal set to {goal} cards",
@@ -2053,6 +2064,8 @@ class SessionController:
         on_grade: Optional[Callable[[Card, int, dict], None]] = None,
         clock: Callable[[], float] = time.monotonic,
         daily: Optional[dict] = None,
+        scheduler_algorithm: str = "sm2",
+        fsrs_retention: float = flashdrill.DEFAULT_RETENTION,
     ) -> None:
         self.cards = list(cards)
         self.stats = stats
@@ -2060,6 +2073,9 @@ class SessionController:
         self.type_mode = type_mode
         self.on_grade = on_grade
         self.daily = daily
+        self.scheduler_algorithm = \
+            flashdrill.clean_scheduler_algorithm(scheduler_algorithm)
+        self.fsrs_retention = flashdrill.clean_retention(fsrs_retention)
         self._clock = clock
         self._started = clock()
         self.index = 0
@@ -2209,7 +2225,9 @@ class SessionController:
             "interval": 0, "reps": 0, "due": None, "last_reviewed": None,
         })
         record["question"], record["answer"] = card.question, card.answer
-        flashdrill.sm2_update(record, grade)
+        flashdrill.schedule_update(
+            record, grade, algorithm=self.scheduler_algorithm,
+            retention=self.fsrs_retention)
         if self.daily is not None:
             # Same explicit day the snapshot took, so a grade
             # landing on midnight still undoes the day it moved.
@@ -6283,9 +6301,11 @@ def card_list_line(card, include_tags: bool = True) -> str:
     if line is None:
         if len(_CARD_LINE_CACHE) > 8192:
             _CARD_LINE_CACHE.clear()
-        question = flashdrill.strip_images(card.question) \
+        question = flashdrill.strip_occlusions(
+            flashdrill.strip_images(card.question)) \
             .replace("\n", " ").strip() or "(image)"
-        answer = flashdrill.strip_images(card.answer) \
+        answer = flashdrill.strip_occlusions(
+            flashdrill.strip_images(card.answer)) \
             .replace("\n", " ").strip()
         line = f"{question}  →  {answer}"
         if include_tags and card.tags:
@@ -8182,6 +8202,11 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self.daily_goal = flashdrill.clean_daily_goal(
             self.settings.get("daily_goal",
                               flashdrill.DEFAULT_DAILY_GOAL))
+        self.scheduler_algorithm = \
+            flashdrill.clean_scheduler_algorithm(
+                self.settings.get("scheduler_algorithm"))
+        self.fsrs_retention = flashdrill.clean_retention(
+            self.settings.get("fsrs_retention"))
         self.study_plan = flashdrill.clean_study_plan(
             self.settings.get("study_plan"))
         # v3.7.1: deck covers (additive settings, local only).
@@ -13276,7 +13301,9 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             [card], self.state.stats,
             reverse=self._learn_question["reverse"],
             on_grade=lambda *_: self.state.save_stats(),
-            daily=self.state.daily)
+            daily=self.state.daily,
+            scheduler_algorithm=self.scheduler_algorithm,
+            fsrs_retention=self.fsrs_retention)
         self.ent_typed.delete(0, "end")
         self._show_current(transition, 1)
 
@@ -13294,7 +13321,10 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 "last_reviewed": None})
             record["question"], record["answer"] = \
                 card.question, card.answer
-            flashdrill.sm2_update(record, event["grade"])
+            flashdrill.schedule_update(
+                record, event["grade"],
+                algorithm=self.scheduler_algorithm,
+                retention=self.fsrs_retention)
             flashdrill.record_review_day(
                 self.state.daily, event["grade"])
             self._save_stats_quiet()
@@ -13334,9 +13364,11 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             accuracy=f"{report['accuracy']:.0%}",
             elapsed=report["elapsed_text"])]
         for card in report["still_learning"][:12]:
-            q = flashdrill.strip_images(card.question) \
+            q = flashdrill.strip_occlusions(
+            flashdrill.strip_images(card.question)) \
                 .replace("\n", " ").strip()
-            a = flashdrill.strip_images(card.answer) \
+            a = flashdrill.strip_occlusions(
+            flashdrill.strip_images(card.answer)) \
                 .replace("\n", " ").strip()
             lines.append(f"• {q[:52]} → {a[:52]}")
         text = "\n".join(lines)
@@ -13443,7 +13475,9 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self.session = SessionController(
             [card], self.state.stats,
             on_grade=lambda *_: self.state.save_stats(),
-            daily=self.state.daily)
+            daily=self.state.daily,
+            scheduler_algorithm=self.scheduler_algorithm,
+            fsrs_retention=self.fsrs_retention)
         self.ent_typed.delete(0, "end")
         self._refresh_typed_labels()
         self._show_current(transition, 1)
@@ -13497,7 +13531,10 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 "last_reviewed": None})
             record["question"], record["answer"] = \
                 card.question, card.answer
-            flashdrill.sm2_update(record, event["grade"])
+            flashdrill.schedule_update(
+                record, event["grade"],
+                algorithm=self.scheduler_algorithm,
+                retention=self.fsrs_retention)
             flashdrill.record_review_day(
                 self.state.daily, event["grade"])
             self._save_stats_quiet()
@@ -13593,9 +13630,11 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             accuracy=f"{report['accuracy']:.0%}",
             elapsed=report["elapsed_text"])]
         for card in report["missed_cards"][:12]:
-            q = flashdrill.strip_images(card.question) \
+            q = flashdrill.strip_occlusions(
+            flashdrill.strip_images(card.question)) \
                 .replace("\n", " ").strip()
-            a = flashdrill.strip_images(card.answer) \
+            a = flashdrill.strip_occlusions(
+            flashdrill.strip_images(card.answer)) \
                 .replace("\n", " ").strip()
             lines.append(f"• {q[:52]} → {a[:52]}")
         text = "\n".join(lines)
@@ -13794,7 +13833,9 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self.session = SessionController(
             [item["card"]], self.state.stats,
             on_grade=lambda *_: self.state.save_stats(),
-            daily=self.state.daily)
+            daily=self.state.daily,
+            scheduler_algorithm=self.scheduler_algorithm,
+            fsrs_retention=self.fsrs_retention)
         self.ent_typed.delete(0, "end")
         self.btn_check_typed.configure(state="normal")
         self._refresh_typed_labels()
@@ -13817,7 +13858,10 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             "last_reviewed": None})
         record["question"], record["answer"] = \
             card.question, card.answer
-        flashdrill.sm2_update(record, event["grade"])
+        flashdrill.schedule_update(
+                record, event["grade"],
+                algorithm=self.scheduler_algorithm,
+                retention=self.fsrs_retention)
         flashdrill.record_review_day(self.state.daily, event["grade"])
         self._save_stats_quiet()
         goal = flashdrill.daily_goal_progress(
@@ -13973,7 +14017,9 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                     missed, self.state.stats,
                     reverse=bool(self.var_reverse.get()),
                     on_grade=lambda *_: self.state.save_stats(),
-                    daily=self.state.daily)
+                    daily=self.state.daily,
+            scheduler_algorithm=self.scheduler_algorithm,
+            fsrs_retention=self.fsrs_retention)
                 self._show_current("slide", 1)
                 self._persist_session_resume()
 
@@ -14590,7 +14636,9 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             cards, self.state.stats,
             reverse=bool(self.var_reverse.get()),
             on_grade=lambda *_: self.state.save_stats(),
-            daily=self.state.daily)
+            daily=self.state.daily,
+            scheduler_algorithm=self.scheduler_algorithm,
+            fsrs_retention=self.fsrs_retention)
         self._clear_session_resume()
         self._show_current("slide", 1)
         self._exam_tick()
@@ -14662,9 +14710,11 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         if not report["missed_cards"]:
             lines.append(self._t("exam_no_missed"))
         for card in report["missed_cards"][:12]:
-            q = flashdrill.strip_images(card.question) \
+            q = flashdrill.strip_occlusions(
+            flashdrill.strip_images(card.question)) \
                 .replace("\n", " ").strip()
-            a = flashdrill.strip_images(card.answer) \
+            a = flashdrill.strip_occlusions(
+            flashdrill.strip_images(card.answer)) \
                 .replace("\n", " ").strip()
             # Ellipsis marks a cut instead of a silent chop, and
             # the overflow line says how many more are waiting
@@ -14694,7 +14744,9 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                     missed, self.state.stats,
                     reverse=bool(self.var_reverse.get()),
                     on_grade=lambda *_: self.state.save_stats(),
-                    daily=self.state.daily)
+                    daily=self.state.daily,
+            scheduler_algorithm=self.scheduler_algorithm,
+            fsrs_retention=self.fsrs_retention)
                 self._show_current("slide", 1)
                 self._persist_session_resume()
 
@@ -14830,6 +14882,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
 
     def _backup_settings(self) -> dict:
         keep = ("language", "theme", "reduce_motion", "daily_goal",
+                "scheduler_algorithm", "fsrs_retention",
                 "deck_history", "favorite_decks", "folders",
                 "study_plan", "sprint_best", "deck_covers",
                 # v3.10.25: game bests ride along like
@@ -14909,7 +14962,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             present = set(raw_settings) if isinstance(
                 raw_settings, dict) else set()
             for key in ("language", "theme", "reduce_motion",
-                        "daily_goal", "deck_history",
+                        "daily_goal", "scheduler_algorithm",
+                        "fsrs_retention", "deck_history",
                         "favorite_decks", "folders",
                         "study_plan", "sprint_best", "deck_covers"):
                 if key in present and key in settings:
@@ -14926,6 +14980,16 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 self.daily_goal = flashdrill.clean_daily_goal(
                     self.settings.get("daily_goal"))
                 self.settings["daily_goal"] = self.daily_goal
+            if "scheduler_algorithm" in present:
+                self.scheduler_algorithm = \
+                    flashdrill.clean_scheduler_algorithm(
+                        self.settings.get("scheduler_algorithm"))
+                self.settings["scheduler_algorithm"] = \
+                    self.scheduler_algorithm
+            if "fsrs_retention" in present:
+                self.fsrs_retention = flashdrill.clean_retention(
+                    self.settings.get("fsrs_retention"))
+                self.settings["fsrs_retention"] = self.fsrs_retention
             theme_changed = ("theme" in present and
                              self.settings.get("theme") != self.theme)
             if theme_changed:
@@ -16412,7 +16476,9 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             reverse=bool(self.var_reverse.get()),
             type_mode=bool(self.var_type.get()),
             on_grade=lambda *_: self.state.save_stats(),
-            daily=self.state.daily)
+            daily=self.state.daily,
+            scheduler_algorithm=self.scheduler_algorithm,
+            fsrs_retention=self.fsrs_retention)
         self.ent_typed.delete(0, "end")
         self._show_current("slide", 1)
         self._persist_session_resume()
@@ -18203,7 +18269,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
 
     def _open_goal_dialog(self) -> None:
         window, body, header = self._sheet_dialog(
-            "daily_goal_title", "440x340")
+            "daily_goal_title", "440x520")
         badge = IconBadge(header, self.animator,
                           CONTROL_ICONS["daily_goal"],
                           bg=COLORS["panel"])
@@ -18214,10 +18280,53 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                              radius=RADIUS["input"] + 4)
         entry.pack(fill="x", pady=(22, 0))
         entry.insert(0, str(self.daily_goal))
+        tk.Label(body, text=self._t("scheduler_title"),
+                 bg=COLORS["panel"], fg=COLORS["muted"],
+                 font=(FONT_CJK, 12)).pack(anchor="w", pady=(18, 6))
+        scheduler = {"value": self.scheduler_algorithm}
+        algo_row = tk.Frame(body, bg=COLORS["panel"])
+        algo_row.pack(fill="x")
+        algo_buttons = {}
+
+        def paint_algo():
+            for value, button in algo_buttons.items():
+                on = scheduler["value"] == value
+                button.configure(
+                    fill=COLORS["accent"] if on else COLORS["badge"],
+                    fg=COLORS["accent_fg"] if on else COLORS["text"])
+
+        for value, label in (("sm2", "SM-2"), ("fsrs", "FSRS")):
+            button = AnimatedButton(
+                algo_row, self.animator, text=label,
+                command=lambda v=value: (
+                    scheduler.update(value=v), paint_algo()),
+                height=44, radius=RADIUS["pill"],
+                fill=COLORS["badge"], bg=COLORS["panel"])
+            button.pack(side="left", fill="x", expand=True,
+                        padx=(0, 8) if value == "sm2" else 0)
+            algo_buttons[value] = button
+        paint_algo()
+        tk.Label(body, text=self._t("retention_title"),
+                 bg=COLORS["panel"], fg=COLORS["muted"],
+                 font=(FONT_CJK, 12)).pack(anchor="w", pady=(16, 6))
+        retention_entry = RoundedEntry(
+            body, font=(FONT_CJK, 16), height=48,
+            fill=COLORS["card"], bg=COLORS["panel"],
+            radius=RADIUS["input"] + 4)
+        retention_entry.pack(fill="x")
+        retention_entry.insert(
+            0, str(round(self.fsrs_retention * 100)))
 
         def save():
             self.daily_goal = flashdrill.clean_daily_goal(entry.get())
             self.settings["daily_goal"] = self.daily_goal
+            self.scheduler_algorithm = \
+                flashdrill.clean_scheduler_algorithm(scheduler["value"])
+            self.settings["scheduler_algorithm"] = \
+                self.scheduler_algorithm
+            self.fsrs_retention = flashdrill.clean_retention(
+                retention_entry.get())
+            self.settings["fsrs_retention"] = self.fsrs_retention
             saved = self._save_settings_quiet()
             window.destroy()
             self._draw_dashboard()
