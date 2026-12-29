@@ -5,15 +5,15 @@ def read(*p): return ROOT.joinpath(*p).read_text(encoding="utf-8")
 
 class V31017(unittest.TestCase):
     def test_version_and_notes(self):
-        self.assertEqual(flashdrill.__version__, "3.10.32")
-        self.assertIn('version = "3.10.32"', read("pyproject.toml"))
-        self.assertIn('"version": "3.10.32"', read("package.json"))
-        self.assertIn("cardmark-v3.10.32", read("mobile", "sw.js"))
-        self.assertIn('app_version: "3.10.32"', read("mobile", "app.js"))
+        self.assertEqual(flashdrill.__version__, "3.10.35")
+        self.assertIn('version = "3.10.35"', read("pyproject.toml"))
+        self.assertIn('"version": "3.10.35"', read("package.json"))
+        self.assertIn("cardmark-v3.10.35", read("mobile", "sw.js"))
+        self.assertIn('app_version: "3.10.35"', read("mobile", "app.js"))
         for wf in ("build-apk.yml", "build-exe.yml"):
             body = read(".github", "workflows", wf)
             notes = re.findall(r"- \*\*v(\d+\.\d+\.\d+) —", body)
-            self.assertEqual(notes[0], "3.10.32", wf)
+            self.assertEqual(notes[0], "3.10.35", wf)
             self.assertLessEqual(len(notes), 8, wf)
             self.assertIn("牌組封面＋今日推薦", body)
 
@@ -123,7 +123,7 @@ class V31017(unittest.TestCase):
         glyphs = set(re.findall(
             r'\[data-icon="([a-z]+)"\][^{]*\{[^}]*--glyph', css,
             re.S))
-        self.assertEqual(len(data_icons), 19)
+        self.assertEqual(len(data_icons), 20)
         self.assertEqual(data_icons, glyphs)
         js = read("mobile", "app.js")
         registry = re.search(

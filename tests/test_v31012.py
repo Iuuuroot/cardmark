@@ -6,12 +6,12 @@ def read(*p): return ROOT.joinpath(*p).read_text(encoding="utf-8")
 
 class V31012(unittest.TestCase):
     def test_version(self):
-        self.assertIn('__version__ = "3.10.32"', read("flashdrill.py"))
-        self.assertIn("cardmark-v3.10.32", read("mobile/sw.js"))
-        self.assertIn('app_version: "3.10.32"', read("mobile/app.js"))
+        self.assertIn('__version__ = "3.10.35"', read("flashdrill.py"))
+        self.assertIn("cardmark-v3.10.35", read("mobile/sw.js"))
+        self.assertIn('app_version: "3.10.35"', read("mobile/app.js"))
         for wf in ("build-apk.yml", "build-exe.yml"):
             first = read(".github", "workflows", wf).split("- **v", 1)[1]
-            self.assertTrue(first.startswith("3.10.32"), wf)
+            self.assertTrue(first.startswith("3.10.35"), wf)
             self.assertIn("牌組封面＋今日推薦", first.split("\n")[0])
 
     def test_debounce_reload_keeps_progress(self):
@@ -105,7 +105,7 @@ class V31012(unittest.TestCase):
 
     def test_backup_restore_present_keys_only(self):
         src = read("flashdrill_app.py")
-        self.assertIn('"daily_goal", "deck_history"', src)
+        self.assertIn('"daily_goal", "scheduler_algorithm"', src)
         self.assertIn("if key in present and key in settings", src)
         self.assertIn("theme_changed", src)
 
