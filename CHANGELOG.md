@@ -2,6 +2,10 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.107] - 2026-12-30
+
+v3.10.107 — Forced-colors (Windows High Contrast) fix (390x844, headless forced-colors emulation, real open + screenshot): the app had no forced-colors rules, so author backgrounds were stripped and borderless pills, the selected scope chip and grade buttons all computed to canvas background + canvas text + 0px border — primary vs secondary and selected vs unselected were indistinguishable; the segmented indicator, progress-bar fills and every heatmap level computed to the canvas color (invisible), and multiple-choice right/wrong options matched neutral ones. A forced-colors block now restores boundaries and state with system colors (ButtonFace/ButtonText borders, Highlight/HighlightText for primary/selected/seg/progress, GrayText disabled, LinkText links, Highlight focus outline, switch track/knob, dashed-vs-solid borders for wrong vs right/matched), while data-encoding greens (heatmap, week bars) and literal cover swatches keep their colors via forced-color-adjust:none plus a canvas-text border. Normal rendering untouched. v3.10.107 高對比模式修復：按鈕邊界、選中狀態、進度與熱力圖在 forced-colors 下恢復可見。 ui_audit gains a forced-colors viewport and guard. Gemini (flash-lite) confirmed the approach and flagged switch knob, swatches and focus outline. Four modes real-played; no console errors.
+
 ## [3.10.106] - 2026-12-30
 
 v3.10.106 — Foldable filter-chip rows (280x653, en, light, real open + screenshot): the card browser's eight mastery/sort pills wrapped to five rows at 280px (44px touch floor kept), eating the sheet before the card list starts. Very narrow screens (<=300px) put each group on one horizontally scrolling row (two rows total, pills keep size and padding, the cut-off pill peeks as the scroll cue); wider screens keep wrapping. v3.10.106 摺疊屏修復：篩選 chips 改單列橫捲，不再佔五列。 ui_audit chip guard now covers 280px and the clipping scan treats horizontal-scroll content as reachable. Gemini (flash-lite) recommended the single-row scroll over tighter padding. Four modes real-played; no console errors.
