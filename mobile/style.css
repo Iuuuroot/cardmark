@@ -2541,3 +2541,13 @@ body{padding-top:calc(var(--space-5) + env(safe-area-inset-top));
   .confirm-card,.shortcuts-card,.plan-card-sheet,
   .share-card-sheet,.cover-card-sheet,.glass,.frosted{
     background:var(--panel)}}
+
+/* v3.10.30: reduced-motion animation coverage.
+   .blocks-block.pop and .match-tile.wrong set animation
+   with higher specificity than the .blocks-block /
+   .match-tile animation:none rules, so the pop/shake
+   still ran under prefers-reduced-motion. Both are now
+   covered at matching specificity; a regression test
+   asserts every animation selector is covered. */
+@media (prefers-reduced-motion:reduce){
+  .blocks-block.pop,.match-tile.wrong{animation:none}}
