@@ -152,14 +152,14 @@ class DanglingSymlinkMigration(unittest.TestCase):
 
 class VersionAndRules(unittest.TestCase):
     def test_version_and_changelog(self):
-        self.assertEqual(flashdrill.__version__, "3.10.90")
-        self.assertIn('__version__ = "3.10.90"',
+        self.assertEqual(flashdrill.__version__, "3.10.92")
+        self.assertIn('__version__ = "3.10.92"',
                       read("flashdrill.py"))
-        self.assertIn("cardmark-v3.10.90", read("mobile", "sw.js"))
+        self.assertIn("cardmark-v3.10.92", read("mobile", "sw.js"))
         js = read("mobile", "app.js")
-        self.assertIn('app_version: "3.10.90"', js)
-        self.assertIn('version = "3.10.90"', read("pyproject.toml"))
-        self.assertIn('"version": "3.10.90"', read("package.json"))
+        self.assertIn('app_version: "3.10.92"', js)
+        self.assertIn('version = "3.10.92"', read("pyproject.toml"))
+        self.assertIn('"version": "3.10.92"', read("package.json"))
         head = read("CHANGELOG.md").split("## [3.10.0]")[0]
         self.assertIn("## [3.10.3]", head)
         self.assertIn("Only the Show-answer button reveals", head)
@@ -167,7 +167,7 @@ class VersionAndRules(unittest.TestCase):
         for name in ("build-exe.yml", "build-apk.yml"):
             body = read(".github", "workflows", name)
             notes = re.findall(r"- \*\*v(\d+\.\d+\.\d+) —", body)
-            self.assertEqual(notes[0], "3.10.90", name)
+            self.assertEqual(notes[0], "3.10.92", name)
             self.assertIn("牌組封面＋今日推薦", body)
 
     def test_rules_kept(self):
