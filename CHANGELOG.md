@@ -2,6 +2,14 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.82] - 2026-12-30
+
+v3.10.82 — Browser batch-action squeeze fix (320px, English, night, 21px font, screenshot): the three batch pills (Star selected / Add tags / Delete selected) shared one row at flex:1 1 0, so each was ~80px and labels wrapped to three lines breaking mid-word ("select/ed"); a 110px flex floor wraps them two-plus-one on narrow screens, wider screens keep three in a row, scoped to the browser sheet only. v3.10.82 瀏覽器批次按鈕擠壓修復：窄屏兩加一換行，標籤不再斷詞。 ui_audit gains a browser-actions geometry guard (each pill >=100px with long English labels). Gemini (flash-lite) confirmed the defect and the flex-floor fix. Four modes real-played; no console errors.
+
+## [3.10.81] - 2026-12-30
+
+v3.10.81 — Match tile squeeze fix (320px, English, night, 21px font, long Q/A, real play + screenshot): three columns left the tile text column 52px wide, so long words broke mid-word ("adenosi/ne", "triphos/phat...") and tiles were unreadable; narrow screens (<=430px) now use two columns (text ~114px at 320px), page scrolls, wider screens keep three. v3.10.81 配對磚擠壓修復：窄屏改兩欄，長單字不再斷詞。 ui_audit gains a match-tile geometry guard (text column >=90px). Gemini (flash-lite) confirmed the defect and the two-column fix. Four modes real-played; no console errors.
+
 ## [3.10.80] - 2026-12-30
 
 v3.10.80 — Mode tile squeeze fix (320px, English, night, 21px font, real open): two columns left the subtitle column 85px wide, so "Pair questions & answers" wrapped to three lines; very narrow screens (<=360px) now stack the four mode tiles in one column. v3.10.80 模式磚擠壓修復：極窄屏改單欄，副標題不再擠成三行。 ui_audit gains a mode-tile geometry guard. Gemini (flash-lite) confirmed the defect; one-column stacking chosen over shrinking text below readable size. Four modes real-played; no console errors.
