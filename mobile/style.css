@@ -3087,3 +3087,31 @@ body.stats-open #toast{top:auto;
    keep three in a row. Scoped to the browser sheet so
    other sheet action rows are untouched. */
 #browser-sheet .sheet-actions .pill{flex:1 1 110px}
+
+/* v3.10.83: sheet action-row squeeze audit (320px,
+   English, night, html 21px, screenshot). Three-button
+   rows (cover Reset/Cancel/Done, plan Cancel/Clear/
+   Save) shared flex:1 1 0, so each pill was 75px and
+   "Reset to default" broke mid-word ("defaul/t") in a
+   121px tall capsule. The 110px floor from the browser
+   sheet (v3.10.82) now applies to every sheet action
+   row: three buttons wrap two-plus-one on narrow
+   screens, two-button rows are unchanged (110+110+gap
+   fits the 256px content width), wide screens keep
+   one row. */
+.sheet-actions .pill{flex:1 1 110px}
+
+/* v3.10.84: folder action-row audit (320/390px,
+   English, night, html 21px, real open + screenshot).
+   flex:1 1 auto wrapped inconsistently: at 320px the
+   primary "Practice whole folder" took a full row with
+   Edit/Delete sharing the second (204/90/106px), but
+   at 390px Practice (189px) shared row one with a
+   cramped Edit (69px) and Delete took a full 266px
+   row. The primary now always takes the full first
+   row and Edit/Delete share the second as equal
+   halves, at every width. (A 110px floor was
+   measured first: the 204px folder card at 320px
+   wrapped Edit/Delete onto separate full rows.) */
+.folder-actions .pill:first-child{flex:1 1 100%}
+.folder-actions .pill{flex:1 1 0}
