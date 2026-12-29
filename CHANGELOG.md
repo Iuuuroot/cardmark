@@ -2,6 +2,14 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.90] - 2026-12-30
+
+v3.10.90 — Split-sheet placeholder fix (320px, English, night, 21px font, real open + screenshot): the Paste-text auto-split sheet's name input and notes textarea had no placeholder and no visible label (both aria-labels duplicated the sheet title), so the two blank fields gave no hint which was which, unlike the sibling Quizlet import sheet; both now get localized placeholders on open (New deck name / Paste your notes…; 新牌組名稱／貼上筆記…) and distinct aria labels. v3.10.90 切卡欄位修復：名稱與筆記欄加上提示文字。 ui_audit gains a split-placeholder guard. Gemini (flash-lite) confirmed the defect and the Quizlet-mirroring fix. Four modes real-played; no console errors.
+
+## [3.10.89] - 2026-12-30
+
+v3.10.89 — Toast width fix (320px, English, night, 21px font, real toast + screenshot): the toast is fixed at left:50% with auto width, so shrink-to-fit only had the right half of the viewport — a 49-char message measured 153x111px over four lines at 320px despite max-width:min(92vw,560px), covering the card-action row; width:max-content lets it use the full max-width while short messages stay compact pills, with anywhere-wrap for unbroken strings. v3.10.89 提示條修復：長訊息用滿寬度不再擠成窄高條。 ui_audit gains a toast geometry guard. Gemini (flash-lite) confirmed the defect; its width:100% alternative was not adopted (short messages would become full-width pills). Four modes real-played; no console errors.
+
 ## [3.10.88] - 2026-12-30
 
 v3.10.88 — Filter chip row fix (320px, English, night, 21px font, real open + screenshot): the card browser's eight mastery/sort pills (48px tall, 16px inline padding) wrapped to four rows and ate half the sheet before the card list, and the Quizlet separator chips shared the same sizing; narrow screens use the 44px touch-target floor with 12px inline padding and 6px gaps, so three mastery chips share the first row (254px of 256px) and the four chip rows lose 16px of height. v3.10.88 篩選列修復：窄屏 chip 44px、掌握度一列排完。 ui_audit gains a chip geometry guard. Gemini (flash-lite) confirmed the defect and the fix. Four modes real-played; no console errors.
