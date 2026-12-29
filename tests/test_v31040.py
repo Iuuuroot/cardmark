@@ -67,7 +67,7 @@ class OptimizerTests(unittest.TestCase):
         self.assertIn("fsrsScale", APP)
 
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.98")
+        self.assertEqual(f.__version__, "3.10.100")
 
 
 if __name__ == "__main__":
