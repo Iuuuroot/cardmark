@@ -1,4 +1,4 @@
-"""v3.10.52: FSRS optimizer (personal interval scale)."""
+"""v3.10.58: FSRS optimizer (personal interval scale)."""
 import datetime
 import pathlib
 import unittest
@@ -67,7 +67,7 @@ class OptimizerTests(unittest.TestCase):
         self.assertIn("fsrsScale", APP)
 
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.52")
+        self.assertEqual(f.__version__, "3.10.58")
 
 
 if __name__ == "__main__":
