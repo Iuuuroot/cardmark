@@ -2,6 +2,32 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.31] - 2026-12-29
+
+Light-theme contrast; presentation tokens only, no
+feature or data change. Light --orange (#a9824f) was
+3.27:1 on the panel and light --faint (#76777c) was
+4.47:1 on white / 4.17:1 on panel / 3.89:1 on badge,
+both below WCAG AA 4.5:1 for normal text. --faint is
+deepened to #6b6c71 (still lighter than --muted) and
+the four grade colours are deepened in-hue (red
+#a15651, orange #84673e, green #4b755b, teal #5d6d81)
+so every text token clears 4.5:1 on bg, panel and
+badge in both themes; desktop theme tokens synced.
+Regression test asserts fg/muted/faint and all four
+grade colours on bg/panel/badge in both themes.
+User real-device check still pending.
+淺色主題對比版，只動表現層 token、功能與資料零改動。
+淺色 --orange（#a9824f）在 panel 上僅 3.27:1，淺色
+--faint（#76777c）白底 4.47:1、panel 4.17:1、badge
+3.89:1，皆未達 WCAG AA 一般文字 4.5:1。--faint 加深
+為 #6b6c71（仍淺於 --muted），四評分色同色相加深
+（red #a15651、orange #84673e、green #4b755b、teal
+#5d6d81），兩主題全部文字 token 在 bg/panel/badge
+皆達 4.5:1；桌面主題 token 同步。回歸測試逐一斷言
+兩主題 fg/muted/faint 與四評分色在 bg/panel/badge
+的對比。真機抽查仍待使用者。
+
 ## [3.10.30] - 2026-12-29
 
 Reduced-motion animation coverage; presentation layer

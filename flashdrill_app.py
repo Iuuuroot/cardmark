@@ -4336,13 +4336,13 @@ THEMES = {
         "pill_fg": "#111111",
         "fg": "#111111",        # near-black primary label
         "muted": "#55565a",     # secondary label
-        "faint": "#6e6f74",     # tertiary label (>=4.5:1 on panel)
+        "faint": "#6b6c71",     # tertiary label (>=4.5:1 on badge)
         "accent": "#111111",    # black is the single accent
         "accent_fg": "#ffffff",  # text/icon on the accent pill
-        "green": "#4e7a5f",     # desaturated semantics (icons/text)
-        "red": "#a85a54",
-        "orange": "#a9824f",
-        "teal": "#5e6e82",
+        "green": "#4b755b",     # desaturated semantics (icons/text)
+        "red": "#a15651",
+        "orange": "#84673e",
+        "teal": "#5d6d81",
         "shadow": "#e4e4e7",    # soft shadow under floating cards
     },
     "night": {
