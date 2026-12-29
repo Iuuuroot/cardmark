@@ -2,6 +2,27 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.30] - 2026-12-29
+
+Reduced-motion animation coverage; presentation layer
+only, no feature or data change. .blocks-block.pop and
+.match-tile.wrong set animation at higher specificity
+than the .blocks-block / .match-tile animation:none
+rules, so the pop and shake still ran under
+prefers-reduced-motion. Both are now covered at matching
+specificity, with a regression test asserting every
+animation selector in style.css is covered by a
+reduced-motion animation:none rule of at least equal
+specificity. User real-device check still pending.
+減少動態動畫覆蓋版，只動表現層、功能與資料零改動。
+.blocks-block.pop 與 .match-tile.wrong 的 animation
+特異性高於 .blocks-block / .match-tile 的
+animation:none 規則，導致 prefers-reduced-motion 下
+pop 與 shake 仍會播放。現在兩者都以相同特異性覆蓋，
+回歸測試逐一斷言 style.css 每個 animation 選擇器都
+有特異性不低於它的 reduced-motion animation:none
+規則覆蓋。真機抽查仍待使用者。
+
 ## [3.10.29] - 2026-12-29
 
 Glass fallback alignment; presentation layer only, no
