@@ -473,6 +473,20 @@ async function run(W,H,dark){
    const out={q:m('f-q'),hint:m('f-hint')};
    sh.hidden=true;sh.classList.remove('show');await sleep(80);
    return out})()`);
+ // landscape home guard: short landscape screens
+ // use width (dashboard 4 columns, today start
+ // inline) instead of portrait 2x2 + full-width
+ // start row pushing the study card past y=860.
+ report['landscape-geometry']=await ev(`(()=>{const d=document.querySelector('.dashboard');
+   const t=document.querySelector('.today-card');
+   const c=document.getElementById('card');
+   return{innerW:innerWidth,innerH:innerHeight,
+     cols:getComputedStyle(d).gridTemplateColumns.split(' ').length,
+     dashH:Math.round(d.getBoundingClientRect().height),
+     todayH:Math.round(t.getBoundingClientRect().height),
+     cardTop:c?Math.round(c.getBoundingClientRect().top+scrollY):0,
+     matchCols:(()=>{const g=document.createElement('div');g.className='match-grid';g.style.visibility='hidden';document.body.appendChild(g);const n=getComputedStyle(g).gridTemplateColumns.split(' ').length;g.remove();return n})(),
+     statsCols:(()=>{const e=document.querySelector('.stats-metrics');return e?getComputedStyle(e).gridTemplateColumns.split(' ').length:0})()}})()`);
  await shot('stats');
  // stats page if openable
  const statsBtn=await ev(`(()=>{const b=[...document.querySelectorAll('button')].find(x=>/stats|統計/i.test(x.id+' '+x.textContent));return b?b.id||b.textContent.trim():null})()`);
@@ -481,7 +495,7 @@ async function run(W,H,dark){
  return report;
 }
 let failures=0;
-for(const [w,h,d] of [[390,844,false],[360,740,true],[412,915,true],[360,640,true]]){
+for(const [w,h,d] of [[390,844,false],[360,740,true],[412,915,true],[360,640,true],[844,390,false]]){
   console.log(`\n=== ${w}x${h}${d?' dark':''} ===`);
   const r=await run(w,h,d);
   for(const [k,v] of Object.entries(r)){
@@ -511,11 +525,12 @@ for(const [w,h,d] of [[390,844,false],[360,740,true],[412,915,true],[360,640,tru
     if(k==='mode-tile-geometry'&&v.innerW<=360&&v.tileW<200){console.log('MODE TILE SQUEEZED',v);failures++}
     if(k==='grade-geometry'&&(v.count<4||v.overflow>2)){console.log('GRADE LABEL OVERFLOW',v);failures++}
     if(k==='sheet-head-geometry'&&(v.titleH>40||v.titleScrollW>v.titleW+2||v.gap<-2||v.exitH<44)){console.log('SHEET HEAD WRAPPED',v);failures++}
-    if(k==='toast-geometry'&&(v.w<v.innerW*0.6||v.left<-2||v.right>v.innerW+2)){console.log('TOAST SQUEEZED',v);failures++}
+    if(k==='toast-geometry'&&(v.w<Math.min(v.innerW*0.6,340)||v.left<-2||v.right>v.innerW+2)){console.log('TOAST SQUEEZED',v);failures++}
     if(k==='plan-card-geometry'&&v.innerW<=360&&v.mainW<150){console.log('PLAN CARD TEXT SQUEEZED',v);failures++}
     if(k==='banner-geometry'&&v.innerW<=360&&v.textW<155){console.log('BANNER TEXT SQUEEZED',v);failures++}
     if(k==='split-placeholder-geometry'&&(!v.namePh||!v.textPh)){console.log('SPLIT PLACEHOLDER MISSING',v);failures++}
     if(k==='textarea-geometry'&&(Math.abs(v.q.h-(3*v.q.line+v.q.pad+2))>3||Math.abs(v.hint.h-(2*v.hint.line+v.hint.pad+2))>3)){console.log('TEXTAREA HALF LINE',v);failures++}
+    if(k==='landscape-geometry'&&v.innerW>v.innerH&&v.innerH<=500&&(v.cols!==4||v.dashH>130||v.todayH>120||v.matchCols!==4||v.statsCols!==4)){console.log('LANDSCAPE HOME TALL',v);failures++}
     if(k==='palette-hint-geometry'&&(v.count<1||v.maxH>30||v.wrap!=='nowrap')){console.log('PALETTE HINT WRAPPED',v);failures++}
     if(k==='seg-geometry'){for(const [step,g] of Object.entries(v)){
       if(g.err||g.fallback||g.dx>2||g.dy>2||g.dw>2||g.dh>2){

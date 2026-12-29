@@ -157,16 +157,16 @@ class AtomicSideEffects(unittest.TestCase):
 
 class Version(unittest.TestCase):
     def test_version_everywhere(self):
-        self.assertEqual(flashdrill.__version__, "3.10.96")
-        self.assertIn('version = "3.10.96"', read("pyproject.toml"))
-        self.assertIn('"version": "3.10.96"', read("package.json"))
-        self.assertIn('const CACHE = "cardmark-v3.10.96"',
+        self.assertEqual(flashdrill.__version__, "3.10.98")
+        self.assertIn('version = "3.10.98"', read("pyproject.toml"))
+        self.assertIn('"version": "3.10.98"', read("package.json"))
+        self.assertIn('const CACHE = "cardmark-v3.10.98"',
                       read("mobile", "sw.js"))
-        self.assertIn('app_version: "3.10.96"',
+        self.assertIn('app_version: "3.10.98"',
                       read("mobile", "app.js"))
         for wf in ("build-apk.yml", "build-exe.yml"):
             notes = read(".github", "workflows", wf)
-            self.assertIn("v3.10.96 —", notes)
+            self.assertIn("v3.10.98 —", notes)
             self.assertIn("牌組封面＋今日推薦", notes)
 
 
