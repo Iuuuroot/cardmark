@@ -34,7 +34,7 @@ class ScreenshotFixTests(unittest.TestCase):
             self.css.index(".sheet-card input{line-height:1.5;"
                            "min-height:54px}"))
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.84")
+        self.assertEqual(f.__version__, "3.10.86")
 
 if __name__ == "__main__":
     unittest.main()

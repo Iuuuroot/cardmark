@@ -41,7 +41,7 @@ console.log(m.removeCardOccurrences(cards, []).length);
                       "{--sheet-z:20", css)
         self.assertIn("#palette-sheet.show .palette-card", css)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.84")
+        self.assertEqual(f.__version__, "3.10.86")
 
 if __name__ == "__main__":
     unittest.main()
