@@ -15,12 +15,12 @@ def settle_ms(duration):
 
 class V3109(unittest.TestCase):
     def test_version(self):
-        self.assertIn('__version__ = "3.10.49"', read("flashdrill.py"))
-        self.assertIn("cardmark-v3.10.49", read("mobile/sw.js"))
-        self.assertIn('app_version: "3.10.49"', read("mobile/app.js"))
+        self.assertIn('__version__ = "3.10.50"', read("flashdrill.py"))
+        self.assertIn("cardmark-v3.10.50", read("mobile/sw.js"))
+        self.assertIn('app_version: "3.10.50"', read("mobile/app.js"))
         for wf in ("build-apk.yml", "build-exe.yml"):
             first = read(".github", "workflows", wf).split("- **v", 1)[1]
-            self.assertTrue(first.startswith("3.10.49"), wf)
+            self.assertTrue(first.startswith("3.10.50"), wf)
     def test_animator_short_duration_measured(self):
         self.assertAlmostEqual(app.animator_omega(80), 11.0 / 0.08)
         self.assertEqual(app.animator_omega(16), 180.0)

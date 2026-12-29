@@ -91,20 +91,20 @@ class WorkflowBodyPath(unittest.TestCase):
                 if "${{" in line:
                     self.assertLess(len(line), 200, (name, line))
             notes = re.findall(r"- \*\*v(\d+\.\d+\.\d+) —", wf)
-            self.assertEqual(notes[0], "3.10.49", name)
+            self.assertEqual(notes[0], "3.10.50", name)
             line = next(ln for ln in wf.splitlines()
-                        if "- **v3.10.49 —" in ln)
+                        if "- **v3.10.50 —" in ln)
             self.assertIn("牌組封面＋今日推薦", line)
 
 
 class Version(unittest.TestCase):
     def test_version_everywhere(self):
-        self.assertEqual(flashdrill.__version__, "3.10.49")
-        self.assertIn('version = "3.10.49"', read("pyproject.toml"))
-        self.assertIn('"version": "3.10.49"', read("package.json"))
-        self.assertIn('const CACHE = "cardmark-v3.10.49"',
+        self.assertEqual(flashdrill.__version__, "3.10.50")
+        self.assertIn('version = "3.10.50"', read("pyproject.toml"))
+        self.assertIn('"version": "3.10.50"', read("package.json"))
+        self.assertIn('const CACHE = "cardmark-v3.10.50"',
                       read("mobile", "sw.js"))
-        self.assertIn('app_version: "3.10.49"',
+        self.assertIn('app_version: "3.10.50"',
                       read("mobile", "app.js"))
         head = read("CHANGELOG.md").split("## [3.10.3]")[0]
         self.assertIn("## [3.10.5]", head)
