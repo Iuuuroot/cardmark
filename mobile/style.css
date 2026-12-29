@@ -3133,7 +3133,7 @@ body.stats-open #toast{top:auto;
   #grades{gap:8px}
 }
 
-/* v3.10.88: sheet header + exam exit audit (320px,
+/* v3.10.90: sheet header + exam exit audit (320px,
    English, night, 21px font, screenshot). The
    longest sheet title "Keyboard shortcuts" (185px
    at 20px) wrapped to two lines (160x60) because
@@ -3153,7 +3153,7 @@ body.stats-open #toast{top:auto;
 }
 .exam-exit{min-height:44px}
 
-/* v3.10.88: stats heatmap + achievements header audit
+/* v3.10.90: stats heatmap + achievements header audit
    (320px, English, night, 21px font, real open +
    screenshot). The 12-week heatmap grid is 12 columns
    of 17px cells + 4px gaps = 252px, wider than the
@@ -3171,7 +3171,7 @@ body.stats-open #toast{top:auto;
 }
 .badges-count{white-space:nowrap;flex:0 0 auto}
 
-/* v3.10.88: filter chip row audit (320px, English,
+/* v3.10.90: filter chip row audit (320px, English,
    night, 21px font, real open + screenshot). The card
    browser's eight mastery/sort pills (48px tall,
    16px inline padding) wrapped to four rows and ate
@@ -3186,3 +3186,14 @@ body.stats-open #toast{top:auto;
   .browser-sort .pill,.sep-chip{min-height:44px;
     padding-inline:12px}
 }
+
+/* v3.10.90: toast width audit (320px, English, night,
+   21px font, real toast + screenshot). The toast is
+   fixed at left:50% with auto width, so shrink-to-fit
+   only had the right half of the viewport to work
+   with: a 49-char message measured 153x111px (four
+   lines) at 320px despite max-width:min(92vw,560px).
+   width:max-content lets it use the full max-width
+   (short messages stay compact pills); anywhere-wrap
+   keeps unbroken strings inside. */
+#toast{width:max-content;overflow-wrap:anywhere}

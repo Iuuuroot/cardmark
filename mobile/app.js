@@ -2953,7 +2953,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.88",
+    app_version: "3.10.90",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -4880,7 +4880,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   }
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.88",
+    share_version: SHARE_VERSION, app_version: "3.10.90",
     name: displaySafe(String(name || "")).trim().slice(0, 120) ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -7083,7 +7083,9 @@ if (typeof document !== "undefined") {
       splitHint: "貼上筆記：每行「詞彙 - 定義」、Q:/A: 區塊，或 **粗體** 變填空卡。本地解析，不連網。",
       splitPreview: "可切出 {n} 張卡（跳過 {s} 行）",
       splitNone: "切不出卡片，試試「詞彙 - 定義」格式",
-      splitDone: "✓ 已切出 {n} 張卡到「{name}」", quizletTitle: "匯入 Quizlet 格式",
+      splitDone: "✓ 已切出 {n} 張卡到「{name}」",
+      splitNamePh: "新牌組名稱", splitTextPh: "貼上筆記…",
+      quizletTitle: "匯入 Quizlet 格式",
       quizletHint: "貼上 Quizlet 匯出的文字（或選檔案），選分隔方式，先預覽再匯入成新牌組。",
       quizletPastePh: "貼上詞彙與定義…", quizletFile: "選檔案",
       quizletNamePh: "新牌組名稱",
@@ -7526,6 +7528,7 @@ if (typeof document !== "undefined") {
       splitPreview: "{n} card(s) found ({s} line(s) skipped)",
       splitNone: "No cards found — try \"term - definition\" lines",
       splitDone: "✓ Split {n} card(s) into \"{name}\"",
+      splitNamePh: "New deck name", splitTextPh: "Paste your notes…",
       quizletTitle: "Import Quizlet format",
       quizletHint: "Paste a Quizlet export (or pick a file), choose the separators, preview, then import as a new deck.",
       quizletPastePh: "Paste terms and definitions…",
@@ -12843,6 +12846,11 @@ if (typeof document !== "undefined") {
   };
   $("split-open").addEventListener("click", () => {
     if (assessmentBlocked()) return;
+    // v3.10.90: name/notes fields had no placeholder or
+    // visible label (aria duplicated the sheet title);
+    // mirror the Quizlet sheet's placeholders on open.
+    $("split-name").placeholder = t("splitNamePh");
+    $("split-text").placeholder = t("splitTextPh");
     refreshSplitPreview();
     showSheet("split-sheet");
   });
