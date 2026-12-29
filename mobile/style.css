@@ -2485,3 +2485,18 @@ body{padding-top:calc(var(--space-5) + env(safe-area-inset-top));
   [id$="-sheet"],#sheet,.glass,.frosted{
     backdrop-filter:none;-webkit-backdrop-filter:none}
   .sheet-card{background:var(--panel)}}
+
+/* v3.10.26: text-glyph icons (theme/star/next/chevrons/
+   back/more/add) are inline SVG now — filled star when
+   favourited, sized to their hosts, no font-dependent
+   glyph rendering or baseline drift. */
+.svg-icon.filled{fill:currentColor}
+.star{display:inline-flex;align-items:center;justify-content:center}
+.star .svg-icon{width:24px;height:24px;vertical-align:middle}
+.deck-item-star .svg-icon{width:22px;height:22px}
+.starred-banner-star{display:inline-flex;align-items:center}
+.starred-banner-star .svg-icon{width:26px;height:26px}
+.deck-chevron{display:inline-flex;align-items:center}
+.chevron-icon{width:18px;height:18px}
+#theme .btn-icon,#more-open .btn-icon,#add .btn-icon{vertical-align:-3px}
+.mode .btn-icon{width:16px;height:16px;vertical-align:-2px}

@@ -2713,7 +2713,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.25",
+    app_version: "3.10.26",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -3389,6 +3389,14 @@ const SVG_ICON_PATHS = {
   search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/>',
   chart: '<path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/>',
   check: '<path d="M4 12.5l5 5L20 6.5"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M18.5 5.5l-1.7 1.7M7.2 16.8l-1.7 1.7"/>',
+  arrowRight: '<path d="M4 12h15M13.5 5.5L20 12l-6.5 6.5"/>',
+  arrowLeft: '<path d="M20 12H5M10.5 5.5L4 12l6.5 6.5"/>',
+  chevronRight: '<path d="M9 5l7 7-7 7"/>',
+  chevronDown: '<path d="M5 9l7 7 7-7"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  dots: '<circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/>',
+  x: '<path d="M6 6l12 12M18 6L6 18"/>',
 };
 function svgIcon(name, cls) {
   const paths = SVG_ICON_PATHS[name];
@@ -4457,7 +4465,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   }
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.25",
+    share_version: SHARE_VERSION, app_version: "3.10.26",
     name: displaySafe(String(name || "")).trim().slice(0, 120) ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -6400,7 +6408,7 @@ if (typeof document !== "undefined") {
       shuffle: "洗牌", search: "搜尋題目 / 答案 / #標籤", noResult: "找不到符合的卡片",
       haptics: "觸感回饋",
       emptyDeckTitle: "這個牌組還沒有卡片",
-      emptyDeckHint: "點下方「＋ 新增卡」，或從「更多」匯入牌組。",
+      emptyDeckHint: "點下方「新增卡」，或從「更多」匯入牌組。",
       emptyScopeHint: "換個練習範圍，或先新增幾張卡。",
       emptySearchHint: "換個關鍵字，或用 #標籤搜尋。",
       statsEmptyTitle: "還沒有學習紀錄",
@@ -6409,7 +6417,7 @@ if (typeof document !== "undefined") {
       browserMore: "僅顯示前 {shown} 筆（共 {total} 筆）— 搜尋縮小範圍",
       reveal: "顯示答案", grades: ["1 再來一次", "2 困難", "3 良好", "4 簡單"],
       question: "題目", answer: "答案", progress: "第 {i} / {n} 張",
-      import: "匯入 .md", export: "匯出 .md", add: "＋ 新增卡", photo: "拍照",
+      import: "匯入 .md", export: "匯出 .md", add: "新增卡", photo: "拍照",
       save: "儲存", cancel: "取消", qPh: "題目（必填）", aPh: "答案（必填）",
       tagsPh: "標籤（空格分隔）", added: "✓ 已加入卡片",
       imported: "✓ 已匯入 {n} 張卡",
@@ -6420,9 +6428,9 @@ if (typeof document !== "undefined") {
       photoTooLarge: "⚠ 照片太大了（上限 {mb} MB），請換一張", empty: "沒有符合條件的卡片，換個模式試試。",
       done: "練習完成！", again: "再練一次", revealHint: "按「顯示答案」看答案 · 顯示後左右滑評分",
       required: "題目和答案都要填", storage: "儲存空間約 {mb} MB（照片多時請留意）",
-      sample: "範例", themeLight: "☀ 淺色", themeNight: "☾ 夜晚",
-      hint: "提示", next: "下一題 →", album: "選圖", camera: "拍照",
-      more: "⋯ 更多", moreTitle: "更多", image: "圖片",
+      sample: "範例", themeLight: "淺色", themeNight: "夜晚",
+      hint: "提示", next: "下一題", album: "選圖", camera: "拍照",
+      more: "更多", moreTitle: "更多", image: "圖片",
       imageTitle: "圖片", moreGroupAdd: "新增與匯入", moreGroupDeck: "牌組",
       moreGroupIo: "匯入匯出", moreGroupOther: "其他",
       speakQ: "朗讀題目", speakA: "朗讀答案",
@@ -6531,7 +6539,7 @@ if (typeof document !== "undefined") {
       goalProgress: "今日目標 {today}/{goal}",
       goalReached: "今日目標達成！{today}/{goal}",
       goalSaved: "✓ 每日目標已設為 {goal} 張", heatmap: "近 12 週",
-      statsPage: "統計", statsBack: "← 返回", statsToday: "今天",
+      statsPage: "統計", statsBack: "返回", statsToday: "今天",
       statsDate: "{month} 月 {day} 日", statsWeekday: "星期{weekday}",
       weekdays: "一二三四五六日",
       statsGoalDone: "今日完成 {today} / {goal} 張",
@@ -6643,10 +6651,10 @@ if (typeof document !== "undefined") {
       quizletNone: "⚠ 沒有可匯入的卡片，請檢查分隔方式（重複或空白已跳過）",
       quizletDone: "✓ 已匯入 {n} 張卡到「{name}」",
       modesTitle: "練習模式", modesCurrent: "目前：{mode}",
-      modesScopeHint: "目前範圍會套用到所有模式；選「★ 收藏」就只練收藏卡。",
+      modesScopeHint: "目前範圍會套用到所有模式；選「收藏」就只練收藏卡。",
       starredPractice: "收藏專練",
       starredCount: "只練收藏卡 · {n} 張",
-      starredEmpty: "還沒有收藏卡，先點 ☆ 收藏幾張再來專練。",
+      starredEmpty: "還沒有收藏卡，先收藏幾張再來專練。",
       starredStarted: "★ 收藏專練 · {n} 張（所有模式都只出收藏卡）",
       scopeEmpty: "這個範圍沒有卡片，換個範圍試試。",
       mistakes: "錯題本",
@@ -6794,7 +6802,7 @@ if (typeof document !== "undefined") {
       shuffle: "Shuffle", search: "Search question / answer / #tag",
       haptics: "Haptic feedback",
       emptyDeckTitle: "This deck has no cards yet",
-      emptyDeckHint: "Tap \u201c+ New card\u201d below, or import a deck from More.",
+      emptyDeckHint: "Tap \u201cNew card\u201d below, or import a deck from More.",
       emptyScopeHint: "Try another practice scope, or add a few cards first.",
       emptySearchHint: "Try another keyword, or search by #tag.",
       statsEmptyTitle: "No study history yet",
@@ -6804,7 +6812,7 @@ if (typeof document !== "undefined") {
       noResult: "No cards match", reveal: "Show answer",
       grades: ["1 Again", "2 Hard", "3 Good", "4 Easy"],
       question: "Question", answer: "Answer", progress: "Card {i} / {n}",
-      import: "Import .md", export: "Export .md", add: "+ New card",
+      import: "Import .md", export: "Export .md", add: "New card",
       photo: "Camera", save: "Save", cancel: "Cancel",
       qPh: "Question (required)", aPh: "Answer (required)",
       tagsPh: "Tags (space-separated)", added: "✓ Card added",
@@ -6819,9 +6827,9 @@ if (typeof document !== "undefined") {
       revealHint: "Tap Show answer to reveal · swipe to grade once shown",
       required: "Fill in both fields",
       storage: "Storage ≈ {mb} MB (watch photo cards)", sample: "Sample",
-      themeLight: "☀ Light", themeNight: "☾ Night",
-      hint: "Hint", next: "Next →", album: "Album", camera: "Camera",
-      more: "⋯ More", moreTitle: "More", image: "Image",
+      themeLight: "Light", themeNight: "Night",
+      hint: "Hint", next: "Next", album: "Album", camera: "Camera",
+      more: "More", moreTitle: "More", image: "Image",
       imageTitle: "Image", moreGroupAdd: "Add & import", moreGroupDeck: "Deck",
       moreGroupIo: "Import & export", moreGroupOther: "Other",
       speakQ: "Read question", speakA: "Read answer",
@@ -6937,7 +6945,7 @@ if (typeof document !== "undefined") {
       goalReached: "Daily goal reached! {today}/{goal}",
       goalSaved: "✓ Daily goal set to {goal} cards",
       heatmap: "Last 12 weeks",
-      statsPage: "Statistics", statsBack: "← Back", statsToday: "Today",
+      statsPage: "Statistics", statsBack: "Back", statsToday: "Today",
       statsDate: "{month}/{day}", statsWeekday: "{weekday}",
       weekdays: "Mon Tue Wed Thu Fri Sat Sun",
       statsGoalDone: "{today} / {goal} cards today",
@@ -7059,7 +7067,7 @@ if (typeof document !== "undefined") {
       modesScopeHint: "The current scope applies to every mode; pick \u2605 Starred to practise starred cards only.",
       starredPractice: "Starred only",
       starredCount: "Starred cards only \u00b7 {n}",
-      starredEmpty: "No starred cards yet \u2014 tap \u2606 to star a few first.",
+      starredEmpty: "No starred cards yet \u2014 tap the star to star a few first.",
       starredStarted: "\u2605 Starred only \u00b7 {n} cards (every mode uses starred cards)",
       scopeEmpty: "No cards in this scope \u2014 try another scope.",
       mistakes: "Mistakes",
@@ -7388,6 +7396,13 @@ if (typeof document !== "undefined") {
   function setText(el, text) {
     const value = String(text);
     if (el && el.textContent !== value) el.textContent = value;
+  }
+  // v3.10.26: favourite star as inline SVG; filled when on,
+  // outline when off (was ★/☆ text glyphs).
+  function setStarIcon(el, on) {
+    if (!el) return;
+    const html = svgIcon("star", on ? "filled" : "");
+    if (el.innerHTML !== html) el.innerHTML = html;
   }
   function save(chromeOnly) {
     // Language/theme switch: only those two fields changed
@@ -7733,7 +7748,9 @@ if (typeof document !== "undefined") {
     const on = state.haptics !== false;
     row.classList.toggle("on", on);
     row.setAttribute("aria-checked", String(on));
-    setText(row, t("haptics") + (on ? " \u2713" : ""));
+    const html = esc(t("haptics")) +
+      (on ? " " + svgIcon("check", "btn-icon") : "");
+    if (row.innerHTML !== html) row.innerHTML = html;
   }
   // One empty-state design (icon chip + title + hint) for the
   // empty deck/scope, search, browser, stats and folders.
@@ -8957,8 +8974,15 @@ if (typeof document !== "undefined") {
     $("shuffle").setAttribute("aria-checked",
                               String(!!state.shuffle));
     setText($("lang"), state.lang === "zh" ? "English" : "繁體中文");
-    setText($("theme"),
-      t(state.theme === "night" ? "themeNight" : "themeLight"));
+    // v3.10.26: theme/star/next are inline SVG, not text
+    // glyphs (☀/☾/★/☆/→ rendered inconsistently per font).
+    const themeHtml = svgIcon(
+      state.theme === "night" ? "moon" : "sun", "btn-icon") +
+      " " + esc(t(state.theme === "night"
+        ? "themeNight" : "themeLight"));
+    if ($("theme").innerHTML !== themeHtml) {
+      $("theme").innerHTML = themeHtml;
+    }
     $("theme").setAttribute("aria-pressed",
                             String(state.theme === "night"));
     const card = current();
@@ -8988,7 +9012,7 @@ if (typeof document !== "undefined") {
     }
     if (card) {
       const rec = state.stats[cardId(card)] || {};
-      setText($("star"), rec.favorite ? "★" : "☆");
+      setStarIcon($("star"), !!rec.favorite);
       $("star").classList.toggle("on", !!rec.favorite);
       $("star").setAttribute("aria-checked",
                              String(!!rec.favorite));
@@ -9516,7 +9540,7 @@ if (typeof document !== "undefined") {
       setText($("deck-meta"), masteryLine(header.mastery));
     } else {
       setText($("deck-name"),
-        (active.favorite ? "★ " : "") + active.name +
+        active.name +
         ` (${active.cards.length})`);
       setText($("deck-meta"),
         t("deckMeta", { cards: header.cards, due: header.due }));
@@ -9528,7 +9552,7 @@ if (typeof document !== "undefined") {
     const coverEl = $("deck-cover");
     coverEl.innerHTML = svgIcon(activeCover.glyph);
     coverEl.style.background = activeCover.colorHex;
-    setText($("deck-star"), active.favorite ? "★" : "☆");
+    setStarIcon($("deck-star"), !!active.favorite);
     $("deck-star").classList.toggle("on", !!active.favorite);
     $("deck-star").setAttribute("aria-pressed",
                                 String(!!active.favorite));
@@ -9592,7 +9616,8 @@ if (typeof document !== "undefined") {
       const star = document.createElement("button");
       star.className = "star deck-item-star" +
         (d.favorite ? " on" : "");
-      star.textContent = d.favorite ? "★" : "☆";
+      star.innerHTML = svgIcon("star",
+        d.favorite ? "filled" : "");
       star.dataset.deckId = d.id;
       star.setAttribute("aria-label",
         t("ariaStarDeck") + "\uFF1A" + d.name);
@@ -9610,16 +9635,17 @@ if (typeof document !== "undefined") {
         // instead of rebuilding every row and recomputing
         // every deck summary over 20,000 cards per star tap.
         star.classList.toggle("on", !!d.favorite);
-        star.textContent = d.favorite ? "★" : "☆";
+        star.innerHTML = svgIcon("star",
+          d.favorite ? "filled" : "");
         star.setAttribute("aria-pressed",
                           String(!!d.favorite));
         if (i === state.activeDeck && !folderPractice) {
-          setText($("deck-star"), d.favorite ? "★" : "☆");
+          setStarIcon($("deck-star"), !!d.favorite);
           $("deck-star").classList.toggle("on", !!d.favorite);
           $("deck-star").setAttribute("aria-pressed",
                                       String(!!d.favorite));
           setText($("deck-name"),
-            (d.favorite ? "★ " : "") + d.name +
+            d.name +
             ` (${d.cards.length})`);
         }
         const rows = [...list.querySelectorAll(".deck-item")];
