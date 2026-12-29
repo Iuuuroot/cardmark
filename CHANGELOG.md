@@ -2,6 +2,28 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.28] - 2026-12-29
+
+iOS fluid-spec audit pass; presentation layer only, no
+feature or data change. Sheet/modal entry-exit, segmented
+indicator, switch spring, button press scale, glass
+blur(24px) saturate(160%), safe-area and the unified SVG
+icon set were re-checked at spec. Two real gaps fixed:
+engines without backdrop-filter now fall back to the
+solid panel surface instead of translucent glass with no
+blur separation, and the stats ring plus learn pips no
+longer animate under prefers-reduced-motion (the plan
+ring already did not). User real-device check still
+pending.
+iOS 絲滑規格全域檢查版，只動表現層、功能與資料零改動。
+Sheet/modal 進退場、segmented 指示器、switch 彈簧、
+按鈕按壓 scale、glass blur(24px) saturate(160%)、
+safe-area 與統一 SVG 圖示逐一檢查皆在規格內。修兩個
+真缺口：不支援 backdrop-filter 的引擎改用實色 panel
+表面，不再是無模糊分離的半透明玻璃；stats 進度環與
+learn pips 在 prefers-reduced-motion 下不再動畫
+（plan 環原本已覆蓋）。真機抽查仍待使用者。
+
 ## [3.10.27] - 2026-12-29
 
 Workflow maintenance only; no app behaviour change.
