@@ -3373,3 +3373,54 @@ body.stats-open #toast{top:auto;
   .hint-next.icon-row{flex-wrap:wrap}
   .hint-next.icon-row .icon-btn{flex:1 1 30%}
 }
+
+/* foldable text-column audit (280x653, en/zh, light
+   + night 21px, long content, screenshot). The
+   >=320px floors still fail at 280px: deck-name
+   column 87px, plan-card text 117px, banner text
+   124px -- the decorative aria-hidden chevron in
+   every tappable row (~20px + gap) is the first
+   thing to go, then padding/gaps tighten and the
+   deck cover / plan ring step down. 320px and up
+   keep chevrons and spacing. */
+@media (max-width:300px){
+  .deck-chevron{display:none}
+  .deck-row{gap:6px}
+  .deck-open{padding-inline:10px;gap:4px}
+  .deck-cover{width:26px;height:26px}
+  .plan-card{padding-inline:10px;gap:6px}
+  .plan-ring-wrap,.plan-ring{width:44px;height:44px}
+  .starred-banner{padding-inline:12px;gap:6px}
+}
+
+/* foldable stats/sheet audit (280x653, en/zh,
+   light + night 21px, long content, screenshot).
+   Stats hero date/goal column is 96px beside the
+   80px ring (goal text orphans a character), the
+   12-week heatmap scrolls (205 > 168, today cell
+   offscreen), badge cells are 78px, grade labels
+   overflow their pills by 4px, and the longest
+   sheet title ellipsizes (158 > 130) beside the
+   Back pill. Very narrow screens reclaim: hero
+   padding/gap tighten and the decorative ring
+   steps to 56px, stats panels pad 16px, heatmap
+   cells step to 12px/2px, body inline padding
+   drops to 10px with a 6px grade gap (the 11px
+   type floor and 56px pill height stay),
+   and sheet heads stack (Back pill above a
+   full-width title) instead of shrinking the
+   title below body size. Wider screens unchanged. */
+@media (max-width:300px){
+  .stats-hero{padding:12px;gap:6px}
+  .stats-ring-wrap{width:56px;height:56px}
+  #stats-percent{font-size:15px}
+  #stats-goal-done{font-size:14px}
+  .stats-panel{padding:16px}
+  .stats-panel .heatmap{grid-template-rows:repeat(7,12px);
+    grid-auto-columns:12px;gap:2px}
+  .stats-panel .heat-cell{width:12px;height:12px}
+  body{padding-left:10px;padding-right:10px}
+  #grades{gap:6px}
+  .deck-sheet-head{flex-direction:column-reverse;
+    align-items:flex-start;gap:8px}
+}
