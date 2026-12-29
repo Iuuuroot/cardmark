@@ -2,6 +2,14 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.78] - 2026-12-30
+
+v3.10.78 — Modes/deck row squeeze fixes (320px, English, night, 21px font, real open): the "Practice modes" label wrapped to two lines because the nowrap "Now: Multiple choice" status took the width; the label now stays on one line and the status ellipsizes instead, and narrow screens tighten row padding/gap so the deck name gets more room. v3.10.78 模式/牌組列擠壓修復：「Practice modes」標籤不再被擠成兩行，右側目前模式改省略號截斷；窄屏列內距收窄，牌組名欄更寬。牌組封面＋今日推薦。 ui_audit gains a modes-open geometry guard (long English label stays one line, button inside viewport). Gemini (flash-lite) confirmed the defect; overflow risk it flagged is covered by the status ellipsis (min-width:0). Four modes real-played with long content (learn reveal, MC answer, exam start/answer/exit, match correctly refuses long Q/A pairs with a clear toast); no console errors.
+
+## [3.10.77] - 2026-12-30
+
+v3.10.77 — Stats-hero squeeze fixes (320px, English, night, 21px font, real open): the stats date/goal column was crushed to ~110px beside the 104px ring (goal text one phrase per line); on narrow screens the ring steps down to 92px and hero padding/gap tighten, returning ~24px to the text. English search placeholders and the share-pack title are shorter so they no longer clip mid-word or wrap. v3.10.77 統計主卡擠壓修復：窄屏圓環縮小、日期/目標欄不再被擠到約 110px；英文搜尋提示與分享標題縮短，不再切半截或換行。牌組封面＋今日推薦。 ui_audit gains a stats-hero geometry guard (date column >=120px). Gemini (flash-lite) confirmed all three defects; its stack-the-hero alternative was not adopted (hero would grow too tall, measured column recovery is enough).
+
 ## [3.10.76] - 2026-12-30
 
 v3.10.76 — Stats/home long-content fixes (320px, English, night, html 21px, 84 days of daily data + long deck/folder names seeded, real open + screenshots): due-forecast weekday labels no longer overlap — 14 English labels ("Tue"…) in the ~208px card rendered as an unreadable strip, alternate labels now hide at ≤430px (bars, counts and per-day title tooltips unchanged; zh single-char labels unaffected in practice); home deck name wraps to a two-line clamp instead of single-line ellipsis in a 95px column (~5 chars visible at 320px/21px, name height 27px→49px, twice the name readable); folder-edit name is a two-line textarea (416px of name in a 216px single-line input; save normalises whitespace so Enter is harmless). ui_audit gains forecast-overlap and home-deck-wrap guards. Match/badge 3-column grids at 320px were measured (tiles 78×150px, badge cells ~200px tall, no clipping) and deliberately left alone — 2 columns would only add scroll. v3.10.76 統計/主頁長內容修復：預測圖英文星期標籤不再重疊（窄屏隔欄顯示）、主頁牌組名改兩行 clamp（原 95px 欄只看得到約 5 字）、資料夾編輯名稱改兩行 textarea；配對/徽章三欄量測無裁切、刻意不改。
