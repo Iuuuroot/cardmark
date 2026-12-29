@@ -15,12 +15,12 @@ def settle_ms(duration):
 
 class V3109(unittest.TestCase):
     def test_version(self):
-        self.assertIn('__version__ = "3.10.32"', read("flashdrill.py"))
-        self.assertIn("cardmark-v3.10.32", read("mobile/sw.js"))
-        self.assertIn('app_version: "3.10.32"', read("mobile/app.js"))
+        self.assertIn('__version__ = "3.10.35"', read("flashdrill.py"))
+        self.assertIn("cardmark-v3.10.35", read("mobile/sw.js"))
+        self.assertIn('app_version: "3.10.35"', read("mobile/app.js"))
         for wf in ("build-apk.yml", "build-exe.yml"):
             first = read(".github", "workflows", wf).split("- **v", 1)[1]
-            self.assertTrue(first.startswith("3.10.32"), wf)
+            self.assertTrue(first.startswith("3.10.35"), wf)
     def test_animator_short_duration_measured(self):
         self.assertAlmostEqual(app.animator_omega(80), 11.0 / 0.08)
         self.assertEqual(app.animator_omega(16), 180.0)
@@ -46,7 +46,7 @@ class V3109(unittest.TestCase):
     def test_icons_evidence_complete(self):
         html = read("mobile/index.html"); css = read("mobile/style.css")
         used = set(re.findall(r'data-icon="([^"]+)"', html))
-        self.assertEqual(len(used), 19)
+        self.assertEqual(len(used), 20)
         for name in sorted(used):
             m = re.search(rf'\[data-icon="{name}"\][^}}]*--glyph:url\("data:image/svg[^"]*"\)', css)
             self.assertIsNotNone(m, name)

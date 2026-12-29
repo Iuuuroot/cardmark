@@ -384,11 +384,11 @@ class UiContractTests(unittest.TestCase):
     def test_desktop_test_records_sm2_once_blocks_never(self):
         record = self.app.split("def _record_test_grade", 1)[1] \
             .split("def _commit_test_choice", 1)[0]
-        self.assertIn("sm2_update", record)
+        self.assertIn("schedule_update", record)
         self.assertIn("record_review_day", record)
         blocks = self.app.split("def _open_blocks", 1)[1] \
             .split("# -- v3.5.5: timed Match game", 1)[0]
-        self.assertNotIn("sm2_update", blocks)
+        self.assertNotIn("schedule_update", blocks)
         self.assertNotIn("record_review_day", blocks)
         self.assertIn('"blocks_best"', blocks)  # best score local
 
@@ -462,10 +462,10 @@ class UiContractTests(unittest.TestCase):
         self.assertNotIn("<select", self.html)
 
     def test_version(self):
-        self.assertEqual(flashdrill.__version__, "3.10.32")
+        self.assertEqual(flashdrill.__version__, "3.10.35")
         sw = (ROOT / "mobile" / "sw.js").read_text(encoding="utf-8")
-        self.assertIn("cardmark-v3.10.32", sw)
-        self.assertIn('app_version: "3.10.32"', self.js)
+        self.assertIn("cardmark-v3.10.35", sw)
+        self.assertIn('app_version: "3.10.35"', self.js)
         changelog = (ROOT / "CHANGELOG.md").read_text(
             encoding="utf-8")
         self.assertIn("## [3.5.7]", changelog)

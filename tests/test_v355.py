@@ -250,7 +250,7 @@ class UiContractTests(unittest.TestCase):
         commit = self.app.split("def _commit_learn", 1)[1] \
             .split("def _finish_learn", 1)[0]
         self.assertIn('event["grade"]', commit)
-        self.assertIn("sm2_update", commit)
+        self.assertIn("schedule_update", commit)
         self.assertIn("record_review_day", commit)
 
     def test_mobile_buttons_and_overlay(self):
@@ -282,10 +282,10 @@ class UiContractTests(unittest.TestCase):
         self.assertIn("ONLY this button reveals", self.js)
 
     def test_version(self):
-        self.assertEqual(flashdrill.__version__, "3.10.32")
+        self.assertEqual(flashdrill.__version__, "3.10.35")
         sw = (ROOT / "mobile" / "sw.js").read_text(encoding="utf-8")
-        self.assertIn("cardmark-v3.10.32", sw)
-        self.assertIn('app_version: "3.10.32"', self.js)
+        self.assertIn("cardmark-v3.10.35", sw)
+        self.assertIn('app_version: "3.10.35"', self.js)
 
 
 if __name__ == "__main__":
