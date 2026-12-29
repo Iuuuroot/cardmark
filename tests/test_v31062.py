@@ -17,6 +17,6 @@ class Desktop2x2Tests(unittest.TestCase):
         self.assertIn("row_y = scaled_px(236)", self.src)
         self.assertIn("scaled_px(174) <= y < scaled_px(236)", self.src)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.90")
+        self.assertEqual(f.__version__, "3.10.92")
 if __name__ == "__main__":
     unittest.main()
