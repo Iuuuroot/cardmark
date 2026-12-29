@@ -122,7 +122,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import unquote as _url_unquote
 
-__version__ = "3.10.72"
+__version__ = "3.10.74"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 
@@ -6200,15 +6200,9 @@ KEYBOARD_SHORTCUTS = (
     ("mistakes", "K"),
     ("starred", "*"),
     ("learn", "L"),
-    ("write", "W"),
-    ("spell", "S"),
-    ("dictation", "D"),
     ("choice", "C"),
-    ("test", "T"),
     ("exam", "X"),
     ("match", "G"),
-    ("blocks", "B"),
-    ("sprint", "V"),
     ("today", "Y"),
     ("stats", "I"),
     ("search", "/"),
@@ -6227,9 +6221,8 @@ _SHORTCUT_PLAIN = {
     "h": "hint", "f": "favorite", "r": "read_aloud",
     "[": "scope_prev", "]": "scope_next",
     "k": "mistakes", "*": "starred",
-    "l": "learn", "w": "write", "s": "spell", "d": "dictation",
-    "c": "choice", "t": "test", "x": "exam", "g": "match",
-    "b": "blocks", "v": "sprint", "y": "today",
+    "l": "learn", "c": "choice", "x": "exam", "g": "match",
+    "y": "today",
     "i": "stats", "/": "search",
     "escape": "close", "esc": "close",
 }

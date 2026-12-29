@@ -1372,10 +1372,10 @@ STRINGS: dict[str, dict[str, str]] = {
         "shortcut_grade": "評分：再來一次／困難／良好／簡單",
         "shortcut_option": "選擇題選項 A–D",
         "shortcut_next": "下一題（不評分）",
-        "shortcut_hint": "提示（聽寫：首字提示）",
+        "shortcut_hint": "提示",
         "shortcut_favorite": "收藏／取消星號",
         "shortcut_read_aloud": "朗讀／重播",
-        "shortcut_read_slow": "慢速重播（聽寫）",
+        "shortcut_read_slow": "慢速重播",
         "shortcut_scope_prev": "上一個練習範圍",
         "shortcut_scope_next": "下一個練習範圍",
         "shortcut_mistakes": "錯題本專練",
@@ -1930,10 +1930,10 @@ STRINGS: dict[str, dict[str, str]] = {
         "shortcut_grade": "Grade Again / Hard / Good / Easy",
         "shortcut_option": "Pick multiple-choice option A–D",
         "shortcut_next": "Next card (no grade)",
-        "shortcut_hint": "Hint (Dictation: first letter)",
+        "shortcut_hint": "Hint",
         "shortcut_favorite": "Star / unstar card",
         "shortcut_read_aloud": "Read aloud / replay",
-        "shortcut_read_slow": "Slow replay (Dictation)",
+        "shortcut_read_slow": "Slow replay",
         "shortcut_scope_prev": "Previous practice scope",
         "shortcut_scope_next": "Next practice scope",
         "shortcut_mistakes": "Mistake-book practice",
@@ -12523,20 +12523,12 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             self._start_starred()
         elif action == "learn":
             self._toggle_learn()
-        elif action in ("write", "spell", "dictation"):
-            self._toggle_typed_mode(action)
         elif action == "choice":
             self._toggle_multiple_choice()
-        elif action == "test":
-            self._open_test_dialog()
         elif action == "exam":
             self._open_exam_dialog()
         elif action == "match":
             self._open_match()
-        elif action == "blocks":
-            self._open_blocks()
-        elif action == "sprint":
-            self._open_sprint()
         elif action == "today":
             self._start_today()
         elif action == "stats":
@@ -15285,7 +15277,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         ]
         compact = h < scaled_px(256)
         pad = DASH_PAD * UI_SCALE
-        # v3.10.72: desktop metrics sync with mobile 2x2 —
+        # v3.10.74: desktop metrics sync with mobile 2x2 —
         # label on top, big tabular value below, two columns.
         cell = (w - 2 * pad) / 2
         icon_colour = COLORS["muted"]

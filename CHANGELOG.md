@@ -2,6 +2,14 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.74] - 2026-12-30
+
+v3.10.74 — Removed-mode shortcuts purged: the ? sheet still listed W/S/D/T/B/V for write/spell/dictation/test/blocks/sprint (deleted in v3.10.57) — mobile keys did nothing, desktop keys still launched the deleted modes. The six actions leave the shared KEYBOARD_SHORTCUTS list, both plain-key maps and the desktop dispatch; hint/slow-replay labels drop the Dictation mention. Core mode logic and old records stay for data compatibility; the four working modes keep L/C/X/G. v3.10.74 已刪模式快捷鍵清除：? 一覽不再列書寫/拼字/聽寫/測驗/方塊/競速，桌面按鍵不再復活已刪模式，提示/慢速重播文案移除聽寫字樣。
+
+## [3.10.73] - 2026-12-30
+
+v3.10.73 — Screenshot-audit squeeze fixes (320px, English, real open): the FSRS optimize pill wraps its long English label instead of overflowing both sides of the pill (global .pill nowrap pushed ~310px of text through a ~272px button; ui_audit fsrs-geometry guard), and command-palette hints stay on one line instead of wrapping at 38% max-width and doubling row height (label clamp absorbs the squeeze; palette-hint guard). v3.10.73 截圖實測擠壓修復：FSRS 優化鈕英文長標籤改換行、不再溢出按鈕兩側；命令面板提示保持一行、列高不再被撐成兩倍。
+
 ## [3.10.72] - 2026-12-30
 
 v3.10.72 — Card edit fields are textareas: long questions/answers in single-line inputs were mostly invisible while editing (horizontal scroll only; measured 2303px of text in a 216px field at 320px). Question/answer now show three lines, hint two, with internal scroll past that; same sheet surface, 16px field rule already covers textarea so no iOS focus zoom; tags stay single-line. Desktop edit dialog still single-line (known limit). v3.10.72 編輯卡改多行輸入：長題目/答案三行、提示兩行，編輯時看得到全文，不再只能橫向捲動。
