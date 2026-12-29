@@ -2,6 +2,27 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.29] - 2026-12-29
+
+Glass fallback alignment; presentation layer only, no
+feature or data change. The v3.10.28 @supports
+backdrop-filter fallback missed .confirm-card,
+.shortcuts-card, .plan-card-sheet, .share-card-sheet
+and .cover-card-sheet (all background:var(--glass)),
+and prefers-reduced-transparency only solidified
+.sheet-card. Every var(--glass) surface now falls back
+to the solid panel in both cases, with a regression
+test asserting each glass selector appears in both
+lists. User real-device check still pending.
+玻璃 fallback 對齊版，只動表現層、功能與資料零改動。
+v3.10.28 的 @supports backdrop-filter fallback 漏了
+.confirm-card、.shortcuts-card、.plan-card-sheet、
+.share-card-sheet 與 .cover-card-sheet（皆為
+background:var(--glass)），prefers-reduced-transparency
+也只固化 .sheet-card。現在全部 var(--glass) 表面在
+兩種情況下都改實色 panel，回歸測試逐一斷言每個
+glass 選擇器都在兩份清單內。真機抽查仍待使用者。
+
 ## [3.10.28] - 2026-12-29
 
 iOS fluid-spec audit pass; presentation layer only, no
