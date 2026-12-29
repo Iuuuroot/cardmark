@@ -2,6 +2,14 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.70] - 2026-12-30
+
+v3.10.70 — Plan subtitle no longer clamps (English at 320px still needed a fourth line; the instruction now always shows in full); match tiles clamp long text to five lines inside a span (tiles were 174px tall with long answers, aria-label keeps the full text). v3.10.70 計畫副標取消行數限制，英文窄屏說明完整顯示；配對磚長文字 clamp 五行，磚面不再被撐到 174px。
+
+## [3.10.69] - 2026-12-30
+
+v3.10.69 — Screenshot-audit squeeze fixes (320/360px, long deck name, English): the five card-action icon buttons share the row evenly instead of fixed 56px each (328px total cut the hint button off at 320px since suspend became the fifth button); today title and plan subtitle clamp to three lines so long deck names and the plan instruction are not truncated mid-sentence. v3.10.69 截圖實測擠壓修復：卡片五顆圖示鈕均分整列，320px 不再切掉提示鈕；今日推薦標題與計畫副標改三行，長牌組名與說明不再被截斷。
+
 ## [3.10.68] - 2026-12-30
 
 v3.10.68 — Deck/folder meta lines wrap only at their " · " separators: each segment stays whole instead of breaking mid-phrase ("目前/牌組", "已/掌握") when cover + star + check squeeze the deck column; verified by screenshot audit across home/mode/learn/MC/exam/match/stats/more/browser/settings in zh/en, light/night, big font, long content. v3.10.68 牌組/資料夾 meta 只在「·」處換行，段落不再被拆詞（「目前牌組」「已掌握」保持完整）。
