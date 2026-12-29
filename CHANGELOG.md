@@ -2,6 +2,14 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.86] - 2026-12-30
+
+v3.10.86 — Sheet header + exam exit fix (320px, English, night, 21px font, screenshot): the longest sheet title Keyboard shortcuts (185px at 20px) wrapped to two lines (160x60) because the Back pill takes ~86px of the 256px content width; narrow screens now use an 18px nowrap title (ellipsis safety net) and a tighter Back pill on every sheet header alike, and the exam exit pill rises from 40px to the 44px touch target. v3.10.86 標題列修復：窄屏標題單行、考試結束鈕達 44px。 ui_audit gains a sheet-head geometry guard. Gemini (flash-lite) confirmed both defects and the fix. Four modes real-played; no console errors.
+
+## [3.10.85] - 2026-12-30
+
+v3.10.85 — Grade label overflow fix (320px, Chinese, night, real play + screenshot): four grade pills are 57px wide at 320px but the longest label needs ~67px at the fixed 13px grade font, so the text overflowed the pill's left edge (360px slightly too); grade font now scales with viewport width (11px floor, 13px cap, wide screens unchanged) and the row gap tightens on narrow screens. v3.10.85 評分標籤溢出修復：字級隨寬度縮放，標籤不再超出藥丸。 ui_audit gains a grade geometry guard. Gemini (flash-lite) confirmed the defect; label copy and number shortcut hints kept. Four modes real-played; no console errors.
+
 ## [3.10.84] - 2026-12-30
 
 v3.10.84 — Folder action-row fix (320/390px, English, night, 21px font, real open + screenshot): flex:1 1 auto wrapped inconsistently — at 320px Practice whole folder took a full row with Edit/Delete sharing the second, but at 390px Practice (189px) shared row one with a cramped Edit (69px) and Delete took a full 266px row; the primary now always takes the full first row and Edit/Delete share the second as equal halves at every width. v3.10.84 資料夾動作列修復：主按鈕整列、編輯刪除同列。 ui_audit gains a folder-actions geometry guard. Gemini (flash-lite) confirmed the defect and the fix. Four modes real-played; no console errors.
