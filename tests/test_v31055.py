@@ -1,4 +1,4 @@
-"""v3.10.72: theme morph."""
+"""v3.10.74: theme morph."""
 import pathlib, unittest
 import flashdrill as f
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -10,6 +10,6 @@ class ThemeMorphTests(unittest.TestCase):
         self.assertIn(".theme-morph .svg-icon", css)
         self.assertIn('aria-pressed="true"] .theme-sun', css)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.72")
+        self.assertEqual(f.__version__, "3.10.74")
 if __name__ == "__main__":
     unittest.main()

@@ -1,4 +1,4 @@
-"""v3.10.72: occlusion editor (drag to box a cover)."""
+"""v3.10.74: occlusion editor (drag to box a cover)."""
 import json
 import pathlib
 import subprocess
@@ -37,7 +37,7 @@ class OcclusionEditorTests(unittest.TestCase):
         self.assertIn("touch-action:none", CSS)
 
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.72")
+        self.assertEqual(f.__version__, "3.10.74")
 
 
 if __name__ == "__main__":
