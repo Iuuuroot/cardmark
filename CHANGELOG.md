@@ -2,6 +2,16 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.50] - 2026-12-29
+
+Sheet clipping structural hardening: explicit
+flex:0 0 auto + min-height:min-content on sheet
+children, scope row sized to wrapped content, toast
+moves to top while a sheet is open. UI audit adds
+360x640 and fails if the scope row compresses.
+裁切結構性修復：sheet 子元素明確不壓縮、範圍列
+依內容高度、sheet 開啟時 toast 移到頂部不蓋磚塊。
+
 ## [3.10.49] - 2026-12-29
 
 Motion system wrap-up check: every new animation
