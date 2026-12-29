@@ -2,6 +2,14 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.68] - 2026-12-30
+
+v3.10.68 — Deck/folder meta lines wrap only at their " · " separators: each segment stays whole instead of breaking mid-phrase ("目前/牌組", "已/掌握") when cover + star + check squeeze the deck column; verified by screenshot audit across home/mode/learn/MC/exam/match/stats/more/browser/settings in zh/en, light/night, big font, long content. v3.10.68 牌組/資料夾 meta 只在「·」處換行，段落不再被拆詞（「目前牌組」「已掌握」保持完整）。
+
+## [3.10.67] - 2026-12-30
+
+v3.10.67 — Big-font/long-content screenshot audit: stats week-chart columns may shrink below min-content (the seventh column was pushed offscreen at 360px with html 21px; ui_audit week-geometry guard), browser rows clamp long Q/A to four lines with due/accuracy/tags on a meta line the clamp cannot eat (rows were ~270px). v3.10.67 大字體/長內容截圖實測：統計週圖欄可縮小、360px 大字體下第七欄不再被推出畫面；瀏覽器長卡列四行 clamp、到期/正確率/標籤獨立 meta 行不被切。
+
 ## [3.10.66] - 2026-12-30
 
 v3.10.66 — English/night/big-font screenshot audit: NumberFlow now groups each non-digit run into one span, so metric units like "0 days" no longer render as spaced letters ("d a y s") inside the flex-gap metric tiles; zh units unchanged. v3.10.66 英文單位字距修復：非數字段合併成一段，「0 days」不再被拆成字母間隔。
