@@ -1,4 +1,4 @@
-"""v3.10.78: stats-hero ring steps down on narrow,
+"""v3.10.80: stats-hero ring steps down on narrow,
 shorter English placeholders and share title."""
 import pathlib, unittest
 import flashdrill as f
@@ -31,7 +31,7 @@ class StatsHeroTests(unittest.TestCase):
         self.assertIn("stats-hero-geometry", audit)
 
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.78")
+        self.assertEqual(f.__version__, "3.10.80")
 
 if __name__ == "__main__":
     unittest.main()

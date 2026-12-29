@@ -242,7 +242,7 @@ class OfflinePwaTests(unittest.TestCase):
 
     def test_service_worker_hardening(self):
         sw = read("mobile", "sw.js")
-        self.assertIn('const CACHE = "cardmark-v3.10.78"', sw)
+        self.assertIn('const CACHE = "cardmark-v3.10.80"', sw)
         self.assertNotIn(".addAll(", sw)  # per-asset precache
         # v3.9.1: precache bypasses the HTTP cache
         self.assertIn('new Request(url, { cache: "reload" })', sw)
@@ -327,12 +327,12 @@ class ModeSheetUiTests(unittest.TestCase):
 
 class VersionTests(unittest.TestCase):
     def test_version_everywhere(self):
-        self.assertEqual(flashdrill.__version__, "3.10.78")
-        self.assertIn('version = "3.10.78"',
+        self.assertEqual(flashdrill.__version__, "3.10.80")
+        self.assertIn('version = "3.10.80"',
                       read("pyproject.toml"))
-        self.assertIn('"version": "3.10.78"', read("package.json"))
-        self.assertIn("cardmark-v3.10.78", read("mobile", "sw.js"))
-        self.assertIn('app_version: "3.10.78"',
+        self.assertIn('"version": "3.10.80"', read("package.json"))
+        self.assertIn("cardmark-v3.10.80", read("mobile", "sw.js"))
+        self.assertIn('app_version: "3.10.80"',
                       read("mobile", "app.js"))
         changelog = read("CHANGELOG.md")
         self.assertIn("## [3.6.1]", changelog)

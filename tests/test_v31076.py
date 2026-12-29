@@ -1,4 +1,4 @@
-"""v3.10.78: forecast labels alternate on narrow, home
+"""v3.10.80: forecast labels alternate on narrow, home
 deck name two-line clamp, folder-edit name textarea."""
 import pathlib, unittest
 import flashdrill as f
@@ -32,7 +32,7 @@ class StatsHomeTests(unittest.TestCase):
         self.assertIn("home-deck-geometry", audit)
 
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.78")
+        self.assertEqual(f.__version__, "3.10.80")
 
 if __name__ == "__main__":
     unittest.main()
