@@ -1,4 +1,4 @@
-"""v3.10.70: metric digit selector scoping."""
+"""v3.10.72: metric digit selector scoping."""
 import pathlib, unittest
 import flashdrill as f
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -10,6 +10,6 @@ class MetricDigitTests(unittest.TestCase):
         self.assertIn(".dashboard strong .nf-digit", css)
         self.assertIn("-webkit-line-clamp:2", css)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.70")
+        self.assertEqual(f.__version__, "3.10.72")
 if __name__ == "__main__":
     unittest.main()

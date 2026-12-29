@@ -1,4 +1,4 @@
-"""v3.10.70: deck/folder meta lines wrap only at their
+"""v3.10.72: deck/folder meta lines wrap only at their
 " · " separators — segments stay whole instead of
 breaking mid-phrase when cover + star + check squeeze
 the deck column (screenshot audit)."""
@@ -24,7 +24,7 @@ class MetaSegTests(unittest.TestCase):
             ["80 張", "到期 80", "目前牌組"])
 
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.70")
+        self.assertEqual(f.__version__, "3.10.72")
 
 if __name__ == "__main__":
     unittest.main()

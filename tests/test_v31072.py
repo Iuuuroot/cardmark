@@ -1,0 +1,34 @@
+"""v3.10.72: card edit Q/A/hint are textareas (long
+text in single-line inputs was mostly invisible while
+editing); tags stay single-line."""
+import pathlib, unittest
+import flashdrill as f
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+
+class TextareaTests(unittest.TestCase):
+    def test_fields(self):
+        html = (ROOT / "mobile/index.html").read_text(
+            encoding="utf-8")
+        self.assertIn(
+            '<textarea id="f-q" rows="3" data-autofocus',
+            html)
+        self.assertIn('<textarea id="f-a" rows="3"', html)
+        self.assertIn('<textarea id="f-hint" rows="2"',
+                      html)
+        self.assertIn('<input id="f-tags" type="text"',
+                      html)
+
+    def test_style(self):
+        css = (ROOT / "mobile/style.css").read_text(
+            encoding="utf-8")
+        self.assertIn(".sheet-card textarea{", css)
+        self.assertIn("resize:none;overflow-y:auto;"
+                      "max-height:180px;", css)
+        self.assertIn(
+            "#f-q,#f-a{height:calc(5.4em", css)
+
+    def test_version(self):
+        self.assertEqual(f.__version__, "3.10.72")
+
+if __name__ == "__main__":
+    unittest.main()

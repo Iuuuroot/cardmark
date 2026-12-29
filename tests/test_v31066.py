@@ -1,4 +1,4 @@
-"""v3.10.70: NumberFlow non-digit runs grouped — English
+"""v3.10.72: NumberFlow non-digit runs grouped — English
 metric units ("0 days") no longer spaced per letter by
 the flex gap in dashboard/stats strong tiles."""
 import pathlib, re, unittest
@@ -22,7 +22,7 @@ class UnitSpacingTests(unittest.TestCase):
             re.findall(r"[0-9]|[^0-9]+", "0 天"),
             ["0", " 天"])
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.70")
+        self.assertEqual(f.__version__, "3.10.72")
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,4 +1,4 @@
-"""v3.10.70: plan subtitle unclamped (English 320px
+"""v3.10.72: plan subtitle unclamped (English 320px
 needed four lines); match tile text span clamps to
 five lines (174px tiles), aria-label keeps full text."""
 import pathlib, unittest
@@ -27,7 +27,7 @@ class UnclampTests(unittest.TestCase):
                       js)
 
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.70")
+        self.assertEqual(f.__version__, "3.10.72")
 
 if __name__ == "__main__":
     unittest.main()
