@@ -17,8 +17,8 @@ CSS = (ROOT / "mobile" / "style.css").read_text(encoding="utf-8")
 
 class ResponsiveLayoutTests(unittest.TestCase):
     def test_version(self):
-        self.assertEqual(flashdrill.__version__, "3.10.84")
-        self.assertIn("cardmark-v3.10.84",
+        self.assertEqual(flashdrill.__version__, "3.10.86")
+        self.assertIn("cardmark-v3.10.86",
                       (ROOT / "mobile" / "sw.js").read_text(encoding="utf-8"))
 
     def test_no_horizontal_shift(self):

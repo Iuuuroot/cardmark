@@ -266,7 +266,7 @@ async function run(W,H,dark){
      cols:getComputedStyle(g).gridTemplateColumns.split(' ').length,
      innerW:innerWidth};
    g.remove();return out})()`);
- // v3.10.84 browser-actions guard: batch pills keep
+ // v3.10.86 browser-actions guard: batch pills keep
  // >=100px each with long English labels (flex:1 1 0
  // crushed them to ~80px, labels broke mid-word).
  report['browser-actions-geometry']=await ev(`(async()=>{const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -281,7 +281,7 @@ async function run(W,H,dark){
    btns.forEach((b,i)=>b.textContent=old[i]);
    sh.hidden=true;sh.classList.remove('show');
    return out})()`);
- // v3.10.84 cover-actions guard: three-button sheet
+ // v3.10.86 cover-actions guard: three-button sheet
  // action rows keep >=100px per pill (flex:1 1 0
  // crushed cover Reset/Cancel/Done to 75px each and
  // "Reset to default" broke mid-word at 320px).
@@ -297,7 +297,7 @@ async function run(W,H,dark){
    btns.forEach((b,i)=>b.textContent=old[i]);
    sh.hidden=true;sh.classList.remove('show');
    return out})()`);
- // v3.10.84 folder-actions guard: primary pill takes
+ // v3.10.86 folder-actions guard: primary pill takes
  // the full first row, Edit/Delete share the second
  // (390px used to wrap Practice+cramped Edit, then a
  // full-width Delete). Measured on a temporary row
@@ -311,6 +311,46 @@ async function run(W,H,dark){
      editW:Math.round(b[1].width),deleteW:Math.round(b[2].width),
      sameRow:Math.abs(b[1].top-b[2].top)<2,primaryAbove:b[0].bottom<=b[1].top+2};
    g.remove();return out})()`);
+ // v3.10.86 grade-label guard: the longest grade
+ // label must stay inside its pill (57px pill vs
+ // ~67px of text at 320px overflowed the left edge).
+ report['grade-geometry']=await ev(`(async()=>{const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+   const g=document.getElementById('grades');
+   const btns=[...g.querySelectorAll('.grade')];
+   const old=btns.map(b=>b.textContent);
+   const labels=['1 \u518d\u4f86\u4e00\u6b21','2 \u56f0\u96e3','3 \u826f\u597d','4 \u7c21\u55ae'];
+   btns.forEach((b,i)=>b.textContent=labels[i]);
+   const wasHidden=g.hidden;g.hidden=false;g.style.display='grid';
+   await sleep(150);
+   let worst=0,minW=999;
+   for(const b of btns){const r=b.getBoundingClientRect();
+     const range=document.createRange();range.selectNodeContents(b);
+     const tr=range.getBoundingClientRect();
+     worst=Math.max(worst,Math.round(tr.width-r.width));
+     minW=Math.min(minW,Math.round(r.width))}
+   btns.forEach((b,i)=>b.textContent=old[i]);
+   g.style.display='';g.hidden=wasHidden;
+   return{count:btns.length,minW,overflow:worst}})()`);
+ // v3.10.86 sheet-head guard: the longest title
+ // stays on one line beside the Back pill (wrapped
+ // to 160x60 at 320px), exam exit meets 44px.
+ report['sheet-head-geometry']=await ev(`(async()=>{const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+   document.querySelectorAll('[id$="-sheet"],#sheet').forEach(x=>{x.hidden=true;x.classList.remove('show')});
+   const sh=document.getElementById('shortcuts-sheet');sh.hidden=false;sh.classList.add('show');
+   const h=sh.querySelector('.deck-sheet-head h2');
+   const old=h.textContent;h.textContent='Keyboard shortcuts';
+   await sleep(150);
+   const hr=h.getBoundingClientRect();
+   const pill=sh.querySelector('.deck-sheet-head .pill').getBoundingClientRect();
+   const bar=document.getElementById('exam-bar');
+   const wasHidden=bar.hidden;bar.hidden=false;
+   await sleep(100);
+   const exitH=Math.round(document.getElementById('exam-exit').getBoundingClientRect().height);
+   bar.hidden=wasHidden;
+   const out={titleH:Math.round(hr.height),titleW:Math.round(hr.width),
+     gap:Math.round(pill.left-hr.right),exitH};
+   h.textContent=old;sh.hidden=true;sh.classList.remove('show');
+   return out})()`);
  await shot('stats');
  // stats page if openable
  const statsBtn=await ev(`(()=>{const b=[...document.querySelectorAll('button')].find(x=>/stats|統計/i.test(x.id+' '+x.textContent));return b?b.id||b.textContent.trim():null})()`);
@@ -344,6 +384,8 @@ for(const [w,h,d] of [[390,844,false],[360,740,true],[412,915,true],[360,640,tru
     if(k==='folder-actions-geometry'&&(!v.sameRow||!v.primaryAbove||v.primaryW<v.rowW-2||v.editW<100||v.deleteW<100)){console.log('FOLDER ACTIONS WRAP',v);failures++}
     if(k==='match-tile-geometry'&&v.innerW<=430&&(v.cols!==2||v.textW<90)){console.log('MATCH TILE SQUEEZED',v);failures++}
     if(k==='mode-tile-geometry'&&v.innerW<=360&&v.tileW<200){console.log('MODE TILE SQUEEZED',v);failures++}
+    if(k==='grade-geometry'&&(v.count<4||v.overflow>2)){console.log('GRADE LABEL OVERFLOW',v);failures++}
+    if(k==='sheet-head-geometry'&&(v.titleH>40||v.gap<-2||v.exitH<44)){console.log('SHEET HEAD WRAPPED',v);failures++}
     if(k==='palette-hint-geometry'&&(v.count<1||v.maxH>30||v.wrap!=='nowrap')){console.log('PALETTE HINT WRAPPED',v);failures++}
     if(k==='seg-geometry'){for(const [step,g] of Object.entries(v)){
       if(g.err||g.fallback||g.dx>2||g.dy>2||g.dw>2||g.dh>2){
