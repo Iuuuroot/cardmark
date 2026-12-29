@@ -1,0 +1,111 @@
+import { spawn } from "node:child_process";
+import { createServer } from "node:http";
+import { readFile, writeFile, mkdir } from "node:fs/promises";
+import { extname, join, normalize } from "node:path";
+// Per-interface clipping audit (v3.10.50): every sheet +
+// main + stats, three viewports, tall-content stress.
+// Usage: CHROME_BIN=/path/to/chrome node tests/ui_audit.mjs
+// Exit 1 when any clipping/overflow issue is found.
+import { fileURLToPath } from "node:url";
+const root=join(fileURLToPath(new URL(".",import.meta.url)),"..","mobile");
+const types={".html":"text/html",".js":"text/javascript",".css":"text/css",".json":"application/json",".png":"image/png",".svg":"image/svg+xml"};
+const server=createServer(async(req,res)=>{const p=normalize(join(root,req.url==="/"?"index.html":decodeURIComponent(req.url.split("?")[0])));try{const b=await readFile(p);res.writeHead(200,{"content-type":types[extname(p)]||"text/plain"});res.end(b)}catch{res.writeHead(404);res.end()}});
+await new Promise(r=>server.listen(0,"127.0.0.1",r));
+const port=server.address().port;
+const CHROME=process.env.CHROME_BIN;if(!CHROME){console.error("CHROME_BIN not set");process.exit(2)}
+await mkdir("/tmp/shots",{recursive:true});
+async function run(W,H,dark){
+ const chrome=spawn(CHROME,["--headless","--no-sandbox","--disable-gpu","--remote-debugging-port=0",`--window-size=${W},${H}`,"about:blank"],{stdio:["ignore","pipe","pipe"]});
+ let wsUrl=null;chrome.stderr.on("data",d=>{const m=String(d).match(/DevTools listening on (ws:\/\/\S+)/);if(m)wsUrl=m[1]});
+ for(let i=0;i<100&&!wsUrl;i++)await new Promise(r=>setTimeout(r,100));
+ const ws=new WebSocket(wsUrl);await new Promise(r=>ws.addEventListener("open",r,{once:true}));
+ let seq=0;const pending=new Map();
+ ws.addEventListener("message",ev=>{const m=JSON.parse(ev.data);if(m.id&&pending.has(m.id)){pending.get(m.id)(m);pending.delete(m.id)}});
+ const send=(method,params={},sessionId)=>new Promise(res=>{const id=++seq;pending.set(id,res);ws.send(JSON.stringify({id,method,params,sessionId}))});
+ const {result:{targetId}}=await send("Target.createTarget",{url:`http://127.0.0.1:${port}/`});
+ const {result:{sessionId}}=await send("Target.attachToTarget",{targetId,flatten:true});
+ await send("Runtime.enable",{},sessionId);await send("Page.enable",{},sessionId);
+ if(dark)await send("Emulation.setEmulatedMedia",{features:[{name:"prefers-color-scheme",value:"dark"}]},sessionId);
+ const ev=async e=>{const{result}=await send("Runtime.evaluate",{expression:e,awaitPromise:true,returnByValue:true},sessionId);if(result.exceptionDetails)throw new Error(JSON.stringify(result.exceptionDetails).slice(0,500));return result.result.value};
+ await new Promise(r=>setTimeout(r,1800));
+ const scan=`(rootEl)=>{
+   const issues=[];const rr=rootEl.getBoundingClientRect();
+   for(const el of rootEl.querySelectorAll('*')){
+     const r=el.getBoundingClientRect();if(!r.width&&!r.height)continue;
+     const cs=getComputedStyle(el);
+     const sel=el.tagName.toLowerCase()+(el.id?'#'+el.id:'')+'.'+[...el.classList].join('.');
+     if(el.scrollHeight>el.clientHeight+2&&(cs.overflowY==='hidden'||cs.overflowY==='clip')&&cs.textOverflow!=='ellipsis'&&!el.classList.contains('nf-digit'))
+       issues.push(sel+' vclip '+el.clientHeight+'<'+el.scrollHeight);
+     if(el.scrollWidth>el.clientWidth+2&&(cs.overflowX==='hidden'||cs.overflowX==='clip')&&cs.textOverflow!=='ellipsis'&&!el.classList.contains('seg-indicator'))
+       issues.push(sel+' hclip '+el.clientWidth+'<'+el.scrollWidth);
+     if(r.right>innerWidth+2||r.left<-2)issues.push(sel+' offscreen L'+Math.round(r.left)+' R'+Math.round(r.right));
+     // icon clipped by parent with overflow hidden
+     if(el.tagName==='svg'||el.classList.contains('svg-icon')){
+       const p=el.parentElement,pr=p.getBoundingClientRect(),pcs=getComputedStyle(p);
+       if((pcs.overflow==='hidden'||pcs.overflowY==='hidden')&&(r.top<pr.top-1||r.bottom>pr.bottom+1||r.left<pr.left-1||r.right>pr.right+1))
+         issues.push(sel+' icon-clipped-by .'+[...p.classList].join('.'));
+     }
+   }
+   return [...new Set(issues)].slice(0,20);
+ }`;
+ const report={};
+ const shot=async name=>{const s=await send("Page.captureScreenshot",{format:"png"},sessionId);await writeFile(`/tmp/shots/${name}-${W}x${H}${dark?'-dark':''}.png`,Buffer.from(s.result.data,"base64"))};
+ // main screen
+ report['main']=await ev(`(${scan})(document.body)`);
+ await shot('main');
+ // every sheet force-show + scan (content as-is)
+ const ids=await ev(`[...document.querySelectorAll('[id$="-sheet"],#sheet')].map(s=>s.id)`);
+ for(const id of ids){
+   report[id]=await ev(`(async()=>{const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+     document.querySelectorAll('[id$="-sheet"],#sheet').forEach(s=>{s.hidden=true;s.classList.remove('show')});
+     const sh=document.getElementById(${JSON.stringify(id)});sh.hidden=false;sh.classList.add('show');
+     await sleep(100);const card=sh.querySelector('.sheet-card')||sh;
+     const iss=(${scan})(card);
+     // direct children compressed below content?
+     for(const c of card.children){if(c.scrollHeight>c.clientHeight+2&&getComputedStyle(c).overflowY!=='auto'&&getComputedStyle(c).overflowY!=='scroll')iss.push('child .'+[...c.classList].join('.')+' compressed '+c.clientHeight+'<'+c.scrollHeight)}
+     return iss})()`);
+ }
+ // real open mode sheet
+ await ev(`document.querySelectorAll('[id$="-sheet"],#sheet').forEach(s=>{s.hidden=true;s.classList.remove('show')});document.getElementById('modes-open')?.click();true`);
+ await new Promise(r=>setTimeout(r,700));
+ report['mode-sheet-real']=await ev(`(${scan})(document.querySelector('#mode-sheet .sheet-card'))`);
+ report['modes-geometry']=await ev(`(()=>{const m=document.querySelector('#mode-sheet .modes');const ind=m.querySelector('.seg-indicator');const on=m.querySelector('.mode.scope.on');
+   return {modesH:m.clientHeight,modesScrollH:m.scrollHeight,chipW:on.offsetWidth,indTransform:ind?ind.style.transform:null,indRect:ind?(()=>{const r=ind.getBoundingClientRect();return{w:Math.round(r.width),h:Math.round(r.height)}})():null}})()`);
+ await shot('mode-sheet');
+ // stress: fill every sheet card with tall content, ensure no child compresses
+ report['stress']=await ev(`(async()=>{const sleep=ms=>new Promise(r=>setTimeout(r,ms));const bad=[];
+   for(const sh of document.querySelectorAll('[id$="-sheet"],#sheet')){
+     document.querySelectorAll('[id$="-sheet"],#sheet').forEach(x=>{x.hidden=true;x.classList.remove('show')});
+     sh.hidden=false;sh.classList.add('show');await sleep(60);
+     const card=sh.querySelector('.sheet-card');if(!card)continue;
+     const filler=document.createElement('div');filler.style.height='900px';filler.textContent='x';card.appendChild(filler);
+     await sleep(60);
+     for(const c of card.children){if(c===filler||c.classList.contains('sheet-grabber'))continue;
+       if(c.clientHeight>0&&c.scrollHeight>c.clientHeight+2&&!['auto','scroll'].includes(getComputedStyle(c).overflowY))
+         bad.push(sh.id+' .'+[...c.classList].join('.')+' '+c.clientHeight+'<'+c.scrollHeight)}
+     filler.remove();
+   }return bad})()`);
+ // stats page real open
+ await ev(`document.querySelectorAll('[id$="-sheet"],#sheet').forEach(s=>{s.hidden=true;s.classList.remove('show')});document.getElementById('stats-open')?.click();true`);
+ await new Promise(r=>setTimeout(r,700));
+ report['stats']=await ev(`(()=>{const el=document.querySelector('#stats-page,.stats-page,[id*=stats]');return el?(${scan})(el):'no stats el'})()`);
+ await shot('stats');
+ // stats page if openable
+ const statsBtn=await ev(`(()=>{const b=[...document.querySelectorAll('button')].find(x=>/stats|統計/i.test(x.id+' '+x.textContent));return b?b.id||b.textContent.trim():null})()`);
+ report['stats-btn']=statsBtn;
+ chrome.kill();
+ return report;
+}
+let failures=0;
+for(const [w,h,d] of [[390,844,false],[360,740,true],[412,915,true],[360,640,true]]){
+  console.log(`\n=== ${w}x${h}${d?' dark':''} ===`);
+  const r=await run(w,h,d);
+  for(const [k,v] of Object.entries(r)){
+    console.log(k,JSON.stringify(v));
+    if(Array.isArray(v))failures+=v.filter(x=>!String(x).includes('sheet-grabber')).length;
+    if(k==='modes-geometry'&&v.modesH<v.modesScrollH-2){console.log('MODES ROW COMPRESSED',v);failures++}
+  }
+}
+server.close();
+console.log(failures?`UI AUDIT FAILED: ${failures} issue(s)`:"UI AUDIT OK");
+process.exit(failures?1:0);
