@@ -1,4 +1,4 @@
-"""v3.10.68: sheet clipping structural hardening."""
+"""v3.10.70: sheet clipping structural hardening."""
 import pathlib, unittest
 import flashdrill as f
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -20,7 +20,7 @@ class SheetClippingTests(unittest.TestCase):
         self.assertIn("[360,640,true]", js)
         self.assertIn("MODES ROW COMPRESSED", js)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.68")
+        self.assertEqual(f.__version__, "3.10.70")
 
 if __name__ == "__main__":
     unittest.main()

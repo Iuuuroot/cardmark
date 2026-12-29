@@ -1,4 +1,4 @@
-"""v3.10.68: built-in per-interface UI audit harness."""
+"""v3.10.70: built-in per-interface UI audit harness."""
 import pathlib
 import unittest
 
@@ -16,7 +16,7 @@ class UiAuditTests(unittest.TestCase):
         self.assertIn("CHROME_BIN", harness)
 
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.68")
+        self.assertEqual(f.__version__, "3.10.70")
 
 
 if __name__ == "__main__":
