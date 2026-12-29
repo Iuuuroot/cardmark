@@ -1,4 +1,4 @@
-"""v3.10.72: card edit Q/A/hint are textareas (long
+"""v3.10.74: card edit Q/A/hint are textareas (long
 text in single-line inputs was mostly invisible while
 editing); tags stay single-line."""
 import pathlib, unittest
@@ -28,7 +28,7 @@ class TextareaTests(unittest.TestCase):
             "#f-q,#f-a{height:calc(5.4em", css)
 
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.72")
+        self.assertEqual(f.__version__, "3.10.74")
 
 if __name__ == "__main__":
     unittest.main()

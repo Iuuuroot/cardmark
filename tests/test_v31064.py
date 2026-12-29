@@ -1,4 +1,4 @@
-"""v3.10.72: P2 hardening — identity-first batch delete,
+"""v3.10.74: P2 hardening — identity-first batch delete,
 IME guards on every Enter handler, closing hit-test."""
 import pathlib, subprocess, unittest
 import flashdrill as f
@@ -60,7 +60,7 @@ console.log(left.length);
             '[id$="-sheet"].closing,#sheet.closing'
             '{pointer-events:auto}', css)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.72")
+        self.assertEqual(f.__version__, "3.10.74")
 
 if __name__ == "__main__":
     unittest.main()

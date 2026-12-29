@@ -1,4 +1,4 @@
-"""v3.10.72: card-action icon row shares width evenly
+"""v3.10.74: card-action icon row shares width evenly
 (five fixed 56px buttons = 328px cut the hint button
 off at 320px); today title / plan subtitle clamp to
 three lines (screenshot audit, Gemini-confirmed)."""
@@ -35,7 +35,7 @@ class SqueezeTests(unittest.TestCase):
         self.assertIn("ICON ROW OFFSCREEN", audit)
 
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.72")
+        self.assertEqual(f.__version__, "3.10.74")
 
 if __name__ == "__main__":
     unittest.main()

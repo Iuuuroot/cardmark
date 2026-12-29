@@ -1,4 +1,4 @@
-"""v3.10.72: plan reminder switch label no longer
+"""v3.10.74: plan reminder switch label no longer
 slides under the switch track (centered nowrap pill
 text overflowed symmetrically over it at 320px);
 deck-list narrow rows slim cover/check/gaps, names
@@ -49,7 +49,7 @@ class SqueezeTests(unittest.TestCase):
         self.assertIn("PLAN SWITCH LABEL OVERLAP", harness)
 
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.72")
+        self.assertEqual(f.__version__, "3.10.74")
 
 if __name__ == "__main__":
     unittest.main()

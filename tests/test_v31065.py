@@ -1,4 +1,4 @@
-"""v3.10.72: screenshot-audit squeeze fixes — deck name
+"""v3.10.74: screenshot-audit squeeze fixes — deck name
 width, two-line list names, toast vs match header,
 stale Blocks/Sprint copy, plan-switch floor width."""
 import pathlib, unittest
@@ -41,7 +41,7 @@ class SqueezeFixTests(unittest.TestCase):
         self.assertIn("deck-geometry", audit)
         self.assertIn("DECK NAME SQUEEZED", audit)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.72")
+        self.assertEqual(f.__version__, "3.10.74")
 
 if __name__ == "__main__":
     unittest.main()
