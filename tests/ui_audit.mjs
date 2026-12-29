@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
-// Per-interface clipping audit (v3.10.72): every sheet +
+// Per-interface clipping audit (v3.10.74): every sheet +
 // main + stats, three viewports, tall-content stress.
 // Usage: CHROME_BIN=/path/to/chrome node tests/ui_audit.mjs
 // Exit 1 when any clipping/overflow issue is found.
@@ -52,10 +52,10 @@ async function run(W,H,dark){
  const shot=async name=>{const s=await send("Page.captureScreenshot",{format:"png"},sessionId);await writeFile(`/tmp/shots/${name}-${W}x${H}${dark?'-dark':''}.png`,Buffer.from(s.result.data,"base64"))};
  // main screen
  report['main']=await ev(`(${scan})(document.body)`);
- // v3.10.72 deck-name squeeze guard: meta label + star
+ // v3.10.74 deck-name squeeze guard: meta label + star
  // must never crush the deck name below 120px.
  report['deck-geometry']=await ev(`(()=>{const n=document.getElementById('deck-name');const m=document.getElementById('deck-meta');return{nameW:n?n.clientWidth:0,metaDisplay:m?getComputedStyle(m).display:'none'}})()`);
- // v3.10.72 icon-row guard: five card-action buttons
+ // v3.10.74 icon-row guard: five card-action buttons
  // must stay inside the viewport (fixed 56px each cut
  // the hint button off at 320px).
  report['icon-row-geometry']=await ev(`(()=>{const b=[...document.querySelectorAll('#hint-next .icon-btn')];return{count:b.length,minLeft:b.length?Math.round(Math.min(...b.map(x=>x.getBoundingClientRect().left))):0,maxRight:b.length?Math.round(Math.max(...b.map(x=>x.getBoundingClientRect().right))):0,innerW:innerWidth}})()`);
@@ -79,7 +79,7 @@ async function run(W,H,dark){
  report['modes-geometry']=await ev(`(()=>{const m=document.querySelector('#mode-sheet .modes');const ind=m.querySelector('.seg-indicator');const on=m.querySelector('.mode.scope.on');
    return {modesH:m.clientHeight,modesScrollH:m.scrollHeight,chipW:on.offsetWidth,indTransform:ind?ind.style.transform:null,indRect:ind?(()=>{const r=ind.getBoundingClientRect();return{w:Math.round(r.width),h:Math.round(r.height)}})():null}})()`);
  await shot('mode-sheet');
- // v3.10.72 seg guard: capsule rect must match the active
+ // v3.10.74 seg guard: capsule rect must match the active
  // chip rect within 2px on every edge — on open, after
  // clicking a wrapped-row scope, back, and at big font.
  report['seg-geometry']=await ev(`(async()=>{const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -105,7 +105,7 @@ async function run(W,H,dark){
    window.dispatchEvent(new Event('resize'));
    await sleep(300);
    return out})()`);
- // v3.10.72 closing fallthrough guard: while a sheet
+ // v3.10.74 closing fallthrough guard: while a sheet
  // fades out, elementFromPoint over the card area must
  // hit the closing container, never the page behind.
  report['closing-hit']=await ev(`(async()=>{
@@ -118,7 +118,7 @@ async function run(W,H,dark){
    await sleep(400);
    return host?host.id+':'+host.className
      :'FALLTHROUGH:'+(el?el.tagName+'.'+el.className:'null')})()`);
- // v3.10.72 plan-switch guard: the reminder label must
+ // v3.10.74 plan-switch guard: the reminder label must
  // start right of the switch track (left 8 + 42 wide),
  // never under it (centered nowrap text overlapped the
  // track at 320px).
@@ -135,6 +135,36 @@ async function run(W,H,dark){
      trackRight:Math.round(r.left+50),justify:getComputedStyle(sw).justifyContent,
      wrap:getComputedStyle(sw).whiteSpace};
    sh.hidden=true;sh.classList.remove('show');
+   return out})()`);
+ // v3.10.74 fsrs-optimize guard: the long English label
+ // must wrap inside the pill, never overflow its edges
+ // (global .pill nowrap pushed ~310px of text through a
+ // ~272px button at 320px). Palette hints are short fixed
+ // strings and must stay on one line (38% max-width
+ // wrapped them and doubled row height).
+ report['fsrs-geometry']=await ev(`(async()=>{const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+   document.querySelectorAll('[id$="-sheet"],#sheet').forEach(x=>{x.hidden=true;x.classList.remove('show')});
+   const sh=document.getElementById('goal-sheet');sh.hidden=false;sh.classList.add('show');
+   const btn=document.getElementById('fsrs-optimize');
+   const old=btn.textContent;btn.textContent='Optimize FSRS from my review history';
+   await sleep(150);
+   const r=btn.getBoundingClientRect();
+   const range=document.createRange();range.selectNodeContents(btn);
+   const tr=range.getBoundingClientRect();
+   const out={btnLeft:Math.round(r.left),btnRight:Math.round(r.right),
+     textLeft:Math.round(tr.left),textRight:Math.round(tr.right),
+     wrap:getComputedStyle(btn).whiteSpace};
+   btn.textContent=old;sh.hidden=true;sh.classList.remove('show');
+   return out})()`);
+ report['palette-hint-geometry']=await ev(`(async()=>{const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+   document.dispatchEvent(new KeyboardEvent('keydown',{key:'k',ctrlKey:true,bubbles:true}));
+   await sleep(500);
+   const hints=[...document.querySelectorAll('.palette-hint')];
+   const out={count:hints.length,
+     maxH:hints.length?Math.round(Math.max(...hints.map(h=>h.getBoundingClientRect().height))):0,
+     wrap:hints.length?getComputedStyle(hints[0]).whiteSpace:'none'};
+   document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+   await sleep(300);
    return out})()`);
  // stress: fill every sheet card with tall content, ensure no child compresses
  report['stress']=await ev(`(async()=>{const sleep=ms=>new Promise(r=>setTimeout(r,ms));const bad=[];
@@ -153,7 +183,7 @@ async function run(W,H,dark){
  await ev(`document.querySelectorAll('[id$="-sheet"],#sheet').forEach(s=>{s.hidden=true;s.classList.remove('show')});document.getElementById('stats-open')?.click();true`);
  await new Promise(r=>setTimeout(r,700));
  report['stats']=await ev(`(()=>{const el=document.querySelector('#stats-page,.stats-page,[id*=stats]');return el?(${scan})(el):'no stats el'})()`);
- // v3.10.72 week-chart guard: at html 21px every week
+ // v3.10.74 week-chart guard: at html 21px every week
  // column must stay inside the viewport (the seventh
  // column used to be pushed offscreen at 360px).
  report['week-geometry']=await ev(`(async()=>{const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -186,6 +216,8 @@ for(const [w,h,d] of [[390,844,false],[360,740,true],[412,915,true],[360,640,tru
     if(k==='icon-row-geometry'&&(v.count<5||v.minLeft<-2||v.maxRight>v.innerW+2)){console.log('ICON ROW OFFSCREEN',v);failures++}
     if(k==='week-geometry'&&(v.cols<7||v.maxRight>v.innerW+2)){console.log('WEEK CHART OFFSCREEN',v);failures++}
     if(k==='plan-switch-geometry'&&(v.textLeft<v.trackRight-2||!['flex-start','flow-start','start'].includes(v.justify)||v.wrap==='nowrap')){console.log('PLAN SWITCH LABEL OVERLAP',v);failures++}
+    if(k==='fsrs-geometry'&&(v.textLeft<v.btnLeft-2||v.textRight>v.btnRight+2||v.wrap==='nowrap')){console.log('FSRS OPTIMIZE LABEL OVERFLOW',v);failures++}
+    if(k==='palette-hint-geometry'&&(v.count<1||v.maxH>30||v.wrap!=='nowrap')){console.log('PALETTE HINT WRAPPED',v);failures++}
     if(k==='seg-geometry'){for(const [step,g] of Object.entries(v)){
       if(g.err||g.fallback||g.dx>2||g.dy>2||g.dw>2||g.dh>2){
         console.log('SEG INDICATOR MISALIGNED',step,g);failures++}}}

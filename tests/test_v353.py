@@ -107,10 +107,10 @@ class NewFormatParserTests(unittest.TestCase):
 
 class MobileImportFeedbackTests(unittest.TestCase):
     def test_version_synced(self):
-        self.assertEqual(flashdrill.__version__, "3.10.72")
-        self.assertIn("cardmark-v3.10.72",
+        self.assertEqual(flashdrill.__version__, "3.10.74")
+        self.assertIn("cardmark-v3.10.74",
                       (ROOT / "mobile" / "sw.js").read_text(encoding="utf-8"))
-        self.assertIn('app_version: "3.10.72"', APP_JS)
+        self.assertIn('app_version: "3.10.74"', APP_JS)
 
     def test_md_import_toasts_on_zero_cards_and_errors(self):
         handler = APP_JS.split('$("import-file")')[1].split(

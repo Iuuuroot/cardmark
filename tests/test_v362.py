@@ -225,7 +225,8 @@ class ShortcutTests(unittest.TestCase):
         self.assertEqual(self.action("["), "scope_prev")
         self.assertEqual(self.action("k"), "mistakes")
         self.assertEqual(self.action("*"), "starred")
-        self.assertEqual(self.action("d"), "dictation")
+        # v3.10.74: removed modes no longer resolve.
+        self.assertIsNone(self.action("d"))
         self.assertEqual(self.action("T", shift=True), "theme")
         self.assertEqual(self.action("L", shift=True),
                          "language")
@@ -324,14 +325,14 @@ class MobileWiringTests(unittest.TestCase):
 
 class VersionTests(unittest.TestCase):
     def test_version_everywhere(self):
-        self.assertEqual(flashdrill.__version__, "3.10.72")
-        self.assertEqual(app.__version__, "3.10.72")
-        self.assertIn('version = "3.10.72"', read("pyproject.toml"))
+        self.assertEqual(flashdrill.__version__, "3.10.74")
+        self.assertEqual(app.__version__, "3.10.74")
+        self.assertIn('version = "3.10.74"', read("pyproject.toml"))
         package = json.loads(read("package.json"))
-        self.assertEqual(package["version"], "3.10.72")
-        self.assertIn('const CACHE = "cardmark-v3.10.72"',
+        self.assertEqual(package["version"], "3.10.74")
+        self.assertIn('const CACHE = "cardmark-v3.10.74"',
                       read("mobile", "sw.js"))
-        self.assertIn('app_version: "3.10.72"',
+        self.assertIn('app_version: "3.10.74"',
                       read("mobile", "app.js"))
         changelog = read("CHANGELOG.md")
         self.assertLess(changelog.index("## [3.6.2]"),

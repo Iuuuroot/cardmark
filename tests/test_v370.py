@@ -342,12 +342,13 @@ class RegressionTests(unittest.TestCase):
             session.answer("France")["result"], "correct")
 
     def test_shortcut_sprint_and_spacebar(self):
-        self.assertEqual(flashdrill.shortcut_action("v"),
-                         "sprint")
+        # v3.10.74: sprint (and the other removed modes)
+        # no longer resolve or list in the ? sheet.
+        self.assertIsNone(flashdrill.shortcut_action("v"))
         self.assertEqual(flashdrill.shortcut_action("Spacebar"),
                          "reveal")
-        self.assertIn(("sprint", "V"),
-                      flashdrill.KEYBOARD_SHORTCUTS)
+        self.assertNotIn(("sprint", "V"),
+                         flashdrill.KEYBOARD_SHORTCUTS)
         # Typing still pauses plain keys (answers may contain V).
         self.assertIsNone(
             flashdrill.shortcut_action("v", typing=True))
@@ -438,14 +439,14 @@ class MobileUiTests(unittest.TestCase):
 
 class VersionTests(unittest.TestCase):
     def test_version_everywhere(self):
-        self.assertEqual(flashdrill.__version__, "3.10.72")
-        self.assertEqual(app.__version__, "3.10.72")
-        self.assertIn('version = "3.10.72"', read("pyproject.toml"))
+        self.assertEqual(flashdrill.__version__, "3.10.74")
+        self.assertEqual(app.__version__, "3.10.74")
+        self.assertIn('version = "3.10.74"', read("pyproject.toml"))
         package = json.loads(read("package.json"))
-        self.assertEqual(package["version"], "3.10.72")
-        self.assertIn('const CACHE = "cardmark-v3.10.72"',
+        self.assertEqual(package["version"], "3.10.74")
+        self.assertIn('const CACHE = "cardmark-v3.10.74"',
                       read("mobile", "sw.js"))
-        self.assertIn('app_version: "3.10.72"',
+        self.assertIn('app_version: "3.10.74"',
                       read("mobile", "app.js"))
         changelog = read("CHANGELOG.md")
         self.assertLess(changelog.index("## [3.7.0]"),
