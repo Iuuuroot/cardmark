@@ -3231,3 +3231,32 @@ body.stats-open #toast{top:auto;
   .deck-sheet-head h2{font-size:17px}
   .deck-sheet-head .pill{padding-inline:12px}
 }
+
+/* plan-card squeeze audit (320px, English, night,
+   html 21px, long content, real open + screenshot).
+   The home study-plan card is 265px wide; 16px inline
+   padding, a 16px gap, the 56px progress ring and the
+   chevron crushed the text column to 125px, so the
+   subtitle wrapped to four lines (125x72px) inside a
+   123px tall card. Very narrow screens reclaim ~28px:
+   padding-inline 12px, gap 10px, ring 48px (percent
+   label is an HTML overlay, still fits). Wider
+   screens unchanged. */
+@media (max-width:360px){
+  .plan-card{padding-inline:12px;gap:8px}
+  .plan-ring-wrap,.plan-ring{width:48px;height:48px}
+}
+
+/* banner squeeze audit (320px, English, night,
+   html 21px, long content, real open + screenshot).
+   The mode-sheet Starred/Mistake banners are 250px
+   wide; 20px inline padding, 12px gaps, the 26px
+   icon and the chevron crushed the text column to
+   140px, so the Mistake book subtitle wrapped to
+   three lines in a 113px tall banner. Very narrow
+   screens reclaim ~20px: padding-inline 14px,
+   gap 8px, icon 22px. Wider screens unchanged. */
+@media (max-width:360px){
+  .starred-banner{padding-inline:14px;gap:8px}
+  .starred-banner-star .svg-icon{width:22px;height:22px}
+}
