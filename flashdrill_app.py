@@ -15285,7 +15285,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         ]
         compact = h < scaled_px(256)
         pad = DASH_PAD * UI_SCALE
-        # v3.10.64: desktop metrics sync with mobile 2x2 —
+        # v3.10.66: desktop metrics sync with mobile 2x2 —
         # label on top, big tabular value below, two columns.
         cell = (w - 2 * pad) / 2
         icon_colour = COLORS["muted"]

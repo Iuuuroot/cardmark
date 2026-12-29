@@ -2,6 +2,14 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.66] - 2026-12-30
+
+v3.10.66 — English/night/big-font screenshot audit: NumberFlow now groups each non-digit run into one span, so metric units like "0 days" no longer render as spaced letters ("d a y s") inside the flex-gap metric tiles; zh units unchanged. v3.10.66 英文單位字距修復：非數字段合併成一段，「0 days」不再被拆成字母間隔。
+
+## [3.10.65] - 2026-12-30
+
+v3.10.65 — Screenshot-audit squeeze fixes (long deck name, real open, four modes played): home deck name no longer crushed to 70px by the meta label at 390px (meta hides up to 430px, ui_audit deck-geometry guard), deck-list/palette names wrap to two lines, toast stays at the bottom on match/stats full pages instead of covering the match title, plan switch keeps a floor width, stale Blocks/Sprint lock copy removed. v3.10.65 截圖實測擠壓修復：牌組名不再被 meta 擠到 70px、清單名稱兩行、toast 不再蓋配對標題、開關保底寬、移除方塊/競速過時文案。
+
 ## [3.10.64] - 2026-12-30
 
 v3.10.64 — P2 verification hardening: batch delete removes the exact selected objects (same-id duplicates differing in tags/hint no longer delete the wrong copy; id-count fallback kept), IME Enter guards verified on every Enter handler, sheet-closing tap fallthrough now guarded by a hit-test in the UI audit. v3.10.64 P2 核對硬化：批次刪除改刪選取的確切卡片（同 id 重複卡標籤不同不再刪錯張）；IME Enter 守衛逐 handler 驗證；sheet 關閉穿透加入 ui_audit hit-test 守門。
