@@ -2956,7 +2956,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.68",
+    app_version: "3.10.70",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -4883,7 +4883,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   }
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.68",
+    share_version: SHARE_VERSION, app_version: "3.10.70",
     name: displaySafe(String(name || "")).trim().slice(0, 120) ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -7902,7 +7902,7 @@ if (typeof document !== "undefined") {
     }
     el.textContent = "";
     const frag = document.createDocumentFragment();
-    // v3.10.68: group each non-digit run into one nf-char
+    // v3.10.70: group each non-digit run into one nf-char
     // span — dashboard/stats strong is flex with gap:4px,
     // so per-letter spans spaced "days" out as "d a y s".
     const parts = value.match(/[0-9]|[^0-9]+/g) || [];
@@ -10121,7 +10121,7 @@ if (typeof document !== "undefined") {
       learning: mastery.learning, mastered: mastery.mastered,
       percent: Math.round(100 * mastery.progress) });
   }
-  // v3.10.68: meta lines wrap only at their " · "
+  // v3.10.70: meta lines wrap only at their " · "
   // separators — each segment stays whole instead of
   // breaking mid-phrase ("目前/牌組", "已/掌握") when
   // cover + star + check squeeze the deck column.
@@ -10902,7 +10902,12 @@ if (typeof document !== "undefined") {
     match.tiles.forEach((tile, i) => {
       const btn = document.createElement("button");
       btn.className = "match-tile";
-      btn.textContent = tile.text;
+      // v3.10.70: text in a span so CSS can clamp long
+      // tiles; aria-label below keeps the full text.
+      const tileText = document.createElement("span");
+      tileText.className = "match-tile-text";
+      tileText.textContent = tile.text;
+      btn.appendChild(tileText);
       btn.dataset.tileId = tile.tileId;
       btn.setAttribute("aria-pressed", "false");
       btn.style.animationDelay = (i * 45) + "ms";
@@ -13974,7 +13979,7 @@ if (typeof document !== "undefined") {
       box.dataset.id = cardId(card);
       // v3.10.64: duplicates share an id; select by row index.
       box.dataset.idx = String(idx);
-      // v3.10.68: long Q/A clamps to four lines so one
+      // v3.10.70: long Q/A clamps to four lines so one
       // huge card cannot make every browser row 270px;
       // due/accuracy/tags live on their own meta line so
       // the clamp never eats them.

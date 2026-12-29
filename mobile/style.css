@@ -2861,7 +2861,7 @@ body.stats-open #toast{top:auto;
   bottom:calc(28px + env(safe-area-inset-bottom))}
 .plan-switch{min-width:120px}
 
-/* v3.10.68: big-font/long-content screenshot audit.
+/* v3.10.70: big-font/long-content screenshot audit.
    Stats week chart: flex:1 columns kept their 42px
    min-content, so at 360px + html 21px the seventh
    column was pushed offscreen (L360 R385); columns
@@ -2877,6 +2877,33 @@ body.stats-open #toast{top:auto;
 .browser-meta{font-size:var(--text-xs);color:var(--muted);
   overflow-wrap:anywhere}
 
-/* v3.10.68: deck/folder meta segments never break
+/* v3.10.70: deck/folder meta segments never break
    mid-phrase; lines wrap only at the " · " joins. */
 .meta-seg{white-space:nowrap}
+
+/* v3.10.70: screenshot-audit squeeze fixes (320/360px,
+   long deck name, English). Card action row: five fixed
+   56px icon buttons + gaps = 328px, so at 360px it sat
+   edge-to-edge and at 320px the hint button was cut off
+   the left edge (suspend became the fifth button in
+   v3.10.58); buttons now share the row evenly, capped
+   at the old 56px. Today title and plan subtitle clamp
+   to three lines instead of two so a long deck name /
+   the plan instruction is not truncated mid-sentence;
+   long unbroken words wrap anywhere. */
+.hint-next.icon-row .icon-btn{flex:1 1 0;min-width:0;
+  max-width:var(--control-h-lg)}
+.today-main strong{-webkit-line-clamp:3;
+  overflow-wrap:anywhere}
+.plan-main small{-webkit-line-clamp:3;
+  overflow-wrap:anywhere}
+
+/* v3.10.70: plan subtitle unclamped (English at 320px
+   needed four lines; instruction shows in full).
+   Match tile text clamps to five lines (long answers
+   made 174px tiles); aria-label keeps full text. */
+.plan-main small{display:block;-webkit-line-clamp:none;
+  overflow:visible}
+.match-tile-text{display:-webkit-box;
+  -webkit-line-clamp:5;-webkit-box-orient:vertical;
+  overflow:hidden;overflow-wrap:anywhere}
