@@ -159,7 +159,7 @@ jobs:
           your browser/files app when prompted. Android may warn about
           an unknown developer — that is expected for a sideloaded
           open-source build.
-          - **v3.10.62 — Suspend card (Anki-style, small & precise): park a card out of every practice scope, restore all in More; data-compatible suspended flag. v3.10.62 暫停這張：不想練的卡先擱置、更多裡一鍵還原。牌組封面＋今日推薦。**
+          - **v3.10.64 — Suspend card (Anki-style, small & precise): park a card out of every practice scope, restore all in More; data-compatible suspended flag. v3.10.64 暫停這張：不想練的卡先擱置、更多裡一鍵還原。牌組封面＋今日推薦。**
           - **v3.10.43 — Anki .apkg import (desktop CLI --import deck.apkg): notes, tags and cloze converted locally. v3.10.43 Anki .apkg 匯入（桌面 CLI --import deck.apkg）：筆記、標籤與填空本地轉換。牌組封面＋今日推薦。**
           - **v3.10.42 — Desktop FSRS optimizer button in the daily-goal dialog, matching mobile. v3.10.42 桌面版每日目標對話框新增 FSRS 優化按鈕，與行動版一致。牌組封面＋今日推薦。**
           - **v3.10.41 — Occlusion editor: drag on the photo in the add-card sheet to box a cover, no hand-typed syntax. v3.10.41 遮擋編輯器：新增卡片時在圖片上拖曳框選遮蓋，不用手打語法。牌組封面＋今日推薦。**
