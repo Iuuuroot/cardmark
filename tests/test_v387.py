@@ -47,9 +47,9 @@ class ScrollRepairTests(unittest.TestCase):
                       read("mobile/app.js"))
 
     def test_version_387(self):
-        self.assertIn('__version__ = "3.10.29"',
+        self.assertIn('__version__ = "3.10.30"',
                       read("flashdrill.py"))
-        self.assertIn("cardmark-v3.10.29", read("mobile/sw.js"))
+        self.assertIn("cardmark-v3.10.30", read("mobile/sw.js"))
         self.assertIn("## [3.8.7]", read("CHANGELOG.md"))
 
 
