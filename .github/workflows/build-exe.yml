@@ -95,7 +95,7 @@ jobs:
           No Python installation is required.
 
           - Desktop GUI (English / 繁體中文) with SM-2 spaced repetition
-          - **v3.10.52 — Command palette (cmdk principle, native): Ctrl/Cmd+K or More entry, search decks/modes/features, arrow keys + Enter, Esc closes, Radix-style dialog/listbox/option with aria-activedescendant and focus return. v3.10.52 命令面板：Ctrl/Cmd+K 或更多入口，搜尋跳轉牌組/模式/功能，鍵盤上下+Enter、Esc 關閉，無障礙語意完整。牌組封面＋今日推薦。**
+          - **v3.10.56 — Stats chart entrance (Anime.js principle, native): staggered bar growth + heatmap fade, hover highlight with tooltips; ECharts not bundled (too heavy), reduced-motion direct. v3.10.56 統計圖表入場動畫：長條 stagger 生長、熱力圖依序淡入、hover 高亮。牌組封面＋今日推薦。**
           - **v3.10.43 — Anki .apkg import (desktop CLI --import deck.apkg): notes, tags and cloze converted locally. v3.10.43 Anki .apkg 匯入（桌面 CLI --import deck.apkg）：筆記、標籤與填空本地轉換。牌組封面＋今日推薦。**
           - **v3.10.42 — Desktop FSRS optimizer button in the daily-goal dialog, matching mobile. v3.10.42 桌面版每日目標對話框新增 FSRS 優化按鈕，與行動版一致。牌組封面＋今日推薦。**
           - **v3.10.41 — Occlusion editor: drag on the photo in the add-card sheet to box a cover, no hand-typed syntax. v3.10.41 遮擋編輯器：新增卡片時在圖片上拖曳框選遮蓋，不用手打語法。牌組封面＋今日推薦。**
