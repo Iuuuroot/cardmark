@@ -1,0 +1,83 @@
+import pathlib, re, unittest
+import flashdrill
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+def read(*p):
+    return ROOT.joinpath(*p).read_text(
+        encoding="utf-8").replace("\r\n", "\n")
+
+def luminance(hexcolor):
+    h = hexcolor.lstrip("#")
+    rgb = [int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+    rgb = [c / 12.92 if c <= 0.03928
+           else ((c + 0.055) / 1.055) ** 2.4 for c in rgb]
+    return 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]
+
+def contrast(a, b):
+    hi, lo = sorted((luminance(a), luminance(b)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+def theme_tokens(css, selector):
+    block = css[css.index(selector):]
+    block = block[:block.index("}")]
+    return dict(re.findall(r"--([\w-]+):(#[0-9a-fA-F]{6})", block))
+
+class V31031(unittest.TestCase):
+    def test_version_and_notes(self):
+        self.assertEqual(flashdrill.__version__, "3.10.31")
+        self.assertIn('version = "3.10.31"', read("pyproject.toml"))
+        self.assertIn('"version": "3.10.31"', read("package.json"))
+        self.assertIn("cardmark-v3.10.31", read("mobile", "sw.js"))
+        self.assertIn('app_version: "3.10.31"',
+                      read("mobile", "app.js"))
+        for wf in ("build-apk.yml", "build-exe.yml"):
+            body = read(".github", "workflows", wf)
+            notes = re.findall(r"- \*\*v(\d+\.\d+\.\d+) —", body)
+            self.assertEqual(notes[0], "3.10.31", wf)
+            self.assertLessEqual(len(notes), 8, wf)
+            self.assertIn("牌組封面＋今日推薦", body)
+        log = read("CHANGELOG.md")
+        entry = log[log.index("## [3.10.31]"):
+                    log.index("## [3.10.30]")]
+        self.assertIn("--faint", entry)
+        self.assertIn("4.5:1", entry)
+
+    def test_text_tokens_clear_aa_on_every_surface(self):
+        css = read("mobile", "style.css")
+        themes = {
+            "light": theme_tokens(css, ":root{"),
+            "night": theme_tokens(css, ':root[data-theme="night"]{'),
+        }
+        for name, tokens in themes.items():
+            for fg in ("fg", "muted", "faint",
+                       "red", "orange", "green", "teal"):
+                for bg in ("bg", "panel", "badge"):
+                    ratio = contrast(tokens[fg], tokens[bg])
+                    self.assertGreaterEqual(
+                        ratio, 4.5,
+                        f"{name} --{fg} {tokens[fg]} on --{bg} "
+                        f"{tokens[bg]} is {ratio:.2f}:1 (< 4.5)")
+        # faint stays lighter than muted in the light theme,
+        # so the label hierarchy is unchanged.
+        light = themes["light"]
+        self.assertGreater(luminance(light["faint"]),
+                           luminance(light["muted"]))
+
+    def test_desktop_tokens_synced(self):
+        app = read("flashdrill_app.py")
+        for hexcolor in ("#6b6c71", "#a15651", "#84673e",
+                         "#4b755b", "#5d6d81"):
+            self.assertIn(hexcolor, app)
+        for stale in ("#a9824f", "#76777c"):
+            self.assertNotIn(stale, read("mobile", "style.css"))
+            self.assertNotIn(stale, app)
+
+    def test_icons_still_unified(self):
+        html = read("mobile", "index.html")
+        for svg in re.findall(r"<svg[^>]*>", html):
+            if "plan-ring" in svg or "stats-ring" in svg:
+                continue
+            self.assertIn('viewBox="0 0 24 24"', svg)
+            self.assertIn('stroke-width="1.9"', svg)
+
+if __name__ == "__main__":
+    unittest.main()
