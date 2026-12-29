@@ -2,6 +2,14 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.60] - 2026-12-29
+
+v3.10.60 — Metric digits truly big: scoped label selectors so NumberFlow digits inherit the large size; today title wraps instead of truncating. v3.10.60 大數字修正：標籤 selector 限直接子層，數字不再被縮小；今日推薦標題可換行。
+
+## [3.10.59] - 2026-12-29
+
+v3.10.59 — Statistics 2x2 big numbers: home dashboard and stats metrics become label-on-top large tabular number tiles. v3.10.59 統計列改 2x2 大數字：首頁與統計頁標籤在上、數字放大。
+
 ## [3.10.58] - 2026-12-29
 
 v3.10.58 — Suspend card (Anki-style, small & precise): park a card out of every practice scope, restore all in More; data-compatible suspended flag. v3.10.58 暫停這張：不想練的卡先擱置、更多裡一鍵還原。牌組封面＋今日推薦。
