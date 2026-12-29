@@ -22,7 +22,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Check signing password and keystore are configured
         env:
@@ -39,12 +39,12 @@ jobs:
           echo "Signing password and repo keystore present."
 
       - name: Set up Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: "20"
 
       - name: Set up Java 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "17"
@@ -110,7 +110,7 @@ jobs:
           ls -lh cardmark-*.aab
 
       - name: Upload AAB artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: cardmark-play-aab
           path: cardmark-v${{ steps.version.outputs.version }}.aab
