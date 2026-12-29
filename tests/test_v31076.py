@@ -13,7 +13,7 @@ class StatsHomeTests(unittest.TestCase):
             ".week-day{\n    visibility:hidden}",
             "#deck-name{white-space:normal;"
             "display:-webkit-box;\n  -webkit-line-clamp:2",
-            "#folder-edit-name{height:calc(3.6em"):
+            "#folder-edit-name{height:calc(3.1em"):
             self.assertIn(frag, css)
 
     def test_folder_edit_textarea(self):
@@ -32,7 +32,7 @@ class StatsHomeTests(unittest.TestCase):
         self.assertIn("home-deck-geometry", audit)
 
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.94")
+        self.assertEqual(f.__version__, "3.10.96")
 
 if __name__ == "__main__":
     unittest.main()

@@ -459,6 +459,20 @@ async function run(W,H,dark){
    strong.textContent=os;small.textContent=oc;
    sh.hidden=true;sh.classList.remove('show');await sleep(80);
    return out})()`);
+ // textarea guard: edit-field heights are exact line
+ // counts (fractional 5.4em/3.6em peeked a half line
+ // with descenders clipped at the bottom border).
+ report['textarea-geometry']=await ev(`(async()=>{const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+   document.querySelectorAll('[id$="-sheet"],#sheet').forEach(x=>{x.hidden=true;x.classList.remove('show')});
+   const sh=document.getElementById('sheet');sh.hidden=false;sh.classList.add('show');
+   await sleep(150);
+   const m=id=>{const e=document.getElementById(id);const cs=getComputedStyle(e);
+     return{h:Math.round(e.getBoundingClientRect().height),
+       line:parseFloat(cs.lineHeight),
+       pad:parseFloat(cs.paddingTop)+parseFloat(cs.paddingBottom)}};
+   const out={q:m('f-q'),hint:m('f-hint')};
+   sh.hidden=true;sh.classList.remove('show');await sleep(80);
+   return out})()`);
  await shot('stats');
  // stats page if openable
  const statsBtn=await ev(`(()=>{const b=[...document.querySelectorAll('button')].find(x=>/stats|統計/i.test(x.id+' '+x.textContent));return b?b.id||b.textContent.trim():null})()`);
@@ -486,7 +500,7 @@ for(const [w,h,d] of [[390,844,false],[360,740,true],[412,915,true],[360,640,tru
     if(k==='forecast-geometry'&&(v.visible<7||v.overlap>0)){console.log('FORECAST LABELS OVERLAP',v);failures++}
     if(k==='home-deck-geometry'&&(v.wrap==='nowrap'||String(v.clamp)!=='2')){console.log('HOME DECK NAME ELLIPSIS',v);failures++}
     if(k==='modes-open-geometry'&&(v.labelH>40||v.btnRight>v.innerW+2)){console.log('MODES OPEN LABEL WRAPPED',v);failures++}
-    if(k==='stats-hero-geometry'&&v.dateW<120){console.log('STATS HERO COLUMN SQUEEZED',v);failures++}
+    if(k==='stats-hero-geometry'&&v.dateW<130){console.log('STATS HERO COLUMN SQUEEZED',v);failures++}
     if(k==='badges-geometry'&&v.cellW<80){console.log('BADGE CELL SQUEEZED',v);failures++}
     if(k==='heatmap-geometry'&&(v.scrollW>v.clientW+2||v.countH>30||v.countWrap!=='nowrap')){console.log('HEATMAP OVERFLOW',v);failures++}
     if(k==='browser-actions-geometry'&&v.minW<100){console.log('BROWSER ACTIONS SQUEEZED',v);failures++}
@@ -501,6 +515,7 @@ for(const [w,h,d] of [[390,844,false],[360,740,true],[412,915,true],[360,640,tru
     if(k==='plan-card-geometry'&&v.innerW<=360&&v.mainW<150){console.log('PLAN CARD TEXT SQUEEZED',v);failures++}
     if(k==='banner-geometry'&&v.innerW<=360&&v.textW<155){console.log('BANNER TEXT SQUEEZED',v);failures++}
     if(k==='split-placeholder-geometry'&&(!v.namePh||!v.textPh)){console.log('SPLIT PLACEHOLDER MISSING',v);failures++}
+    if(k==='textarea-geometry'&&(Math.abs(v.q.h-(3*v.q.line+v.q.pad+2))>3||Math.abs(v.hint.h-(2*v.hint.line+v.hint.pad+2))>3)){console.log('TEXTAREA HALF LINE',v);failures++}
     if(k==='palette-hint-geometry'&&(v.count<1||v.maxH>30||v.wrap!=='nowrap')){console.log('PALETTE HINT WRAPPED',v);failures++}
     if(k==='seg-geometry'){for(const [step,g] of Object.entries(v)){
       if(g.err||g.fallback||g.dx>2||g.dy>2||g.dw>2||g.dh>2){
