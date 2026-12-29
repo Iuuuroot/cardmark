@@ -2,6 +2,25 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.26] - 2026-12-29
+
+Text-glyph icons retired. Theme sun/moon, favourite star
+(filled when on, outline when off), next arrow, deck/mode
+chevrons, back/more/add, haptics tick and the starred /
+mistakes banners are unified inline SVG (viewBox 24,
+stroke 1.9, round caps, currentColor) instead of
+font-dependent glyphs that rendered at inconsistent
+sizes and baselines. Copy-layer emoji and toast prefixes
+are unchanged. Only the Show-answer button reveals;
+tapping the card does nothing and does not wobble.
+文字字形圖示退場。主題太陽/月亮、收藏星號（開啟填滿、
+關閉描邊）、下一題箭頭、牌組/模式 chevron、返回/更多/
+新增、觸感勾選與收藏/錯題 banner 全改統一 inline SVG
+（viewBox 24、stroke 1.9、round、currentColor），不再
+依賴各字體大小與基線不一的字形。文案層 emoji 與 toast
+前綴不動。只有「顯示答案」按鈕顯示答案，點字卡本身
+不顯示、不搖晃。
+
 ## [3.10.25] - 2026-12-29
 
 Shuffle switch visible again, safe-area completed, and the
