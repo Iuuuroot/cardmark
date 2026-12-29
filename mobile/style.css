@@ -3457,3 +3457,62 @@ body.stats-open #toast{top:auto;
     scroll-padding-inline:4px;padding-bottom:2px}
   .browser-sort .pill{flex:0 0 auto}
 }
+
+/* forced-colors audit (390x844, headless emulation,
+   real open + screenshot). Windows High Contrast
+   strips author backgrounds: borderless pills, the
+   selected scope chip and grade buttons all computed
+   to canvas bg + canvas text + 0px border, so primary
+   vs secondary and selected vs unselected vanished;
+   the seg indicator, progress fills and every heatmap
+   level computed to the canvas color (invisible), and
+   MC right/wrong matched neutral options. System
+   colors restore boundaries and state; data-encoding
+   greens (heatmap, week bars) and literal cover
+   swatches keep their colors with a canvas-text
+   border. Normal rendering untouched. */
+@media (forced-colors:active){
+  .pill,.mode,.grade,.icon-btn,.sep-chip,.mode-tile,
+  .test-kind,.cover-icon-btn,.today-start,.mc-option,
+  .match-tile{border:1px solid ButtonText;
+    background:ButtonFace;color:ButtonText}
+  .pill.black,.pill.on,.mode.on,.mode.scope.on,
+  .sep-chip.on,.cover-icon-btn.on,.mode-tile.on,
+  .test-kind.on,.seg-indicator{background:Highlight;
+    color:HighlightText;border-color:Highlight;
+    /* adjust:none + system colors: keeps the user
+       palette but drops the canvas text backplate
+       that hid the selected scope label (its author
+       background is transparent over the indicator) */
+    forced-color-adjust:none}
+  .star.on{color:Highlight}
+  .learn-pip{border:1px solid CanvasText}
+  .learn-pip.on{background:Highlight}
+  .plan-switch::before{border:1px solid ButtonText;
+    background:ButtonFace}
+  .plan-switch::after{background:ButtonText;box-shadow:none}
+  .plan-switch.on::before{background:Highlight}
+  .plan-switch.on::after{background:HighlightText}
+  .bar,.goal-bar{border:1px solid CanvasText}
+  #bar-fill,#goal-fill{background:Highlight}
+  .ring-track{stroke:GrayText}
+  .ring-fill{stroke:Highlight}
+  .heat-cell{forced-color-adjust:none;
+    border:1px solid CanvasText}
+  .week-bar{forced-color-adjust:none}
+  .cover-swatch{forced-color-adjust:none;
+    border:1px solid CanvasText}
+  .mc-option.right{border:3px solid Highlight}
+  .mc-option.wrong{border:2px dashed ButtonText}
+  .match-tile.selected{border:2px solid Highlight}
+  .match-tile.matched{border:3px solid Highlight}
+  .match-tile.wrong{border:2px dashed ButtonText}
+  button:disabled{color:GrayText;border-color:GrayText}
+  #toast{border:1px solid CanvasText}
+  .sheet-card{border-top:2px solid CanvasText}
+  a{color:LinkText}
+  button:focus-visible,input:focus-visible,
+  textarea:focus-visible,select:focus-visible,
+  a:focus-visible,[tabindex]:focus-visible{
+    outline-color:Highlight}
+}
