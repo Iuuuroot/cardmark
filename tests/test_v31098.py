@@ -1,4 +1,4 @@
-"""v3.10.106: short-landscape match/stats use four columns."""
+"""v3.10.107: short-landscape match/stats use four columns."""
 import pathlib, unittest
 import flashdrill as f
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -14,6 +14,6 @@ class LandscapeMatchTests(unittest.TestCase):
         self.assertIn("matchCols", audit)
         self.assertIn("statsCols", audit)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.106")
+        self.assertEqual(f.__version__, "3.10.107")
 if __name__ == "__main__":
     unittest.main()

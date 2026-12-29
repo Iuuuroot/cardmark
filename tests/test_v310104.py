@@ -1,4 +1,4 @@
-"""v3.10.106: foldable stats/sheet reclaim."""
+"""v3.10.107: foldable stats/sheet reclaim."""
 import pathlib, unittest
 import flashdrill as f
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -21,6 +21,6 @@ class FoldableStatsSheetTests(unittest.TestCase):
                     "sheet-head-geometry'&&(v.titleH>40"):
             self.assertIn(key, audit)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.106")
+        self.assertEqual(f.__version__, "3.10.107")
 if __name__ == "__main__":
     unittest.main()

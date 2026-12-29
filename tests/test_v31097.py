@@ -1,4 +1,4 @@
-"""v3.10.106: short-landscape home uses width, not height."""
+"""v3.10.107: short-landscape home uses width, not height."""
 import pathlib, unittest
 import flashdrill as f
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -15,6 +15,6 @@ class LandscapeHomeTests(unittest.TestCase):
         self.assertIn("LANDSCAPE HOME TALL", audit)
         self.assertIn("[844,390,false]", audit)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.106")
+        self.assertEqual(f.__version__, "3.10.107")
 if __name__ == "__main__":
     unittest.main()

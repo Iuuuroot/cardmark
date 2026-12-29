@@ -1,4 +1,4 @@
-"""v3.10.106: foldable match tile reclaim."""
+"""v3.10.107: foldable match tile reclaim."""
 import pathlib, unittest
 import flashdrill as f
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -15,6 +15,6 @@ class FoldableMatchTests(unittest.TestCase):
         audit = (ROOT / "tests/ui_audit.mjs").read_text(encoding="utf-8")
         self.assertIn("match-tile-geometry'&&v.innerW<=430&&(v.cols!==2||v.textW<90)", audit)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.106")
+        self.assertEqual(f.__version__, "3.10.107")
 if __name__ == "__main__":
     unittest.main()

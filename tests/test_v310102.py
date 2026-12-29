@@ -1,4 +1,4 @@
-"""v3.10.106: foldable icon-row touch floor."""
+"""v3.10.107: foldable icon-row touch floor."""
 import pathlib, unittest
 import flashdrill as f
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -15,6 +15,6 @@ class FoldableIconRowTests(unittest.TestCase):
         self.assertIn("[280,653,false]", audit)
         self.assertIn("minBtnW<44", audit)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.106")
+        self.assertEqual(f.__version__, "3.10.107")
 if __name__ == "__main__":
     unittest.main()
