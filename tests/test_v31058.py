@@ -1,4 +1,4 @@
-"""v3.10.60: suspend card."""
+"""v3.10.62: suspend card."""
 import pathlib, unittest
 import flashdrill as f
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -15,6 +15,6 @@ class SuspendTests(unittest.TestCase):
         self.assertIn('id="restore-suspended"', html)
         self.assertIn("rec.suspended", js)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.60")
+        self.assertEqual(f.__version__, "3.10.62")
 if __name__ == "__main__":
     unittest.main()
