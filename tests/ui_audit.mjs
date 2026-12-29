@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
-// Per-interface clipping audit (v3.10.74): every sheet +
+// Per-interface clipping audit (v3.10.78): every sheet +
 // main + stats, three viewports, tall-content stress.
 // Usage: CHROME_BIN=/path/to/chrome node tests/ui_audit.mjs
 // Exit 1 when any clipping/overflow issue is found.
@@ -215,7 +215,7 @@ async function run(W,H,dark){
    document.documentElement.style.fontSize='';
    window.dispatchEvent(new Event('resize'));await sleep(200);
    return out})()`);
- // v3.10.76 forecast/home-deck guards: visible forecast
+ // v3.10.78 forecast/home-deck guards: visible forecast
  // weekday labels must not overlap (14 en labels in a
  // ~208px card did), home deck name wraps (2-line clamp)
  // instead of single-line ellipsis in a 95px column.
@@ -227,6 +227,28 @@ async function run(W,H,dark){
  report['home-deck-geometry']=await ev(`(()=>{const n=document.getElementById('deck-name');
    const cs=getComputedStyle(n);
    return{wrap:cs.whiteSpace,clamp:cs.webkitLineClamp}})()`);
+ // v3.10.78 stats-hero guard: the date/goal column must
+ // keep >=120px beside the ring (crushed to ~110px at
+ // 320px, goal text wrapped one phrase per line).
+ report['stats-hero-geometry']=await ev(`(()=>{const d=document.querySelector('.stats-date');
+   const r=document.querySelector('.stats-ring-wrap');
+   return{dateW:d?Math.round(d.getBoundingClientRect().width):0,
+     ringW:r?Math.round(r.getBoundingClientRect().width):0}})()`);
+ // v3.10.78 modes-open guard: long English label +
+ // status must keep the label on one line inside the
+ // viewport (label wrapped "Practice / modes" at 320px).
+ report['modes-open-geometry']=await ev(`(async()=>{const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+   const btn=document.getElementById('modes-open');
+   const lab=document.getElementById('modes-open-label');
+   const cur=document.getElementById('modes-open-current');
+   const ol=lab.textContent,oc=cur.textContent;
+   lab.textContent='Practice modes';cur.textContent='Now: Multiple choice';
+   await sleep(150);
+   const br=btn.getBoundingClientRect(),lr=lab.getBoundingClientRect();
+   const out={labelH:Math.round(lr.height),labelW:Math.round(lr.width),
+     btnRight:Math.round(br.right),innerW:innerWidth};
+   lab.textContent=ol;cur.textContent=oc;await sleep(100);
+   return out})()`);
  await shot('stats');
  // stats page if openable
  const statsBtn=await ev(`(()=>{const b=[...document.querySelectorAll('button')].find(x=>/stats|統計/i.test(x.id+' '+x.textContent));return b?b.id||b.textContent.trim():null})()`);
@@ -252,6 +274,8 @@ for(const [w,h,d] of [[390,844,false],[360,740,true],[412,915,true],[360,640,tru
     if(k==='palette-label-geometry'&&v.labelW<140){console.log('PALETTE LABEL SQUEEZED',v);failures++}
     if(k==='forecast-geometry'&&(v.visible<7||v.overlap>0)){console.log('FORECAST LABELS OVERLAP',v);failures++}
     if(k==='home-deck-geometry'&&(v.wrap==='nowrap'||String(v.clamp)!=='2')){console.log('HOME DECK NAME ELLIPSIS',v);failures++}
+    if(k==='modes-open-geometry'&&(v.labelH>40||v.btnRight>v.innerW+2)){console.log('MODES OPEN LABEL WRAPPED',v);failures++}
+    if(k==='stats-hero-geometry'&&v.dateW<120){console.log('STATS HERO COLUMN SQUEEZED',v);failures++}
     if(k==='palette-hint-geometry'&&(v.count<1||v.maxH>30||v.wrap!=='nowrap')){console.log('PALETTE HINT WRAPPED',v);failures++}
     if(k==='seg-geometry'){for(const [step,g] of Object.entries(v)){
       if(g.err||g.fallback||g.dx>2||g.dy>2||g.dw>2||g.dh>2){
