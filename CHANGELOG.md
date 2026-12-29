@@ -2,6 +2,26 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.56] - 2026-12-29
+
+Stats chart entrance (Anime.js principle, native): staggered bar growth + heatmap fade, hover highlight with tooltips; ECharts not bundled (too heavy), reduced-motion direct.
+統計圖表入場動畫：長條 stagger 生長、熱力圖依序淡入、hover 高亮。
+
+## [3.10.55] - 2026-12-29
+
+Theme toggle sun/moon morph (react-toggle-dark-mode principle, native): persistent stacked SVG icons crossfade/rotate on aria-pressed, reduced-motion instant.
+主題切換太陽/月亮 morph 動畫，克制旋轉淡入淡出。
+
+## [3.10.54] - 2026-12-29
+
+Drop-to-import (Dropzone principle, native): drag files over window, restrained glass overlay, drop routes md/csv/json/image into existing import flows with same guards.
+拖放匯入：拖檔案到視窗顯示覆蓋層，放開依格式走既有匯入流程。
+
+## [3.10.53] - 2026-12-29
+
+Learn is flip + self-grade (no options panel; MC keeps four options); exam always exitable (end button, Esc, back) with timer stopped and unanswered unscored; game pages safe-area top + back closes mode.
+學習模式改翻卡自評、選擇題四選一明確不同；考試隨時可結束（按鈕/Esc/返回）；方塊等遊戲返回可退出。
+
 ## [3.10.52] - 2026-12-29
 
 Command palette (cmdk principle, native): Ctrl/Cmd+K or More entry, search decks/modes/features, arrow keys + Enter, Esc closes, Radix-style dialog/listbox/option with aria-activedescendant and focus return.

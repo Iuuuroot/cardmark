@@ -1122,6 +1122,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "exam_minutes": "時間（分鐘）",
         "exam_start": "開始考試",
         "exam_remaining": "⏱ 剩 {time} · 第 {current}/{total} 題",
+        "exam_exit": "結束考試",
+        "exam_exited": "已結束考試，未作答不計分",
         "exam_done_title": "考試成績單",
         "exam_score": "分數 {score} · 答對 {correct}/{total}（{accuracy}）· 用時 {elapsed}",
         "exam_time_up": "時間到，自動交卷。",
@@ -1672,6 +1674,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "exam_minutes": "Time (minutes)",
         "exam_start": "Start exam",
         "exam_remaining": "⏱ {time} left · Q {current}/{total}",
+        "exam_exit": "End exam",
+        "exam_exited": "Exam ended; unanswered cards not scored",
         "exam_done_title": "Exam report",
         "exam_score": "Score {score} · {correct}/{total} correct ({accuracy}) · {elapsed}",
         "exam_time_up": "Time is up — handed in automatically.",
@@ -8901,6 +8905,9 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             summary_row, style="Subtitle.TLabel",
             font=(FONT_SEMIBOLD, 12), foreground=COLORS["muted"])
         self.lbl_exam.pack(side="left", padx=(18, 0), pady=(6, 0))
+        self.btn_exam_exit = AnimatedButton(
+            summary_row, anim, command=self._exit_exam, height=32,
+            radius=RADIUS["pill"], text=self._t("exam_exit"))
         # v3.7.7 minimal summary row: shortcuts / star / undo are
         # one consistent icon-only trio (same size, tooltip +
         # accessible name carry the label, like the hint row) —
@@ -12944,6 +12951,13 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self._show_current("flip")
 
     def _grade(self, grade: int) -> None:
+        if self.practice_kind == "learn" \
+                and getattr(self, "learn", None) is not None \
+                and self.session is not None \
+                and self.session.revealed \
+                and self.session.current is not None:
+            self._commit_learn(self.session.current, grade >= 3)
+            return
         if self.session is None or self.practice_kind in (
                 "learn", "write", "spell", "dictation", "test", "mc"):
             return
@@ -13111,16 +13125,12 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             self._relayout_chrome(options=False)
             return
         elif self.practice_kind == "learn":
-            if self._learn_question is None:
-                frame.pack_forget()
-                self._set_option_actions(False)
-                self._relayout_chrome(options=False)
-                return
-            self._mc_current = {
-                "card_id": card.id,
-                "options": self._learn_question["options"],
-                "correct_index": self._learn_question["correct_index"],
-                "correct": self._learn_question["correct"]}
+            # v3.10.53: Learn is flip + self-grade, not MC.
+            frame.pack_forget()
+            self._mc_current = None
+            self._set_option_actions(False)
+            self._relayout_chrome(options=False)
+            return
         elif self._mc_current is None or \
                 self._mc_current.get("card_id") != card.id:
             built = flashdrill.make_multiple_choice(
@@ -14766,7 +14776,36 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             text=text, font=self._ui_font(text, 12),
             foreground=COLORS["red"] if exam_urgent(remaining)
             else COLORS["muted"])
+        if not self.btn_exam_exit.winfo_ismapped():
+            self.btn_exam_exit.configure(text=self._t("exam_exit"))
+            self.btn_exam_exit.pack(side="left", padx=(10, 0),
+                                    pady=(2, 0))
         self._exam_after = self._after(250, self._exam_tick)
+
+    def _exit_exam(self) -> None:
+        """v3.10.53: an exam can always be left; unanswered
+        cards are not scored, answered grades stand."""
+        if getattr(self, "exam", None) is None:
+            return
+        self._flush_mc_pending()
+        self.exam = None
+        self.practice_kind = "normal"
+        self._exam_finished = False
+        self._mc_current = None
+        self._mc_answered = False
+        self._mc_token += 1
+        if getattr(self, "_exam_after", None) is not None:
+            try:
+                self._cancel_after(self._exam_after)
+            except Exception:
+                pass
+            self._exam_after = None
+        self.lbl_exam.configure(text="")
+        self.btn_exam_exit.pack_forget()
+        self.mc_frame.pack_forget()
+        self._set_option_actions(False)
+        self._flash_summary(self._t("exam_exited"))
+        self._start_session("fade")
 
     def _finish_exam(self, time_up: bool = False) -> None:
         self._flush_mc_pending()
@@ -14789,6 +14828,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 pass
             self._exam_after = None
         self.lbl_exam.configure(text="")
+        self.btn_exam_exit.pack_forget()
         self.mc_frame.pack_forget()
         self._set_option_actions(False)
         self._relayout_chrome(options=False)
