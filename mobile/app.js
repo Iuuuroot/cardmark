@@ -2713,7 +2713,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.26",
+    app_version: "3.10.27",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -4465,7 +4465,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   }
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.26",
+    share_version: SHARE_VERSION, app_version: "3.10.27",
     name: displaySafe(String(name || "")).trim().slice(0, 120) ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -7397,7 +7397,7 @@ if (typeof document !== "undefined") {
     const value = String(text);
     if (el && el.textContent !== value) el.textContent = value;
   }
-  // v3.10.26: favourite star as inline SVG; filled when on,
+  // v3.10.27: favourite star as inline SVG; filled when on,
   // outline when off (was ★/☆ text glyphs).
   function setStarIcon(el, on) {
     if (!el) return;
@@ -8974,7 +8974,7 @@ if (typeof document !== "undefined") {
     $("shuffle").setAttribute("aria-checked",
                               String(!!state.shuffle));
     setText($("lang"), state.lang === "zh" ? "English" : "繁體中文");
-    // v3.10.26: theme/star/next are inline SVG, not text
+    // v3.10.27: theme/star/next are inline SVG, not text
     // glyphs (☀/☾/★/☆/→ rendered inconsistently per font).
     const themeHtml = svgIcon(
       state.theme === "night" ? "moon" : "sun", "btn-icon") +
