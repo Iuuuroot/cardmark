@@ -3133,7 +3133,7 @@ body.stats-open #toast{top:auto;
   #grades{gap:8px}
 }
 
-/* v3.10.86: sheet header + exam exit audit (320px,
+/* v3.10.88: sheet header + exam exit audit (320px,
    English, night, 21px font, screenshot). The
    longest sheet title "Keyboard shortcuts" (185px
    at 20px) wrapped to two lines (160x60) because
@@ -3152,3 +3152,37 @@ body.stats-open #toast{top:auto;
   .deck-sheet-head .pill{padding-inline:14px;flex:0 0 auto}
 }
 .exam-exit{min-height:44px}
+
+/* v3.10.88: stats heatmap + achievements header audit
+   (320px, English, night, 21px font, real open +
+   screenshot). The 12-week heatmap grid is 12 columns
+   of 17px cells + 4px gaps = 252px, wider than the
+   ~240px panel inner width at 320px, so it scrolled
+   horizontally and the most recent weeks (including
+   the outlined today cell) started offscreen. Narrow
+   screens step cells to 14px with 3px gaps (205px,
+   fits); wider screens unchanged. The achievements
+   count ("7 of 12 unlocked") also wrapped to two
+   lines beside the title; it stays on one line. */
+@media (max-width:380px){
+  .stats-panel .heatmap{grid-template-rows:repeat(7,14px);
+    grid-auto-columns:14px;gap:3px}
+  .stats-panel .heat-cell{width:14px;height:14px}
+}
+.badges-count{white-space:nowrap;flex:0 0 auto}
+
+/* v3.10.88: filter chip row audit (320px, English,
+   night, 21px font, real open + screenshot). The card
+   browser's eight mastery/sort pills (48px tall,
+   16px inline padding) wrapped to four rows and ate
+   half the sheet before the card list; the Quizlet
+   separator chips shared the same sizing. Narrow
+   screens use the 44px touch-target floor with 12px
+   inline padding and 6px gaps: three mastery chips
+   share the first row (254px of 256px) and the four
+   chip rows lose 16px of height. */
+@media (max-width:430px){
+  .browser-sort,.sep-row{gap:6px}
+  .browser-sort .pill,.sep-chip{min-height:44px;
+    padding-inline:12px}
+}
