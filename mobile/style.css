@@ -3033,7 +3033,7 @@ body.stats-open #toast{top:auto;
   #stats-percent{font-size:24px}
 }
 
-/* v3.10.78: modes/deck row squeeze audit (320px,
+/* v3.10.80: modes/deck row squeeze audit (320px,
    English, night, html 21px, real open + screenshot).
    The "Practice modes" label wrapped to two lines
    because the nowrap "Now: Multiple choice" status
@@ -3045,4 +3045,24 @@ body.stats-open #toast{top:auto;
   text-overflow:ellipsis}
 @media (max-width:380px){
   .modes-open,.deck-open{padding-inline:16px;gap:8px}
+}
+
+/* v3.10.80: badges grid squeeze audit (320px, English,
+   night, html 21px, real open + screenshot). Three
+   columns left each cell 61px wide and the detail text
+   column 43px, so names/details wrapped to 3-5 lines
+   and cells became tall capsules. Narrow screens use
+   two columns; wider screens keep three. */
+@media (max-width:430px){
+  .badges-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+
+/* v3.10.80: mode tile squeeze audit (320px, English,
+   night, html 21px, real open). Two columns left the
+   subtitle column 85px wide, so "Pair questions &
+   answers" wrapped to three lines (57px tall). Very
+   narrow screens stack the four mode tiles in one
+   column; the sheet scrolls, subtitles stay readable. */
+@media (max-width:360px){
+  .mode-grid{grid-template-columns:1fr}
 }
