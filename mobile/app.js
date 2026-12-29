@@ -2956,7 +2956,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.60",
+    app_version: "3.10.62",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -4138,6 +4138,23 @@ function duplicateQuestions(cards) {
   }
   return [...groups.values()].filter((g) => g.length > 1);
 }
+function removeCardOccurrences(cards, selected) {
+  // v3.10.62: identical q+a cards share one cardId, so an
+  // id-set filter deleted every copy when one was selected.
+  // Remove exactly as many occurrences per id as selected.
+  const drop = new Map();
+  for (const card of selected || []) {
+    const id = cardId(card);
+    drop.set(id, (drop.get(id) || 0) + 1);
+  }
+  return (cards || []).filter((card) => {
+    const id = cardId(card);
+    const n = drop.get(id) || 0;
+    if (!n) return true;
+    drop.set(id, n - 1);
+    return false;
+  });
+}
 function cardAccuracy(rec) {
   if (!rec || typeof rec !== "object") return null;
   const total = safeNum(rec.right) + safeNum(rec.wrong);
@@ -4850,7 +4867,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   }
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.60",
+    share_version: SHARE_VERSION, app_version: "3.10.62",
     name: displaySafe(String(name || "")).trim().slice(0, 120) ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -6692,7 +6709,8 @@ if (typeof module !== "undefined" && module.exports) {
                      deckSummary, classifyCardGesture, swipeThreshold,
                      swipeDragOffset, cardTextTier, isLeech, cleanDailyGoal,
                      dailyGoalProgress, heatmapData, statsSummary, dueForecast, normalizeQuestion,
-                     duplicateQuestions, cardAccuracy, sortCards,
+                     duplicateQuestions, removeCardOccurrences,
+                     cardAccuracy, sortCards,
                      parseImportText, exportCardsCsv,
                      isFormulaCell, csvEscapeCell,
                      csvUnescapeCell, escapeHtml, markdownToHtml,
@@ -12304,6 +12322,8 @@ if (typeof document !== "undefined") {
   $("blocks-restart").addEventListener("click", openBlocks);
   $("blocks-submit").addEventListener("click", submitBlocks);
   $("blocks-input").addEventListener("keydown", (e) => {
+    // v3.10.62: Enter confirming an IME candidate is not submit.
+    if (e.isComposing || e.keyCode === 229) return;
     if (e.key === "Enter") submitBlocks();
   });
   // v3.7.0 plan / share / sprint controls
@@ -12312,6 +12332,7 @@ if (typeof document !== "undefined") {
   $("sprint-submit").addEventListener("click", submitSprint);
   $("sprint-skip").addEventListener("click", skipSprint);
   $("sprint-input").addEventListener("keydown", (e) => {
+    if (e.isComposing || e.keyCode === 229) return;
     if (e.key === "Enter") submitSprint();
   });
   // ---- v3.7.2: today's picks + deck cover sheet ----
@@ -12680,6 +12701,8 @@ if (typeof document !== "undefined") {
     else submitTyped();
   });
   $("typed-input").addEventListener("keydown", (e) => {
+    // v3.10.62: IME composition Enter must not submit/leak answer.
+    if (e.isComposing || e.keyCode === 229) return;
     if (e.key !== "Enter") return;
     if (practiceKind === "test") submitTestWritten();
     else submitTyped();
@@ -13912,7 +13935,7 @@ if (typeof document !== "undefined") {
       return;
     }
     const frag = document.createDocumentFragment();
-    for (const card of shown) {
+    shown.forEach((card, idx) => {
       const rec = state.stats[cardId(card)] || {};
       const acc = cardAccuracy(rec);
       const row = document.createElement("label");
@@ -13920,6 +13943,8 @@ if (typeof document !== "undefined") {
       const box = document.createElement("input");
       box.type = "checkbox";
       box.dataset.id = cardId(card);
+      // v3.10.62: duplicates share an id; select by row index.
+      box.dataset.idx = String(idx);
       const text = document.createElement("span");
       text.textContent =
         (rec.favorite ? "★ " : "") + (isLeech(rec) ? "⚠ " : "") +
@@ -13931,7 +13956,7 @@ if (typeof document !== "undefined") {
       row.appendChild(box);
       row.appendChild(text);
       frag.appendChild(row);
-    }
+    });
     if (hidden > 0) {
       const more = document.createElement("p");
       more.className = "result-more browser-more";
@@ -13942,9 +13967,10 @@ if (typeof document !== "undefined") {
     list.appendChild(frag);
   }
   function browserSelected() {
-    const ids = new Set([...document.querySelectorAll(
-      "#browser-list input:checked")].map((b) => b.dataset.id));
-    return browserCards.filter((c) => ids.has(cardId(c)));
+    return [...document.querySelectorAll(
+      "#browser-list input:checked")]
+      .map((b) => browserCards[Number(b.dataset.idx)])
+      .filter(Boolean);
   }
   $("browser").addEventListener("click", () => {
     if (assessmentBlocked()) return;
@@ -14028,11 +14054,9 @@ if (typeof document !== "undefined") {
     if (folderPractice) { toast(t("folderReadonly")); return; }
     const cards = browserSelected();
     if (!cards.length) return;
-    const dropIds = new Set(cards.map((c) => cardId(c)));
     askConfirm(t("deleteManyConfirm", { n: cards.length }), () => {
       const before = state.cards.length;
-      state.cards = state.cards.filter(
-        (c) => !dropIds.has(cardId(c)));
+      state.cards = removeCardOccurrences(state.cards, cards);
       const removed = before - state.cards.length;
       if (!removed) toast(t("storageSynced", { n: removed }));
       else if (flushOrWarn()) {

@@ -1203,7 +1203,7 @@ input[type=range]:active::-webkit-slider-thumb{transform:scale(1.18)}
 #mode-sheet,#deck-sheet,#image-sheet,#more-sheet,#sheet,
 #exam-sheet,#backup-sheet,#browser-sheet,#test-sheet,
 #test-report-sheet,#folder-sheet,#quizlet-sheet,#plan-sheet,
-#share-sheet{--sheet-z:20;z-index:var(--sheet-z)}
+#share-sheet,#palette-sheet,#split-sheet{--sheet-z:20;z-index:var(--sheet-z)}
 #confirm-sheet,#shortcuts-sheet,#cover-sheet,#folder-edit-sheet,
 #share-preview-sheet,#goal-sheet{--sheet-z:30;z-index:var(--sheet-z)}
 [id$="-sheet"],#sheet{transition:opacity .22s var(--fluid)}
@@ -2647,6 +2647,23 @@ body.sheet-open #toast{bottom:auto;
 @media (prefers-reduced-motion:reduce){
   .seg-indicator{transition:none}}
 
+/* v3.10.62: palette/split sheets never got overlay
+   positioning — they rendered in body flow (no scrim, taps
+   fell through to the page behind, closing layer could not
+   intercept).  Same fixed bottom-sheet shell as folder. */
+#palette-sheet,#split-sheet{position:fixed;inset:0;
+  background:var(--scrim);display:flex;align-items:flex-end;
+  justify-content:center;opacity:0;transition:opacity .22s}
+#palette-sheet[hidden],#split-sheet[hidden]{display:none}
+#palette-sheet.show,#split-sheet.show{opacity:1}
+.palette-card{transform:translateY(28px);
+  transition:transform .42s var(--spring-soft)}
+#palette-sheet.show .palette-card,
+#split-sheet.show .quizlet-card{transform:translateY(0)}
+@media (prefers-reduced-motion:reduce){
+  #palette-sheet,#split-sheet{transition:none}
+  .palette-card{transition:none}}
+
 /* v3.10.52 command palette (cmdk principle): restrained
    glass sheet, one accent for the active row, list scrolls
    inside its own cap so no row can compress (v3.10.50). */
@@ -2774,7 +2791,7 @@ body.sheet-open #toast{bottom:auto;
   .stats-metrics strong{font-size:34px}
   .stats-metrics>div{padding:var(--space-4)}}
 
-/* v3.10.60: metric label selectors scoped to direct
+/* v3.10.62: metric label selectors scoped to direct
    children — the unscoped span rule also shrank the
    NumberFlow digit spans inside the big number.
    Today title may wrap to two lines instead of truncating
