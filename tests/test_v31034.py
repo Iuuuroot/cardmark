@@ -1,4 +1,4 @@
-"""v3.10.35: image occlusion cards."""
+"""v3.10.44: image occlusion cards."""
 import unittest
 
 import flashdrill as f
