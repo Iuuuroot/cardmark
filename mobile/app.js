@@ -2956,7 +2956,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.62",
+    app_version: "3.10.64",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -4139,19 +4139,35 @@ function duplicateQuestions(cards) {
   return [...groups.values()].filter((g) => g.length > 1);
 }
 function removeCardOccurrences(cards, selected) {
-  // v3.10.62: identical q+a cards share one cardId, so an
-  // id-set filter deleted every copy when one was selected.
-  // Remove exactly as many occurrences per id as selected.
-  const drop = new Map();
+  // Identical q+a cards share one cardId, so an id-set
+  // filter deleted every copy when one was selected.
+  // v3.10.64: remove the exact selected objects first
+  // (duplicates can differ in tags/hint — selecting the
+  // second copy must not delete the first); any selected
+  // card not present by identity falls back to removing
+  // that many occurrences per id.
+  const list = cards || [];
+  const dropId = new Map();
+  const dropRef = new Map();
   for (const card of selected || []) {
     const id = cardId(card);
-    drop.set(id, (drop.get(id) || 0) + 1);
+    dropId.set(id, (dropId.get(id) || 0) + 1);
+    dropRef.set(card, (dropRef.get(card) || 0) + 1);
   }
-  return (cards || []).filter((card) => {
+  const marked = new Set();
+  list.forEach((card, i) => {
+    const n = dropRef.get(card) || 0;
+    if (!n) return;
+    dropRef.set(card, n - 1);
+    dropId.set(cardId(card), dropId.get(cardId(card)) - 1);
+    marked.add(i);
+  });
+  return list.filter((card, i) => {
+    if (marked.has(i)) return false;
     const id = cardId(card);
-    const n = drop.get(id) || 0;
+    const n = dropId.get(id) || 0;
     if (!n) return true;
-    drop.set(id, n - 1);
+    dropId.set(id, n - 1);
     return false;
   });
 }
@@ -4867,7 +4883,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   }
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.62",
+    share_version: SHARE_VERSION, app_version: "3.10.64",
     name: displaySafe(String(name || "")).trim().slice(0, 120) ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -12322,7 +12338,7 @@ if (typeof document !== "undefined") {
   $("blocks-restart").addEventListener("click", openBlocks);
   $("blocks-submit").addEventListener("click", submitBlocks);
   $("blocks-input").addEventListener("keydown", (e) => {
-    // v3.10.62: Enter confirming an IME candidate is not submit.
+    // v3.10.64: Enter confirming an IME candidate is not submit.
     if (e.isComposing || e.keyCode === 229) return;
     if (e.key === "Enter") submitBlocks();
   });
@@ -12701,7 +12717,7 @@ if (typeof document !== "undefined") {
     else submitTyped();
   });
   $("typed-input").addEventListener("keydown", (e) => {
-    // v3.10.62: IME composition Enter must not submit/leak answer.
+    // v3.10.64: IME composition Enter must not submit/leak answer.
     if (e.isComposing || e.keyCode === 229) return;
     if (e.key !== "Enter") return;
     if (practiceKind === "test") submitTestWritten();
@@ -13943,7 +13959,7 @@ if (typeof document !== "undefined") {
       const box = document.createElement("input");
       box.type = "checkbox";
       box.dataset.id = cardId(card);
-      // v3.10.62: duplicates share an id; select by row index.
+      // v3.10.64: duplicates share an id; select by row index.
       box.dataset.idx = String(idx);
       const text = document.createElement("span");
       text.textContent =

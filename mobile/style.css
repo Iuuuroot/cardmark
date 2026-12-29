@@ -2647,7 +2647,7 @@ body.sheet-open #toast{bottom:auto;
 @media (prefers-reduced-motion:reduce){
   .seg-indicator{transition:none}}
 
-/* v3.10.62: palette/split sheets never got overlay
+/* v3.10.64: palette/split sheets never got overlay
    positioning — they rendered in body flow (no scrim, taps
    fell through to the page behind, closing layer could not
    intercept).  Same fixed bottom-sheet shell as folder. */
@@ -2791,7 +2791,7 @@ body.sheet-open #toast{bottom:auto;
   .stats-metrics strong{font-size:34px}
   .stats-metrics>div{padding:var(--space-4)}}
 
-/* v3.10.62: metric label selectors scoped to direct
+/* v3.10.64: metric label selectors scoped to direct
    children — the unscoped span rule also shrank the
    NumberFlow digit spans inside the big number.
    Today title may wrap to two lines instead of truncating
@@ -2814,3 +2814,26 @@ body.sheet-open #toast{bottom:auto;
 .dashboard strong .nf-char,.stats-metrics strong .nf-char{
   font-size:.42em;font-weight:600;color:var(--muted);
   letter-spacing:.04em}
+
+/* v3.10.64: screenshot-audit fixes (390x844 real open).
+   Today card: cover + start pill squeezed the text column
+   to 62px, title/mix broke mid-phrase; the start pill now
+   wraps to its own full-width row under cover+text.
+   Deck row: space-between spread cover/name/chevron and
+   20px padding truncated a 4-char deck name; name flexes,
+   chevron pins right, padding trims.
+   Exam bar: inherited center alignment orphaned the last
+   token on its own line; text left-aligns, exit nowrap.
+   Browser checkbox: .sheet-card input min-height:54px
+   stretched the 44px hit box (22px drawn square) into a
+   44x54 rectangle; the checkbox keeps its square. */
+.today-card{flex-wrap:wrap}
+.today-main{flex:1 1 160px}
+.today-start{flex:1 1 100%}
+.deck-open{justify-content:flex-start;padding-left:14px;
+  padding-right:14px}
+#deck-name{flex:1 1 auto;text-align:left}
+.deck-chevron{margin-left:auto}
+#exam-bar-text{text-align:left;font-size:var(--text-sm)}
+.exam-exit{white-space:nowrap}
+.browser-item input{min-height:44px}
