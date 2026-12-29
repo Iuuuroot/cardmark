@@ -12,5 +12,5 @@ class RollTests(unittest.TestCase):
         css=(ROOT/"mobile/style.css").read_text(encoding="utf-8")
         self.assertIn(".nf-strip",css); self.assertIn("tabular-nums",css)
         self.assertIn("@media (prefers-reduced-motion:reduce){.nf-strip",css)
-    def test_version(self): self.assertEqual(f.__version__,"3.10.102")
+    def test_version(self): self.assertEqual(f.__version__,"3.10.104")
 if __name__=="__main__": unittest.main()

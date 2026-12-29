@@ -8,5 +8,5 @@ class MotionTests(unittest.TestCase):
         self.assertIn("@keyframes title-in",css)
         self.assertIn(".plan-switch::after{transition:transform .34s var(--ease-spring)}",css)
         self.assertIn("prefers-reduced-motion:reduce){.masthead h1",css)
-    def test_version(self): self.assertEqual(f.__version__,"3.10.102")
+    def test_version(self): self.assertEqual(f.__version__,"3.10.104")
 if __name__=="__main__": unittest.main()
