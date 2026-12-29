@@ -2968,3 +2968,52 @@ body.stats-open #toast{top:auto;
 #fsrs-optimize{white-space:normal;overflow-wrap:anywhere;
   align-self:stretch}
 .palette-hint{white-space:nowrap;max-width:none}
+
+/* v3.10.75: long-content squeeze audit (320px, English,
+   night, html 21px, real open). Deck list: cover + star
+   + check left the name/meta column 96px wide (row 245px
+   tall, meta one segment per line); the column now has
+   a 150px floor and star/check wrap to a second row
+   instead of crushing it. Palette: hint nowrap left the
+   label 99px; same floor, hint wraps below right-aligned
+   only when the label would be squeezed. Browser meta
+   (due/tags) clamps to two lines like the Q/A text above
+   it (one long tag made the meta 59px, row 181px). */
+@media (max-width:430px){
+  .deck-item{flex-wrap:wrap}
+  .deck-item-main{flex:1 1 150px}
+  .deck-item-star{margin-left:auto}
+  .palette-item{flex-wrap:wrap}
+  .palette-label{flex:1 1 150px}
+  .palette-hint{margin-left:auto}
+}
+.browser-meta{display:-webkit-box;-webkit-line-clamp:2;
+  -webkit-box-orient:vertical;overflow:hidden}
+/* v3.10.75: tags field is a textarea like hint (long
+   tags measured 1194px of text in a 216px single-line
+   input at 320px; the parser already splits on any
+   whitespace, and the sheet saves via its Save button,
+   so Enter inserting a newline is a tag separator). */
+#f-tags{height:calc(3.6em + var(--space-3)*2)}
+
+/* v3.10.76: stats/home long-content audit (320px,
+   English, night, html 21px, 84 days of daily data,
+   real open). Forecast: 14 weekday labels ("Tue"...)
+   overlapped into an unreadable strip in the ~208px
+   card; alternate labels hide on narrow screens (bars,
+   counts and per-day title tooltips unchanged, weekday
+   sequence still readable). Home deck row: the name
+   was single-line ellipsis in a 95px column (~5 chars
+   visible); it wraps to two lines like the deck list. */
+@media (max-width:430px){
+  .stats-forecast .week-col:nth-child(even) .week-day{
+    visibility:hidden}
+}
+#deck-name{white-space:normal;display:-webkit-box;
+  -webkit-line-clamp:2;-webkit-box-orient:vertical;
+  overflow-wrap:anywhere;text-overflow:clip}
+/* v3.10.76: folder-edit name is a textarea like the
+   edit-sheet fields (long folder name measured 416px
+   of text in a 216px single-line input at 320px;
+   save normalises whitespace, Enter is harmless). */
+#folder-edit-name{height:calc(3.6em + var(--space-3)*2)}
