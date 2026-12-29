@@ -253,7 +253,7 @@ async function run(W,H,dark){
  // v3.10.80 badges guard: cell must keep >=80px
  // (3 columns crushed it to 61px at 320px).
  report['badges-geometry']=await ev(`(()=>{const c=document.querySelector('.badge-cell');const d=document.querySelector('.badge-detail');return{cellW:c?Math.round(c.getBoundingClientRect().width):0,detailW:d?Math.round(d.getBoundingClientRect().width):0}})()`);
- // v3.10.88 heatmap guard: the 12-week grid must fit
+ // v3.10.90 heatmap guard: the 12-week grid must fit
  // the panel without horizontal scrolling (252px grid
  // in a ~240px panel at 320px hid the today cell),
  // and the achievements count stays on one line.
@@ -281,7 +281,7 @@ async function run(W,H,dark){
      cols:getComputedStyle(g).gridTemplateColumns.split(' ').length,
      innerW:innerWidth};
    g.remove();return out})()`);
- // v3.10.88 browser-actions guard: batch pills keep
+ // v3.10.90 browser-actions guard: batch pills keep
  // >=100px each with long English labels (flex:1 1 0
  // crushed them to ~80px, labels broke mid-word).
  report['browser-actions-geometry']=await ev(`(async()=>{const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -296,7 +296,7 @@ async function run(W,H,dark){
    btns.forEach((b,i)=>b.textContent=old[i]);
    sh.hidden=true;sh.classList.remove('show');
    return out})()`);
- // v3.10.88 chip guard: mastery/sort pills stay at
+ // v3.10.90 chip guard: mastery/sort pills stay at
  // the 44px floor on narrow screens (48px pills
  // wrapped to four rows at 320px/21px).
  report['chip-geometry']=await ev(`(async()=>{const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -314,7 +314,7 @@ async function run(W,H,dark){
    chips.forEach((b,i)=>b.textContent=old[i]);
    sh.hidden=true;sh.classList.remove('show');
    return out})()`);
- // v3.10.88 cover-actions guard: three-button sheet
+ // v3.10.90 cover-actions guard: three-button sheet
  // action rows keep >=100px per pill (flex:1 1 0
  // crushed cover Reset/Cancel/Done to 75px each and
  // "Reset to default" broke mid-word at 320px).
@@ -330,7 +330,7 @@ async function run(W,H,dark){
    btns.forEach((b,i)=>b.textContent=old[i]);
    sh.hidden=true;sh.classList.remove('show');
    return out})()`);
- // v3.10.88 folder-actions guard: primary pill takes
+ // v3.10.90 folder-actions guard: primary pill takes
  // the full first row, Edit/Delete share the second
  // (390px used to wrap Practice+cramped Edit, then a
  // full-width Delete). Measured on a temporary row
@@ -344,7 +344,7 @@ async function run(W,H,dark){
      editW:Math.round(b[1].width),deleteW:Math.round(b[2].width),
      sameRow:Math.abs(b[1].top-b[2].top)<2,primaryAbove:b[0].bottom<=b[1].top+2};
    g.remove();return out})()`);
- // v3.10.88 grade-label guard: the longest grade
+ // v3.10.90 grade-label guard: the longest grade
  // label must stay inside its pill (57px pill vs
  // ~67px of text at 320px overflowed the left edge).
  report['grade-geometry']=await ev(`(async()=>{const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -364,7 +364,7 @@ async function run(W,H,dark){
    btns.forEach((b,i)=>b.textContent=old[i]);
    g.style.display='';g.hidden=wasHidden;
    return{count:btns.length,minW,overflow:worst}})()`);
- // v3.10.88 sheet-head guard: the longest title
+ // v3.10.90 sheet-head guard: the longest title
  // stays on one line beside the Back pill (wrapped
  // to 160x60 at 320px), exam exit meets 44px.
  report['sheet-head-geometry']=await ev(`(async()=>{const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -383,6 +383,29 @@ async function run(W,H,dark){
    const out={titleH:Math.round(hr.height),titleW:Math.round(hr.width),
      gap:Math.round(pill.left-hr.right),exitH};
    h.textContent=old;sh.hidden=true;sh.classList.remove('show');
+   return out})()`);
+ // v3.10.90 toast guard: a long message must use the
+ // full max-width, not the right half of the viewport
+ // (left:50% shrink-to-fit measured 153x111 at 320px).
+ report['toast-geometry']=await ev(`(async()=>{const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+   const t=document.getElementById('toast');
+   const old=t.textContent;
+   t.textContent='Too few pairable cards (need 2+ short Q/A pairs)';
+   t.classList.add('show');await sleep(400);
+   const r=t.getBoundingClientRect();
+   const out={w:Math.round(r.width),h:Math.round(r.height),
+     left:Math.round(r.left),right:Math.round(r.right),
+     innerW:innerWidth};
+   t.classList.remove('show');t.textContent=old;await sleep(100);
+   return out})()`);
+ // v3.10.90 split-placeholder guard: the split sheet
+ // name/notes fields must show placeholders on open
+ // (they were blank with no visible label).
+ report['split-placeholder-geometry']=await ev(`(async()=>{const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+   document.getElementById('split-open')?.click();await sleep(500);
+   const out={namePh:document.getElementById('split-name').placeholder,
+     textPh:document.getElementById('split-text').placeholder};
+   document.getElementById('split-cancel')?.click();await sleep(300);
    return out})()`);
  await shot('stats');
  // stats page if openable
@@ -421,6 +444,8 @@ for(const [w,h,d] of [[390,844,false],[360,740,true],[412,915,true],[360,640,tru
     if(k==='mode-tile-geometry'&&v.innerW<=360&&v.tileW<200){console.log('MODE TILE SQUEEZED',v);failures++}
     if(k==='grade-geometry'&&(v.count<4||v.overflow>2)){console.log('GRADE LABEL OVERFLOW',v);failures++}
     if(k==='sheet-head-geometry'&&(v.titleH>40||v.gap<-2||v.exitH<44)){console.log('SHEET HEAD WRAPPED',v);failures++}
+    if(k==='toast-geometry'&&(v.w<v.innerW*0.6||v.left<-2||v.right>v.innerW+2)){console.log('TOAST SQUEEZED',v);failures++}
+    if(k==='split-placeholder-geometry'&&(!v.namePh||!v.textPh)){console.log('SPLIT PLACEHOLDER MISSING',v);failures++}
     if(k==='palette-hint-geometry'&&(v.count<1||v.maxH>30||v.wrap!=='nowrap')){console.log('PALETTE HINT WRAPPED',v);failures++}
     if(k==='seg-geometry'){for(const [step,g] of Object.entries(v)){
       if(g.err||g.fallback||g.dx>2||g.dy>2||g.dw>2||g.dh>2){

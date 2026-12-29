@@ -1,4 +1,4 @@
-"""v3.10.88: heatmap fits narrow panel, badges count one line."""
+"""v3.10.90: heatmap fits narrow panel, badges count one line."""
 import pathlib, unittest
 import flashdrill as f
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -11,6 +11,6 @@ class HeatmapTests(unittest.TestCase):
         audit = (ROOT / "tests/ui_audit.mjs").read_text(encoding="utf-8")
         self.assertIn("heatmap-geometry", audit)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.88")
+        self.assertEqual(f.__version__, "3.10.90")
 if __name__ == "__main__":
     unittest.main()

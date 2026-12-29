@@ -1,4 +1,4 @@
-"""v3.10.88: filter chips compact on narrow screens."""
+"""v3.10.90: filter chips compact on narrow screens."""
 import pathlib, unittest
 import flashdrill as f
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -10,6 +10,6 @@ class ChipTests(unittest.TestCase):
         audit = (ROOT / "tests/ui_audit.mjs").read_text(encoding="utf-8")
         self.assertIn("chip-geometry", audit)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.88")
+        self.assertEqual(f.__version__, "3.10.90")
 if __name__ == "__main__":
     unittest.main()

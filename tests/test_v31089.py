@@ -1,0 +1,15 @@
+"""v3.10.90: toast uses full max-width, not half viewport."""
+import pathlib, unittest
+import flashdrill as f
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+class ToastTests(unittest.TestCase):
+    def test_css(self):
+        css = (ROOT / "mobile/style.css").read_text(encoding="utf-8")
+        self.assertIn("#toast{width:max-content;overflow-wrap:anywhere}", css)
+    def test_audit_guard(self):
+        audit = (ROOT / "tests/ui_audit.mjs").read_text(encoding="utf-8")
+        self.assertIn("toast-geometry", audit)
+    def test_version(self):
+        self.assertEqual(f.__version__, "3.10.90")
+if __name__ == "__main__":
+    unittest.main()
