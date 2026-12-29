@@ -37,7 +37,7 @@ class OcclusionEditorTests(unittest.TestCase):
         self.assertIn("touch-action:none", CSS)
 
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.90")
+        self.assertEqual(f.__version__, "3.10.92")
 
 
 if __name__ == "__main__":

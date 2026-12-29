@@ -8,5 +8,5 @@ class GlassTests(unittest.TestCase):
         self.assertIn("--glass-spec",css)
         self.assertIn("inset 0 1px 0 var(--glass-spec)",css)
         self.assertIn("prefers-reduced-transparency",css)
-    def test_version(self): self.assertEqual(f.__version__,"3.10.90")
+    def test_version(self): self.assertEqual(f.__version__,"3.10.92")
 if __name__=="__main__": unittest.main()
