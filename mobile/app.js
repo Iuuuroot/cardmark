@@ -511,7 +511,7 @@ function clampActiveDeck(value, deckCount) {
   if (!Number.isFinite(n)) return 0;
   return Math.min(count - 1, Math.max(0, Math.floor(n)));
 }
-// v3.10.24: identical q/a cards share a cardId; deleting
+// v3.10.25: identical q/a cards share a cardId; deleting
 // "this card" removes exactly one occurrence, not every copy.
 function removeOneCard(cards, id) {
   const list = Array.isArray(cards) ? cards.slice() : [];
@@ -588,7 +588,7 @@ function healState(raw) {
   state.folders = cleanFolders(raw.folders);
   state.stats = cleanStats(raw.stats);
   state.daily = cleanDaily(raw.daily);
-  // v3.10.24: partial damage is counted, not silently
+  // v3.10.25: partial damage is counted, not silently
   // absorbed — the loader quarantines the original and
   // discloses the loss before the next save overwrites it.
   // Non-enumerable: never persisted back into the state.
@@ -936,7 +936,7 @@ const OFFLINE_SHELL = ["./", "index.html", "style.css", "app.js",
 // v3.10.16: tags/hints must not leak the expected answer
 // before reveal (a #PARIS tag answered the card, exam
 // included; desktop filtered this in v3.10.14).
-// v3.10.24: punctuation is ignored too, so "#paris" cannot
+// v3.10.25: punctuation is ignored too, so "#paris" cannot
 // leak "Paris." and a custom hint spelling the answer out
 // with punctuation/spacing still counts as a leak.
 function tagLeaksAnswer(tag, expected) {
@@ -955,7 +955,7 @@ function visibleTags(card, expected) {
 function hintFor(card, lang = "zh", reverse = false) {
   // Reverse (Learn): expected is the question; the custom
   // hint describes the answer side, so skip it (desktop
-  // hint_for parity).  v3.10.24: a custom hint that contains
+  // hint_for parity).  v3.10.25: a custom hint that contains
   // the expected answer is not shown verbatim (MC/exam
   // included) — fall through to the auto hint instead.
   if (!reverse && typeof card.hint === "string" && card.hint &&
@@ -2713,7 +2713,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.24",
+    app_version: "3.10.25",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -4457,12 +4457,12 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   }
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.24",
+    share_version: SHARE_VERSION, app_version: "3.10.25",
     name: displaySafe(String(name || "")).trim().slice(0, 120) ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
     card_count: entries.length, cards: entries,
-    // v3.10.24: truncation is disclosed, never silent.
+    // v3.10.25: truncation is disclosed, never silent.
     original_card_count: eligible,
     dropped_cards: Math.max(0, eligible - entries.length),
     images, image_note: SHARE_IMAGE_NOTE,
@@ -5175,7 +5175,7 @@ function parseAssessmentLockRecord(raw, now = Date.now(),
   return { kind: data.kind, tabId: String(data.tabId),
            expiresAt };
 }
-// v3.10.24: per-tab lock records — any unexpired foreign
+// v3.10.25: per-tab lock records — any unexpired foreign
 // record locks; one tab finishing removes only its own.
 function pickRemoteAssessmentLock(records, now = Date.now(),
                                   ownTabId = "") {
@@ -6089,7 +6089,7 @@ function mergePendingProgress(local, healed, base) {
   const mergedDecks = (healed.decks || []).flatMap((deck) => {
     const loc = deck && localDecks.get(deck.id);
     const bas = deck && baseDecks.get(deck.id);
-    // v3.10.24: deleted locally, untouched remotely — the
+    // v3.10.25: deleted locally, untouched remotely — the
     // deletion stands (edited remotely keeps the deck).
     if (!loc && bas && sameJson(deck, bas)) return [];
     if (!loc || !bas || sameJson(loc, bas)) return [deck];
@@ -6248,14 +6248,14 @@ function mergePendingProgress(local, healed, base) {
         ? Math.min(local[key], healed[key]) : local[key];
     }
   }
-  // v3.10.24: merged.decks is a new array (per-deck merges /
+  // v3.10.25: merged.decks is a new array (per-deck merges /
   // local-only appends) but merged.cards still aliased the
   // healed active deck's list.  The next save writes
   // state.cards back into decks[activeDeck], so a stale alias
   // overwrote the merged active deck with another deck's
   // cards (or resurrected a stale edit).  Rebind the alias
   // to the merged active deck, exactly like healState.
-  // v3.10.24: prune folder/cover refs to deleted decks.
+  // v3.10.25: prune folder/cover refs to deleted decks.
   const validDeckIds = new Set(merged.decks
     .map((d) => d && d.id).filter(Boolean));
   if (Array.isArray(merged.folders)) {
@@ -7252,7 +7252,7 @@ if (typeof document !== "undefined") {
       const healed = healState(JSON.parse(raw));
       if (healed) {
         if (healed.healDropped > 0) {
-          // v3.10.24: keep the usable data, quarantine the
+          // v3.10.25: keep the usable data, quarantine the
           // original, disclose at boot — never silently
           // overwrite the only copy on the next save.
           partialHealDropped = healed.healDropped;
@@ -7482,7 +7482,7 @@ if (typeof document !== "undefined") {
     persistScheduler.cancel();
     return writeStateNow();
   }
-  // v3.10.24: import/backup commit is all-or-nothing — a
+  // v3.10.25: import/backup commit is all-or-nothing — a
   // failed write rolls memory back to the pre-import
   // snapshot instead of landing on the next save.
   function snapshotState() { return serializeState(state); }
@@ -8554,7 +8554,7 @@ if (typeof document !== "undefined") {
   const ASSESSMENT_KEY = "cardmark.assessment.v1";
   const tabId = Math.random().toString(36).slice(2) + "-" +
     Date.now().toString(36);
-  // v3.10.24: each tab publishes under its own key, so two
+  // v3.10.25: each tab publishes under its own key, so two
   // simultaneous assessments cannot overwrite each other
   // and one finishing cannot unlock the other.  The legacy
   // single slot is still read (old-version tabs).
@@ -8584,7 +8584,7 @@ if (typeof document !== "undefined") {
         ? typed : null,
       learn: practiceKind === "learn" && learn && !learn.done
         ? learn : null,
-      // v3.10.24: the MC lock spans the whole session,
+      // v3.10.25: the MC lock spans the whole session,
       // feedback pause included — dropping it once answered
       // let another tab read answers mid-round.
       mc: practiceKind === "mc" && mcCurrent
@@ -8650,7 +8650,7 @@ if (typeof document !== "undefined") {
   // mode entry, deck switching, edit save — not just the
   // More rows, or answers can be read here mid-exam there.
   function remoteAssessmentBlocked() {
-    // v3.10.24: check the remote record directly — going
+    // v3.10.25: check the remote record directly — going
     // through currentAssessmentLock() masked the remote lock
     // whenever this tab held a local one (MC/typed/test
     // answering), so the guard could never fire there.
@@ -9045,7 +9045,7 @@ if (typeof document !== "undefined") {
         const hintText = hintShown && !revealed
           ? hintFor(card, state.lang,
                     !!(learnQ && learnQ.reverse)) : "";
-        // v3.10.24: dictation's expected side depends on the
+        // v3.10.25: dictation's expected side depends on the
         // plan kind — a "question" plan shows the answer as
         // the prompt and expects the question, so tags must
         // be filtered against q there, not a.
@@ -9600,7 +9600,7 @@ if (typeof document !== "undefined") {
       star.addEventListener("click", () => {
         const hadFocus = document.activeElement === star;
         d.favorite = !d.favorite;
-        // v3.10.24: flush first — the success toast only
+        // v3.10.25: flush first — the success toast only
         // shows once the toggle is actually persisted.
         if (flushOrWarn() && d.favorite) {
           toast(t("deckStarred"));
@@ -10046,7 +10046,7 @@ if (typeof document !== "undefined") {
   function answerMc(i) {
     const card = current();
     if (!card || !mcCurrent || mcAnswered) return;
-    // v3.10.24: another tab's assessment lock blocks
+    // v3.10.25: another tab's assessment lock blocks
     // answering here too — the feedback would reveal the
     // correct option mid-exam there.
     if (remoteAssessmentBlocked()) return;
@@ -10079,7 +10079,7 @@ if (typeof document !== "undefined") {
       if (tokenAtAnswer !== sessionToken) return;
       if (practiceKind !== kindAtAnswer ||
           current() !== cardAtAnswer) return;  // switched away
-      // v3.10.24: a remote lock that arrived during the
+      // v3.10.25: a remote lock that arrived during the
       // feedback pause cancels the commit — nothing is
       // graded (Learn/Test have not consumed the answer
       // yet) and the answered flags reset so the question
@@ -10101,7 +10101,7 @@ if (typeof document !== "undefined") {
       grade(ok ? 3 : 1, { silentHaptic: true });
     });
   }
-  // v3.10.24: typed/test-written grade at submit time, but
+  // v3.10.25: typed/test-written grade at submit time, but
   // their feedback commit lands ~1s later.  Snapshot the
   // stats/daily recordMastered is about to touch so a remote
   // lock arriving during the pause can cancel the scoring
@@ -10371,7 +10371,7 @@ if (typeof document !== "undefined") {
   }
   function submitTyped() {
     if (!typed || typedBusy) return;
-    // v3.10.24: remote assessment lock blocks typed
+    // v3.10.25: remote assessment lock blocks typed
     // answering (wrong/copy feedback reveals the answer).
     if (remoteAssessmentBlocked()) return;
     const input = $("typed-input");
@@ -10397,7 +10397,7 @@ if (typeof document !== "undefined") {
       afterFeedbackPause(700, anySheetOpen, () => {
         if (tokenAtAnswer !== sessionToken) return;
         if (typed !== sessionAtAnswer) return;  // switched away
-        // v3.10.24: remote lock during the pause cancels
+        // v3.10.25: remote lock during the pause cancels
         // the scoring and resets busy (no deadlock); the
         // consumed answer settles by advancing, and the
         // next expected answer is not spoken aloud.
@@ -10561,7 +10561,7 @@ if (typeof document !== "undefined") {
   function submitTestWritten() {
     if (!test || testBusy || !test.current ||
         test.current.kind !== "written") return;
-    // v3.10.24: remote assessment lock blocks written-test
+    // v3.10.25: remote assessment lock blocks written-test
     // answering (feedback reveals the correct answer).
     if (remoteAssessmentBlocked()) return;
     const input = $("typed-input");
@@ -10592,7 +10592,7 @@ if (typeof document !== "undefined") {
     afterFeedbackPause(950, anySheetOpen, () => {
       if (tokenAtAnswer !== sessionToken) return;
       if (test !== sessionAtAnswer) return;  // switched away
-      // v3.10.24: remote lock during the pause cancels the
+      // v3.10.25: remote lock during the pause cancels the
       // scoring and resets busy (no deadlock); the consumed
       // item settles by advancing.  A finished test tears
       // down without its answer-bearing report sheet.
@@ -11235,7 +11235,7 @@ if (typeof document !== "undefined") {
         !(cardId(pendingExamAnswer.card) in exam.results)) {
       const { card, ok } = pendingExamAnswer;
       pendingExamAnswer = null;
-      // v3.10.24: a remote lock at this commit cancels the
+      // v3.10.25: a remote lock at this commit cancels the
       // pending scoring instead of settling it.
       if (!remoteAssessmentBlocked()) {
         exam.results[cardId(card)] = ok;
@@ -11429,7 +11429,7 @@ if (typeof document !== "undefined") {
     rec.favorite = !rec.favorite;
     if (!rec.favorite) delete rec.favorite;
     render();
-    // v3.10.24: success toast only after a checked flush.
+    // v3.10.25: success toast only after a checked flush.
     if (flushOrWarn()) {
       toast(t(rec.favorite ? "starOn" : "starOff"));
     }
@@ -12106,7 +12106,7 @@ if (typeof document !== "undefined") {
     const deck = state.decks[state.activeDeck];
     deck.favorite = !deck.favorite;
     render();
-    // v3.10.24: success toast only after a checked flush.
+    // v3.10.25: success toast only after a checked flush.
     if (flushOrWarn() && deck.favorite) {
       toast(t("deckStarred"));
     }
