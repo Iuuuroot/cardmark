@@ -2,6 +2,14 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.64] - 2026-12-30
+
+v3.10.64 — P2 verification hardening: batch delete removes the exact selected objects (same-id duplicates differing in tags/hint no longer delete the wrong copy; id-count fallback kept), IME Enter guards verified on every Enter handler, sheet-closing tap fallthrough now guarded by a hit-test in the UI audit. v3.10.64 P2 核對硬化：批次刪除改刪選取的確切卡片（同 id 重複卡標籤不同不再刪錯張）；IME Enter 守衛逐 handler 驗證；sheet 關閉穿透加入 ui_audit hit-test 守門。
+
+## [3.10.63] - 2026-12-30
+
+v3.10.63 — Screenshot-audit UI fixes: today card start pill wraps full-width (text column was squeezed to 62px), deck name no longer truncates, exam bar text left-aligns, browser checkbox back to a square (sheet input min-height stretched it). v3.10.63 截圖實測修復：今日推薦開始鈕改整列、文字不再被擠成 62px；牌組名不截斷；考試列左對齊；瀏覽器勾選框恢復正方形。
+
 ## [3.10.62] - 2026-12-30
 
 v3.10.62 — Desktop dashboard metrics sync with mobile: 2x2 label-on-top big numbers; goal/plan/today rows shift down, hit rects follow. v3.10.62 桌面統計同步行動端 2x2 大數字；目標/計畫/今日列下移、點擊區跟隨。
