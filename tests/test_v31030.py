@@ -24,19 +24,19 @@ def base(sel):
 
 class V31030(unittest.TestCase):
     def test_version_and_notes(self):
-        self.assertEqual(flashdrill.__version__, "3.10.62")
-        self.assertIn('version = "3.10.62"', read("pyproject.toml"))
-        self.assertIn('"version": "3.10.62"', read("package.json"))
-        self.assertIn("cardmark-v3.10.62", read("mobile", "sw.js"))
-        self.assertIn('app_version: "3.10.62"',
+        self.assertEqual(flashdrill.__version__, "3.10.64")
+        self.assertIn('version = "3.10.64"', read("pyproject.toml"))
+        self.assertIn('"version": "3.10.64"', read("package.json"))
+        self.assertIn("cardmark-v3.10.64", read("mobile", "sw.js"))
+        self.assertIn('app_version: "3.10.64"',
                       read("mobile", "app.js"))
         for wf in ("build-apk.yml", "build-exe.yml"):
             body = read(".github", "workflows", wf)
             notes = re.findall(r"- \*\*v(\d+\.\d+\.\d+) —", body)
-            self.assertEqual(notes[0], "3.10.62", wf)
+            self.assertEqual(notes[0], "3.10.64", wf)
             self.assertLessEqual(len(notes), 8, wf)
         log = read("CHANGELOG.md")
-        entry = log[log.index("## [3.10.62]"):
+        entry = log[log.index("## [3.10.64]"):
                     log.index("## [3.10.29]")]
         self.assertIn("blocks-block.pop", entry)
         self.assertIn("reduced-motion", entry)

@@ -1,4 +1,4 @@
-"""v3.10.62: sheet-child clipping fix (real-device report).
+"""v3.10.64: sheet-child clipping fix (real-device report).
 
 The mode sheet's scope-chip row (.modes) was compressed to
 2px: .sheet-card is a height-capped flex column, flex items
@@ -31,7 +31,7 @@ class SheetClippingTests(unittest.TestCase):
             CSS.index("overflow-y:hidden"))
 
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.62")
+        self.assertEqual(f.__version__, "3.10.64")
 
 
 if __name__ == "__main__":

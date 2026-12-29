@@ -1,4 +1,4 @@
-"""v3.10.62: 14-day due forecast on the Statistics page."""
+"""v3.10.64: 14-day due forecast on the Statistics page."""
 import datetime
 import unittest
 
@@ -44,7 +44,7 @@ class DueForecastTests(unittest.TestCase):
         self.assertEqual(len(data["forecast"]), 14)
 
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.62")
+        self.assertEqual(f.__version__, "3.10.64")
 
 
 if __name__ == "__main__":
