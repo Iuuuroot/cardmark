@@ -2952,8 +2952,8 @@ body.stats-open #toast{top:auto;
 .sheet-card textarea:focus{border-color:var(--accent)}
 /* border-box rows: padding eats into the row count,
    third line rendered half-clipped; size explicitly. */
-#f-q,#f-a{height:calc(5.4em + var(--space-3)*2)}
-#f-hint{height:calc(3.6em + var(--space-3)*2)}
+#f-q,#f-a{height:calc(4.65em + 18px)}
+#f-hint{height:calc(3.1em + 18px)}
 
 /* v3.10.74: screenshot-audit squeeze fixes (320px,
    English). The FSRS optimize pill kept the global
@@ -2994,7 +2994,7 @@ body.stats-open #toast{top:auto;
    input at 320px; the parser already splits on any
    whitespace, and the sheet saves via its Save button,
    so Enter inserting a newline is a tag separator). */
-#f-tags{height:calc(3.6em + var(--space-3)*2)}
+#f-tags{height:calc(3.1em + 18px)}
 
 /* v3.10.76: stats/home long-content audit (320px,
    English, night, html 21px, 84 days of daily data,
@@ -3016,7 +3016,7 @@ body.stats-open #toast{top:auto;
    edit-sheet fields (long folder name measured 416px
    of text in a 216px single-line input at 320px;
    save normalises whitespace, Enter is harmless). */
-#folder-edit-name{height:calc(3.6em + var(--space-3)*2)}
+#folder-edit-name{height:calc(3.1em + 18px)}
 
 /* v3.10.77: stats-hero squeeze audit (320px, English,
    night, html 21px, real open + screenshot). The date/
@@ -3260,3 +3260,36 @@ body.stats-open #toast{top:auto;
   .starred-banner{padding-inline:14px;gap:8px}
   .starred-banner-star .svg-icon{width:22px;height:22px}
 }
+
+/* stats-hero very-narrow squeeze audit (320px,
+   English, night, html 21px, long content, real
+   open + screenshot). The v3.10.77 narrow rule
+   (92px ring, 20px padding, 12px gap) still left
+   the date/goal column 112px at 320px, below the
+   120px floor guarded at audit sizes (360px gives
+   152px): "5 / 20 cards today" wrapped to two
+   lines, the goal sub to three, hero 296px tall.
+   Very narrow screens reclaim ~24px: padding
+   16px, gap 8px, ring 80px, percent 20px (the
+   ring is decorative, not a touch target).
+   Wider screens unchanged. */
+@media (max-width:340px){
+  .stats-hero{padding:16px;gap:8px}
+  .stats-ring-wrap{width:80px;height:80px}
+  #stats-percent{font-size:20px}
+}
+
+/* textarea half-line audit (320px, English, night,
+   html 21px, long card, real open + screenshot).
+   Edit fields are 16px/1.55 line-height with 12px
+   block padding; the old heights (5.4em Q/A,
+   3.6em hint/tags/folder) are fractional line
+   counts, so a fourth/third line peeked with its
+   descenders clipped at the bottom border.
+   Heights are now exact lines (3 x 1.55em Q/A,
+   2 x 1.55em hint/tags/folder) plus 12px top /
+   4px bottom padding and borders -- the old 12px
+   bottom padding let the next line peek through
+   the scrollport. Internal scroll is unchanged. */
+#f-q,#f-a,#f-hint,#f-tags,#folder-edit-name{
+  padding-bottom:4px}
