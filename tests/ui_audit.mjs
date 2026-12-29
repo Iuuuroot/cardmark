@@ -14,7 +14,7 @@ await new Promise(r=>server.listen(0,"127.0.0.1",r));
 const port=server.address().port;
 const CHROME=process.env.CHROME_BIN;if(!CHROME){console.error("CHROME_BIN not set");process.exit(2)}
 await mkdir("/tmp/shots",{recursive:true});
-async function run(W,H,dark){
+async function run(W,H,dark,forced){
  const chrome=spawn(CHROME,["--headless","--no-sandbox","--disable-gpu","--remote-debugging-port=0",`--window-size=${W},${H}`,"about:blank"],{stdio:["ignore","pipe","pipe"]});
  let wsUrl=null;chrome.stderr.on("data",d=>{const m=String(d).match(/DevTools listening on (ws:\/\/\S+)/);if(m)wsUrl=m[1]});
  for(let i=0;i<100&&!wsUrl;i++)await new Promise(r=>setTimeout(r,100));
@@ -26,6 +26,7 @@ async function run(W,H,dark){
  const {result:{sessionId}}=await send("Target.attachToTarget",{targetId,flatten:true});
  await send("Runtime.enable",{},sessionId);await send("Page.enable",{},sessionId);
  if(dark)await send("Emulation.setEmulatedMedia",{features:[{name:"prefers-color-scheme",value:"dark"}]},sessionId);
+ if(forced)await send("Emulation.setEmulatedMedia",{features:[{name:"forced-colors",value:"active"}]},sessionId);
  const ev=async e=>{const{result}=await send("Runtime.evaluate",{expression:e,awaitPromise:true,returnByValue:true},sessionId);if(result.exceptionDetails)throw new Error(JSON.stringify(result.exceptionDetails).slice(0,500));return result.result.value};
  await new Promise(r=>setTimeout(r,1800));
  const scan=`(rootEl)=>{
@@ -497,6 +498,20 @@ async function run(W,H,dark){
      moreCols:(()=>{const e=document.createElement('div');e.className='more-group';e.style.visibility='hidden';document.body.appendChild(e);const n=getComputedStyle(e).gridTemplateColumns.split(' ').length;e.remove();return n})()}})()`);
  report['body-geometry']=await ev(`(()=>({innerW:innerWidth,innerH:innerHeight,bodyW:Math.round(document.body.getBoundingClientRect().width)}))()`);
  await shot('stats');
+ // forced-colors guard: boundaries and selected state
+ // must survive Windows High Contrast (borderless pills
+ // and the selected chip used to compute to canvas bg,
+ // 0px border; seg/progress/heatmap invisible).
+ if(forced)report['forced-geometry']=await ev(`(()=>{const cs=s=>getComputedStyle(document.querySelector(s));
+   const mk=cls=>{const e=document.createElement('button');e.className=cls;e.textContent='x';document.body.appendChild(e);const c=getComputedStyle(e);const o={bg:c.backgroundColor,color:c.color,bw:c.borderTopWidth,bs:c.borderTopStyle};e.remove();return o};
+   const heat=l=>{const e=document.createElement('div');e.className='heat-cell '+l;document.body.appendChild(e);const bg=getComputedStyle(e).backgroundColor;e.remove();return bg};
+   return{match:matchMedia('(forced-colors: active)').matches,
+     pill:mk('pill ghost'),black:mk('pill black'),grade:mk('grade'),
+     right:mk('mc-option right'),wrong:mk('mc-option wrong'),
+     segBg:cs('.seg-indicator').backgroundColor,
+     fillBg:cs('#bar-fill').backgroundColor,
+     bodyBg:cs('body').backgroundColor,
+     heat0:heat('l0'),heat3:heat('l3')}})()`);
  // stats page if openable
  const statsBtn=await ev(`(()=>{const b=[...document.querySelectorAll('button')].find(x=>/stats|統計/i.test(x.id+' '+x.textContent));return b?b.id||b.textContent.trim():null})()`);
  report['stats-btn']=statsBtn;
@@ -504,9 +519,9 @@ async function run(W,H,dark){
  return report;
 }
 let failures=0;
-for(const [w,h,d] of [[390,844,false],[360,740,true],[412,915,true],[360,640,true],[844,390,false],[768,1024,false],[280,653,false]]){
-  console.log(`\n=== ${w}x${h}${d?' dark':''} ===`);
-  const r=await run(w,h,d);
+for(const [w,h,d,f] of [[390,844,false],[360,740,true],[412,915,true],[360,640,true],[844,390,false],[768,1024,false],[280,653,false],[390,844,false,true]]){
+  console.log(`\n=== ${w}x${h}${d?' dark':''}${f?' forced-colors':''} ===`);
+  const r=await run(w,h,d,f);
   for(const [k,v] of Object.entries(r)){
     console.log(k,JSON.stringify(v));
     if(Array.isArray(v))failures+=v.filter(x=>!String(x).includes('sheet-grabber')).length;
@@ -542,6 +557,7 @@ for(const [w,h,d] of [[390,844,false],[360,740,true],[412,915,true],[360,640,tru
     if(k==='landscape-geometry'&&v.innerW>v.innerH&&v.innerH<=500&&(v.cols!==4||v.dashH>130||v.todayH>120||v.matchCols!==4||v.statsCols!==4||v.sheetW<700||v.modeCols!==4||v.moreCols!==2)){console.log('LANDSCAPE HOME TALL',v);failures++}
     if(k==='body-geometry'&&v.innerW>600&&v.innerH>500&&v.bodyW>560){console.log('BODY CAP DEFEATED',v);failures++}
     if(k==='palette-hint-geometry'&&(v.count<1||v.maxH>30||v.wrap!=='nowrap')){console.log('PALETTE HINT WRAPPED',v);failures++}
+    if(k==='forced-geometry'&&(!v.match||v.pill.bw==='0px'||v.grade.bw==='0px'||v.black.bg===v.pill.bg||v.segBg===v.bodyBg||v.fillBg===v.bodyBg||v.heat0===v.heat3||v.right.bs===v.wrong.bs)){console.log('FORCED COLORS STATE LOST',v);failures++}
     if(k==='seg-geometry'){for(const [step,g] of Object.entries(v)){
       if(g.err||g.fallback||g.dx>2||g.dy>2||g.dw>2||g.dh>2){
         console.log('SEG INDICATOR MISALIGNED',step,g);failures++}}}

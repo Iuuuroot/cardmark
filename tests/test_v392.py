@@ -106,8 +106,8 @@ console.log(JSON.stringify(b));"""],
         self.assertNotIn("b", b["stats"])
 
     def test_version(self):
-        self.assertEqual(flashdrill.__version__, "3.10.106")
-        self.assertIn('app_version: "3.10.106"',
+        self.assertEqual(flashdrill.__version__, "3.10.107")
+        self.assertIn('app_version: "3.10.107"',
                       (ROOT / "mobile/app.js").read_text(
                           encoding="utf-8"))
 
