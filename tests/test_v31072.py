@@ -28,7 +28,7 @@ class TextareaTests(unittest.TestCase):
             "#f-q,#f-a{height:calc(5.4em", css)
 
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.78")
+        self.assertEqual(f.__version__, "3.10.80")
 
 if __name__ == "__main__":
     unittest.main()
