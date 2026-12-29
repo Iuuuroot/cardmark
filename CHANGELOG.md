@@ -2,6 +2,39 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.24] - 2026-12-29
+
+Real-device report fix: the Show-answer white pill had
+a grey gradient band across its top edge at night.
+Root cause: the flashcard is position:relative (swipe
+transform) with the elev-3 shadow (0 16px 34px,
+rgba(0,0,0,.55) at night), so the card and its shadow
+paint above the unpositioned button below it and the
+shadow fell across the button's top edge. The reveal /
+grades / MC / typed rows below the card are now
+position:relative with z-index:1, painting above the
+card shadow; the pill is clean solid white top to
+bottom. The practice-mode row and the Add-card pill
+were pixel-checked on the same screenshot and had no
+such band (no positioned shadowed surface above them).
+Night palette unchanged. Still owed: elementFromPoint
+hit-test real-browser proof, AAB dispatch evidence,
+and the user's real-device check. Only the Show-answer
+button reveals; tapping the card does nothing and does
+not wobble.
+真機回報修正：夜間「顯示答案」白按鈕上緣有一層灰色
+漸層。根源是字卡為 position:relative（滑動 transform）
+且帶 elev-3 陰影（0 16px 34px，夜間 rgba(0,0,0,.55)），
+卡片與其陰影繪製在下方未定位按鈕之上，陰影落在按鈕
+上緣。卡片下方的顯示答案／評分／選擇題／打字列改為
+position:relative 加 z-index:1，繪製在卡片陰影之上；
+按鈕上下緣一致、純白乾淨。同一張截圖像素檢查練習
+模式列與「新增卡」按鈕無此漸層（上方無定位陰影面）。
+夜間色票未改。仍欠：elementFromPoint hit-test 真
+瀏覽器證據、AAB dispatch 證據、使用者真機抽查。
+只有「顯示答案」按鈕顯示答案，點字卡本身不顯示、
+不晃動。
+
 ## [3.10.23] - 2026-12-29
 
 Night sweep, final round (reminder/toast prefixes,

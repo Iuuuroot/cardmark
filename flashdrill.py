@@ -119,7 +119,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import unquote as _url_unquote
 
-__version__ = "3.10.23"
+__version__ = "3.10.24"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 
@@ -1366,7 +1366,7 @@ def parse_deck(path: Path) -> list[Card]:
 
 
 def _alnum_fold(text) -> str:
-    """Case-folded letters/digits only (v3.10.23): tag/hint
+    """Case-folded letters/digits only (v3.10.24): tag/hint
     answer-hiding compares this form so punctuation cannot
     smuggle the answer past the check — "#paris" leaked the
     answer "Paris." because "paris." is not in "paris"."""
@@ -1391,7 +1391,7 @@ def hint_for(card: Card, language: str = "zh",
         # A deck hint that contains the answer (ignoring
         # punctuation/case) must not print verbatim — the hint
         # button is live in MC/exam, so "It is Paris!" gave
-        # away "Paris." (v3.10.23).  Fall through to the auto
+        # away "Paris." (v3.10.24).  Fall through to the auto
         # hint, which never carries the full answer.
         folded_answer = _alnum_fold(strip_images(card.answer))
         if not (folded_answer
@@ -2702,7 +2702,7 @@ def merge_stats_external(local_stats, local_daily,
     file_stats = _clean_stats(file_stats or {})
     base_stats = _clean_stats(base_stats or {})
     stats = dict(file_stats)
-    # v3.10.23: a record deleted locally (in base, gone from
+    # v3.10.24: a record deleted locally (in base, gone from
     # local) stays deleted when the file still holds exactly
     # the base copy — starting from dict(file_stats) used to
     # resurrect it.  A file-side change vs base still wins.
@@ -8348,7 +8348,7 @@ def parse_backup(data) -> dict:
             "backup daily history is damaged",
             "備份裡的每日紀錄已損壞，請改用其他備份"))
     return {
-        # v3.10.23: remember which halves the backup actually
+        # v3.10.24: remember which halves the backup actually
         # carries — an absent stats/daily (older/partial
         # backup) must not read as "present but empty" when
         # overwrite restore decides what to replace.
@@ -8460,7 +8460,7 @@ def merge_backup(current_stats: dict, current_daily: dict,
             raise ValueError(_bilingual(
                 "backup is empty; overwrite would erase progress",
                 "這個備份是空的，覆蓋還原會清除現有進度，已擋下"))
-        # v3.10.23: overwrite replaces only the halves the
+        # v3.10.24: overwrite replaces only the halves the
         # backup carries; a missing stats/daily keeps the
         # current half instead of erasing it.  Presence comes
         # from parse_backup's flags, or the raw keys for a
@@ -9075,7 +9075,7 @@ def cards_to_deck_text(cards: list[Card], title: str = "Imported") -> str:
             continue
         question = c.question
         if getattr(c, "cloze", False):
-            # v3.10.23: parsed cloze cards carry "[...]" +
+            # v3.10.24: parsed cloze cards carry "[...]" +
             # answer; writing that pair verbatim downgraded
             # them to plain Q/A on share-pack import.  Restore
             # the {{...}} form first (ambiguous counts are
@@ -10373,7 +10373,7 @@ def run_drill(cards: list[Card], stats: dict[str, dict], *,
             label = "A" if reverse else "Q"
             print_fn(palette.bold(f"[{i}/{total}] {label}: {prompt}"))
             if card.tags:
-                # v3.10.23: tags print before reveal, so a tag
+                # v3.10.24: tags print before reveal, so a tag
                 # containing the expected answer (punctuation
                 # ignored, "#paris" vs "Paris.") stays hidden.
                 folded = _alnum_fold(expected)
@@ -10823,7 +10823,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.export:
         if not selected:
-            # v3.10.23: an empty export refuses instead of
+            # v3.10.24: an empty export refuses instead of
             # overwriting the output file with a header-only
             # shell (same rule as the empty import above).
             return _cli_error(
