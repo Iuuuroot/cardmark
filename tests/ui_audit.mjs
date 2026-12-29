@@ -166,6 +166,25 @@ async function run(W,H,dark){
    document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
    await sleep(300);
    return out})()`);
+ // v3.10.75 deck-list/palette squeeze guards: the
+ // name/label column keeps a 150px floor (cover+star+
+ // check crushed it to 96px at 320px/21px; palette hint
+ // nowrap left the label 99px) — star/hint wrap instead.
+ report['deck-list-geometry']=await ev(`(async()=>{const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+   document.querySelectorAll('[id$="-sheet"],#sheet').forEach(x=>{x.hidden=true;x.classList.remove('show')});
+   document.getElementById('deck-open')?.click();await sleep(600);
+   const main=document.querySelector('.deck-item-main');
+   const out={mainW:main?Math.round(main.getBoundingClientRect().width):0};
+   document.getElementById('deck-close')?.click();await sleep(300);
+   return out})()`);
+ report['palette-label-geometry']=await ev(`(async()=>{const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+   document.dispatchEvent(new KeyboardEvent('keydown',{key:'k',ctrlKey:true,bubbles:true}));
+   await sleep(500);
+   const lab=document.querySelector('.palette-label');
+   const out={labelW:lab?Math.round(lab.getBoundingClientRect().width):0};
+   document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+   await sleep(300);
+   return out})()`);
  // stress: fill every sheet card with tall content, ensure no child compresses
  report['stress']=await ev(`(async()=>{const sleep=ms=>new Promise(r=>setTimeout(r,ms));const bad=[];
    for(const sh of document.querySelectorAll('[id$="-sheet"],#sheet')){
@@ -196,6 +215,18 @@ async function run(W,H,dark){
    document.documentElement.style.fontSize='';
    window.dispatchEvent(new Event('resize'));await sleep(200);
    return out})()`);
+ // v3.10.76 forecast/home-deck guards: visible forecast
+ // weekday labels must not overlap (14 en labels in a
+ // ~208px card did), home deck name wraps (2-line clamp)
+ // instead of single-line ellipsis in a 95px column.
+ report['forecast-geometry']=await ev(`(()=>{const days=[...document.querySelectorAll('.stats-forecast .week-day')]
+   .filter(d=>getComputedStyle(d).visibility!=='hidden');
+   let overlap=0;for(let i=1;i<days.length;i++){const a=days[i-1].getBoundingClientRect(),b=days[i].getBoundingClientRect();
+     if(b.left<a.right-1)overlap++}
+   return{visible:days.length,overlap}})()`);
+ report['home-deck-geometry']=await ev(`(()=>{const n=document.getElementById('deck-name');
+   const cs=getComputedStyle(n);
+   return{wrap:cs.whiteSpace,clamp:cs.webkitLineClamp}})()`);
  await shot('stats');
  // stats page if openable
  const statsBtn=await ev(`(()=>{const b=[...document.querySelectorAll('button')].find(x=>/stats|統計/i.test(x.id+' '+x.textContent));return b?b.id||b.textContent.trim():null})()`);
@@ -217,6 +248,10 @@ for(const [w,h,d] of [[390,844,false],[360,740,true],[412,915,true],[360,640,tru
     if(k==='week-geometry'&&(v.cols<7||v.maxRight>v.innerW+2)){console.log('WEEK CHART OFFSCREEN',v);failures++}
     if(k==='plan-switch-geometry'&&(v.textLeft<v.trackRight-2||!['flex-start','flow-start','start'].includes(v.justify)||v.wrap==='nowrap')){console.log('PLAN SWITCH LABEL OVERLAP',v);failures++}
     if(k==='fsrs-geometry'&&(v.textLeft<v.btnLeft-2||v.textRight>v.btnRight+2||v.wrap==='nowrap')){console.log('FSRS OPTIMIZE LABEL OVERFLOW',v);failures++}
+    if(k==='deck-list-geometry'&&v.mainW<140){console.log('DECK LIST COLUMN SQUEEZED',v);failures++}
+    if(k==='palette-label-geometry'&&v.labelW<140){console.log('PALETTE LABEL SQUEEZED',v);failures++}
+    if(k==='forecast-geometry'&&(v.visible<7||v.overlap>0)){console.log('FORECAST LABELS OVERLAP',v);failures++}
+    if(k==='home-deck-geometry'&&(v.wrap==='nowrap'||String(v.clamp)!=='2')){console.log('HOME DECK NAME ELLIPSIS',v);failures++}
     if(k==='palette-hint-geometry'&&(v.count<1||v.maxH>30||v.wrap!=='nowrap')){console.log('PALETTE HINT WRAPPED',v);failures++}
     if(k==='seg-geometry'){for(const [step,g] of Object.entries(v)){
       if(g.err||g.fallback||g.dx>2||g.dy>2||g.dw>2||g.dh>2){
