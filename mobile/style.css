@@ -2561,3 +2561,27 @@ body{padding-top:calc(var(--space-5) + env(safe-area-inset-top));
 @media (prefers-reduced-motion:reduce){.occ-cover{transition:none}}
 
 .more-row[data-icon="scissors"]{--chip:#ac8e68;--glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27white%27%20stroke-width%3D%271.9%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Ccircle%20cx%3D%276%27%20cy%3D%276%27%20r%3D%273%27%2F%3E%3Ccircle%20cx%3D%276%27%20cy%3D%2718%27%20r%3D%273%27%2F%3E%3Cpath%20d%3D%27M8.1%207.9%2020%2019M8.1%2016.1%2020%205%27%2F%3E%3C%2Fsvg%3E")}
+
+/* v3.10.37 due forecast: 14 slim columns, same bars */
+.stats-forecast{gap:4px}
+.stats-forecast .week-count{font-size:11px}
+.stats-forecast .week-day{font-size:11px}
+
+/* v3.10.39 sheet-child clipping (real-device shot, mode sheet):
+   .sheet-card is a height-capped flex column with
+   overflow-y:auto, but flex items shrink by default and any
+   child whose own overflow is not visible gets an automatic
+   minimum size of 0 — the scope-chip row (.modes carries
+   overflow-y:hidden from the old horizontal-scroll era) was
+   compressed to 2px, slicing the whole selector row. The
+   v3.10.6 fix only covered More/Image; generalise it: no
+   direct sheet child ever shrinks, the card scrolls instead.
+   Inner capped lists keep their own max-height + scroll. */
+.sheet-card>*{flex:none}
+#mode-sheet .modes{overflow:visible}
+
+/* v3.10.41 occlusion editor */
+#photo-wrap{position:relative}
+#photo-wrap #photo-preview{display:block;width:100%;height:auto;max-height:none;object-fit:fill}
+#photo-preview{touch-action:none;cursor:crosshair}
+.occ-draft{pointer-events:none;opacity:.85}

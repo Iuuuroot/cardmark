@@ -319,7 +319,8 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
 <div id="sheet" hidden>
   <div class="sheet-card" role="dialog" aria-modal="true" data-i18n-aria="ariaCardSheet">
     <div class="sheet-grabber" aria-hidden="true"></div>
-    <img id="photo-preview" alt="" hidden>
+    <div id="photo-wrap" hidden><img id="photo-preview" alt="">
+    <p class="folder-hint" data-i18n="occHint">在圖片上拖曳框選要遮住的區域，揭曉前會蓋住。</p></div>
     <input id="f-q" type="text" data-autofocus data-i18n-aria="qPh">
     <input id="f-a" type="text" data-i18n-aria="aPh">
     <input id="f-hint" type="text" data-i18n-aria="hintPh">
@@ -396,6 +397,8 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
     </div>
     <label for="scheduler-retention" data-i18n="retentionTitle">FSRS 目標保留率（%）</label>
     <input id="scheduler-retention" type="number" min="80" max="97" step="1" value="90" data-i18n-aria="retentionTitle">
+    <button id="fsrs-optimize" class="pill ghost" data-i18n="fsrsOptimize">依我的複習紀錄優化 FSRS</button>
+    <p id="fsrs-optimize-status" class="folder-hint"></p>
     <div class="sheet-actions">
       <button id="goal-cancel" class="pill ghost" data-i18n="cancel">取消</button>
       <button id="goal-save" class="pill black" data-i18n="save">儲存</button>
@@ -505,6 +508,10 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
   <div class="stats-panel">
     <div class="heat-label" data-i18n="statsWeek">近 7 天</div>
     <div id="stats-week" class="stats-week"><span class="skeleton-line w65" aria-hidden="true"></span></div>
+  </div>
+  <div class="stats-panel">
+    <div class="heat-label" data-i18n="statsForecast">未來 14 天到期</div>
+    <div id="stats-forecast" class="stats-week stats-forecast"><span class="skeleton-line w65" aria-hidden="true"></span></div>
   </div>
 </section>
 <section id="match-page" hidden role="dialog" aria-modal="true" data-i18n-aria="matchMode">

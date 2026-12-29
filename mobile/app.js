@@ -618,6 +618,7 @@ function healState(raw) {
   state.schedulerAlgorithm =
     cleanSchedulerAlgorithm(raw.schedulerAlgorithm);
   state.fsrsRetention = cleanRetention(raw.fsrsRetention);
+  state.fsrsScale = cleanFsrsScale(raw.fsrsScale);
   state.studyPlan = cleanStudyPlan(raw.studyPlan);
   state.deckCovers = cleanDeckCovers(raw.deckCovers);
   for (const key of Object.keys(state)) {
@@ -784,7 +785,46 @@ function fsrsSeed(rec, grade) {
   }
   return [fsrsInitS(grade), fsrsInitD(grade)];
 }
-function fsrsUpdate(rec, grade, today = new Date(), retention = 0.9) {
+function cleanFsrsScale(value) {
+  const n = Number(value);
+  return Number.isFinite(n) ? Math.min(2, Math.max(0.5, n)) : 1;
+}
+// v3.10.44 FSRS optimizer: grid-search a personal stability
+// scale over the review log (mirrors flashdrill.fsrs_optimize).
+function fsrsOptimize(records) {
+  const samples = [];
+  for (const rec of Object.values(records || {})) {
+    if (!rec || !Array.isArray(rec.fsrs_log)) continue;
+    for (const e of rec.fsrs_log) {
+      if (!Array.isArray(e)) continue;
+      const [elapsed, grade, stability] = e.map(Number);
+      if (elapsed > 0 && grade >= 1 && grade <= 4 && stability > 0)
+        samples.push([elapsed, grade, stability]);
+    }
+  }
+  const result = { samples: samples.length, scale: 1,
+                   adopted: false, logLoss: null, baseline: null };
+  if (samples.length < 50) return result;
+  const loss = (scale) => samples.reduce((sum, [el, g, s]) => {
+    const r = Math.min(0.999, Math.max(0.001,
+      fsrsRetrievability(el, s * scale)));
+    return sum + (g > 1 ? -Math.log(r) : -Math.log(1 - r));
+  }, 0) / samples.length;
+  const baseline = loss(1);
+  let bestScale = 1, bestLoss = baseline;
+  for (let s = 0.5; s <= 2.001; s += 0.05) {
+    const l = loss(s);
+    if (l < bestLoss) { bestScale = Math.round(s * 100) / 100; bestLoss = l; }
+  }
+  result.baseline = Math.round(baseline * 10000) / 10000;
+  result.logLoss = Math.round(bestLoss * 10000) / 10000;
+  if (baseline - bestLoss > 0.001) {
+    result.scale = bestScale; result.adopted = true;
+  }
+  return result;
+}
+function fsrsUpdate(rec, grade, today = new Date(), retention = 0.9,
+                    scale = 1) {
   if (typeof grade !== "number" || !Number.isInteger(grade) ||
       !(grade in GRADES)) {
     throw new Error("invalid grade: " + String(grade) +
@@ -809,6 +849,12 @@ function fsrsUpdate(rec, grade, today = new Date(), retention = 0.9) {
     due.setDate(due.getDate() + days);
     return localDayKey(due);
   };
+  if (!isNew && elapsed > 0) {
+    if (!Array.isArray(rec.fsrs_log)) rec.fsrs_log = [];
+    rec.fsrs_log.push([elapsed, grade,
+      Math.round(stability * 10000) / 10000]);
+    rec.fsrs_log = rec.fsrs_log.slice(-200);
+  }
   const nextDifficulty = () => fsrsClampD(
     w[7] * fsrsInitD(4) + (1 - w[7]) *
     (difficulty - w[6] * (grade - 3)));
@@ -841,7 +887,8 @@ function fsrsUpdate(rec, grade, today = new Date(), retention = 0.9) {
     }
     stability = Math.min(36500, Math.max(0.01, stability));
     rec.reps = oldReps + 1;
-    rec.interval = fsrsInterval(stability, retention);
+    rec.interval = fsrsInterval(stability * cleanFsrsScale(scale),
+                                retention);
     rec.right = safeNum(rec.right) + 1;
     rec.due = dueIn(rec.interval);
   }
@@ -859,9 +906,10 @@ function fsrsUpdate(rec, grade, today = new Date(), retention = 0.9) {
   if (grade === 1) rec.last_wrong = rec.last;
   return rec;
 }
-function scheduleUpdate(rec, grade, today, algorithm, retention) {
+function scheduleUpdate(rec, grade, today, algorithm, retention,
+                        scale) {
   return cleanSchedulerAlgorithm(algorithm) === "fsrs"
-    ? fsrsUpdate(rec, grade, today, retention)
+    ? fsrsUpdate(rec, grade, today, retention, scale)
     : sm2Update(rec, grade, today);
 }
 
@@ -2849,7 +2897,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.35",
+    app_version: "3.10.44",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -2859,6 +2907,7 @@ function makeBackup(state, exportedAt) {
                 scheduler_algorithm:
                   cleanSchedulerAlgorithm(state.schedulerAlgorithm),
                 fsrs_retention: cleanRetention(state.fsrsRetention),
+                fsrs_scale: cleanFsrsScale(state.fsrsScale),
                 folders: cleanFolders(state.folders),
                 study_plan: cleanStudyPlan(state.studyPlan),
                 deck_covers: cleanDeckCovers(state.deckCovers),
@@ -2984,6 +3033,9 @@ function parseBackup(data) {
   }
   if ("fsrs_retention" in settings) {
     settings.fsrs_retention = cleanRetention(settings.fsrs_retention);
+  }
+  if ("fsrs_scale" in settings) {
+    settings.fsrs_scale = cleanFsrsScale(settings.fsrs_scale);
   }
   if ("folders" in settings) {
     if (Array.isArray(settings.folders)) {
@@ -3931,6 +3983,35 @@ function heatmapData(daily, weeks = 12, today = new Date()) {
   }
   return out;
 }
+function dueForecast(cards, stats, days = 14, today = new Date()) {
+  // v3.10.37: cards coming due over the next `days` days,
+  // mirrors flashdrill.due_forecast.  Day 0 folds in overdue;
+  // new cards (no due) and junk due values are excluded.
+  days = Math.max(1, Math.min(60, Math.floor(days) || 14));
+  const keys = [], counts = new Array(days).fill(0);
+  for (let i = 0; i < days; i++) {
+    const day = new Date(today);
+    day.setDate(day.getDate() + i);
+    keys.push(localDayKey(day));
+  }
+  const seen = new Set();
+  for (const c of cards || []) {
+    const id = cardId(c);
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const due = dueDayKey((stats || {})[id]);
+    if (!due) continue;
+    let offset = keys.indexOf(due);
+    if (offset < 0 && due < keys[0]) offset = 0;
+    if (offset >= 0) counts[offset]++;
+  }
+  return keys.map((date, i) => {
+    const day = new Date(today);
+    day.setDate(day.getDate() + i);
+    return { date, weekday: (day.getDay() + 6) % 7,
+             due: counts[i], isToday: i === 0 };
+  });
+}
 function statsSummary(cards, stats, daily, goal, today = new Date()) {
   // Dedicated Statistics page numbers (v3.5.1), mirrors desktop
   // flashdrill.statistics_page_data.
@@ -3980,6 +4061,7 @@ function statsSummary(cards, stats, daily, goal, today = new Date()) {
     accuracy: (right + wrong) ? right / (right + wrong) : 0,
     right, wrong, due,
     heatmap: heatmapData(daily, 12, today), week,
+    forecast: dueForecast(cards, stats, 14, today),
   };
 }
 function normalizeQuestion(text) {
@@ -4304,6 +4386,12 @@ function parseOcclusions(text) {
     out.push({ x, y, w, h, label: (m[5] || "").trim() });
   }
   return out;
+}
+function occlusionSyntax(x, y, w, h, label) {
+  const r = (v) => Math.round(Math.min(100, Math.max(0, v)) * 10) / 10;
+  const clean = String(label || "").replace(/[{}]/g, "").trim();
+  return "{{occ:" + r(x) + "," + r(y) + "," + r(w) + "," + r(h) +
+    (clean ? ":" + clean : "") + "}}";
 }
 function stripOcclusions(text) {
   return String(text || "").replace(OCCLUSION_RE, "").trim();
@@ -4703,7 +4791,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   }
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.35",
+    share_version: SHARE_VERSION, app_version: "3.10.44",
     name: displaySafe(String(name || "")).trim().slice(0, 120) ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -6394,7 +6482,7 @@ function mergePendingProgress(local, healed, base) {
   if (base) {
     for (const key of ["lang", "theme", "mode", "shuffle",
                        "haptics", "dailyGoal", "schedulerAlgorithm",
-                       "fsrsRetention", "planNotify",
+                       "fsrsRetention", "fsrsScale", "planNotify",
                        "planRemindedDate"]) {
       if (!sameJson(local[key], base[key])) {
         merged[key] = local[key];
@@ -6537,14 +6625,15 @@ if (typeof module !== "undefined" && module.exports) {
                      fsrsUpdate, scheduleUpdate, fsrsInterval,
                      fsrsRetrievability, cleanSchedulerAlgorithm,
                      cleanRetention, parseOcclusions,
-                     stripOcclusions, occlusionHtml, textToCards,
+                     stripOcclusions, occlusionHtml, occlusionSyntax,
+                     fsrsOptimize, cleanFsrsScale, textToCards,
                      searchCards, filterCards, formatDeck, streakDays, hintFor,
                      visibleTags, tagLeaksAnswer,
                      speechText, detectSpeechLanguage, makeMultipleChoice,
                      examReport, makeBackup, parseBackup, mergeBackupData,
                      deckSummary, classifyCardGesture, swipeThreshold,
                      swipeDragOffset, cardTextTier, isLeech, cleanDailyGoal,
-                     dailyGoalProgress, heatmapData, statsSummary, normalizeQuestion,
+                     dailyGoalProgress, heatmapData, statsSummary, dueForecast, normalizeQuestion,
                      duplicateQuestions, cardAccuracy, sortCards,
                      parseImportText, exportCardsCsv,
                      isFormulaCell, csvEscapeCell,
@@ -6782,6 +6871,12 @@ if (typeof document !== "undefined") {
       schedulerTitle: "排程演算法",
       retentionTitle: "FSRS 目標保留率（%）",
       schedulerSaved: "✓ 排程已設為 {algorithm}",
+      fsrsOptimize: "依我的複習紀錄優化 FSRS",
+      occHint: "在圖片上拖曳框選要遮住的區域，揭曉前會蓋住。",
+      occAdded: "✓ 已加入遮蓋，儲存後生效",
+      fsrsOptimizeNeed: "需要至少 50 筆 FSRS 複習紀錄（目前 {samples} 筆），先用 FSRS 複習一陣子再來。",
+      fsrsOptimizeDone: "✓ 已依 {samples} 筆紀錄優化：間隔倍率 {scale}（目前 {current}）",
+      fsrsOptimizeKeep: "已檢查 {samples} 筆紀錄，預設參數已適合你，維持不變。",
       goalProgress: "今日目標 {today}/{goal}",
       goalReached: "今日目標達成！{today}/{goal}",
       goalSaved: "✓ 每日目標已設為 {goal} 張", heatmap: "近 12 週",
@@ -6793,6 +6888,7 @@ if (typeof document !== "undefined") {
       statsStreak: "連續學習", statsTotalReviewed: "總複習數",
       heatmapLegend: "顏色越深 = 當天複習越多（0 / 1–4 / 5–9 / 10–19 / 20+ 張），黑框是今天",
       heatLess: "少", heatMore: "多", statsWeek: "近 7 天",
+      statsForecast: "未來 14 天到期", forecastDayTitle: "{date} 到期 {n} 張",
       deckTitle: "選擇牌組", deckCurrent: "目前牌組",
       browser: "瀏覽器", browserTitle: "卡片瀏覽器",
       editCard: "編輯卡", deleteCard: "刪除卡",
@@ -7195,6 +7291,12 @@ if (typeof document !== "undefined") {
       schedulerTitle: "Scheduler",
       retentionTitle: "FSRS desired retention (%)",
       schedulerSaved: "✓ Scheduler set to {algorithm}",
+      fsrsOptimize: "Optimize FSRS from my review history",
+      occHint: "Drag on the image to box the area to hide until reveal.",
+      occAdded: "✓ Cover added; applies after saving",
+      fsrsOptimizeNeed: "Needs at least 50 logged FSRS reviews (have {samples}); review with FSRS for a while first.",
+      fsrsOptimizeDone: "✓ Optimized from {samples} reviews: interval scale {scale} (was {current})",
+      fsrsOptimizeKeep: "Checked {samples} reviews; defaults already fit you, unchanged.",
       goalProgress: "Today {today}/{goal}",
       goalReached: "Daily goal reached! {today}/{goal}",
       goalSaved: "✓ Daily goal set to {goal} cards",
@@ -7207,6 +7309,7 @@ if (typeof document !== "undefined") {
       statsStreak: "Study streak", statsTotalReviewed: "Total reviews",
       heatmapLegend: "Darker = more reviews that day (0 / 1-4 / 5-9 / 10-19 / 20+), outlined cell is today",
       heatLess: "Less", heatMore: "More", statsWeek: "Last 7 days",
+      statsForecast: "Due in the next 14 days", forecastDayTitle: "{n} due on {date}",
       deckTitle: "Choose deck", deckCurrent: "Current deck",
       browser: "Browser", browserTitle: "Card browser",
       editCard: "Edit card", deleteCard: "Delete card",
@@ -9523,7 +9626,8 @@ if (typeof document !== "undefined") {
     }
     if (rec.favorite) { /* keep star across reviews */ }
     scheduleUpdate(rec, g, new Date(),
-                   state.schedulerAlgorithm, state.fsrsRetention);
+                   state.schedulerAlgorithm, state.fsrsRetention,
+                   state.fsrsScale);
     const day = localDayKey();
     const entry = dailyEntry(state.daily, day);
     state.daily[day] = entry;
@@ -9643,6 +9747,7 @@ if (typeof document !== "undefined") {
       data.day, data.totalReviewed,
       data.heatmap.map((d) => d.reviewed).join(","),
       data.week.map((d) => d.reviewed).join(","),
+      (data.forecast || []).map((d) => d.due).join(","),
       badges.map((b) => b.current + (b.unlocked ? "u" : ""))
         .join(",")].join("|");
     if (statsDomKey === lastStatsDomKey) return;
@@ -9676,6 +9781,26 @@ if (typeof document !== "undefined") {
       weekFrag.appendChild(col);
     }
     weekEl.appendChild(weekFrag);
+    const fcEl = $("stats-forecast");
+    if (fcEl) {
+      fcEl.innerHTML = "";
+      const fcFrag = document.createDocumentFragment();
+      const fc = data.forecast || [];
+      const fcPeak = Math.max(1, ...fc.map((d) => d.due));
+      for (const day of fc) {
+        const col = document.createElement("div");
+        col.className = "week-col" + (day.isToday ? " today" : "");
+        col.title = t("forecastDayTitle",
+          { date: day.date, n: day.due });
+        const pct = Math.round(100 * day.due / fcPeak);
+        col.innerHTML = `<span class="week-count">${day.due}</span>` +
+          `<div class="week-bar-track"><div class="week-bar forecast-bar" ` +
+          `style="transform:scaleY(${Math.max(day.due ? 8 : 3, pct) / 100})"></div></div>` +
+          `<span class="week-day">${esc(weekdays[day.weekday] || "")}</span>`;
+        fcFrag.appendChild(col);
+      }
+      fcEl.appendChild(fcFrag);
+    }
     renderBadges(badges);
   }
   function matchBestSeconds() {
@@ -10415,7 +10540,8 @@ if (typeof document !== "undefined") {
     const id = cardId(card);
     const rec = state.stats[id] || (state.stats[id] = {});
     scheduleUpdate(rec, g, new Date(),
-                   state.schedulerAlgorithm, state.fsrsRetention);
+                   state.schedulerAlgorithm, state.fsrsRetention,
+                   state.fsrsScale);
     const day = localDayKey();
     const entry = state.daily[day] ||
       (state.daily[day] = { reviewed: 0, correct: 0 });
@@ -12894,6 +13020,8 @@ if (typeof document !== "undefined") {
     }
     if (settings.fsrs_retention != null) {
       state.fsrsRetention = cleanRetention(settings.fsrs_retention);
+      if (settings.fsrs_scale != null)
+        state.fsrsScale = cleanFsrsScale(settings.fsrs_scale);
     }
     if (settings.theme === "light" || settings.theme === "night") {
       state.theme = settings.theme;
@@ -13024,7 +13152,7 @@ if (typeof document !== "undefined") {
     addDeckId = state.decks[state.activeDeck]
       ? state.decks[state.activeDeck].id : null;
     showSheet("sheet");
-    $("photo-preview").hidden = !pendingPhoto;
+    $("photo-wrap").hidden = !pendingPhoto;
     if (pendingPhoto) $("photo-preview").src = pendingPhoto;
     $("f-q").placeholder = t("qPh");
     $("f-a").placeholder = t("aPh");
@@ -13041,6 +13169,48 @@ if (typeof document !== "undefined") {
     openSheet(null);
   });
   $("sheet-cancel").addEventListener("click", closeSheet);
+  // v3.10.44 occlusion editor: drag on the photo to box a
+  // cover; appends {{occ:...}} (labelled with the answer when
+  // filled) to the question instead of hand-typing syntax.
+  (() => {
+    const img = $("photo-preview");
+    let start = null, box = null;
+    const pos = (e) => {
+      const r = img.getBoundingClientRect();
+      return { x: (e.clientX - r.left) / r.width * 100,
+               y: (e.clientY - r.top) / r.height * 100, r };
+    };
+    img.addEventListener("pointerdown", (e) => {
+      if (!pendingPhoto) return;
+      e.preventDefault();
+      img.setPointerCapture(e.pointerId);
+      start = pos(e);
+      box = document.createElement("span");
+      box.className = "occ-cover occ-draft";
+      img.parentElement.appendChild(box);
+    });
+    img.addEventListener("pointermove", (e) => {
+      if (!start || !box) return;
+      const now = pos(e);
+      const x = Math.min(start.x, now.x), y = Math.min(start.y, now.y);
+      box.style.left = x + "%"; box.style.top = y + "%";
+      box.style.width = Math.abs(now.x - start.x) + "%";
+      box.style.height = Math.abs(now.y - start.y) + "%";
+    });
+    img.addEventListener("pointerup", (e) => {
+      if (!start) return;
+      const now = pos(e);
+      const x = Math.min(start.x, now.x), y = Math.min(start.y, now.y);
+      const w = Math.abs(now.x - start.x), h = Math.abs(now.y - start.y);
+      start = null;
+      if (box) { box.remove(); box = null; }
+      if (w < 3 || h < 3) return;  // a tap, not a box
+      const q = $("f-q");
+      q.value = (q.value.trim() + " " +
+        occlusionSyntax(x, y, w, h, $("f-a").value)).trim();
+      toast(t("occAdded"));
+    });
+  })();
   $("sheet-save").addEventListener("click", () => {
     if (assessmentBlocked()) { closeSheet(); return; }
     if (folderPractice) {
@@ -13179,7 +13349,7 @@ if (typeof document !== "undefined") {
     addDeckId = null;
     pendingPhoto = null;
     showSheet("sheet");
-    $("photo-preview").hidden = true;
+    $("photo-wrap").hidden = true;
     $("f-q").value = card.q;
     $("f-a").value = card.a;
     $("f-hint").value = card.hint || "";
@@ -13255,6 +13425,7 @@ if (typeof document !== "undefined") {
       $(id).setAttribute("aria-pressed", String(on));
     }
     $("scheduler-retention").disabled = schedulerDraft !== "fsrs";
+    $("fsrs-optimize").disabled = schedulerDraft !== "fsrs";
   };
   $("scheduler-sm2").addEventListener("click", () => {
     schedulerDraft = "sm2"; paintScheduler();
@@ -13270,6 +13441,26 @@ if (typeof document !== "undefined") {
       Math.round(cleanRetention(state.fsrsRetention) * 100);
     paintScheduler();
     showSheet("goal-sheet");
+  });
+  $("fsrs-optimize").addEventListener("click", () => {
+    const result = fsrsOptimize(state.stats);
+    const status = $("fsrs-optimize-status");
+    if (result.samples < 50) {
+      status.textContent = t("fsrsOptimizeNeed",
+        { samples: result.samples });
+      return;
+    }
+    if (result.adopted) {
+      const current = cleanFsrsScale(state.fsrsScale);
+      state.fsrsScale = result.scale;
+      status.textContent = t("fsrsOptimizeDone",
+        { samples: result.samples, scale: result.scale,
+          current });
+      flushOrWarn();
+    } else {
+      status.textContent = t("fsrsOptimizeKeep",
+        { samples: result.samples });
+    }
   });
   $("goal-cancel").addEventListener("click", () => {
     hideSheet("goal-sheet");
