@@ -17,26 +17,34 @@ def contrast(a, b):
     return (hi + 0.05) / (lo + 0.05)
 
 def theme_tokens(css, selector):
-    block = css[css.index(selector):]
-    block = block[:block.index("}")]
-    return dict(re.findall(r"--([\w-]+):(#[0-9a-fA-F]{6})", block))
+    # Cascade: later :root layers override earlier ones, so
+    # apply every matching block in source order and keep
+    # the effective value (v3.10.32: the first block alone
+    # was shadowed by the contrast layer at style.css:1465).
+    tokens = {}
+    for block in re.findall(
+            re.escape(selector.rstrip("{")) + r"\{([^}]*)\}",
+                            css):
+        tokens.update(re.findall(
+            r"--([\w-]+):(#[0-9a-fA-F]{6})", block))
+    return tokens
 
 class V31031(unittest.TestCase):
     def test_version_and_notes(self):
-        self.assertEqual(flashdrill.__version__, "3.10.31")
-        self.assertIn('version = "3.10.31"', read("pyproject.toml"))
-        self.assertIn('"version": "3.10.31"', read("package.json"))
-        self.assertIn("cardmark-v3.10.31", read("mobile", "sw.js"))
-        self.assertIn('app_version: "3.10.31"',
+        self.assertEqual(flashdrill.__version__, "3.10.32")
+        self.assertIn('version = "3.10.32"', read("pyproject.toml"))
+        self.assertIn('"version": "3.10.32"', read("package.json"))
+        self.assertIn("cardmark-v3.10.32", read("mobile", "sw.js"))
+        self.assertIn('app_version: "3.10.32"',
                       read("mobile", "app.js"))
         for wf in ("build-apk.yml", "build-exe.yml"):
             body = read(".github", "workflows", wf)
             notes = re.findall(r"- \*\*v(\d+\.\d+\.\d+) —", body)
-            self.assertEqual(notes[0], "3.10.31", wf)
+            self.assertEqual(notes[0], "3.10.32", wf)
             self.assertLessEqual(len(notes), 8, wf)
             self.assertIn("牌組封面＋今日推薦", body)
         log = read("CHANGELOG.md")
-        entry = log[log.index("## [3.10.31]"):
+        entry = log[log.index("## [3.10.32]"):
                     log.index("## [3.10.30]")]
         self.assertIn("--faint", entry)
         self.assertIn("4.5:1", entry)
@@ -49,7 +57,9 @@ class V31031(unittest.TestCase):
         }
         for name, tokens in themes.items():
             for fg in ("fg", "muted", "faint",
-                       "red", "orange", "green", "teal"):
+                       "red", "orange", "green", "teal",
+                       "red-ink", "orange-ink",
+                       "green-ink", "teal-ink"):
                 for bg in ("bg", "panel", "badge"):
                     ratio = contrast(tokens[fg], tokens[bg])
                     self.assertGreaterEqual(
@@ -64,10 +74,11 @@ class V31031(unittest.TestCase):
 
     def test_desktop_tokens_synced(self):
         app = read("flashdrill_app.py")
-        for hexcolor in ("#6b6c71", "#a15651", "#84673e",
-                         "#4b755b", "#5d6d81"):
+        for hexcolor in ("#66676d", "#a15651", "#84673e",
+                         "#4b755b", "#5d6d81", "#a7a7b0"):
             self.assertIn(hexcolor, app)
-        for stale in ("#a9824f", "#76777c"):
+        for stale in ("#a9824f", "#76777c",
+                      "#6b6c71", "#9a9aa2"):
             self.assertNotIn(stale, read("mobile", "style.css"))
             self.assertNotIn(stale, app)
 
