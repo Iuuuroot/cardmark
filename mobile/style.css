@@ -3115,3 +3115,40 @@ body.stats-open #toast{top:auto;
    wrapped Edit/Delete onto separate full rows.) */
 .folder-actions .pill:first-child{flex:1 1 100%}
 .folder-actions .pill{flex:1 1 0}
+
+/* v3.10.85: grade label overflow audit (320px,
+   Chinese, night, real play + screenshot). Four
+   grade pills are 57px wide at 320px, but the
+   longest label "1 再來一次" needs ~67px at the
+   fixed 13px grade font, so the text overflowed
+   the pill's left edge (360px overflowed slightly
+   too; English "1 Again" barely fit). Grade font
+   now scales with viewport width (11px floor,
+   13px cap, unchanged on wide screens) and the
+   row gap tightens on narrow screens, so every
+   label stays inside its pill. Label copy and the
+   number shortcut hints are unchanged. */
+.grade{font-size:clamp(11px,3.4vw,13px);white-space:nowrap}
+@media (max-width:430px){
+  #grades{gap:8px}
+}
+
+/* v3.10.86: sheet header + exam exit audit (320px,
+   English, night, 21px font, screenshot). The
+   longest sheet title "Keyboard shortcuts" (185px
+   at 20px) wrapped to two lines (160x60) because
+   the Back pill takes ~86px of the 256px content
+   width; shorter titles fit one line. Narrow
+   screens use an 18px nowrap title (ellipsis as a
+   safety net for longer future translations) and
+   a tighter Back pill, applied to every sheet
+   header alike. The exam exit pill also rises
+   from 40px to the 44px touch target the match
+   close (44px) and restart (48px) already meet. */
+@media (max-width:380px){
+  .deck-sheet-head{gap:8px}
+  .deck-sheet-head h2{font-size:18px;white-space:nowrap;
+    min-width:0;overflow:hidden;text-overflow:ellipsis}
+  .deck-sheet-head .pill{padding-inline:14px;flex:0 0 auto}
+}
+.exam-exit{min-height:44px}
