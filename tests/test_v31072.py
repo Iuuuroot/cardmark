@@ -1,6 +1,6 @@
 """v3.10.74: card edit Q/A/hint are textareas (long
 text in single-line inputs was mostly invisible while
-editing); tags stay single-line."""
+editing); tags joined them in v3.10.75."""
 import pathlib, unittest
 import flashdrill as f
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -15,7 +15,7 @@ class TextareaTests(unittest.TestCase):
         self.assertIn('<textarea id="f-a" rows="3"', html)
         self.assertIn('<textarea id="f-hint" rows="2"',
                       html)
-        self.assertIn('<input id="f-tags" type="text"',
+        self.assertIn('<textarea id="f-tags" rows="2"',
                       html)
 
     def test_style(self):
@@ -28,7 +28,7 @@ class TextareaTests(unittest.TestCase):
             "#f-q,#f-a{height:calc(5.4em", css)
 
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.74")
+        self.assertEqual(f.__version__, "3.10.76")
 
 if __name__ == "__main__":
     unittest.main()
