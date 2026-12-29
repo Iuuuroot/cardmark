@@ -2500,3 +2500,22 @@ body{padding-top:calc(var(--space-5) + env(safe-area-inset-top));
 .chevron-icon{width:18px;height:18px}
 #theme .btn-icon,#more-open .btn-icon,#add .btn-icon{vertical-align:-3px}
 .mode .btn-icon{width:16px;height:16px;vertical-align:-2px}
+
+/* v3.10.28: glass fallback + reduced-motion gaps.
+   Audit vs iOS fluid spec: sheet/segmented/switch/button
+   scale/glass/safe-area/icons all at spec; two real gaps
+   remained. (1) No @supports fallback: engines without
+   backdrop-filter rendered the translucent --glass sheet
+   and match/blocks pages over busy content with no blur
+   separation. They now fall back to the solid panel
+   surface (same as reduced-transparency). (2) The stats
+   ring (.ring-fill stroke-dashoffset) and learn pips
+   still animated under prefers-reduced-motion; the plan
+   ring was already covered, these were not. */
+@supports not ((backdrop-filter:blur(1px)) or
+  (-webkit-backdrop-filter:blur(1px))){
+  .sheet-card,#match-page,#blocks-page,.typed-panel,
+  .folder-card,.quizlet-card,.mode-card,.more-card,
+  .glass,.frosted{background:var(--panel)}}
+@media (prefers-reduced-motion:reduce){
+  .ring-fill,.learn-pip{transition:none}}
