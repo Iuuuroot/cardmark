@@ -303,8 +303,7 @@ class MobileWiringTests(unittest.TestCase):
                       "DICTATION_SLOW_RATE", "undoGrade",
                       "dictationNoTts", "shortcuts-sheet"):
             self.assertIn(token, js)
-        for token in ('id="dictation-mode"',
-                      'id="typed-slow"', 'id="typed-hint"',
+        for token in ('id="typed-slow"', 'id="typed-hint"',
                       'id="shortcuts-sheet"',
                       'role="progressbar"', "data-i18n-aria",
                       'aria-live="polite"'):
@@ -312,7 +311,7 @@ class MobileWiringTests(unittest.TestCase):
         # Toggle mode tiles expose aria-pressed and JS keeps it
         # in sync with .on (dictation included); the card itself
         # is never a toggle (tap does not reveal).
-        self.assertIn('id="dictation-mode" class="mode-tile" '
+        self.assertIn('id="learn-mode" class="mode-tile" '
                       'aria-pressed="false"', html)
         self.assertIn('MODE_TILE_NODES.forEach((b) => {\n'
                       '      b.setAttribute("aria-pressed",', js)
@@ -325,14 +324,14 @@ class MobileWiringTests(unittest.TestCase):
 
 class VersionTests(unittest.TestCase):
     def test_version_everywhere(self):
-        self.assertEqual(flashdrill.__version__, "3.10.50")
-        self.assertEqual(app.__version__, "3.10.50")
-        self.assertIn('version = "3.10.50"', read("pyproject.toml"))
+        self.assertEqual(flashdrill.__version__, "3.10.58")
+        self.assertEqual(app.__version__, "3.10.58")
+        self.assertIn('version = "3.10.58"', read("pyproject.toml"))
         package = json.loads(read("package.json"))
-        self.assertEqual(package["version"], "3.10.50")
-        self.assertIn('const CACHE = "cardmark-v3.10.50"',
+        self.assertEqual(package["version"], "3.10.58")
+        self.assertIn('const CACHE = "cardmark-v3.10.58"',
                       read("mobile", "sw.js"))
-        self.assertIn('app_version: "3.10.50"',
+        self.assertIn('app_version: "3.10.58"',
                       read("mobile", "app.js"))
         changelog = read("CHANGELOG.md")
         self.assertLess(changelog.index("## [3.6.2]"),

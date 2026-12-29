@@ -364,7 +364,7 @@ class UiContractTests(unittest.TestCase):
             encoding="utf-8")
 
     def test_desktop_buttons_and_methods(self):
-        for token in ("self.btn_test", "self.btn_blocks",
+        for token in (
                       "def _open_test_dialog", "def _start_test",
                       "def _show_test_item",
                       "def _commit_test_choice",
@@ -393,7 +393,7 @@ class UiContractTests(unittest.TestCase):
         self.assertIn('"blocks_best"', blocks)  # best score local
 
     def test_mobile_buttons_sheets_and_page(self):
-        for token in ('id="test-mode"', 'id="blocks-mode"',
+        for token in (
                       'id="test-sheet"', 'id="test-count"',
                       'id="test-kind-grid"', 'id="test-start"',
                       'id="test-report-sheet"', 'id="test-review"',
@@ -462,10 +462,10 @@ class UiContractTests(unittest.TestCase):
         self.assertNotIn("<select", self.html)
 
     def test_version(self):
-        self.assertEqual(flashdrill.__version__, "3.10.50")
+        self.assertEqual(flashdrill.__version__, "3.10.58")
         sw = (ROOT / "mobile" / "sw.js").read_text(encoding="utf-8")
-        self.assertIn("cardmark-v3.10.50", sw)
-        self.assertIn('app_version: "3.10.50"', self.js)
+        self.assertIn("cardmark-v3.10.58", sw)
+        self.assertIn('app_version: "3.10.58"', self.js)
         changelog = (ROOT / "CHANGELOG.md").read_text(
             encoding="utf-8")
         self.assertIn("## [3.5.7]", changelog)

@@ -75,7 +75,7 @@ class BomTests(unittest.TestCase):
             self.assertEqual(len(cards), 1)
         backup = flashdrill.make_backup({}, {})
         parsed = flashdrill.parse_backup(BOM + json.dumps(backup))
-        self.assertEqual(parsed["app_version"], "3.10.50")
+        self.assertEqual(parsed["app_version"], "3.10.58")
 
     def test_strip_bom_only_at_start(self):
         self.assertEqual(flashdrill.strip_bom(BOM + BOM + "x"), "x")
@@ -282,7 +282,7 @@ class UiContractTests(unittest.TestCase):
             encoding="utf-8")
 
     def test_desktop_buttons_and_methods(self):
-        for token in ("self.btn_write", "self.btn_spell",
+        for token in (
                       "def _toggle_typed_mode", "def _start_typed",
                       "def _submit_typed", "def _advance_typed",
                       "def _finish_typed", "def _speak_typed_answer",
@@ -301,7 +301,7 @@ class UiContractTests(unittest.TestCase):
         self.assertIn("record_review_day", submit)
 
     def test_mobile_buttons_and_panel(self):
-        for token in ('id="write-mode"', 'id="spell-mode"',
+        for token in (
                       'id="typed-panel"', 'id="typed-input"',
                       'id="typed-check"', 'id="typed-replay"',
                       'id="typed-mask"', 'id="typed-feedback"',
@@ -329,7 +329,7 @@ class UiContractTests(unittest.TestCase):
         self.assertNotIn("#card:active", self.css)
         self.assertIn("ONLY this button reveals", self.js)
         # Typed modes block the reveal/grade bypass on both UIs.
-        self.assertIn('practiceKind === "write"', self.js)
+        self.assertIn("TYPED_MODES.includes(practiceKind)", self.js)
         self.assertIn('self.practice_kind in ("write", "spell", "dictation", "test")',
                       self.app)
 
@@ -352,10 +352,10 @@ class UiContractTests(unittest.TestCase):
         self.assertIn('"practice": "練習"', self.app)
 
     def test_version(self):
-        self.assertEqual(flashdrill.__version__, "3.10.50")
+        self.assertEqual(flashdrill.__version__, "3.10.58")
         sw = (ROOT / "mobile" / "sw.js").read_text(encoding="utf-8")
-        self.assertIn("cardmark-v3.10.50", sw)
-        self.assertIn('app_version: "3.10.50"', self.js)
+        self.assertIn("cardmark-v3.10.58", sw)
+        self.assertIn('app_version: "3.10.58"', self.js)
         changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
         self.assertIn("## [3.5.6]", changelog)
         for workflow in ("build-apk.yml", "build-exe.yml"):
