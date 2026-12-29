@@ -124,9 +124,9 @@ class LearnRefresh(unittest.TestCase):
 
 class VersionAndRules(unittest.TestCase):
     def test_version_3102(self):
-        self.assertEqual(flashdrill.__version__, "3.10.35")
-        self.assertIn('"3.10.35"', read("package.json"))
-        self.assertIn("cardmark-v3.10.35",
+        self.assertEqual(flashdrill.__version__, "3.10.44")
+        self.assertIn('"3.10.44"', read("package.json"))
+        self.assertIn("cardmark-v3.10.44",
                       read("mobile", "sw.js"))
         self.assertIn("## [3.10.3]", read("CHANGELOG.md"))
 
