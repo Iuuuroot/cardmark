@@ -3066,3 +3066,24 @@ body.stats-open #toast{top:auto;
 @media (max-width:360px){
   .mode-grid{grid-template-columns:1fr}
 }
+
+/* v3.10.81: match tile squeeze audit (320px, English,
+   night, html 21px, real play + screenshot). Three
+   columns left the tile text column 52px wide, so long
+   words broke mid-word ("adenosi/ne") and tiles became
+   unreadable capsules. Narrow screens use two columns
+   (text ~114px at 320px); the page scrolls, wider
+   screens keep three. */
+@media (max-width:430px){
+  .match-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+
+/* v3.10.82: browser batch-action squeeze audit (320px,
+   English, night, html 21px, screenshot). The three
+   batch pills shared one row at flex:1 1 0, so each was
+   ~80px and labels wrapped to three lines breaking
+   mid-word ("Star select/ed"). A 110px flex floor wraps
+   them two-plus-one on narrow screens; wider screens
+   keep three in a row. Scoped to the browser sheet so
+   other sheet action rows are untouched. */
+#browser-sheet .sheet-actions .pill{flex:1 1 110px}
