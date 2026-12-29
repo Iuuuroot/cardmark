@@ -2861,7 +2861,7 @@ body.stats-open #toast{top:auto;
   bottom:calc(28px + env(safe-area-inset-bottom))}
 .plan-switch{min-width:120px}
 
-/* v3.10.70: big-font/long-content screenshot audit.
+/* v3.10.72: big-font/long-content screenshot audit.
    Stats week chart: flex:1 columns kept their 42px
    min-content, so at 360px + html 21px the seventh
    column was pushed offscreen (L360 R385); columns
@@ -2877,11 +2877,11 @@ body.stats-open #toast{top:auto;
 .browser-meta{font-size:var(--text-xs);color:var(--muted);
   overflow-wrap:anywhere}
 
-/* v3.10.70: deck/folder meta segments never break
+/* v3.10.72: deck/folder meta segments never break
    mid-phrase; lines wrap only at the " · " joins. */
 .meta-seg{white-space:nowrap}
 
-/* v3.10.70: screenshot-audit squeeze fixes (320/360px,
+/* v3.10.72: screenshot-audit squeeze fixes (320/360px,
    long deck name, English). Card action row: five fixed
    56px icon buttons + gaps = 328px, so at 360px it sat
    edge-to-edge and at 320px the hint button was cut off
@@ -2898,7 +2898,7 @@ body.stats-open #toast{top:auto;
 .plan-main small{-webkit-line-clamp:3;
   overflow-wrap:anywhere}
 
-/* v3.10.70: plan subtitle unclamped (English at 320px
+/* v3.10.72: plan subtitle unclamped (English at 320px
    needed four lines; instruction shows in full).
    Match tile text clamps to five lines (long answers
    made 174px tiles); aria-label keeps full text. */
@@ -2907,3 +2907,50 @@ body.stats-open #toast{top:auto;
 .match-tile-text{display:-webkit-box;
   -webkit-line-clamp:5;-webkit-box-orient:vertical;
   overflow:hidden;overflow-wrap:anywhere}
+
+/* v3.10.72: screenshot-audit squeeze fixes (320/360px,
+   long deck name, real open). Plan reminder switch: the
+   .pill centering + nowrap made the long label overflow
+   symmetrically over the switch track (first characters
+   hidden under it at 320px; the token layer's .pill
+   padding shorthand had also overridden the 58px track
+   padding); label now starts after the track and wraps. Deck list rows: cover
+   + star + check left the name column ~135px at 360px,
+   truncating long names after two short lines and
+   stacking meta one segment per line; narrow rows slim
+   cover/check/gaps and the name clamps to three lines.
+   Palette hint may wrap instead of crushing the label;
+   folder names clamp to three lines like deck names. */
+.plan-switch{justify-content:flex-start;text-align:left;
+  white-space:normal;overflow-wrap:anywhere;
+  align-self:stretch;padding-left:58px}
+@media (max-width:430px){
+  .deck-item{gap:6px;padding:10px}
+  .deck-item-cover{width:42px;height:42px}
+  .deck-check{width:18px}
+  .deck-item-name{-webkit-line-clamp:3}
+  .palette-label{-webkit-line-clamp:3}
+  .palette-hint{max-width:38%;text-align:right;
+    overflow-wrap:anywhere}
+}
+.folder-item .deck-item-name{-webkit-line-clamp:3}
+
+/* v3.10.72: card edit fields are textareas. Long
+   questions/answers in single-line inputs were mostly
+   invisible while editing (horizontal scroll only,
+   measured scrollWidth 2303px in a 216px field at
+   320px); Q/A show three lines, hint two, internal
+   scroll past that. Same surface as sheet inputs;
+   16px field rule already covers textarea (no iOS
+   focus zoom). Tags stay a single-line input. */
+.sheet-card textarea{border:1px solid var(--hair);
+  border-radius:var(--radius-md);
+  padding:var(--space-3) var(--space-4);
+  background:var(--card);color:var(--fg);outline:none;
+  resize:none;overflow-y:auto;max-height:180px;
+  box-sizing:border-box;width:100%;line-height:1.55}
+.sheet-card textarea:focus{border-color:var(--accent)}
+/* border-box rows: padding eats into the row count,
+   third line rendered half-clipped; size explicitly. */
+#f-q,#f-a{height:calc(5.4em + var(--space-3)*2)}
+#f-hint{height:calc(3.6em + var(--space-3)*2)}
