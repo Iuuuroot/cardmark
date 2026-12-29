@@ -159,7 +159,7 @@ jobs:
           your browser/files app when prompted. Android may warn about
           an unknown developer — that is expected for a sideloaded
           open-source build.
-          - **v3.10.98 — Mode banner fix: banner text column reclaimed on very narrow screens. v3.10.98 橫幅修復。牌組封面＋今日推薦。**
+          - **v3.10.100 — Mode banner fix: banner text column reclaimed on very narrow screens. v3.10.100 橫幅修復。牌組封面＋今日推薦。**
           - **v3.10.43 — Anki .apkg import (desktop CLI --import deck.apkg): notes, tags and cloze converted locally. v3.10.43 Anki .apkg 匯入（桌面 CLI --import deck.apkg）：筆記、標籤與填空本地轉換。牌組封面＋今日推薦。**
           - **v3.10.42 — Desktop FSRS optimizer button in the daily-goal dialog, matching mobile. v3.10.42 桌面版每日目標對話框新增 FSRS 優化按鈕，與行動版一致。牌組封面＋今日推薦。**
           - **v3.10.41 — Occlusion editor: drag on the photo in the add-card sheet to box a cover, no hand-typed syntax. v3.10.41 遮擋編輯器：新增卡片時在圖片上拖曳框選遮蓋，不用手打語法。牌組封面＋今日推薦。**
