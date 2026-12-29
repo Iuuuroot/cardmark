@@ -2,6 +2,40 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.49] - 2026-12-29
+
+Motion system wrap-up check: every new animation
+(rolling digits, FLIP, title, switch) verified to have
+a reduced-motion fallback.
+動效收尾檢查：所有新動畫皆有 reduced-motion fallback。
+
+## [3.10.48] - 2026-12-29
+
+Switch knob spring rebound tuned; masthead title/kicker
+restrained entrance. Reduced-motion disables both.
+開關彈簧回彈微調；標題克制入場。
+
+## [3.10.47] - 2026-12-29
+
+Liquid Glass edge specular: restrained inset highlights
+on sheets/glass surfaces, reduced-transparency removes.
+液態玻璃邊緣高光：sheet/玻璃面克制內高光。
+
+## [3.10.46] - 2026-12-29
+
+Motion-style FLIP layout animation: starring a deck now
+slides neighbouring rows smoothly instead of jumping;
+easing tokens unified (--ease-fluid/spring/out).
+收藏牌組時相鄰列平滑讓位（FLIP），緩動 token 統一。
+
+## [3.10.45] - 2026-12-29
+
+NumberFlow-style rolling digits on dashboard/Statistics
+(due, total, accuracy, streak, goal percent): per-digit
+transform strips, tabular-nums, reduced-motion instant.
+儀表板/統計數字逐位滾動（到期、總數、正確率、連續
+天數、目標百分比），reduced-motion 直接顯示。
+
 ## [3.10.44] - 2026-12-29
 
 Built-in per-interface UI audit. tests/ui_audit.mjs drives
