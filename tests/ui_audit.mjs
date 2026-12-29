@@ -253,6 +253,21 @@ async function run(W,H,dark){
  // v3.10.80 badges guard: cell must keep >=80px
  // (3 columns crushed it to 61px at 320px).
  report['badges-geometry']=await ev(`(()=>{const c=document.querySelector('.badge-cell');const d=document.querySelector('.badge-detail');return{cellW:c?Math.round(c.getBoundingClientRect().width):0,detailW:d?Math.round(d.getBoundingClientRect().width):0}})()`);
+ // v3.10.88 heatmap guard: the 12-week grid must fit
+ // the panel without horizontal scrolling (252px grid
+ // in a ~240px panel at 320px hid the today cell),
+ // and the achievements count stays on one line.
+ report['heatmap-geometry']=await ev(`(async()=>{const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+   const hm=document.querySelector('.stats-panel .heatmap');
+   const bc=document.getElementById('badges-count');
+   const old=bc?bc.textContent:'';
+   if(bc)bc.textContent='7 of 12 unlocked';
+   await sleep(120);
+   const out={scrollW:hm?hm.scrollWidth:0,clientW:hm?hm.clientWidth:0,
+     countH:bc?Math.round(bc.getBoundingClientRect().height):0,
+     countWrap:bc?getComputedStyle(bc).whiteSpace:'none'};
+   if(bc)bc.textContent=old;
+   return out})()`);
  // v3.10.81 match-tile guard: tile text column must
  // keep >=90px on narrow screens (3 columns left 52px
  // at 320px, words broke mid-word). Measured on a
@@ -266,7 +281,7 @@ async function run(W,H,dark){
      cols:getComputedStyle(g).gridTemplateColumns.split(' ').length,
      innerW:innerWidth};
    g.remove();return out})()`);
- // v3.10.86 browser-actions guard: batch pills keep
+ // v3.10.88 browser-actions guard: batch pills keep
  // >=100px each with long English labels (flex:1 1 0
  // crushed them to ~80px, labels broke mid-word).
  report['browser-actions-geometry']=await ev(`(async()=>{const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -281,7 +296,25 @@ async function run(W,H,dark){
    btns.forEach((b,i)=>b.textContent=old[i]);
    sh.hidden=true;sh.classList.remove('show');
    return out})()`);
- // v3.10.86 cover-actions guard: three-button sheet
+ // v3.10.88 chip guard: mastery/sort pills stay at
+ // the 44px floor on narrow screens (48px pills
+ // wrapped to four rows at 320px/21px).
+ report['chip-geometry']=await ev(`(async()=>{const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+   document.querySelectorAll('[id$="-sheet"],#sheet').forEach(x=>{x.hidden=true;x.classList.remove('show')});
+   const sh=document.getElementById('browser-sheet');sh.hidden=false;sh.classList.add('show');
+   const chips=[...sh.querySelectorAll('.browser-sort .pill')];
+   const old=chips.map(b=>b.textContent);
+   const labels=['All mastery','Unseen','Learning','Mastered','Sort: due','Sort: accuracy','Sort: newest','Sort: question'];
+   chips.forEach((b,i)=>b.textContent=labels[i]||b.textContent);
+   await sleep(150);
+   const tops=[...new Set(chips.map(b=>Math.round(b.getBoundingClientRect().top)))];
+   const out={rows:tops.length,
+     maxH:Math.round(Math.max(...chips.map(b=>b.getBoundingClientRect().height))),
+     innerW:innerWidth};
+   chips.forEach((b,i)=>b.textContent=old[i]);
+   sh.hidden=true;sh.classList.remove('show');
+   return out})()`);
+ // v3.10.88 cover-actions guard: three-button sheet
  // action rows keep >=100px per pill (flex:1 1 0
  // crushed cover Reset/Cancel/Done to 75px each and
  // "Reset to default" broke mid-word at 320px).
@@ -297,7 +330,7 @@ async function run(W,H,dark){
    btns.forEach((b,i)=>b.textContent=old[i]);
    sh.hidden=true;sh.classList.remove('show');
    return out})()`);
- // v3.10.86 folder-actions guard: primary pill takes
+ // v3.10.88 folder-actions guard: primary pill takes
  // the full first row, Edit/Delete share the second
  // (390px used to wrap Practice+cramped Edit, then a
  // full-width Delete). Measured on a temporary row
@@ -311,7 +344,7 @@ async function run(W,H,dark){
      editW:Math.round(b[1].width),deleteW:Math.round(b[2].width),
      sameRow:Math.abs(b[1].top-b[2].top)<2,primaryAbove:b[0].bottom<=b[1].top+2};
    g.remove();return out})()`);
- // v3.10.86 grade-label guard: the longest grade
+ // v3.10.88 grade-label guard: the longest grade
  // label must stay inside its pill (57px pill vs
  // ~67px of text at 320px overflowed the left edge).
  report['grade-geometry']=await ev(`(async()=>{const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -331,7 +364,7 @@ async function run(W,H,dark){
    btns.forEach((b,i)=>b.textContent=old[i]);
    g.style.display='';g.hidden=wasHidden;
    return{count:btns.length,minW,overflow:worst}})()`);
- // v3.10.86 sheet-head guard: the longest title
+ // v3.10.88 sheet-head guard: the longest title
  // stays on one line beside the Back pill (wrapped
  // to 160x60 at 320px), exam exit meets 44px.
  report['sheet-head-geometry']=await ev(`(async()=>{const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -379,7 +412,9 @@ for(const [w,h,d] of [[390,844,false],[360,740,true],[412,915,true],[360,640,tru
     if(k==='modes-open-geometry'&&(v.labelH>40||v.btnRight>v.innerW+2)){console.log('MODES OPEN LABEL WRAPPED',v);failures++}
     if(k==='stats-hero-geometry'&&v.dateW<120){console.log('STATS HERO COLUMN SQUEEZED',v);failures++}
     if(k==='badges-geometry'&&v.cellW<80){console.log('BADGE CELL SQUEEZED',v);failures++}
+    if(k==='heatmap-geometry'&&(v.scrollW>v.clientW+2||v.countH>30||v.countWrap!=='nowrap')){console.log('HEATMAP OVERFLOW',v);failures++}
     if(k==='browser-actions-geometry'&&v.minW<100){console.log('BROWSER ACTIONS SQUEEZED',v);failures++}
+    if(k==='chip-geometry'&&v.innerW<=430&&(v.maxH>46||v.rows>4)){console.log('FILTER CHIPS TALL',v);failures++}
     if(k==='cover-actions-geometry'&&v.minW<100){console.log('COVER ACTIONS SQUEEZED',v);failures++}
     if(k==='folder-actions-geometry'&&(!v.sameRow||!v.primaryAbove||v.primaryW<v.rowW-2||v.editW<100||v.deleteW<100)){console.log('FOLDER ACTIONS WRAP',v);failures++}
     if(k==='match-tile-geometry'&&v.innerW<=430&&(v.cols!==2||v.textW<90)){console.log('MATCH TILE SQUEEZED',v);failures++}
