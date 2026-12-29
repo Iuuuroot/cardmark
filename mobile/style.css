@@ -2519,3 +2519,25 @@ body{padding-top:calc(var(--space-5) + env(safe-area-inset-top));
   .glass,.frosted{background:var(--panel)}}
 @media (prefers-reduced-motion:reduce){
   .ring-fill,.learn-pip{transition:none}}
+
+/* v3.10.29: glass fallback alignment. The v3.10.28
+   @supports list missed .confirm-card, .shortcuts-card,
+   .plan-card-sheet, .share-card-sheet and
+   .cover-card-sheet (all background:var(--glass)), and
+   prefers-reduced-transparency only solidified
+   .sheet-card. Every var(--glass) surface now falls back
+   to the solid panel in both cases; a regression test
+   asserts each glass selector appears in both lists. */
+@supports not ((backdrop-filter:blur(1px)) or
+  (-webkit-backdrop-filter:blur(1px))){
+  .sheet-card,#match-page,#blocks-page,.typed-panel,
+  .folder-card,.quizlet-card,.mode-card,.more-card,
+  .confirm-card,.shortcuts-card,.plan-card-sheet,
+  .share-card-sheet,.cover-card-sheet,.glass,.frosted{
+    background:var(--panel)}}
+@media (prefers-reduced-transparency:reduce){
+  .sheet-card,#match-page,#blocks-page,.typed-panel,
+  .folder-card,.quizlet-card,.mode-card,.more-card,
+  .confirm-card,.shortcuts-card,.plan-card-sheet,
+  .share-card-sheet,.cover-card-sheet,.glass,.frosted{
+    background:var(--panel)}}
