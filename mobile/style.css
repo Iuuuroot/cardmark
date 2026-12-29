@@ -2453,3 +2453,12 @@ button,.pill,.more-row,.mode-tile,.modes .mode,.grade,
 #haptics-toggle::after{content:none}
 .empty-icon .svg-icon{width:28px;height:28px}
 .deck-cover{flex:none}
+
+/* v3.10.24 real-device fix: #card is position:relative
+   (swipe transform) with the elev-3 shadow, so the card
+   shadow painted over the unpositioned Show-answer pill
+   below it — a grey gradient band across the white
+   pill's top edge at night. Rows below the card paint
+   above the card shadow now; pill stays clean solid. */
+#reveal,#grades,#mc-options,#mc-feedback,#typed-panel,
+#empty,#done{position:relative;z-index:1}
