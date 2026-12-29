@@ -11,6 +11,6 @@ class SheetHeadTests(unittest.TestCase):
         audit = (ROOT / "tests/ui_audit.mjs").read_text(encoding="utf-8")
         self.assertIn("sheet-head-geometry", audit)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.100")
+        self.assertEqual(f.__version__, "3.10.102")
 if __name__ == "__main__":
     unittest.main()

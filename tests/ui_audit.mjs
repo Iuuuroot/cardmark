@@ -73,7 +73,7 @@ async function run(W,H,dark){
      innerW:innerWidth};
    n.textContent=old;await sleep(80);
    return out})()`);
- report['icon-row-geometry']=await ev(`(()=>{const b=[...document.querySelectorAll('#hint-next .icon-btn')];return{count:b.length,minLeft:b.length?Math.round(Math.min(...b.map(x=>x.getBoundingClientRect().left))):0,maxRight:b.length?Math.round(Math.max(...b.map(x=>x.getBoundingClientRect().right))):0,innerW:innerWidth}})()`);
+ report['icon-row-geometry']=await ev(`(()=>{const b=[...document.querySelectorAll('#hint-next .icon-btn')];return{count:b.length,minLeft:b.length?Math.round(Math.min(...b.map(x=>x.getBoundingClientRect().left))):0,maxRight:b.length?Math.round(Math.max(...b.map(x=>x.getBoundingClientRect().right))):0,minBtnW:b.length?Math.round(Math.min(...b.map(x=>x.getBoundingClientRect().width))):0,innerW:innerWidth}})()`);
  await shot('main');
  // every sheet force-show + scan (content as-is)
  const ids=await ev(`[...document.querySelectorAll('[id$="-sheet"],#sheet')].map(s=>s.id)`);
@@ -490,6 +490,7 @@ async function run(W,H,dark){
      sheetW:(()=>{const e=document.createElement('div');e.className='sheet-card';e.style.visibility='hidden';document.body.appendChild(e);const w=Math.round(e.getBoundingClientRect().width);e.remove();return w})(),
      modeCols:(()=>{const e=document.createElement('div');e.className='mode-grid';e.style.visibility='hidden';document.body.appendChild(e);const n=getComputedStyle(e).gridTemplateColumns.split(' ').length;e.remove();return n})(),
      moreCols:(()=>{const e=document.createElement('div');e.className='more-group';e.style.visibility='hidden';document.body.appendChild(e);const n=getComputedStyle(e).gridTemplateColumns.split(' ').length;e.remove();return n})()}})()`);
+ report['body-geometry']=await ev(`(()=>({innerW:innerWidth,innerH:innerHeight,bodyW:Math.round(document.body.getBoundingClientRect().width)}))()`);
  await shot('stats');
  // stats page if openable
  const statsBtn=await ev(`(()=>{const b=[...document.querySelectorAll('button')].find(x=>/stats|統計/i.test(x.id+' '+x.textContent));return b?b.id||b.textContent.trim():null})()`);
@@ -498,7 +499,7 @@ async function run(W,H,dark){
  return report;
 }
 let failures=0;
-for(const [w,h,d] of [[390,844,false],[360,740,true],[412,915,true],[360,640,true],[844,390,false]]){
+for(const [w,h,d] of [[390,844,false],[360,740,true],[412,915,true],[360,640,true],[844,390,false],[768,1024,false],[280,653,false]]){
   console.log(`\n=== ${w}x${h}${d?' dark':''} ===`);
   const r=await run(w,h,d);
   for(const [k,v] of Object.entries(r)){
@@ -506,9 +507,9 @@ for(const [w,h,d] of [[390,844,false],[360,740,true],[412,915,true],[360,640,tru
     if(Array.isArray(v))failures+=v.filter(x=>!String(x).includes('sheet-grabber')).length;
     if(k==='closing-hit'&&!String(v).startsWith('mode-sheet')){console.log('SHEET CLOSING FALLTHROUGH',v);failures++}
     if(k==='modes-geometry'&&v.modesH<v.modesScrollH-2){console.log('MODES ROW COMPRESSED',v);failures++}
-    if(k==='deck-geometry'&&v.nameW<120){console.log('DECK NAME SQUEEZED',v);failures++}
-    if(k==='deck-row-geometry'&&v.innerW<=360&&(v.nameW<120||v.starW<44)){console.log('DECK ROW SQUEEZED',v);failures++}
-    if(k==='icon-row-geometry'&&(v.count<5||v.minLeft<-2||v.maxRight>v.innerW+2)){console.log('ICON ROW OFFSCREEN',v);failures++}
+    if(k==='deck-geometry'&&w>=320&&v.nameW<120){console.log('DECK NAME SQUEEZED',v);failures++}
+    if(k==='deck-row-geometry'&&v.innerW>=320&&v.innerW<=360&&(v.nameW<120||v.starW<44)){console.log('DECK ROW SQUEEZED',v);failures++}
+    if(k==='icon-row-geometry'&&(v.count<5||v.minLeft<-2||v.maxRight>v.innerW+2||v.minBtnW<44)){console.log('ICON ROW OFFSCREEN',v);failures++}
     if(k==='week-geometry'&&(v.cols<7||v.maxRight>v.innerW+2)){console.log('WEEK CHART OFFSCREEN',v);failures++}
     if(k==='plan-switch-geometry'&&(v.textLeft<v.trackRight-2||!['flex-start','flow-start','start'].includes(v.justify)||v.wrap==='nowrap')){console.log('PLAN SWITCH LABEL OVERLAP',v);failures++}
     if(k==='fsrs-geometry'&&(v.textLeft<v.btnLeft-2||v.textRight>v.btnRight+2||v.wrap==='nowrap')){console.log('FSRS OPTIMIZE LABEL OVERFLOW',v);failures++}
@@ -517,23 +518,24 @@ for(const [w,h,d] of [[390,844,false],[360,740,true],[412,915,true],[360,640,tru
     if(k==='forecast-geometry'&&(v.visible<7||v.overlap>0)){console.log('FORECAST LABELS OVERLAP',v);failures++}
     if(k==='home-deck-geometry'&&(v.wrap==='nowrap'||String(v.clamp)!=='2')){console.log('HOME DECK NAME ELLIPSIS',v);failures++}
     if(k==='modes-open-geometry'&&(v.labelH>40||v.btnRight>v.innerW+2)){console.log('MODES OPEN LABEL WRAPPED',v);failures++}
-    if(k==='stats-hero-geometry'&&v.dateW<130){console.log('STATS HERO COLUMN SQUEEZED',v);failures++}
-    if(k==='badges-geometry'&&v.cellW<80){console.log('BADGE CELL SQUEEZED',v);failures++}
-    if(k==='heatmap-geometry'&&(v.scrollW>v.clientW+2||v.countH>30||v.countWrap!=='nowrap')){console.log('HEATMAP OVERFLOW',v);failures++}
+    if(k==='stats-hero-geometry'&&w>=320&&v.dateW<130){console.log('STATS HERO COLUMN SQUEEZED',v);failures++}
+    if(k==='badges-geometry'&&w>=320&&v.cellW<80){console.log('BADGE CELL SQUEEZED',v);failures++}
+    if(k==='heatmap-geometry'&&w>=320&&(v.scrollW>v.clientW+2||v.countH>30||v.countWrap!=='nowrap')){console.log('HEATMAP OVERFLOW',v);failures++}
     if(k==='browser-actions-geometry'&&v.minW<100){console.log('BROWSER ACTIONS SQUEEZED',v);failures++}
-    if(k==='chip-geometry'&&v.innerW<=430&&(v.maxH>46||v.rows>4)){console.log('FILTER CHIPS TALL',v);failures++}
+    if(k==='chip-geometry'&&v.innerW>=320&&v.innerW<=430&&(v.maxH>46||v.rows>4)){console.log('FILTER CHIPS TALL',v);failures++}
     if(k==='cover-actions-geometry'&&v.minW<100){console.log('COVER ACTIONS SQUEEZED',v);failures++}
     if(k==='folder-actions-geometry'&&(!v.sameRow||!v.primaryAbove||v.primaryW<v.rowW-2||v.editW<100||v.deleteW<100)){console.log('FOLDER ACTIONS WRAP',v);failures++}
-    if(k==='match-tile-geometry'&&v.innerW<=430&&(v.cols!==2||v.textW<90)){console.log('MATCH TILE SQUEEZED',v);failures++}
+    if(k==='match-tile-geometry'&&v.innerW>=320&&v.innerW<=430&&(v.cols!==2||v.textW<90)){console.log('MATCH TILE SQUEEZED',v);failures++}
     if(k==='mode-tile-geometry'&&v.innerW<=360&&v.tileW<200){console.log('MODE TILE SQUEEZED',v);failures++}
-    if(k==='grade-geometry'&&(v.count<4||v.overflow>2)){console.log('GRADE LABEL OVERFLOW',v);failures++}
-    if(k==='sheet-head-geometry'&&(v.titleH>40||v.titleScrollW>v.titleW+2||v.gap<-2||v.exitH<44)){console.log('SHEET HEAD WRAPPED',v);failures++}
+    if(k==='grade-geometry'&&w>=320&&(v.count<4||v.overflow>2)){console.log('GRADE LABEL OVERFLOW',v);failures++}
+    if(k==='sheet-head-geometry'&&w>=320&&(v.titleH>40||v.titleScrollW>v.titleW+2||v.gap<-2||v.exitH<44)){console.log('SHEET HEAD WRAPPED',v);failures++}
     if(k==='toast-geometry'&&(v.w<Math.min(v.innerW*0.6,340)||v.left<-2||v.right>v.innerW+2)){console.log('TOAST SQUEEZED',v);failures++}
-    if(k==='plan-card-geometry'&&v.innerW<=360&&v.mainW<150){console.log('PLAN CARD TEXT SQUEEZED',v);failures++}
-    if(k==='banner-geometry'&&v.innerW<=360&&v.textW<155){console.log('BANNER TEXT SQUEEZED',v);failures++}
+    if(k==='plan-card-geometry'&&v.innerW>=320&&v.innerW<=360&&v.mainW<150){console.log('PLAN CARD TEXT SQUEEZED',v);failures++}
+    if(k==='banner-geometry'&&v.innerW>=320&&v.innerW<=360&&v.textW<155){console.log('BANNER TEXT SQUEEZED',v);failures++}
     if(k==='split-placeholder-geometry'&&(!v.namePh||!v.textPh)){console.log('SPLIT PLACEHOLDER MISSING',v);failures++}
     if(k==='textarea-geometry'&&(Math.abs(v.q.h-(3*v.q.line+v.q.pad+2))>3||Math.abs(v.hint.h-(2*v.hint.line+v.hint.pad+2))>3)){console.log('TEXTAREA HALF LINE',v);failures++}
     if(k==='landscape-geometry'&&v.innerW>v.innerH&&v.innerH<=500&&(v.cols!==4||v.dashH>130||v.todayH>120||v.matchCols!==4||v.statsCols!==4||v.sheetW<700||v.modeCols!==4||v.moreCols!==2)){console.log('LANDSCAPE HOME TALL',v);failures++}
+    if(k==='body-geometry'&&v.innerW>600&&v.innerH>500&&v.bodyW>560){console.log('BODY CAP DEFEATED',v);failures++}
     if(k==='palette-hint-geometry'&&(v.count<1||v.maxH>30||v.wrap!=='nowrap')){console.log('PALETTE HINT WRAPPED',v);failures++}
     if(k==='seg-geometry'){for(const [step,g] of Object.entries(v)){
       if(g.err||g.fallback||g.dx>2||g.dy>2||g.dw>2||g.dh>2){

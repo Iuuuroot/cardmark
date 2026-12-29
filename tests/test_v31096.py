@@ -1,4 +1,4 @@
-"""v3.10.100: edit textarea heights are exact line counts."""
+"""v3.10.102: edit textarea heights are exact line counts."""
 import pathlib, unittest
 import flashdrill as f
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -18,6 +18,6 @@ class TextareaTests(unittest.TestCase):
         self.assertIn("textarea-geometry", audit)
         self.assertIn("TEXTAREA HALF LINE", audit)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.100")
+        self.assertEqual(f.__version__, "3.10.102")
 if __name__ == "__main__":
     unittest.main()

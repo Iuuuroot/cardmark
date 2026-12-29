@@ -1,4 +1,4 @@
-"""v3.10.100: desktop compact dashboard roomy spacing."""
+"""v3.10.102: desktop compact dashboard roomy spacing."""
 import pathlib, unittest
 import flashdrill as f
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -10,6 +10,6 @@ class DesktopDashboardTests(unittest.TestCase):
         self.assertIn("124 if roomy else 104 if compact else 132", src)
         self.assertIn("(20 if roomy else 18) if compact else 24", src)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.100")
+        self.assertEqual(f.__version__, "3.10.102")
 if __name__ == "__main__":
     unittest.main()
