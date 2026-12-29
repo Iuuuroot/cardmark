@@ -11,5 +11,5 @@ class MotionCoverageTests(unittest.TestCase):
         js=(ROOT/"mobile/app.js").read_text(encoding="utf-8")
         self.assertIn("reduceMotion()",js)  # rollNumber + flipReorder
         self.assertGreaterEqual(js.count("reduceMotion()"),2)
-    def test_version(self): self.assertEqual(f.__version__,"3.10.78")
+    def test_version(self): self.assertEqual(f.__version__,"3.10.80")
 if __name__=="__main__": unittest.main()

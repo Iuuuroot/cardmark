@@ -116,7 +116,7 @@ class WorkflowHealth(unittest.TestCase):
             self.assertIn("body_path: release-notes.md", wf, name)
             # newest notes entry tracks the app version
             first = wf.split("- **v", 1)[1]
-            self.assertTrue(first.startswith("3.10.78"), name)
+            self.assertTrue(first.startswith("3.10.80"), name)
             self.assertIn("牌組封面＋今日推薦", wf, name)
 
     def test_aab_manual_dispatch_only(self):
@@ -125,10 +125,10 @@ class WorkflowHealth(unittest.TestCase):
         self.assertNotIn("push:", aab.split("jobs:")[0])
 
     def test_version_everywhere(self):
-        self.assertEqual(flashdrill.__version__, "3.10.78")
-        self.assertIn('version = "3.10.78"', read("pyproject.toml"))
-        self.assertIn('"version": "3.10.78"', read("package.json"))
-        self.assertIn("cardmark-v3.10.78",
+        self.assertEqual(flashdrill.__version__, "3.10.80")
+        self.assertIn('version = "3.10.80"', read("pyproject.toml"))
+        self.assertIn('"version": "3.10.80"', read("package.json"))
+        self.assertIn("cardmark-v3.10.80",
                       read("mobile", "sw.js"))
         self.assertIn("## [3.10.5]", read("CHANGELOG.md"))
 
