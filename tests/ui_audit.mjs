@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
-// Per-interface clipping audit (v3.10.66): every sheet +
+// Per-interface clipping audit (v3.10.68): every sheet +
 // main + stats, three viewports, tall-content stress.
 // Usage: CHROME_BIN=/path/to/chrome node tests/ui_audit.mjs
 // Exit 1 when any clipping/overflow issue is found.
@@ -52,7 +52,7 @@ async function run(W,H,dark){
  const shot=async name=>{const s=await send("Page.captureScreenshot",{format:"png"},sessionId);await writeFile(`/tmp/shots/${name}-${W}x${H}${dark?'-dark':''}.png`,Buffer.from(s.result.data,"base64"))};
  // main screen
  report['main']=await ev(`(${scan})(document.body)`);
- // v3.10.66 deck-name squeeze guard: meta label + star
+ // v3.10.68 deck-name squeeze guard: meta label + star
  // must never crush the deck name below 120px.
  report['deck-geometry']=await ev(`(()=>{const n=document.getElementById('deck-name');const m=document.getElementById('deck-meta');return{nameW:n?n.clientWidth:0,metaDisplay:m?getComputedStyle(m).display:'none'}})()`);
  await shot('main');
@@ -75,7 +75,7 @@ async function run(W,H,dark){
  report['modes-geometry']=await ev(`(()=>{const m=document.querySelector('#mode-sheet .modes');const ind=m.querySelector('.seg-indicator');const on=m.querySelector('.mode.scope.on');
    return {modesH:m.clientHeight,modesScrollH:m.scrollHeight,chipW:on.offsetWidth,indTransform:ind?ind.style.transform:null,indRect:ind?(()=>{const r=ind.getBoundingClientRect();return{w:Math.round(r.width),h:Math.round(r.height)}})():null}})()`);
  await shot('mode-sheet');
- // v3.10.66 seg guard: capsule rect must match the active
+ // v3.10.68 seg guard: capsule rect must match the active
  // chip rect within 2px on every edge — on open, after
  // clicking a wrapped-row scope, back, and at big font.
  report['seg-geometry']=await ev(`(async()=>{const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -101,7 +101,7 @@ async function run(W,H,dark){
    window.dispatchEvent(new Event('resize'));
    await sleep(300);
    return out})()`);
- // v3.10.66 closing fallthrough guard: while a sheet
+ // v3.10.68 closing fallthrough guard: while a sheet
  // fades out, elementFromPoint over the card area must
  // hit the closing container, never the page behind.
  report['closing-hit']=await ev(`(async()=>{
@@ -131,6 +131,19 @@ async function run(W,H,dark){
  await ev(`document.querySelectorAll('[id$="-sheet"],#sheet').forEach(s=>{s.hidden=true;s.classList.remove('show')});document.getElementById('stats-open')?.click();true`);
  await new Promise(r=>setTimeout(r,700));
  report['stats']=await ev(`(()=>{const el=document.querySelector('#stats-page,.stats-page,[id*=stats]');return el?(${scan})(el):'no stats el'})()`);
+ // v3.10.68 week-chart guard: at html 21px every week
+ // column must stay inside the viewport (the seventh
+ // column used to be pushed offscreen at 360px).
+ report['week-geometry']=await ev(`(async()=>{const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+   document.documentElement.style.fontSize='21px';
+   window.dispatchEvent(new Event('resize'));await sleep(350);
+   const cols=[...document.querySelectorAll('.week-col')];
+   const out={cols:cols.length,
+     maxRight:cols.length?Math.round(Math.max(...cols.map(c=>c.getBoundingClientRect().right))):0,
+     innerW:innerWidth};
+   document.documentElement.style.fontSize='';
+   window.dispatchEvent(new Event('resize'));await sleep(200);
+   return out})()`);
  await shot('stats');
  // stats page if openable
  const statsBtn=await ev(`(()=>{const b=[...document.querySelectorAll('button')].find(x=>/stats|統計/i.test(x.id+' '+x.textContent));return b?b.id||b.textContent.trim():null})()`);
@@ -148,6 +161,7 @@ for(const [w,h,d] of [[390,844,false],[360,740,true],[412,915,true],[360,640,tru
     if(k==='closing-hit'&&!String(v).startsWith('mode-sheet')){console.log('SHEET CLOSING FALLTHROUGH',v);failures++}
     if(k==='modes-geometry'&&v.modesH<v.modesScrollH-2){console.log('MODES ROW COMPRESSED',v);failures++}
     if(k==='deck-geometry'&&v.nameW<120){console.log('DECK NAME SQUEEZED',v);failures++}
+    if(k==='week-geometry'&&(v.cols<7||v.maxRight>v.innerW+2)){console.log('WEEK CHART OFFSCREEN',v);failures++}
     if(k==='seg-geometry'){for(const [step,g] of Object.entries(v)){
       if(g.err||g.fallback||g.dx>2||g.dy>2||g.dw>2||g.dh>2){
         console.log('SEG INDICATOR MISALIGNED',step,g);failures++}}}
