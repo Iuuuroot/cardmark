@@ -2,6 +2,14 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.98] - 2026-12-30
+
+v3.10.98 — Landscape match/stats fix (844x390, zh-TW, light, real play): the match page kept the portrait three-column grid in landscape, so 12 tiles scrolled 647px in a 390px viewport and the bottom row was never visible while pairing; stats metrics likewise stayed 2x2. Short landscape screens now use four columns for both (match tile text ~170px, wider than the portrait two-column layout; tile min-height 84px; stats numbers 32px), portrait unchanged. v3.10.98 橫屏配對/統計修復：四欄排版，配對不再捲兩屏。 ui_audit landscape guard now also asserts match/stats column counts. Gemini (flash-lite) approved four columns with a tile-width floor; measured tile width stays well above it. Four modes real-played; no console errors.
+
+## [3.10.97] - 2026-12-30
+
+v3.10.97 — Landscape home fix (844x390, zh-TW, light, real open + screenshot): the portrait 2x2 dashboard is 191px tall, half the 390px landscape viewport, and the today card's full-width start row (a narrow-portrait fix) makes it 154px, so the study card started at y=862px, over two viewport heights down, with grades at y=1253px. Short landscape screens (orientation landscape, height <=500px, width >=600px) now use the width: dashboard four columns with 28px numbers, today start pill inline; portrait and tall screens unchanged. v3.10.97 橫屏主頁修復：儀表板四欄、開始鈕同列，卡片不再沉到兩屏以下。 ui_audit gains a landscape viewport (844x390) and a landscape-home guard. Gemini (flash-lite) confirmed the defect; its touch-target worry does not apply (dashboard is not tappable) and English squeeze is guarded by minmax(0,1fr) columns. Four modes real-played; no console errors.
+
 ## [3.10.96] - 2026-12-30
 
 v3.10.96 — Edit-textarea half-line fix (320px, English, night, 21px font, long card, real open + screenshot): edit fields are 16px with 1.55 line-height and 12px block padding, and the old heights (5.4em Q/A, 3.6em hint/tags/folder-edit) are fractional line counts, so a fourth/third line peeked with descenders clipped at the bottom border. Heights are now exact lines (3 x 1.55em Q/A = 92px, 2 x 1.55em hint/tags/folder = 68px) plus 12px top / 4px bottom padding and borders — the old 12px bottom padding let the next line peek through the scrollport even at exact heights, verified by screenshot; internal scroll unchanged. v3.10.96 編輯欄修復：精確三行/兩行，不再露半行。 ui_audit gains a textarea geometry guard. Gemini (flash-lite) confirmed the defect and the exact-line fix. Four modes real-played; no console errors.
