@@ -7,15 +7,15 @@
   font-weight:400;font-style:normal;font-display:swap}
 :root{ /* light: pure-white field, whisper-grey surfaces */
   --bg:#ffffff; --panel:#f7f7f8; --card:#f7f7f8; --fg:#111111;
-  --muted:#55565a; --faint:#6b6c71; --hair:#e1e1e4; --track:#e8e8ea;
+  --muted:#55565a; --faint:#66676d; --hair:#e1e1e4; --track:#e8e8ea;
   --accent:#111111; --accent-fg:#ffffff; --mode:#efeff1;
   --shadow:rgba(20,20,25,.10); --scrim:rgba(40,40,46,.42);
   --badge:#efeff1;
-  --red:#a15651; --orange:#84673e; --green:#4b755b; --teal:#5d6d81;
+  --red:#a15651; --orange:#8a6535; --green:#4b755b; --teal:#5d6d81;
 }
 :root[data-theme="night"]{ /* night: deep black, inverted pill */
   --bg:#0b0b0f; --panel:#1a1a1f; --card:#1c1c21; --fg:#f5f5f7;
-  --muted:#b8b8bf; --faint:#9a9aa2; --hair:#33333a; --track:#2a2a30;
+  --muted:#b8b8bf; --faint:#a7a7b0; --hair:#33333a; --track:#2a2a30;
   --accent:#f5f5f7; --accent-fg:#111111; --mode:#26262c;
   --shadow:rgba(0,0,0,.55); --scrim:rgba(0,0,0,.62);
   --badge:#26262c;
