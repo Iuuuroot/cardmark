@@ -2,6 +2,14 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.72] - 2026-12-30
+
+v3.10.72 — Card edit fields are textareas: long questions/answers in single-line inputs were mostly invisible while editing (horizontal scroll only; measured 2303px of text in a 216px field at 320px). Question/answer now show three lines, hint two, with internal scroll past that; same sheet surface, 16px field rule already covers textarea so no iOS focus zoom; tags stay single-line. Desktop edit dialog still single-line (known limit). v3.10.72 編輯卡改多行輸入：長題目/答案三行、提示兩行，編輯時看得到全文，不再只能橫向捲動。
+
+## [3.10.71] - 2026-12-30
+
+v3.10.71 — Screenshot-audit squeeze fixes (320/360px, long deck name, real open): the plan reminder switch label no longer slides under the switch track (centered nowrap pill text overflowed symmetrically over it at 320px; label now starts after the track and may wrap, ui_audit plan-switch guard), deck-list rows slim cover/check/gaps on narrow screens and names clamp to three lines instead of truncating after two short lines in a ~135px column, palette hints may wrap instead of crushing the label, folder names clamp to three lines. v3.10.71 截圖實測擠壓修復：計畫提醒開關標籤不再被軌道蓋住、牌組清單窄屏名稱三行不再兩行截斷、命令面板提示可換行、資料夾名稱三行。
+
 ## [3.10.70] - 2026-12-30
 
 v3.10.70 — Plan subtitle no longer clamps (English at 320px still needed a fourth line; the instruction now always shows in full); match tiles clamp long text to five lines inside a span (tiles were 174px tall with long answers, aria-label keeps the full text). v3.10.70 計畫副標取消行數限制，英文窄屏說明完整顯示；配對磚長文字 clamp 五行，磚面不再被撐到 174px。
