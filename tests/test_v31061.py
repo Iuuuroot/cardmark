@@ -1,4 +1,4 @@
-"""v3.10.68: IME Enter guard, batch-delete occurrences,
+"""v3.10.70: IME Enter guard, batch-delete occurrences,
 palette/split sheet overlay positioning."""
 import pathlib, subprocess, unittest
 import flashdrill as f
@@ -41,7 +41,7 @@ console.log(m.removeCardOccurrences(cards, []).length);
                       "{--sheet-z:20", css)
         self.assertIn("#palette-sheet.show .palette-card", css)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.68")
+        self.assertEqual(f.__version__, "3.10.70")
 
 if __name__ == "__main__":
     unittest.main()

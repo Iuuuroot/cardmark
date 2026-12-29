@@ -219,7 +219,7 @@ class BackupTests(unittest.TestCase):
             state.stats = {state.cards[0].id: {"right": 2, "wrong": 0}}
             backup = state.make_backup({"language": "en"})
             self.assertEqual(backup["kind"], "cardmark-backup")
-            self.assertEqual(backup["app_version"], "3.10.68")
+            self.assertEqual(backup["app_version"], "3.10.70")
             state.stats = {}
             settings = state.apply_backup(
                 flashdrill.parse_backup(backup), "merge")
@@ -231,12 +231,12 @@ class BackupTests(unittest.TestCase):
 
 class WiringTests(unittest.TestCase):
     def test_version_340_everywhere(self):
-        self.assertEqual(flashdrill.__version__, "3.10.68")
-        self.assertIn('version = "3.10.68"',
+        self.assertEqual(flashdrill.__version__, "3.10.70")
+        self.assertIn('version = "3.10.70"',
                       (ROOT / "pyproject.toml").read_text("utf-8"))
         package = json.loads((ROOT / "package.json").read_text("utf-8"))
-        self.assertEqual(package["version"], "3.10.68")
-        self.assertIn("cardmark-v3.10.68",
+        self.assertEqual(package["version"], "3.10.70")
+        self.assertIn("cardmark-v3.10.70",
                       (ROOT / "mobile" / "sw.js").read_text("utf-8"))
 
     def test_desktop_and_mobile_have_v34_controls(self):

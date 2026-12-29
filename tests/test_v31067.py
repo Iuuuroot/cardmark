@@ -1,4 +1,4 @@
-"""v3.10.68: big-font/long-content screenshot audit —
+"""v3.10.70: big-font/long-content screenshot audit —
 stats week columns may shrink below min-content (7th
 column was offscreen at 360px + html 21px); browser
 rows clamp long Q/A to four lines with due/acc/tags
@@ -32,7 +32,7 @@ class BrowserClampTests(unittest.TestCase):
         self.assertIn(".browser-meta{", css)
 
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.68")
+        self.assertEqual(f.__version__, "3.10.70")
 
 if __name__ == "__main__":
     unittest.main()

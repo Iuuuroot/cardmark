@@ -1,4 +1,4 @@
-"""v3.10.68: desktop dashboard 2x2 metrics."""
+"""v3.10.70: desktop dashboard 2x2 metrics."""
 import pathlib, unittest
 import flashdrill as f
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -17,6 +17,6 @@ class Desktop2x2Tests(unittest.TestCase):
         self.assertIn("row_y = scaled_px(236)", self.src)
         self.assertIn("scaled_px(174) <= y < scaled_px(236)", self.src)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.68")
+        self.assertEqual(f.__version__, "3.10.70")
 if __name__ == "__main__":
     unittest.main()
