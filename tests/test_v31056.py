@@ -10,6 +10,6 @@ class StatsAnimTests(unittest.TestCase):
         self.assertIn("@keyframes bar-grow", css)
         self.assertIn("@keyframes heat-in", css)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.92")
+        self.assertEqual(f.__version__, "3.10.94")
 if __name__ == "__main__":
     unittest.main()
