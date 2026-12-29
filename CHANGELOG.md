@@ -2,6 +2,14 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.84] - 2026-12-30
+
+v3.10.84 — Folder action-row fix (320/390px, English, night, 21px font, real open + screenshot): flex:1 1 auto wrapped inconsistently — at 320px Practice whole folder took a full row with Edit/Delete sharing the second, but at 390px Practice (189px) shared row one with a cramped Edit (69px) and Delete took a full 266px row; the primary now always takes the full first row and Edit/Delete share the second as equal halves at every width. v3.10.84 資料夾動作列修復：主按鈕整列、編輯刪除同列。 ui_audit gains a folder-actions geometry guard. Gemini (flash-lite) confirmed the defect and the fix. Four modes real-played; no console errors.
+
+## [3.10.83] - 2026-12-30
+
+v3.10.83 — Sheet action-row squeeze fix (320px, English, night, 21px font, screenshot): three-button rows (cover Reset to default / Cancel / Done, plan Cancel / Clear plan / Save plan) shared flex:1 1 0, so each pill was 75px and labels broke mid-word ("defaul/t") in a 121px tall capsule; the 110px flex floor now applies to every sheet action row, wrapping three buttons two-plus-one on narrow screens while two-button rows and wide screens are unchanged. v3.10.83 動作列擠壓修復：三鈕窄屏兩加一換行，標籤不再斷詞。 ui_audit gains a cover-actions geometry guard (each pill >=100px). Gemini (flash-lite) confirmed the defect and the flex-floor fix. Four modes real-played; no console errors.
+
 ## [3.10.82] - 2026-12-30
 
 v3.10.82 — Browser batch-action squeeze fix (320px, English, night, 21px font, screenshot): the three batch pills (Star selected / Add tags / Delete selected) shared one row at flex:1 1 0, so each was ~80px and labels wrapped to three lines breaking mid-word ("select/ed"); a 110px flex floor wraps them two-plus-one on narrow screens, wider screens keep three in a row, scoped to the browser sheet only. v3.10.82 瀏覽器批次按鈕擠壓修復：窄屏兩加一換行，標籤不再斷詞。 ui_audit gains a browser-actions geometry guard (each pill >=100px with long English labels). Gemini (flash-lite) confirmed the defect and the flex-floor fix. Four modes real-played; no console errors.
