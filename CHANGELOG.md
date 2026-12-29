@@ -2,6 +2,14 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.94] - 2026-12-30
+
+v3.10.94 — Mode-sheet banner squeeze fix (320px, English, night, 21px font, long content, real open + screenshot): the Starred only / Mistake book banners are 250px wide, and 20px inline padding, 12px gaps, the 26px icon and the chevron crushed the text column to 140px, so the Mistake book subtitle wrapped to three lines inside a 113px tall banner. Very narrow screens (<=360px) reclaim ~20px: padding-inline 14px, gap 8px, icon 22px; wider screens unchanged. v3.10.94 橫幅修復：320px 橫幅文字欄回到 155px 以上。 ui_audit gains a banner guard injecting the long English labels. Gemini (flash-lite) rated this optional polish and approved the fix; its chevron-shrink worry was refuted locally (.deck-chevron is already flex:0 0 auto). Four modes real-played; no console errors.
+
+## [3.10.93] - 2026-12-30
+
+v3.10.93 — Study-plan card squeeze fix (320px, English, night, 21px font, long content, real open + screenshot): the home plan card is 265px wide, and 16px inline padding, a 16px gap, the 56px progress ring and the chevron crushed the text column to 125px, so the subtitle ("No study plan yet — tap to set a target date and daily quotas") wrapped to four lines (125x72px) inside a 123px tall card. Very narrow screens (<=360px) reclaim ~28px: padding-inline 12px, gap 8px, ring 48px (the percent label is an HTML overlay and still fits); wider screens unchanged. v3.10.93 計畫卡修復：320px 文字欄回到 150px 以上。 ui_audit gains a plan-card guard injecting the long English subtitle. Gemini (flash-lite) confirmed the defect and the reclaim fix; its chevron-shrink worry was refuted locally (.deck-chevron is already flex:0 0 auto). Four modes real-played; no console errors.
+
 ## [3.10.92] - 2026-12-30
 
 v3.10.92 — Sheet-title ellipsis fix (320px, English, night, 21px font, real open + screenshot): the v3.10.86 narrow header (18px nowrap title, Back pill padding-inline 14px) stopped the longest title "Keyboard shortcuts" wrapping to two lines, but at 320px it still ellipsized (clientWidth 160px vs scrollWidth 164px, "Keyboard shortc..."); all other sheet titles fit. Very narrow screens (<=340px) step the title to 17px and the Back pill to 12px inline padding on every sheet header alike, wider screens unchanged. v3.10.92 標題列修復：320px 最長標題完整顯示不再省略。 ui_audit sheet-head guard now also asserts title scrollWidth <= clientWidth. Gemini (flash-lite) confirmed the defect and the very-narrow fix. Four modes real-played; no console errors.
