@@ -17,7 +17,7 @@ class SqueezeTests(unittest.TestCase):
                      ".palette-hint{margin-left:auto}",
                      ".browser-meta{display:-webkit-box;"
                      "-webkit-line-clamp:2",
-                     "#f-tags{height:calc(3.6em"):
+                     "#f-tags{height:calc(3.1em"):
             self.assertIn(frag, css)
 
     def test_tags_textarea(self):
@@ -37,7 +37,7 @@ class SqueezeTests(unittest.TestCase):
         self.assertIn("palette-label-geometry", audit)
 
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.94")
+        self.assertEqual(f.__version__, "3.10.96")
 
 if __name__ == "__main__":
     unittest.main()

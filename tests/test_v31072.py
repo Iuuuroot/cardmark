@@ -25,10 +25,10 @@ class TextareaTests(unittest.TestCase):
         self.assertIn("resize:none;overflow-y:auto;"
                       "max-height:180px;", css)
         self.assertIn(
-            "#f-q,#f-a{height:calc(5.4em", css)
+            "#f-q,#f-a{height:calc(4.65em", css)
 
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.94")
+        self.assertEqual(f.__version__, "3.10.96")
 
 if __name__ == "__main__":
     unittest.main()
