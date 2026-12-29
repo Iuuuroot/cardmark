@@ -3133,7 +3133,7 @@ body.stats-open #toast{top:auto;
   #grades{gap:8px}
 }
 
-/* v3.10.90: sheet header + exam exit audit (320px,
+/* v3.10.86: sheet header + exam exit audit (320px,
    English, night, 21px font, screenshot). The
    longest sheet title "Keyboard shortcuts" (185px
    at 20px) wrapped to two lines (160x60) because
@@ -3153,7 +3153,7 @@ body.stats-open #toast{top:auto;
 }
 .exam-exit{min-height:44px}
 
-/* v3.10.90: stats heatmap + achievements header audit
+/* v3.10.87: stats heatmap + achievements header audit
    (320px, English, night, 21px font, real open +
    screenshot). The 12-week heatmap grid is 12 columns
    of 17px cells + 4px gaps = 252px, wider than the
@@ -3171,7 +3171,7 @@ body.stats-open #toast{top:auto;
 }
 .badges-count{white-space:nowrap;flex:0 0 auto}
 
-/* v3.10.90: filter chip row audit (320px, English,
+/* v3.10.88: filter chip row audit (320px, English,
    night, 21px font, real open + screenshot). The card
    browser's eight mastery/sort pills (48px tall,
    16px inline padding) wrapped to four rows and ate
@@ -3187,7 +3187,7 @@ body.stats-open #toast{top:auto;
     padding-inline:12px}
 }
 
-/* v3.10.90: toast width audit (320px, English, night,
+/* v3.10.89: toast width audit (320px, English, night,
    21px font, real toast + screenshot). The toast is
    fixed at left:50% with auto width, so shrink-to-fit
    only had the right half of the viewport to work
@@ -3197,3 +3197,37 @@ body.stats-open #toast{top:auto;
    (short messages stay compact pills); anywhere-wrap
    keeps unbroken strings inside. */
 #toast{width:max-content;overflow-wrap:anywhere}
+
+/* v3.10.91: home deck-row squeeze audit (320px,
+   English, night, html 21px, long deck name, real
+   open + screenshot). The row is 265px: star 48px +
+   12px gap leaves the deck pill 205px, and inside it
+   padding 16px, cover 30px + 8px margin, gaps and the
+   chevron crushed the name column to 99px, below the
+   120px floor guarded at >=360px (390px gives 165px).
+   Very narrow screens reclaim ~24px: row gap 8px,
+   pill padding-inline 12px, gap 6px, cover margin 0
+   (the flex gap already separates it), star at the
+   44px touch floor. Wider screens unchanged. */
+@media (max-width:360px){
+  .deck-row{gap:8px}
+  .deck-open{padding-inline:12px;gap:6px}
+  .deck-cover{margin-right:0}
+  .star{width:44px;height:44px}
+}
+
+/* v3.10.92: sheet-title ellipsis audit (320px,
+   English, night, html 21px, real open + screenshot).
+   The v3.10.86 narrow header (18px nowrap title,
+   Back pill padding-inline 14px) stopped the longest
+   title "Keyboard shortcuts" wrapping, but at 320px
+   it still ellipsized: clientWidth 160px vs
+   scrollWidth 164px ("Keyboard shortc..."). All
+   other sheet titles fit. Very narrow screens step
+   the title to 17px and the Back pill to 12px
+   inline padding, applied to every sheet header
+   alike; wider screens unchanged. */
+@media (max-width:340px){
+  .deck-sheet-head h2{font-size:17px}
+  .deck-sheet-head .pill{padding-inline:12px}
+}
