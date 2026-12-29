@@ -44,7 +44,7 @@ class ApkgTests(unittest.TestCase):
         self.assertTrue(warnings)
 
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.94")
+        self.assertEqual(f.__version__, "3.10.96")
 
 
 if __name__ == "__main__":

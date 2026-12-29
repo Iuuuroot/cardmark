@@ -11,5 +11,5 @@ class FlipTests(unittest.TestCase):
         css=(ROOT/"mobile/style.css").read_text(encoding="utf-8")
         for tok in ("--ease-fluid","--ease-spring","--ease-out"):
             self.assertIn(tok,css)
-    def test_version(self): self.assertEqual(f.__version__,"3.10.94")
+    def test_version(self): self.assertEqual(f.__version__,"3.10.96")
 if __name__=="__main__": unittest.main()

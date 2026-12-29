@@ -20,7 +20,7 @@ class SheetClippingTests(unittest.TestCase):
         self.assertIn("[360,640,true]", js)
         self.assertIn("MODES ROW COMPRESSED", js)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.94")
+        self.assertEqual(f.__version__, "3.10.96")
 
 if __name__ == "__main__":
     unittest.main()
