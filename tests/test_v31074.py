@@ -37,7 +37,7 @@ class ShortcutPurgeTests(unittest.TestCase):
         self.assertNotIn("Hint (Dictation", src)
 
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.106")
+        self.assertEqual(f.__version__, "3.10.107")
 
 if __name__ == "__main__":
     unittest.main()
