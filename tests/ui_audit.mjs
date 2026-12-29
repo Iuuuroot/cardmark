@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
-// Per-interface clipping audit (v3.10.60): every sheet +
+// Per-interface clipping audit (v3.10.62): every sheet +
 // main + stats, three viewports, tall-content stress.
 // Usage: CHROME_BIN=/path/to/chrome node tests/ui_audit.mjs
 // Exit 1 when any clipping/overflow issue is found.
@@ -72,7 +72,7 @@ async function run(W,H,dark){
  report['modes-geometry']=await ev(`(()=>{const m=document.querySelector('#mode-sheet .modes');const ind=m.querySelector('.seg-indicator');const on=m.querySelector('.mode.scope.on');
    return {modesH:m.clientHeight,modesScrollH:m.scrollHeight,chipW:on.offsetWidth,indTransform:ind?ind.style.transform:null,indRect:ind?(()=>{const r=ind.getBoundingClientRect();return{w:Math.round(r.width),h:Math.round(r.height)}})():null}})()`);
  await shot('mode-sheet');
- // v3.10.60 seg guard: capsule rect must match the active
+ // v3.10.62 seg guard: capsule rect must match the active
  // chip rect within 2px on every edge — on open, after
  // clicking a wrapped-row scope, back, and at big font.
  report['seg-geometry']=await ev(`(async()=>{const sleep=ms=>new Promise(r=>setTimeout(r,ms));
