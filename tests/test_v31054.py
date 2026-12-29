@@ -1,4 +1,4 @@
-"""v3.10.66: drop-to-import."""
+"""v3.10.68: drop-to-import."""
 import pathlib, unittest
 import flashdrill as f
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -10,6 +10,6 @@ class DropTests(unittest.TestCase):
         self.assertIn('addEventListener("drop"', js)
         self.assertIn('id="drop-overlay"', html)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.66")
+        self.assertEqual(f.__version__, "3.10.68")
 if __name__ == "__main__":
     unittest.main()

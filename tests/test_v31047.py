@@ -1,4 +1,4 @@
-"""v3.10.66: liquid glass specular edges."""
+"""v3.10.68: liquid glass specular edges."""
 import pathlib, unittest
 import flashdrill as f
 ROOT=pathlib.Path(__file__).resolve().parent.parent
@@ -8,5 +8,5 @@ class GlassTests(unittest.TestCase):
         self.assertIn("--glass-spec",css)
         self.assertIn("inset 0 1px 0 var(--glass-spec)",css)
         self.assertIn("prefers-reduced-transparency",css)
-    def test_version(self): self.assertEqual(f.__version__,"3.10.66")
+    def test_version(self): self.assertEqual(f.__version__,"3.10.68")
 if __name__=="__main__": unittest.main()

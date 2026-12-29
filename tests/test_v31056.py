@@ -1,4 +1,4 @@
-"""v3.10.66: stats entrance."""
+"""v3.10.68: stats entrance."""
 import pathlib, unittest
 import flashdrill as f
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -10,6 +10,6 @@ class StatsAnimTests(unittest.TestCase):
         self.assertIn("@keyframes bar-grow", css)
         self.assertIn("@keyframes heat-in", css)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.66")
+        self.assertEqual(f.__version__, "3.10.68")
 if __name__ == "__main__":
     unittest.main()
