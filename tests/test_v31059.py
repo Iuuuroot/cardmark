@@ -1,4 +1,4 @@
-"""v3.10.66: statistics 2x2 big numbers."""
+"""v3.10.68: statistics 2x2 big numbers."""
 import pathlib, unittest
 import flashdrill as f
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -15,6 +15,6 @@ class StatsBigNumberTests(unittest.TestCase):
                   "s-streak","s-total-reviewed","s-acc","s-due"):
             self.assertIn(f'id="{i}"', html)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.66")
+        self.assertEqual(f.__version__, "3.10.68")
 if __name__ == "__main__":
     unittest.main()

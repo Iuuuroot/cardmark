@@ -1,4 +1,4 @@
-"""v3.10.66: screenshot-audit UI fixes (today/deck/exam/
+"""v3.10.68: screenshot-audit UI fixes (today/deck/exam/
 browser checkbox)."""
 import pathlib, unittest
 import flashdrill as f
@@ -34,7 +34,7 @@ class ScreenshotFixTests(unittest.TestCase):
             self.css.index(".sheet-card input{line-height:1.5;"
                            "min-height:54px}"))
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.66")
+        self.assertEqual(f.__version__, "3.10.68")
 
 if __name__ == "__main__":
     unittest.main()
