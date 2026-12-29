@@ -37,7 +37,7 @@ class SqueezeTests(unittest.TestCase):
         self.assertIn("palette-label-geometry", audit)
 
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.100")
+        self.assertEqual(f.__version__, "3.10.102")
 
 if __name__ == "__main__":
     unittest.main()
