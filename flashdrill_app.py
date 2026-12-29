@@ -15276,6 +15276,15 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
              "flame"),
         ]
         compact = h < scaled_px(256)
+        # Desktop screenshot audit (Xvfb, 1040x1000): the
+        # packed canvas is 240px tall, so compact spacing
+        # (48px rows, goal at 104) overlaps the 20pt value
+        # glyphs with the row-2 label and goal text while
+        # ~60px sits blank below the today row.  A compact
+        # canvas with room (>=220px) spreads the rows;
+        # truly short canvases keep the tight layout with
+        # a smaller value size instead.
+        roomy = compact and h >= scaled_px(220)
         pad = DASH_PAD * UI_SCALE
         # v3.10.74: desktop metrics sync with mobile 2x2 —
         # label on top, big tabular value below, two columns.
@@ -15284,10 +15293,12 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         for i, (label, value, glyph) in enumerate(metrics):
             x = pad + (i % 2) * cell
             row = i // 2
-            label_y = scaled_px((14 if compact else 18)
-                                + row * (48 if compact else 56))
-            value_y = scaled_px((36 if compact else 44)
-                                + row * (48 if compact else 56))
+            label_y = scaled_px(
+                (16 if roomy else 14 if compact else 18)
+                + row * (54 if roomy else 48 if compact else 56))
+            value_y = scaled_px(
+                (42 if roomy else 36 if compact else 44)
+                + row * (54 if roomy else 48 if compact else 56))
             canvas.create_text(
                 x, label_y, anchor="w", text=label,
                 fill=COLORS["faint"], font=self._ui_named_font(label, 10))
@@ -15300,7 +15311,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             # A value carrying CJK ("0 天") must not go through the
             # display serif: Playfair has no CJK glyphs, so Tk fell
             # back to a mismatched face at full size (v3.8.0).
-            value_size = 20 if compact else 24
+            value_size = (20 if roomy else 18) if compact else 24
             canvas.create_text(
                 x + scaled_px(24), value_y, anchor="w",
                 text=value, fill=COLORS["fg"],
@@ -15316,7 +15327,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         goal_text = without_leading_emoji(self._t(
             "goal_reached" if goal["reached"] else "goal_progress",
             today=goal["today"], goal=goal["goal"]))
-        goal_y = scaled_px(104 if compact else 132)
+        goal_y = scaled_px(124 if roomy else 104 if compact else 132)
         goal_colour = COLORS["green"] if goal["reached"] \
             else COLORS["muted"]
         draw_icon(canvas,
@@ -15331,7 +15342,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             font=self._ui_named_font(
                 goal_text, 11, semibold=goal["reached"]))
         bar_x = pad
-        bar_y = scaled_px(118 if compact else 148)
+        bar_y = scaled_px(138 if roomy else 118 if compact else 148)
         bar_w = max(scaled_px(120), w - 2 * pad)
         _round_rect(canvas, bar_x, bar_y, bar_w, scaled_px(10),
                     scaled_px(5), fill=COLORS["track"], outline="")
@@ -15346,7 +15357,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             # Short window: metrics + goal + today row only; the
             # plan card returns at full height.
             self._draw_today_row(
-                canvas, w, h, row_y=scaled_px(136), rec=rec)
+                canvas, w, h, row_y=scaled_px(154 if roomy else 136), rec=rec)
             self._maybe_plan_reminder(info)
             self._draw_dashboard_focus()
             return

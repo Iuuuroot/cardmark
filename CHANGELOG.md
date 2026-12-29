@@ -2,6 +2,14 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.100] - 2026-12-30
+
+v3.10.100 — Desktop dashboard overlap fix (Tkinter, Xvfb screenshot at 1040x1000): the dashboard canvas packs to 240px tall, below the 256px compact threshold, so compact spacing (48px metric rows, 20pt values, goal text at y=104) overlapped the row-2 label with row-1 value glyphs and the goal text with row-2 values, while ~60px sat blank below the today row. A compact canvas with room (>=220px) now spreads the rows (54px step, goal y=124, bar y=138, today row y=154); truly short canvases keep the tight layout with an 18pt value size; non-compact unchanged. Minimum-size window still hides the dashboard by design. v3.10.100 桌面儀表板修復：compact 間距放寬，文字不再重疊。 Gemini (flash-lite) confirmed the defect and the roomy/tight split. Four modes real-played on mobile; no console errors.
+
+## [3.10.99] - 2026-12-30
+
+v3.10.99 — Landscape sheet fix (844x390, English, night, real open + screenshot): sheets kept the portrait 560px cap in short landscape, so the mode sheet scrolled 753px through a 343px window with the four mode tiles below two full-width banners, and the more sheet scrolled 1631px. Short landscape screens now widen sheets to 760px, put the four mode tiles in one row and the more groups in two columns (mode scroll 753 -> 629px, more 1631 -> 1037px); portrait unchanged. v3.10.99 橫屏 sheet 修復：放寬到 760px、模式磚一列、更多雙欄。 ui_audit landscape guard now also asserts sheet width and mode/more column counts. Four modes real-played; no console errors.
+
 ## [3.10.98] - 2026-12-30
 
 v3.10.98 — Landscape match/stats fix (844x390, zh-TW, light, real play): the match page kept the portrait three-column grid in landscape, so 12 tiles scrolled 647px in a 390px viewport and the bottom row was never visible while pairing; stats metrics likewise stayed 2x2. Short landscape screens now use four columns for both (match tile text ~170px, wider than the portrait two-column layout; tile min-height 84px; stats numbers 32px), portrait unchanged. v3.10.98 橫屏配對/統計修復：四欄排版，配對不再捲兩屏。 ui_audit landscape guard now also asserts match/stats column counts. Gemini (flash-lite) approved four columns with a tile-width floor; measured tile width stays well above it. Four modes real-played; no console errors.
