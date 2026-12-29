@@ -789,7 +789,7 @@ function cleanFsrsScale(value) {
   const n = Number(value);
   return Number.isFinite(n) ? Math.min(2, Math.max(0.5, n)) : 1;
 }
-// v3.10.49 FSRS optimizer: grid-search a personal stability
+// v3.10.50 FSRS optimizer: grid-search a personal stability
 // scale over the review log (mirrors flashdrill.fsrs_optimize).
 function fsrsOptimize(records) {
   const samples = [];
@@ -2897,7 +2897,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.49",
+    app_version: "3.10.50",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -4791,7 +4791,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   }
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.49",
+    share_version: SHARE_VERSION, app_version: "3.10.50",
     name: displaySafe(String(name || "")).trim().slice(0, 120) ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -7756,7 +7756,7 @@ if (typeof document !== "undefined") {
   // textContent still replaces the node and dirties layout on
   // every render (language/theme switches touch every label).
 
-  // v3.10.49 NumberFlow-style rolling digits (principle only,
+  // v3.10.50 NumberFlow-style rolling digits (principle only,
   // native reimplementation): each digit is a 0-9 strip moved
   // with transform; tabular-nums keeps columns aligned.
   // Reduced motion / non-numeric text: plain text instantly.
@@ -7797,7 +7797,7 @@ if (typeof document !== "undefined") {
     el.appendChild(frag);
   }
 
-  // v3.10.49 Motion-style FLIP layout animation (principle
+  // v3.10.50 Motion-style FLIP layout animation (principle
   // only): record positions, mutate DOM, invert with
   // transform, play to identity. Reduced motion: instant.
   function flipReorder(container, selector, mutate) {
@@ -13236,7 +13236,7 @@ if (typeof document !== "undefined") {
     openSheet(null);
   });
   $("sheet-cancel").addEventListener("click", closeSheet);
-  // v3.10.49 occlusion editor: drag on the photo to box a
+  // v3.10.50 occlusion editor: drag on the photo to box a
   // cover; appends {{occ:...}} (labelled with the answer when
   // filled) to the question instead of hand-typing syntax.
   (() => {

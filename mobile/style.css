@@ -2608,3 +2608,23 @@ body{padding-top:calc(var(--space-5) + env(safe-area-inset-top));
 .masthead h1{animation:title-in .6s var(--ease-out) both}
 .masthead .kicker{animation:title-in .6s var(--ease-out) .06s both}
 @media (prefers-reduced-motion:reduce){.masthead h1,.masthead .kicker{animation:none}.plan-switch::after{transition:none}}
+
+/* v3.10.50 sheet clipping, structural hardening (real
+   device still sliced the scope row on v3.10.44): the
+   v3.10.39 flex:none relied on one shorthand surviving
+   every layer.  Make compression impossible by
+   construction: explicit flex:0 0 auto on every sheet
+   child, min-height:min-content on mode-sheet children,
+   and the scope row sized to its wrapped content with
+   visible overflow — if the sheet is too short the card
+   scrolls, no row can ever be squeezed.  Chips never
+   shrink either.  Toast moves to the top while a sheet
+   is open so the scope feedback pill cannot cover the
+   mode tiles at the sheet's bottom edge. */
+.sheet-card>*{flex:0 0 auto}
+#mode-sheet .sheet-card>*{min-height:min-content}
+#mode-sheet .modes{flex:0 0 auto;min-height:fit-content;
+  height:auto;overflow:visible;align-content:flex-start}
+.modes .mode{flex:0 0 auto}
+body.sheet-open #toast{bottom:auto;
+  top:calc(env(safe-area-inset-top) + 16px)}
