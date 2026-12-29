@@ -163,16 +163,10 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
 <p class="folder-hint" data-i18n="modesScopeHint">目前範圍會套用到所有模式；選「收藏」就只練收藏卡。</p>
     <p id="mode-summary" class="mode-summary"></p>
     <div class="mode-grid">
-      <button id="learn-mode" class="mode-tile" aria-pressed="false" data-i18n="learnMode">學習模式</button>
-      <button id="mc-mode" class="mode-tile" aria-pressed="false" data-i18n="mcMode">選擇題</button>
-      <button id="write-mode" class="mode-tile" aria-pressed="false" data-i18n="writeMode">書寫模式</button>
-      <button id="spell-mode" class="mode-tile" aria-pressed="false" data-i18n="spellMode">拼字模式</button>
-      <button id="dictation-mode" class="mode-tile" aria-pressed="false" data-i18n="dictationMode">聽寫模式</button>
-      <button id="test-mode" class="mode-tile" aria-pressed="false" data-i18n="testMode">測驗</button>
-      <button id="exam-mode" class="mode-tile" aria-pressed="false" data-i18n="examMode">計時考試</button>
-      <button id="match-mode" class="mode-tile" aria-pressed="false" data-i18n="matchMode">配對遊戲</button>
-      <button id="blocks-mode" class="mode-tile" aria-pressed="false" data-i18n="blocksMode">方塊遊戲</button>
-      <button id="sprint-mode" class="mode-tile" aria-pressed="false" data-i18n="sprintMode">打字競速</button>
+      <button id="learn-mode" class="mode-tile" aria-pressed="false"><span class="mode-tile-title" data-i18n="learnMode">學習模式</span><span class="mode-tile-sub" data-i18n="learnModeSub">翻卡自評，答對升級</span></button>
+      <button id="mc-mode" class="mode-tile" aria-pressed="false"><span class="mode-tile-title" data-i18n="mcMode">選擇題</span><span class="mode-tile-sub" data-i18n="mcModeSub">四選一，立即判分</span></button>
+      <button id="exam-mode" class="mode-tile" aria-pressed="false"><span class="mode-tile-title" data-i18n="examMode">計時考試</span><span class="mode-tile-sub" data-i18n="examModeSub">限時作答，結束出成績</span></button>
+      <button id="match-mode" class="mode-tile" aria-pressed="false"><span class="mode-tile-title" data-i18n="matchMode">配對遊戲</span><span class="mode-tile-sub" data-i18n="matchModeSub">題目答案配成對</span></button>
     </div>
   </div>
 </div>
@@ -239,6 +233,7 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
     <button id="hint" class="pill ghost icon-btn" data-i18n-aria="hint" aria-label="提示"><svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3.8a6 6 0 0 1 3.4 10.9c-.8.7-1.4 1.4-1.4 2.3H10c0-.9-.6-1.6-1.4-2.3A6 6 0 0 1 12 3.8z"/><path d="M9.8 19.5h4.4M10.6 21.8h2.8"/></svg></button>
     <button id="speak-q" class="pill ghost icon-btn" data-i18n-aria="speakQ" aria-label="朗讀題目"><svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path d="M15 9.5a4 4 0 0 1 0 5M17.5 7a7.5 7.5 0 0 1 0 10"/></svg></button>
     <button id="speak-a" class="pill ghost icon-btn" data-i18n-aria="speakA" aria-label="朗讀答案"><svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path d="M15 9.5a4 4 0 0 1 0 5"/></svg></button>
+    <button id="suspend" class="pill ghost icon-btn" data-i18n-aria="suspendCard" aria-label="暫停這張"><svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 5v14M15 5v14"/></svg></button>
     <button id="next" class="pill ghost icon-btn" data-i18n-aria="next" aria-label="下一題"><svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 12h15M13.5 5.5L20 12l-6.5 6.5"/></svg></button>
   </div>
   <div id="grades" role="group" data-i18n-aria="ariaGrades">
@@ -312,6 +307,7 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
     <p class="more-group-title" data-i18n="moreGroupOther">其他</p>
     <div class="more-group" style="--i:3">
       <button id="haptics-toggle" class="more-row" data-icon="vibrate" role="switch" aria-checked="true">觸感回饋 <svg class="svg-icon btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 12.5l5 5L20 6.5"/></svg></button>
+      <button id="restore-suspended" class="more-row" data-icon="pause" data-i18n="restoreSuspended">還原暫停的卡</button>
       <button id="palette-open" class="more-row" data-icon="palette" data-i18n="paletteTitle">命令面板</button>
       <button id="sample" class="more-row" data-icon="bulb" data-i18n="sample">範例</button>
       <button id="recovery-open" class="more-row" data-icon="recovery" data-i18n="recoveryOpen" hidden>損壞資料救援</button>

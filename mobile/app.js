@@ -367,6 +367,10 @@ function cleanRecord(rec) {
     if (out.favorite) out.favorite = true;
     else delete out.favorite;
   }
+  if ("suspended" in out) {
+    if (out.suspended) out.suspended = true;
+    else delete out.suspended;
+  }
   for (const field of ["due", "last_reviewed", "last",
                        "last_wrong"]) {
     if (field in out && out[field] != null) {
@@ -968,6 +972,7 @@ function filterCards(cards, stats, mode) {
   const todayKey = mode === "due" ? localDayKey() : "";
   return cards.filter((c) => {
     const rec = stats[cardId(c)];
+    if (rec && rec.suspended) return false;  // v3.10.58
     if (mode === "due") return isDueOn(rec, todayKey);
     if (mode === "missed") {
       // safeNum: junk string counters must not string-compare.
@@ -1068,6 +1073,7 @@ function scanMistakes(cards, stats, limit, wantIds) {
     if (seen.has(id)) return;
     seen.add(id);
     const rec = (stats || {})[id];
+    if (rec && rec.suspended) return;
     const score = mistakeScore(rec);
     if (score <= 0) return;
     total++;
@@ -2950,7 +2956,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.56",
+    app_version: "3.10.58",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -4844,7 +4850,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   }
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.56",
+    share_version: SHARE_VERSION, app_version: "3.10.58",
     name: displaySafe(String(name || "")).trim().slice(0, 120) ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -5651,9 +5657,8 @@ function examLockGate(exam) {
 // switch can slide in the direction of travel through the
 // sheet instead of always sliding the same way.  Scope chips
 // reuse PRACTICE_SCOPES order the same way.
-const PRACTICE_MODE_ORDER = ["normal", "learn", "mc", "write",
-  "spell", "dictation", "test", "exam", "match", "blocks",
-  "sprint"];
+const PRACTICE_MODE_ORDER = ["normal", "learn", "mc",
+  "exam", "match"];
 function modeSlideDirection(order, from, to) {
   const list = Array.isArray(order) ? order : [];
   const a = list.indexOf(from), b = list.indexOf(to);
@@ -6823,6 +6828,14 @@ if (typeof document !== "undefined") {
       ttsNo: "這台裝置不支援語音朗讀", ttsEmpty: "沒有可朗讀的文字",
       mcMode: "選擇題", examMode: "計時考試",
       learnMode: "學習模式", matchMode: "配對遊戲",
+      learnModeSub: "翻卡自評，答對升級",
+      mcModeSub: "四選一，立即判分",
+      examModeSub: "限時作答，結束出成績",
+      matchModeSub: "題目答案配成對",
+      suspendCard: "暫停這張", suspendDone: "已暫停這張，之後不再出現（更多裡可還原）",
+      restoreSuspended: "還原暫停的卡",
+      restoreDone: "已還原 {n} 張暫停的卡",
+      restoreNone: "沒有暫停的卡",
       learnBar: "學習模式 · 已掌握 {m}/{n} · 答對升級、答錯重來",
       learnLevel: "這張 Lv.{level}/{target}",
       learnReverse: "答案（選出題目）",
@@ -7247,6 +7260,14 @@ if (typeof document !== "undefined") {
       ttsEmpty: "Nothing to read aloud",
       mcMode: "Multiple choice", examMode: "Timed exam",
       learnMode: "Learn", matchMode: "Match",
+      learnModeSub: "Flip & self-grade",
+      mcModeSub: "Four choices, instant score",
+      examModeSub: "Timed, report at the end",
+      matchModeSub: "Pair questions & answers",
+      suspendCard: "Suspend card", suspendDone: "Card suspended — it will not appear (restore in More)",
+      restoreSuspended: "Restore suspended cards",
+      restoreDone: "Restored {n} suspended cards",
+      restoreNone: "No suspended cards",
       learnBar: "Learn · mastered {m}/{n} · correct levels up, wrong restarts",
       learnLevel: "This card Lv.{level}/{target}",
       learnReverse: "Answer (pick the question)",
@@ -9710,11 +9731,6 @@ if (typeof document !== "undefined") {
     $("mc-mode").classList.toggle("on", practiceKind === "mc");
     $("exam-mode").classList.toggle("on", practiceKind === "exam");
     $("learn-mode").classList.toggle("on", practiceKind === "learn");
-    $("write-mode").classList.toggle("on", practiceKind === "write");
-    $("spell-mode").classList.toggle("on", practiceKind === "spell");
-    $("dictation-mode").classList.toggle(
-      "on", practiceKind === "dictation");
-    $("test-mode").classList.toggle("on", practiceKind === "test");
     MODE_TILE_NODES.forEach((b) => {
       b.setAttribute("aria-pressed",
                      String(b.classList.contains("on")));
@@ -11121,7 +11137,7 @@ if (typeof document !== "undefined") {
       testKindsPicked = new Set(
         TEST_KINDS.filter((k) => counts[k] > 0));
     }
-    document.querySelectorAll(".test-kind").forEach((btn) => {
+    document.querySelectorAll("#test-kind-grid .test-kind").forEach((btn) => {
       const kind = btn.dataset.kind;
       btn.textContent = t(testKindKey(kind)) + " · " + counts[kind];
       btn.disabled = counts[kind] === 0;
@@ -12110,6 +12126,29 @@ if (typeof document !== "undefined") {
     render();
     if (!$("done").hidden) focusStudyFlow();
   });
+  // v3.10.58: suspend (Anki-style) — park a card so it
+  // leaves every practice scope until restored in More.
+  $("suspend").addEventListener("click", () => {
+    if (remoteAssessmentBlocked() || exam) return;
+    const card = current();
+    if (!card) return;
+    const id = cardId(card);
+    state.stats[id] = { ...(state.stats[id] || {}),
+                        suspended: true };
+    save();
+    toast(t("suspendDone"));
+    start();
+  });
+  $("restore-suspended").addEventListener("click", () => {
+    let n = 0;
+    for (const rec of Object.values(state.stats || {})) {
+      if (rec && rec.suspended) { delete rec.suspended; n++; }
+    }
+    if (!n) { toast(t("restoreNone")); return; }
+    save();
+    toast(t("restoreDone", { n }));
+    start();
+  });
   $("speak-q").addEventListener("click", () => speak("question"));
   $("speak-a").addEventListener("click", () => speak("answer"));
   $("mc-mode").addEventListener("click", () => {
@@ -12165,20 +12204,7 @@ if (typeof document !== "undefined") {
     startLearn();
   });
   $("match-mode").addEventListener("click", openMatch);
-  $("write-mode").addEventListener("click", () => {
-    if (practiceKind === "write") { start(); return; }
-    startTyped("write");
-  });
-  $("spell-mode").addEventListener("click", () => {
-    if (practiceKind === "spell") { start(); return; }
-    startTyped("spell");
-  });
-  $("dictation-mode").addEventListener("click", () => {
-    if (practiceKind === "dictation") { start(); return; }
-    startTyped("dictation");
-  });
-  $("test-mode").addEventListener("click", openTestSheet);
-  document.querySelectorAll(".test-kind").forEach((btn) =>
+  document.querySelectorAll("#test-kind-grid .test-kind").forEach((btn) =>
     btn.addEventListener("click", () => {
       const kind = btn.dataset.kind;
       if (testKindsPicked.has(kind)) testKindsPicked.delete(kind);
@@ -12206,7 +12232,6 @@ if (typeof document !== "undefined") {
   $("test-report-close").addEventListener("click", () => {
     hideSheet("test-report-sheet");
   });
-  $("blocks-mode").addEventListener("click", openBlocks);
   $("blocks-close").addEventListener("click", closeBlocks);
   $("exam-exit").addEventListener("click", exitExam);
   // v3.10.54 drop-to-import: drag files over the window for
@@ -12282,7 +12307,6 @@ if (typeof document !== "undefined") {
     if (e.key === "Enter") submitBlocks();
   });
   // v3.7.0 plan / share / sprint controls
-  $("sprint-mode").addEventListener("click", openSprint);
   $("sprint-close").addEventListener("click", closeSprint);
   $("sprint-restart").addEventListener("click", openSprint);
   $("sprint-submit").addEventListener("click", submitSprint);
@@ -14071,13 +14095,8 @@ if (typeof document !== "undefined") {
       run: () => switchDeck(i) }));
     for (const [id, key] of [
         ["learn-mode", "learnMode"], ["mc-mode", "mcMode"],
-        ["write-mode", "writeMode"],
-        ["spell-mode", "spellMode"],
-        ["dictation-mode", "dictationMode"],
-        ["test-mode", "testMode"], ["exam-mode", "examMode"],
-        ["match-mode", "matchMode"],
-        ["blocks-mode", "blocksMode"],
-        ["sprint-mode", "sprintMode"]]) {
+        ["exam-mode", "examMode"],
+        ["match-mode", "matchMode"]]) {
       items.push({ id: "mode:" + id, label: t(key),
         hint: t("paletteModeHint"), keywords: "mode 模式",
         run: () => $(id).click() });
@@ -14360,15 +14379,9 @@ if (typeof document !== "undefined") {
       mistakes: () => click("mistakes-practice"),
       starred: () => click("starred-practice"),
       learn: () => click("learn-mode"),
-      write: () => click("write-mode"),
-      spell: () => click("spell-mode"),
-      dictation: () => click("dictation-mode"),
       choice: () => click("mc-mode"),
-      test: () => click("test-mode"),
       exam: () => click("exam-mode"),
       match: () => click("match-mode"),
-      blocks: () => click("blocks-mode"),
-      sprint: () => click("sprint-mode"),
       today: () => startToday(),
       stats: () => openStats(),
       search: () => {

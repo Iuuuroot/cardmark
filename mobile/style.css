@@ -2709,7 +2709,7 @@ body.sheet-open #toast{bottom:auto;
 @media (prefers-reduced-motion:reduce){
   .theme-morph .svg-icon{transition:none}}
 
-/* v3.10.56 stats entrance (Anime.js principle, native):
+/* v3.10.58 stats entrance (Anime.js principle, native):
    bars grow with stagger, heatmap cells fade in sequence;
    transform/opacity only, reduced-motion shows directly.
    Hover highlight + title tooltip (ECharts interaction
@@ -2727,3 +2727,15 @@ body.sheet-open #toast{bottom:auto;
 .week-col:hover .week-count{color:var(--fg)}
 @media (prefers-reduced-motion:reduce){
   .week-bar,.heat-cell{animation:none}}
+
+/* v3.10.58: four working modes only — larger tiles with
+   a quiet subtitle, generous spacing, no clutter. */
+.mode-grid{gap:12px}
+.mode-tile{min-height:84px;padding:16px;flex-direction:column;
+  gap:4px;align-items:flex-start;justify-content:center;
+  text-align:left;border-radius:24px}
+.mode-tile-title{font-size:17px;font-weight:700;line-height:1.35}
+.mode-tile-sub{font-size:13px;font-weight:500;line-height:1.45;
+  color:var(--muted)}
+.mode-tile.on .mode-tile-sub{color:var(--accent-fg);opacity:.8}
+.more-row[data-icon="pause"]{--chip:#48484a;--glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27white%27%20stroke-width%3D%271.9%27%20stroke-linecap%3D%27round%27%3E%3Cpath%20d%3D%27M9%205v14M15%205v14%27%2F%3E%3C/svg%3E")}
