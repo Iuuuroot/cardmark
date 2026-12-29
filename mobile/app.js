@@ -2956,7 +2956,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.64",
+    app_version: "3.10.66",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -4883,7 +4883,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   }
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.64",
+    share_version: SHARE_VERSION, app_version: "3.10.66",
     name: displaySafe(String(name || "")).trim().slice(0, 120) ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -6962,7 +6962,7 @@ if (typeof document !== "undefined") {
       backupNoDecks: "這份備份沒有牌組（桌面版備份）：覆蓋只取代進度，目前牌組與資料夾保留。",
       backupRenamed: "同名牌組已改名保留：{names}",
       backupSkipped: "完全相同的牌組已跳過：{names}",
-      gameLocked: "練習或測驗進行中，先結束目前這一輪再玩配對/方塊/競速",
+      gameLocked: "練習或測驗進行中，先結束目前這一輪再玩配對",
       importTooLarge: "⚠ 「{name}」太大了（上限 {mb} MB），沒有讀取",
       backupMerge: "合併還原", backupOverwrite: "覆蓋還原",
       backupDone: "✓ 已還原進度", backupBad: "無法還原：{e}",
@@ -7399,7 +7399,7 @@ if (typeof document !== "undefined") {
       backupNoDecks: "This backup has no decks (desktop backup): overwrite replaces progress only; your decks and folders stay.",
       backupRenamed: "Same-named decks kept as: {names}",
       backupSkipped: "Identical decks skipped: {names}",
-      gameLocked: "A practice or assessment round is running — finish it before Match/Blocks/Sprint",
+      gameLocked: "A practice or assessment round is running — finish it before Match",
       importTooLarge: "⚠ \u201c{name}\u201d is too large (limit {mb} MB); not read",
       backupMerge: "Merge restore", backupOverwrite: "Overwrite restore",
       backupDone: "✓ Progress restored", backupBad: "Could not restore: {e}",
@@ -7902,7 +7902,11 @@ if (typeof document !== "undefined") {
     }
     el.textContent = "";
     const frag = document.createDocumentFragment();
-    for (const ch of value) {
+    // v3.10.66: group each non-digit run into one nf-char
+    // span — dashboard/stats strong is flex with gap:4px,
+    // so per-letter spans spaced "days" out as "d a y s".
+    const parts = value.match(/[0-9]|[^0-9]+/g) || [];
+    for (const ch of parts) {
       if (ch >= "0" && ch <= "9") {
         const col = document.createElement("span");
         col.className = "nf-digit"; col.setAttribute("aria-hidden","true");
