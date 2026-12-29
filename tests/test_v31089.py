@@ -1,4 +1,4 @@
-"""v3.10.90: toast uses full max-width, not half viewport."""
+"""v3.10.89: toast uses full max-width, not half viewport."""
 import pathlib, unittest
 import flashdrill as f
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -10,6 +10,6 @@ class ToastTests(unittest.TestCase):
         audit = (ROOT / "tests/ui_audit.mjs").read_text(encoding="utf-8")
         self.assertIn("toast-geometry", audit)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.90")
+        self.assertEqual(f.__version__, "3.10.92")
 if __name__ == "__main__":
     unittest.main()

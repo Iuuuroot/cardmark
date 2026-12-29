@@ -16,6 +16,6 @@ class SplitPlaceholderTests(unittest.TestCase):
         audit = (ROOT / "tests/ui_audit.mjs").read_text(encoding="utf-8")
         self.assertIn("split-placeholder-geometry", audit)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.90")
+        self.assertEqual(f.__version__, "3.10.92")
 if __name__ == "__main__":
     unittest.main()

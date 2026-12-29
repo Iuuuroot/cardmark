@@ -1,4 +1,4 @@
-"""v3.10.90: grade labels scale to stay inside pills."""
+"""v3.10.85: grade labels scale to stay inside pills."""
 import pathlib, unittest
 import flashdrill as f
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -11,6 +11,6 @@ class GradeLabelTests(unittest.TestCase):
         audit = (ROOT / "tests/ui_audit.mjs").read_text(encoding="utf-8")
         self.assertIn("grade-geometry", audit)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.90")
+        self.assertEqual(f.__version__, "3.10.92")
 if __name__ == "__main__":
     unittest.main()

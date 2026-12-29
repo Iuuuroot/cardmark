@@ -1,4 +1,4 @@
-"""v3.10.90: sheet header one line, exam exit 44px."""
+"""v3.10.86: sheet header one line, exam exit 44px."""
 import pathlib, unittest
 import flashdrill as f
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -11,6 +11,6 @@ class SheetHeadTests(unittest.TestCase):
         audit = (ROOT / "tests/ui_audit.mjs").read_text(encoding="utf-8")
         self.assertIn("sheet-head-geometry", audit)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.90")
+        self.assertEqual(f.__version__, "3.10.92")
 if __name__ == "__main__":
     unittest.main()

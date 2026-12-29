@@ -58,6 +58,21 @@ async function run(W,H,dark){
  // v3.10.74 icon-row guard: five card-action buttons
  // must stay inside the viewport (fixed 56px each cut
  // the hint button off at 320px).
+ // v3.10.91 deck-row guard: with a long deck name the
+ // name column keeps >=120px on very narrow screens
+ // (99px at 320px before padding/gap/star reclaim),
+ // star stays at the 44px touch floor.
+ report['deck-row-geometry']=await ev(`(async()=>{const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+   const n=document.getElementById('deck-name');
+   const old=n.textContent;
+   n.textContent='Advanced Biochemistry and Cellular Metabolism Comprehensive Review Deck (24)';
+   await sleep(150);
+   const star=document.getElementById('star');
+   const out={nameW:Math.round(n.getBoundingClientRect().width),
+     starW:star?Math.round(star.getBoundingClientRect().width):0,
+     innerW:innerWidth};
+   n.textContent=old;await sleep(80);
+   return out})()`);
  report['icon-row-geometry']=await ev(`(()=>{const b=[...document.querySelectorAll('#hint-next .icon-btn')];return{count:b.length,minLeft:b.length?Math.round(Math.min(...b.map(x=>x.getBoundingClientRect().left))):0,maxRight:b.length?Math.round(Math.max(...b.map(x=>x.getBoundingClientRect().right))):0,innerW:innerWidth}})()`);
  await shot('main');
  // every sheet force-show + scan (content as-is)
@@ -253,7 +268,7 @@ async function run(W,H,dark){
  // v3.10.80 badges guard: cell must keep >=80px
  // (3 columns crushed it to 61px at 320px).
  report['badges-geometry']=await ev(`(()=>{const c=document.querySelector('.badge-cell');const d=document.querySelector('.badge-detail');return{cellW:c?Math.round(c.getBoundingClientRect().width):0,detailW:d?Math.round(d.getBoundingClientRect().width):0}})()`);
- // v3.10.90 heatmap guard: the 12-week grid must fit
+ // v3.10.87 heatmap guard: the 12-week grid must fit
  // the panel without horizontal scrolling (252px grid
  // in a ~240px panel at 320px hid the today cell),
  // and the achievements count stays on one line.
@@ -281,7 +296,7 @@ async function run(W,H,dark){
      cols:getComputedStyle(g).gridTemplateColumns.split(' ').length,
      innerW:innerWidth};
    g.remove();return out})()`);
- // v3.10.90 browser-actions guard: batch pills keep
+ // v3.10.82 browser-actions guard: batch pills keep
  // >=100px each with long English labels (flex:1 1 0
  // crushed them to ~80px, labels broke mid-word).
  report['browser-actions-geometry']=await ev(`(async()=>{const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -296,7 +311,7 @@ async function run(W,H,dark){
    btns.forEach((b,i)=>b.textContent=old[i]);
    sh.hidden=true;sh.classList.remove('show');
    return out})()`);
- // v3.10.90 chip guard: mastery/sort pills stay at
+ // v3.10.88 chip guard: mastery/sort pills stay at
  // the 44px floor on narrow screens (48px pills
  // wrapped to four rows at 320px/21px).
  report['chip-geometry']=await ev(`(async()=>{const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -314,7 +329,7 @@ async function run(W,H,dark){
    chips.forEach((b,i)=>b.textContent=old[i]);
    sh.hidden=true;sh.classList.remove('show');
    return out})()`);
- // v3.10.90 cover-actions guard: three-button sheet
+ // v3.10.83 cover-actions guard: three-button sheet
  // action rows keep >=100px per pill (flex:1 1 0
  // crushed cover Reset/Cancel/Done to 75px each and
  // "Reset to default" broke mid-word at 320px).
@@ -330,7 +345,7 @@ async function run(W,H,dark){
    btns.forEach((b,i)=>b.textContent=old[i]);
    sh.hidden=true;sh.classList.remove('show');
    return out})()`);
- // v3.10.90 folder-actions guard: primary pill takes
+ // v3.10.84 folder-actions guard: primary pill takes
  // the full first row, Edit/Delete share the second
  // (390px used to wrap Practice+cramped Edit, then a
  // full-width Delete). Measured on a temporary row
@@ -344,7 +359,7 @@ async function run(W,H,dark){
      editW:Math.round(b[1].width),deleteW:Math.round(b[2].width),
      sameRow:Math.abs(b[1].top-b[2].top)<2,primaryAbove:b[0].bottom<=b[1].top+2};
    g.remove();return out})()`);
- // v3.10.90 grade-label guard: the longest grade
+ // v3.10.85 grade-label guard: the longest grade
  // label must stay inside its pill (57px pill vs
  // ~67px of text at 320px overflowed the left edge).
  report['grade-geometry']=await ev(`(async()=>{const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -364,9 +379,11 @@ async function run(W,H,dark){
    btns.forEach((b,i)=>b.textContent=old[i]);
    g.style.display='';g.hidden=wasHidden;
    return{count:btns.length,minW,overflow:worst}})()`);
- // v3.10.90 sheet-head guard: the longest title
+ // v3.10.86 sheet-head guard: the longest title
  // stays on one line beside the Back pill (wrapped
  // to 160x60 at 320px), exam exit meets 44px.
+ // v3.10.92: title must not ellipsize either
+ // (scrollWidth 164 > clientWidth 160 at 320px).
  report['sheet-head-geometry']=await ev(`(async()=>{const sleep=ms=>new Promise(r=>setTimeout(r,ms));
    document.querySelectorAll('[id$="-sheet"],#sheet').forEach(x=>{x.hidden=true;x.classList.remove('show')});
    const sh=document.getElementById('shortcuts-sheet');sh.hidden=false;sh.classList.add('show');
@@ -380,11 +397,11 @@ async function run(W,H,dark){
    await sleep(100);
    const exitH=Math.round(document.getElementById('exam-exit').getBoundingClientRect().height);
    bar.hidden=wasHidden;
-   const out={titleH:Math.round(hr.height),titleW:Math.round(hr.width),
+   const out={titleH:Math.round(hr.height),titleW:Math.round(hr.width),titleScrollW:h.scrollWidth,
      gap:Math.round(pill.left-hr.right),exitH};
    h.textContent=old;sh.hidden=true;sh.classList.remove('show');
    return out})()`);
- // v3.10.90 toast guard: a long message must use the
+ // v3.10.89 toast guard: a long message must use the
  // full max-width, not the right half of the viewport
  // (left:50% shrink-to-fit measured 153x111 at 320px).
  report['toast-geometry']=await ev(`(async()=>{const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -424,6 +441,7 @@ for(const [w,h,d] of [[390,844,false],[360,740,true],[412,915,true],[360,640,tru
     if(k==='closing-hit'&&!String(v).startsWith('mode-sheet')){console.log('SHEET CLOSING FALLTHROUGH',v);failures++}
     if(k==='modes-geometry'&&v.modesH<v.modesScrollH-2){console.log('MODES ROW COMPRESSED',v);failures++}
     if(k==='deck-geometry'&&v.nameW<120){console.log('DECK NAME SQUEEZED',v);failures++}
+    if(k==='deck-row-geometry'&&v.innerW<=360&&(v.nameW<120||v.starW<44)){console.log('DECK ROW SQUEEZED',v);failures++}
     if(k==='icon-row-geometry'&&(v.count<5||v.minLeft<-2||v.maxRight>v.innerW+2)){console.log('ICON ROW OFFSCREEN',v);failures++}
     if(k==='week-geometry'&&(v.cols<7||v.maxRight>v.innerW+2)){console.log('WEEK CHART OFFSCREEN',v);failures++}
     if(k==='plan-switch-geometry'&&(v.textLeft<v.trackRight-2||!['flex-start','flow-start','start'].includes(v.justify)||v.wrap==='nowrap')){console.log('PLAN SWITCH LABEL OVERLAP',v);failures++}
@@ -443,7 +461,7 @@ for(const [w,h,d] of [[390,844,false],[360,740,true],[412,915,true],[360,640,tru
     if(k==='match-tile-geometry'&&v.innerW<=430&&(v.cols!==2||v.textW<90)){console.log('MATCH TILE SQUEEZED',v);failures++}
     if(k==='mode-tile-geometry'&&v.innerW<=360&&v.tileW<200){console.log('MODE TILE SQUEEZED',v);failures++}
     if(k==='grade-geometry'&&(v.count<4||v.overflow>2)){console.log('GRADE LABEL OVERFLOW',v);failures++}
-    if(k==='sheet-head-geometry'&&(v.titleH>40||v.gap<-2||v.exitH<44)){console.log('SHEET HEAD WRAPPED',v);failures++}
+    if(k==='sheet-head-geometry'&&(v.titleH>40||v.titleScrollW>v.titleW+2||v.gap<-2||v.exitH<44)){console.log('SHEET HEAD WRAPPED',v);failures++}
     if(k==='toast-geometry'&&(v.w<v.innerW*0.6||v.left<-2||v.right>v.innerW+2)){console.log('TOAST SQUEEZED',v);failures++}
     if(k==='split-placeholder-geometry'&&(!v.namePh||!v.textPh)){console.log('SPLIT PLACEHOLDER MISSING',v);failures++}
     if(k==='palette-hint-geometry'&&(v.count<1||v.maxH>30||v.wrap!=='nowrap')){console.log('PALETTE HINT WRAPPED',v);failures++}
