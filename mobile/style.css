@@ -2533,13 +2533,13 @@ body{padding-top:calc(var(--space-5) + env(safe-area-inset-top));
   .sheet-card,#match-page,#blocks-page,.typed-panel,
   .folder-card,.quizlet-card,.mode-card,.more-card,
   .confirm-card,.shortcuts-card,.plan-card-sheet,
-  .share-card-sheet,.cover-card-sheet,.glass,.frosted{
+  .share-card-sheet,.cover-card-sheet,.glass,.frosted,.drop-card{
     background:var(--panel)}}
 @media (prefers-reduced-transparency:reduce){
   .sheet-card,#match-page,#blocks-page,.typed-panel,
   .folder-card,.quizlet-card,.mode-card,.more-card,
   .confirm-card,.shortcuts-card,.plan-card-sheet,
-  .share-card-sheet,.cover-card-sheet,.glass,.frosted{
+  .share-card-sheet,.cover-card-sheet,.glass,.frosted,.drop-card{
     background:var(--panel)}}
 
 /* v3.10.30: reduced-motion animation coverage.
@@ -2669,3 +2669,61 @@ body.sheet-open #toast{bottom:auto;
   font-size:14px;text-align:center}
 @media (prefers-reduced-motion:reduce){
   .palette-item{transition:none}}
+
+/* v3.10.53 mode exits: exam bar carries an always-visible
+   end button; game pages respect the top safe area so the
+   back button never sits under the status bar/notch. */
+.exam-bar{display:flex;align-items:center;gap:12px}
+.exam-bar[hidden]{display:none}
+#exam-bar-text{flex:1 1 auto;min-width:0}
+.exam-exit{flex:0 0 auto;min-height:40px}
+#blocks-page,#match-page,#sprint-page{
+  padding-top:calc(20px + env(safe-area-inset-top))}
+#blocks-close,#match-close,#sprint-close{min-height:44px}
+
+/* v3.10.54 drop-to-import overlay: restrained glass +
+   dashed inset, pointer-events none so drop lands on window. */
+#drop-overlay{position:fixed;inset:0;z-index:60;
+  display:grid;place-items:center;pointer-events:none;
+  background:var(--scrim);backdrop-filter:var(--glass-blur);
+  -webkit-backdrop-filter:var(--glass-blur)}
+#drop-overlay[hidden]{display:none}
+.drop-card{margin:24px;padding:36px 44px;border-radius:28px;
+  border:2px dashed var(--accent);background:var(--glass);
+  font-size:var(--text-lg);font-weight:600}
+@media (prefers-reduced-transparency:reduce){
+  #drop-overlay{backdrop-filter:none;
+    -webkit-backdrop-filter:none}}
+
+/* v3.10.55 theme sun/moon morph: stacked icons crossfade
+   with a restrained rotate/scale, transform+opacity only. */
+.theme-morph{position:relative;display:inline-grid;
+  place-items:center;width:20px;height:20px;flex:0 0 auto}
+.theme-morph .svg-icon{grid-area:1/1;
+  transition:opacity .3s var(--ease-out),
+    transform .38s var(--ease-spring)}
+#theme[aria-pressed="false"] .theme-moon{opacity:0;
+  transform:rotate(-70deg) scale(.55)}
+#theme[aria-pressed="true"] .theme-sun{opacity:0;
+  transform:rotate(70deg) scale(.55)}
+@media (prefers-reduced-motion:reduce){
+  .theme-morph .svg-icon{transition:none}}
+
+/* v3.10.56 stats entrance (Anime.js principle, native):
+   bars grow with stagger, heatmap cells fade in sequence;
+   transform/opacity only, reduced-motion shows directly.
+   Hover highlight + title tooltip (ECharts interaction
+   principle without the heavy library). */
+.week-bar{transform:scaleY(var(--bar-scale,1));
+  transform-origin:bottom;
+  animation:bar-grow .55s var(--ease-out) both;
+  animation-delay:var(--bar-delay,0ms)}
+@keyframes bar-grow{from{transform:scaleY(0)}
+  to{transform:scaleY(var(--bar-scale,1))}}
+.heat-cell{animation:heat-in .4s var(--ease-out) both}
+@keyframes heat-in{from{opacity:0;transform:scale(.6)}
+  to{opacity:1;transform:scale(1)}}
+.week-col:hover .week-bar{filter:brightness(1.18)}
+.week-col:hover .week-count{color:var(--fg)}
+@media (prefers-reduced-motion:reduce){
+  .week-bar,.heat-cell{animation:none}}

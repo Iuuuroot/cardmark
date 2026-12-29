@@ -2420,6 +2420,22 @@ function paletteNavIndex(key, at, count) {
   return at;
 }
 
+/* ---- v3.10.54: drop-to-import routing (React Dropzone
+   principle, native).  Pure: file name -> existing import
+   input id, so dropped files reuse the exact same import
+   flows (size guards, assessment lock, toasts). ---- */
+function dropRoute(name) {
+  const ext = String(name || "").split(".").pop()
+    .toLowerCase();
+  if (["md", "markdown", "txt"].includes(ext))
+    return "import-file";
+  if (["csv", "tsv"].includes(ext)) return "import-csv-file";
+  if (ext === "json") return "backup-file";
+  if (["png", "jpg", "jpeg", "gif", "webp", "heic"]
+      .includes(ext)) return "album-file";
+  return null;
+}
+
 /* ---- v3.5.7: Test generator + Blocks falling-word game ----
    Mirrors flashdrill.py.  Test builds one mixed paper from the
    picked kinds (choice / true-false / matching / written),
@@ -2934,7 +2950,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.52",
+    app_version: "3.10.56",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -4828,7 +4844,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   }
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.52",
+    share_version: SHARE_VERSION, app_version: "3.10.56",
     name: displaySafe(String(name || "")).trim().slice(0, 120) ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -6685,7 +6701,7 @@ if (typeof module !== "undefined" && module.exports) {
                      DICTATION_NORMAL_RATE, DICTATION_SLOW_RATE,
                      cleanSpeechRate, dictationPlan, dictationHint,
                      KEYBOARD_SHORTCUTS, shortcutAction,
-                     paletteFilter, paletteNavIndex,
+                     paletteFilter, paletteNavIndex, dropRoute,
                      BACKUP_KIND,
                      cleanTestKinds, cleanTestCount, testKindCounts,
                      falseStatement,
@@ -7164,6 +7180,8 @@ if (typeof document !== "undefined") {
       shortcut_undo: "復原上一次評分",
       shortcut_new_card: "新增卡片",
       shortcut_palette: "開啟命令面板",
+      examExit: "結束考試", examExited: "已結束考試，未作答不計分",
+      dropHint: "放開以匯入", dropUnknown: "不支援的檔案格式",
       shortcut_close: "關閉彈窗／返回",
       paletteTitle: "命令面板",
       palettePh: "搜尋牌組、模式或功能…",
@@ -7602,6 +7620,10 @@ if (typeof document !== "undefined") {
       shortcut_undo: "Undo last grade",
       shortcut_new_card: "New card",
       shortcut_palette: "Open command palette",
+      examExit: "End exam",
+      examExited: "Exam ended; unanswered cards not scored",
+      dropHint: "Release to import",
+      dropUnknown: "Unsupported file type",
       shortcut_close: "Close sheet / go back",
       paletteTitle: "Command palette",
       palettePh: "Search decks, modes or features…",
@@ -9497,13 +9519,20 @@ if (typeof document !== "undefined") {
     setText($("lang"), state.lang === "zh" ? "English" : "繁體中文");
     // v3.10.27: theme/star/next are inline SVG, not text
     // glyphs (☀/☾/★/☆/→ rendered inconsistently per font).
-    const themeHtml = svgIcon(
-      state.theme === "night" ? "moon" : "sun", "btn-icon") +
-      " " + esc(t(state.theme === "night"
-        ? "themeNight" : "themeLight"));
-    if ($("theme").innerHTML !== themeHtml) {
-      $("theme").innerHTML = themeHtml;
+    // v3.10.55 theme morph (react-toggle-dark-mode
+    // principle): sun + moon live in one persistent stack
+    // and crossfade/rotate via CSS on aria-pressed; only
+    // the label text updates, nodes never rebuild.
+    const themeBtn = $("theme");
+    if (!themeBtn.querySelector(".theme-morph")) {
+      themeBtn.innerHTML =
+        '<span class="theme-morph" aria-hidden="true">' +
+        svgIcon("sun", "btn-icon theme-sun") +
+        svgIcon("moon", "btn-icon theme-moon") +
+        '</span> <span class="theme-label"></span>';
     }
+    setText(themeBtn.querySelector(".theme-label"),
+      t(state.theme === "night" ? "themeNight" : "themeLight"));
     $("theme").setAttribute("aria-pressed",
                             String(state.theme === "night"));
     const card = current();
@@ -9602,8 +9631,10 @@ if (typeof document !== "undefined") {
                 ? card.q : card.a);
         const hintTier = hintText
           ? cardTextTier(hintText, "hint").className : "";
+        const answerText = learnQ && learnQ.reverse
+          ? card.q : card.a;
         const aTier = revealed
-          ? cardTextTier(card.a, "answer").className : "";
+          ? cardTextTier(answerText, "answer").className : "";
         $("card").innerHTML =
         `<div class="label">${learnQ && learnQ.reverse
           ? t("learnReverse") : t("question")}</div>` +
@@ -9623,7 +9654,7 @@ if (typeof document !== "undefined") {
         (revealed
           ? `<div class="label answer-label">${t("answer")}</div>` +
             `<div class="a${aTier ? " " + aTier : ""}">${
-              renderRich(card.a)}</div>` : "");
+              renderRich(answerText)}</div>` : "");
       }
       GRADE_NODES.forEach((b, i) => {
         setText(b, t("grades")[i]);
@@ -9712,7 +9743,7 @@ if (typeof document !== "undefined") {
     }
     $("speak-q").disabled = !card;
     $("speak-a").disabled = !card || !revealed ||
-      answerPathLocked;
+      (answerPathLocked && practiceKind !== "learn");
     if (practiceKind !== "normal" && mcCurrent) {
       $("reveal").hidden = true;
       GRADE_NODES.forEach((b) => b.disabled = true);
@@ -9758,6 +9789,11 @@ if (typeof document !== "undefined") {
     const card = current();
     if (practiceKind === "test") return;  // test grades itself
     if (!card || !revealed) return;
+    if (practiceKind === "learn" && learn) {
+      // Self-grade: Good/Easy = knew it, Again/Hard = not yet.
+      commitLearn(g >= 3);
+      return;
+    }
     // v3.9.1: the grade row just swapped into the reveal
     // slot; ignore the second half of a double-tap, and lock
     // the slot again so it cannot reveal the next card.
@@ -9914,8 +9950,11 @@ if (typeof document !== "undefined") {
     const heat = $("heatmap");
     heat.innerHTML = "";
     const heatFrag = document.createDocumentFragment();
+    let heatIndex = 0;
     for (const day of data.heatmap) {
       const cell = document.createElement("div");
+      cell.style.animationDelay =
+        Math.min(heatIndex++, 84) * 6 + "ms";
       cell.className = "heat-cell l" + day.level +
         (day.isToday ? " today" : "");
       cell.title = t("heatCellTitle",
@@ -9927,6 +9966,7 @@ if (typeof document !== "undefined") {
     weekEl.innerHTML = "";
     const weekFrag = document.createDocumentFragment();
     const peak = Math.max(1, ...data.week.map((d) => d.reviewed));
+    let weekIndex = 0;
     for (const day of data.week) {
       const col = document.createElement("div");
       col.className = "week-col" + (day.isToday ? " today" : "");
@@ -9935,7 +9975,8 @@ if (typeof document !== "undefined") {
       const pct = Math.round(100 * day.reviewed / peak);
       col.innerHTML = `<span class="week-count">${day.reviewed}</span>` +
         `<div class="week-bar-track"><div class="week-bar" ` +
-        `style="transform:scaleY(${Math.max(day.reviewed ? 8 : 3, pct) / 100})"></div></div>` +
+        `style="--bar-scale:${Math.max(day.reviewed ? 8 : 3, pct) / 100};` +
+        `--bar-delay:${weekIndex++ * 45}ms"></div></div>` +
         `<span class="week-day">${esc(weekdays[day.weekday] || "")}</span>`;
       weekFrag.appendChild(col);
     }
@@ -9946,6 +9987,7 @@ if (typeof document !== "undefined") {
       const fcFrag = document.createDocumentFragment();
       const fc = data.forecast || [];
       const fcPeak = Math.max(1, ...fc.map((d) => d.due));
+      let fcIndex = 0;
       for (const day of fc) {
         const col = document.createElement("div");
         col.className = "week-col" + (day.isToday ? " today" : "");
@@ -9954,7 +9996,8 @@ if (typeof document !== "undefined") {
         const pct = Math.round(100 * day.due / fcPeak);
         col.innerHTML = `<span class="week-count">${day.due}</span>` +
           `<div class="week-bar-track"><div class="week-bar forecast-bar" ` +
-          `style="transform:scaleY(${Math.max(day.due ? 8 : 3, pct) / 100})"></div></div>` +
+          `style="--bar-scale:${Math.max(day.due ? 8 : 3, pct) / 100};` +
+          `--bar-delay:${fcIndex++ * 35}ms"></div></div>` +
           `<span class="week-day">${esc(weekdays[day.weekday] || "")}</span>`;
         fcFrag.appendChild(col);
       }
@@ -10548,10 +10591,13 @@ if (typeof document !== "undefined") {
                       ? options[item.correctIndex] : item.correct,
                     testKind: item.kind };
     } else if (practiceKind === "learn") {
-      if (!learnQuestion) { box.hidden = true; return; }
-      mcCurrent = { cardId: cardId(card), options: learnQuestion.options,
-                    correctIndex: learnQuestion.correctIndex,
-                    correct: learnQuestion.correct };
+      // v3.10.53: Learn is flip + self-grade, NOT multiple
+      // choice (that is MC mode).  No options panel here;
+      // reveal + grade row are the answer path.
+      box.hidden = true;
+      $("mc-feedback").hidden = true;
+      mcCurrent = null;
+      return;
     } else if (!mcCurrent || mcCurrent.cardId !== cardId(card)) {
       const built = makeMultipleChoice(card, state.cards);
       mcCurrent = built ? { cardId: cardId(card), ...built } : null;
@@ -10804,6 +10850,7 @@ if (typeof document !== "undefined") {
     grid.appendChild(matchFrag);
     $("match-done").hidden = true;
     $("match-page").hidden = false;
+    pushOverlayHistory();
     document.body.classList.add("stats-open");
     renderMatchStatus();
     if (matchTimer) clearInterval(matchTimer);
@@ -11344,6 +11391,7 @@ if (typeof document !== "undefined") {
     $("blocks-input").disabled = false;
     $("blocks-submit").disabled = false;
     $("blocks-page").hidden = false;
+    pushOverlayHistory();
     activateFocusTrap("blocks-page");  // capture opener pre-input-focus
     document.body.classList.add("stats-open");
     setBlocksFeedback(t("blocksHint"), "");
@@ -11664,6 +11712,7 @@ if (typeof document !== "undefined") {
     $("sprint-submit").disabled = false;
     $("sprint-skip").disabled = false;
     $("sprint-page").hidden = false;
+    pushOverlayHistory();
     activateFocusTrap("sprint-page");  // capture opener pre-input-focus
     document.body.classList.add("stats-open");
     renderSprint(t("sprintHint"), "");
@@ -11761,6 +11810,7 @@ if (typeof document !== "undefined") {
     lastExamBarKey = null;
     if (examTimer) clearInterval(examTimer);
     examTimer = setInterval(tickExam, 250);
+    pushOverlayHistory();
     tickExam();
     render();
   }
@@ -11792,7 +11842,7 @@ if (typeof document !== "undefined") {
                  progress.urgency, state.lang].join("|");
     if (key !== lastExamBarKey) {
       lastExamBarKey = key;
-      bar.textContent = t("examBarDetail",
+      $("exam-bar-text").textContent = t("examBarDetail",
         { time: `${mm}:${ss}`, i: progress.position,
           n: progress.total, answered: progress.answered }) +
         (progress.urgency === "critical"
@@ -11801,6 +11851,24 @@ if (typeof document !== "undefined") {
             ? " · ⚠ " + t("examWarning") : "");
     }
     if (remaining <= 0) finishExam(true);
+  }
+  function exitExam() {
+    // v3.10.53: an exam can always be left — stop the
+    // timer, drop the pending answer unscored, back to a
+    // normal session.  Answered cards keep their grades.
+    if (!exam) return;
+    pendingExamAnswer = null;
+    exam = null;
+    practiceKind = "normal";
+    if (examTimer) { clearInterval(examTimer); examTimer = null; }
+    $("exam-bar").hidden = true;
+    $("exam-bar").classList.remove("is-warning", "is-critical");
+    lastExamBarKey = null;
+    mcCurrent = null; mcAnswered = false;
+    mcAnsweredIndex = null; mcFeedback = "";
+    bumpSession();
+    toast(t("examExited"));
+    start();
   }
   function finishExam(timeUp) {
     if (!exam) return;
@@ -12140,6 +12208,74 @@ if (typeof document !== "undefined") {
   });
   $("blocks-mode").addEventListener("click", openBlocks);
   $("blocks-close").addEventListener("click", closeBlocks);
+  $("exam-exit").addEventListener("click", exitExam);
+  // v3.10.54 drop-to-import: drag files over the window for
+  // a restrained overlay; drop routes each file into the
+  // existing import input (same guards/flows as picking).
+  let dragDepth = 0;
+  const dropOverlay = $("drop-overlay");
+  const dragHasFiles = (e) => e.dataTransfer &&
+    [...(e.dataTransfer.types || [])].includes("Files");
+  window.addEventListener("dragenter", (e) => {
+    if (!dragHasFiles(e)) return;
+    e.preventDefault();
+    dragDepth++;
+    dropOverlay.querySelector(".drop-hint").textContent =
+      t("dropHint");
+    dropOverlay.hidden = false;
+  });
+  window.addEventListener("dragover", (e) => {
+    if (!dragHasFiles(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+  });
+  window.addEventListener("dragleave", (e) => {
+    if (!dragHasFiles(e)) return;
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (!dragDepth) dropOverlay.hidden = true;
+  });
+  window.addEventListener("drop", (e) => {
+    if (!dragHasFiles(e)) return;
+    e.preventDefault();
+    dragDepth = 0;
+    dropOverlay.hidden = true;
+    const files = [...e.dataTransfer.files];
+    const byRoute = new Map();
+    for (const file of files) {
+      const route = dropRoute(file.name);
+      if (!route) { toast(t("dropUnknown")); continue; }
+      if (!byRoute.has(route)) byRoute.set(route, []);
+      byRoute.get(route).push(file);
+    }
+    for (const [route, routed] of byRoute) {
+      const input = $(route);
+      try {
+        const dt = new DataTransfer();
+        routed.forEach((f) => dt.items.add(f));
+        input.files = dt.files;
+      } catch (err) { continue; }
+      input.dispatchEvent(new Event("change",
+        { bubbles: true }));
+    }
+  });
+  // v3.10.53: Android/browser back leaves the topmost mode
+  // instead of the app.  Opening a game/exam pushes one
+  // history entry; popstate closes that mode only.
+  let overlayHistoryPushed = false;
+  function pushOverlayHistory() {
+    try {
+      history.pushState({ cardmarkOverlay: true }, "");
+      overlayHistoryPushed = true;
+    } catch (e) { /* file:// etc: Esc/close still work */ }
+  }
+  window.addEventListener("popstate", () => {
+    if (!overlayHistoryPushed) return;
+    overlayHistoryPushed = false;
+    if (!$("blocks-page").hidden) { closeBlocks(); return; }
+    if (!$("match-page").hidden) { closeMatch(); return; }
+    if (!$("sprint-page").hidden) { closeSprint(); return; }
+    if (exam) exitExam();
+  });
   $("blocks-restart").addEventListener("click", openBlocks);
   $("blocks-submit").addEventListener("click", submitBlocks);
   $("blocks-input").addEventListener("keydown", (e) => {
@@ -14155,14 +14291,16 @@ if (typeof document !== "undefined") {
           ["match-page", closeMatch],
           ["sprint-page", closeSprint],
           ["blocks-page", closeBlocks],
+          ["exam-exit", exitExam],
           ["stats-page", closeStats],
           // v3.7.4 launchers sit low: a sheet opened from More
           // (still fading out) must Esc-close before More does.
           ["image-sheet", closeImageSheet],
           ["more-sheet", closeMoreSheet],
           ["sheet", closeSheet]]) {
-        if (!$(id).hidden &&
-            !$(id).classList.contains("closing")) {
+        if (id === "exam-exit" ? !!exam
+            : !$(id).hidden &&
+              !$(id).classList.contains("closing")) {
           close(); return true;
         }
       }

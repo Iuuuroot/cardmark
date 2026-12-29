@@ -194,7 +194,10 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
     <div id="deck-list"></div>
   </div>
 </div>
-<p id="exam-bar" class="exam-bar" role="timer" aria-live="off" hidden></p>
+<div id="exam-bar" class="exam-bar" hidden>
+  <span id="exam-bar-text" role="timer" aria-live="off"></span>
+  <button id="exam-exit" class="pill ghost exam-exit" data-i18n="examExit">結束考試</button>
+</div>
 <p id="learn-bar" class="learn-bar" hidden></p>
 <p id="typed-bar" class="learn-bar typed-bar" hidden></p>
 <p id="test-bar" class="learn-bar test-bar" hidden></p>
@@ -730,6 +733,9 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
     <div id="palette-list" class="palette-list" role="listbox"
          data-i18n-aria="paletteTitle"></div>
   </div>
+</div>
+<div id="drop-overlay" hidden aria-hidden="true">
+  <div class="drop-card"><span class="drop-hint"></span></div>
 </div>
 <div id="sr-announcer" class="sr-only" aria-live="polite" aria-atomic="true"></div>
 <div id="toast" role="status" aria-live="polite" aria-atomic="true"></div>
