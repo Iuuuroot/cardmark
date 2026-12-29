@@ -2,6 +2,14 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.96] - 2026-12-30
+
+v3.10.96 — Edit-textarea half-line fix (320px, English, night, 21px font, long card, real open + screenshot): edit fields are 16px with 1.55 line-height and 12px block padding, and the old heights (5.4em Q/A, 3.6em hint/tags/folder-edit) are fractional line counts, so a fourth/third line peeked with descenders clipped at the bottom border. Heights are now exact lines (3 x 1.55em Q/A = 92px, 2 x 1.55em hint/tags/folder = 68px) plus 12px top / 4px bottom padding and borders — the old 12px bottom padding let the next line peek through the scrollport even at exact heights, verified by screenshot; internal scroll unchanged. v3.10.96 編輯欄修復：精確三行/兩行，不再露半行。 ui_audit gains a textarea geometry guard. Gemini (flash-lite) confirmed the defect and the exact-line fix. Four modes real-played; no console errors.
+
+## [3.10.95] - 2026-12-30
+
+v3.10.95 — Stats-hero very-narrow squeeze fix (320px, English, night, 21px font, long content, real open + screenshot): the v3.10.77 narrow rule (92px ring, 20px padding, 12px gap) still left the date/goal column 112px at 320px, below the 120px floor guarded at audit sizes (360px gives 152px), so "5 / 20 cards today" wrapped to two lines and the goal sub to three inside a 296px hero. Very narrow screens (<=340px) reclaim ~24px: padding 16px, gap 8px, ring 80px, percent 20px (the ring is decorative, not a touch target); measured column 112 -> 136px, wider screens unchanged. v3.10.95 統計 hero 修復：320px 文字欄回到 136px。 ui_audit stats-hero guard floor raised to 130px. Gemini (flash-lite) confirmed the defect and the reclaim fix. Four modes real-played; no console errors.
+
 ## [3.10.94] - 2026-12-30
 
 v3.10.94 — Mode-sheet banner squeeze fix (320px, English, night, 21px font, long content, real open + screenshot): the Starred only / Mistake book banners are 250px wide, and 20px inline padding, 12px gaps, the 26px icon and the chevron crushed the text column to 140px, so the Mistake book subtitle wrapped to three lines inside a 113px tall banner. Very narrow screens (<=360px) reclaim ~20px: padding-inline 14px, gap 8px, icon 22px; wider screens unchanged. v3.10.94 橫幅修復：320px 橫幅文字欄回到 155px 以上。 ui_audit gains a banner guard injecting the long English labels. Gemini (flash-lite) rated this optional polish and approved the fix; its chevron-shrink worry was refuted locally (.deck-chevron is already flex:0 0 auto). Four modes real-played; no console errors.
