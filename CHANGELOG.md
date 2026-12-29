@@ -2,6 +2,14 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.88] - 2026-12-30
+
+v3.10.88 — Filter chip row fix (320px, English, night, 21px font, real open + screenshot): the card browser's eight mastery/sort pills (48px tall, 16px inline padding) wrapped to four rows and ate half the sheet before the card list, and the Quizlet separator chips shared the same sizing; narrow screens use the 44px touch-target floor with 12px inline padding and 6px gaps, so three mastery chips share the first row (254px of 256px) and the four chip rows lose 16px of height. v3.10.88 篩選列修復：窄屏 chip 44px、掌握度一列排完。 ui_audit gains a chip geometry guard. Gemini (flash-lite) confirmed the defect and the fix. Four modes real-played; no console errors.
+
+## [3.10.87] - 2026-12-30
+
+v3.10.87 — Stats heatmap + achievements header fix (320px, English, night, 21px font, real open + screenshot): the 12-week heatmap grid (12 columns of 17px cells + 4px gaps = 252px) was wider than the ~240px panel inner width at 320px, so it scrolled horizontally and the most recent weeks, including the outlined today cell, started offscreen; narrow screens step cells to 14px with 3px gaps (205px, fits the 208px panel), wider screens unchanged. The achievements count ("7 of 12 unlocked") also wrapped to two lines beside the title and now stays on one line. v3.10.87 熱力圖修復：窄屏 12 週完整顯示、今天格可見，成就計數單行。 ui_audit gains a heatmap geometry guard. Gemini (flash-lite) confirmed both defects and the fix. Four modes real-played; no console errors.
+
 ## [3.10.86] - 2026-12-30
 
 v3.10.86 — Sheet header + exam exit fix (320px, English, night, 21px font, screenshot): the longest sheet title Keyboard shortcuts (185px at 20px) wrapped to two lines (160x60) because the Back pill takes ~86px of the 256px content width; narrow screens now use an 18px nowrap title (ellipsis safety net) and a tighter Back pill on every sheet header alike, and the exam exit pill rises from 40px to the 44px touch target. v3.10.86 標題列修復：窄屏標題單行、考試結束鈕達 44px。 ui_audit gains a sheet-head geometry guard. Gemini (flash-lite) confirmed both defects and the fix. Four modes real-played; no console errors.
