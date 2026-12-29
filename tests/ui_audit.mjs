@@ -253,6 +253,34 @@ async function run(W,H,dark){
  // v3.10.80 badges guard: cell must keep >=80px
  // (3 columns crushed it to 61px at 320px).
  report['badges-geometry']=await ev(`(()=>{const c=document.querySelector('.badge-cell');const d=document.querySelector('.badge-detail');return{cellW:c?Math.round(c.getBoundingClientRect().width):0,detailW:d?Math.round(d.getBoundingClientRect().width):0}})()`);
+ // v3.10.81 match-tile guard: tile text column must
+ // keep >=90px on narrow screens (3 columns left 52px
+ // at 320px, words broke mid-word). Measured on a
+ // temporary grid with the real classes.
+ report['match-tile-geometry']=await ev(`(()=>{const g=document.createElement('div');
+   g.className='match-grid';g.style.visibility='hidden';
+   g.innerHTML='<button class="match-tile"><span class="match-tile-text">adenosine triphosphate synthesis</span></button>';
+   document.body.appendChild(g);
+   const t=g.querySelector('.match-tile-text');
+   const out={textW:Math.round(t.getBoundingClientRect().width),
+     cols:getComputedStyle(g).gridTemplateColumns.split(' ').length,
+     innerW:innerWidth};
+   g.remove();return out})()`);
+ // v3.10.82 browser-actions guard: batch pills keep
+ // >=100px each with long English labels (flex:1 1 0
+ // crushed them to ~80px, labels broke mid-word).
+ report['browser-actions-geometry']=await ev(`(async()=>{const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+   document.querySelectorAll('[id$="-sheet"],#sheet').forEach(x=>{x.hidden=true;x.classList.remove('show')});
+   const sh=document.getElementById('browser-sheet');sh.hidden=false;sh.classList.add('show');
+   const btns=['browser-fav','browser-add-tag','browser-delete'].map(id=>document.getElementById(id));
+   const old=btns.map(b=>b.textContent);
+   btns[0].textContent='Star selected';btns[1].textContent='Add tags';btns[2].textContent='Delete selected';
+   await sleep(150);
+   const out={minW:Math.round(Math.min(...btns.map(b=>b.getBoundingClientRect().width))),
+     maxH:Math.round(Math.max(...btns.map(b=>b.getBoundingClientRect().height)))};
+   btns.forEach((b,i)=>b.textContent=old[i]);
+   sh.hidden=true;sh.classList.remove('show');
+   return out})()`);
  await shot('stats');
  // stats page if openable
  const statsBtn=await ev(`(()=>{const b=[...document.querySelectorAll('button')].find(x=>/stats|統計/i.test(x.id+' '+x.textContent));return b?b.id||b.textContent.trim():null})()`);
@@ -281,6 +309,8 @@ for(const [w,h,d] of [[390,844,false],[360,740,true],[412,915,true],[360,640,tru
     if(k==='modes-open-geometry'&&(v.labelH>40||v.btnRight>v.innerW+2)){console.log('MODES OPEN LABEL WRAPPED',v);failures++}
     if(k==='stats-hero-geometry'&&v.dateW<120){console.log('STATS HERO COLUMN SQUEEZED',v);failures++}
     if(k==='badges-geometry'&&v.cellW<80){console.log('BADGE CELL SQUEEZED',v);failures++}
+    if(k==='browser-actions-geometry'&&v.minW<100){console.log('BROWSER ACTIONS SQUEEZED',v);failures++}
+    if(k==='match-tile-geometry'&&v.innerW<=430&&(v.cols!==2||v.textW<90)){console.log('MATCH TILE SQUEEZED',v);failures++}
     if(k==='mode-tile-geometry'&&v.innerW<=360&&v.tileW<200){console.log('MODE TILE SQUEEZED',v);failures++}
     if(k==='palette-hint-geometry'&&(v.count<1||v.maxH>30||v.wrap!=='nowrap')){console.log('PALETTE HINT WRAPPED',v);failures++}
     if(k==='seg-geometry'){for(const [step,g] of Object.entries(v)){
