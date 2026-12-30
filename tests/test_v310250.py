@@ -10,5 +10,5 @@ class RenameTests(unittest.TestCase):
         self.assertIn('id="deck-rename-sheet"',html)
         self.assertIn("function renameDeck",js)
         self.assertIn("deckNameDuplicate",js)
-    def test_version(self): self.assertEqual(f.__version__,"3.10.276")
+    def test_version(self): self.assertEqual(f.__version__,"3.10.383")
 if __name__=="__main__": unittest.main()

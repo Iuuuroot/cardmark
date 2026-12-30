@@ -1,4 +1,4 @@
-"""v3.10.276 suspended due."""
+"""v3.10.383 suspended due."""
 import pathlib, unittest
 import flashdrill as f
 ROOT=pathlib.Path(__file__).resolve().parent.parent
@@ -10,5 +10,5 @@ class T(unittest.TestCase):
     def test_mobile_order(self):
         i=JS.index("if (cleanBool(rec.suspended)) continue;\n    if (isDue) due++;")
         self.assertGreater(i,0)
-    def test_version(self): self.assertEqual(f.__version__,"3.10.276")
+    def test_version(self): self.assertEqual(f.__version__,"3.10.383")
 if __name__=="__main__": unittest.main()

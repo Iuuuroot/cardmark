@@ -1,4 +1,4 @@
-"""v3.10.276 import caps."""
+"""v3.10.383 import caps."""
 import pathlib, unittest
 import flashdrill as f
 ROOT=pathlib.Path(__file__).resolve().parent.parent
@@ -7,5 +7,5 @@ class T(unittest.TestCase):
     def test_caps(self):
         self.assertIn("IMPORT_MAX_CARDS = 10000",JS)
         self.assertGreaterEqual(JS.count("capImport(cards, warnings)"),2)
-    def test_version(self): self.assertEqual(f.__version__,"3.10.276")
+    def test_version(self): self.assertEqual(f.__version__,"3.10.383")
 if __name__=="__main__": unittest.main()

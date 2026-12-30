@@ -1,4 +1,4 @@
-"""v3.10.276: match-unavailable toast does not crash."""
+"""v3.10.383: match-unavailable toast does not crash."""
 import pathlib, unittest
 import flashdrill as f
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -9,6 +9,6 @@ class MatchCrashTests(unittest.TestCase):
         self.assertIn('toast(t("matchNo", { n: pairsFound }));', js)
         self.assertNotIn('toast(t("matchNo", { n: match.pairs }));', js)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.276")
+        self.assertEqual(f.__version__, "3.10.383")
 if __name__ == "__main__":
     unittest.main()
