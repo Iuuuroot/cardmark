@@ -1,4 +1,4 @@
-"""v3.10.383: mobile match board cross-ambiguity parity.
+"""v3.10.384: mobile match board cross-ambiguity parity.
 
 Desktop match_board has excluded cross-ambiguity since
 v3.7.2 (a question equal to an earlier card's answer sits
@@ -26,6 +26,6 @@ class MatchCrossTests(unittest.TestCase):
         js = (ROOT / "mobile/app.js").read_text(encoding="utf-8")
         self.assertIn("seenA.has(qKey) || seenQ.has(aKey)", js)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.383")
+        self.assertEqual(f.__version__, "3.10.384")
 if __name__ == "__main__":
     unittest.main()

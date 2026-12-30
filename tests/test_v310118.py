@@ -1,4 +1,4 @@
-"""v3.10.383: suspended cards leak into scopes and counts.
+"""v3.10.384: suspended cards leak into scopes and counts.
 
 Suspend promises "it will not appear" and mobile filterCards
 has excluded suspended from every mode since v3.10.58, but
@@ -45,13 +45,13 @@ class SuspendedTests(unittest.TestCase):
         self.assertEqual(len(f.search_cards(CARDS, "q0")), 1)
     def test_mobile_mirror(self):
         js = (ROOT / "mobile/app.js").read_text(encoding="utf-8")
-        # v3.10.383: suspended checks go through cleanBool
+        # v3.10.384: suspended checks go through cleanBool
         # so suspended:"false" does not vanish the card.
         self.assertIn(
             "if (rec && cleanBool(rec.suspended)) continue;", js)
-        # v3.10.383: statsSummary early-continues on suspended
+        # v3.10.384: statsSummary early-continues on suspended
         self.assertIn("if (cleanBool(rec.suspended)) continue;", js)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.383")
+        self.assertEqual(f.__version__, "3.10.384")
 if __name__ == "__main__":
     unittest.main()

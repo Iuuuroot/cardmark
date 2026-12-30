@@ -36,7 +36,7 @@ class TestThemeTokens(unittest.TestCase):
         app.apply_theme("light")
 
     def test_both_themes_share_the_same_token_set(self):
-        self.assertEqual(len(app.THEMES), 18)
+        self.assertEqual(len(app.THEMES), 24)
         self.assertIn("sakura", app.THEMES)
         self.assertEqual(set(app.THEMES["light"]),
                          set(app.THEMES["night"]))
