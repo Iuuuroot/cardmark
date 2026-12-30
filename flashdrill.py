@@ -123,7 +123,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import unquote as _url_unquote
 
-__version__ = "3.10.459"
+__version__ = "3.10.467"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 
@@ -248,6 +248,53 @@ def parse_occlusions(text: str) -> list[dict]:
         out.append({"x": x, "y": y, "w": w, "h": h,
                     "label": (m.group(5) or "").strip()})
     return out
+
+
+def occlusion_syntax(x, y, w, h, label="") -> str:
+    """One {{occ:...}} cover (mobile occlusionSyntax parity).
+
+    The label rides inside the syntax, so braces are dropped
+    and whitespace (a multi-line answer used as the label)
+    collapses to one line (v3.10.467).
+    """
+    def r(v):
+        return round(min(100.0, max(0.0, float(v))) * 10) / 10
+    clean = re.sub(r"\s+", " ",
+                   str(label or "").replace("{", "")
+                   .replace("}", "")).strip()
+    body = f"{r(x):g},{r(y):g},{r(w):g},{r(h):g}"
+    return "{{occ:" + body + (f":{clean}" if clean else "") + "}}"
+
+
+def crop_occlusion_syntax(syntax: str, crop) -> str:
+    """Cover syntax remapped into cropped-photo coordinates.
+
+    The cover is intersected with the crop: a box crossing
+    the crop's right/bottom edge used to keep its full width
+    and overflow past 100% (v3.10.467).  Boxes outside the
+    crop, or left as a sub-1% sliver, drop out.
+    """
+    try:
+        cx, cy = float(crop["x"]), float(crop["y"])
+        cw, ch = float(crop["w"]), float(crop["h"])
+    except (KeyError, TypeError, ValueError):
+        return ""
+    if cw <= 0 or ch <= 0:
+        return ""
+    out = []
+    for occ in parse_occlusions(syntax):
+        x = (occ["x"] - cx) / cw * 100
+        y = (occ["y"] - cy) / ch * 100
+        w = occ["w"] / cw * 100
+        h = occ["h"] / ch * 100
+        left, top = max(0.0, x), max(0.0, y)
+        width = min(100.0, x + w) - left
+        height = min(100.0, y + h) - top
+        if width < 1 or height < 1:
+            continue
+        out.append(occlusion_syntax(left, top, width, height,
+                                    occ["label"]))
+    return " ".join(out)
 
 
 def strip_occlusions(text: str) -> str:
@@ -1136,9 +1183,13 @@ def parse_text(text: str, source: str = "<text>") -> tuple[list[Card], list[Issu
                     else "\n".join(q_lines)).strip()
         answer = (a_lines[0] if len(a_lines) == 1
                   else "\n".join(a_lines)).strip()
-        cloze_answers = [c for _s, _e, c in _cloze_spans(question)
+        # v3.10.466: {{c1::Paris::city}} derives Paris, not
+        # the raw Anki syntax as the stored answer.
+        cloze_answers = [_cloze_answer_word(c)
+                         for _s, _e, c in _cloze_spans(question)
                          if not _is_occlusion_content(c)] \
             if "{{" in question else []
+        cloze_answers = [word for word in cloze_answers if word]
         is_cloze = bool(cloze_answers)
         if is_cloze:
             question = _sub_cloze(
@@ -1741,13 +1792,105 @@ def card_form_problem(question: str, answer: str) -> str | None:
 
     Returns "question", "answer", or None (v3.10.390) so the
     form can name the empty field in plain words and focus it,
-    instead of a generic "fill in both".
+    instead of a generic "fill in both".  A typed cloze or a
+    labelled cover already carries its answer (v3.10.466):
+    import derives it, so the form no longer makes the user
+    type the same word again in the answer box.
     """
     if not str(question or "").strip():
         return "question"
-    if not str(answer or "").strip():
+    # An unlabelled cover still answers by revealing the
+    # photo, like the phone form always allowed.
+    if not card_form_answer(question, answer) and \
+            not parse_occlusions(str(question or "")):
         return "answer"
     return None
+
+
+def _cloze_answer_word(content: str) -> str:
+    """One cloze span's answer word: {{c1::Paris::city}} is
+    Paris, not the raw syntax (v3.10.466)."""
+    word = re.sub(r"^c\d+\s*::", "", str(content or "").strip(),
+                  flags=re.IGNORECASE)
+    return word.split("::", 1)[0].strip()
+
+
+def cloze_form_answer(question: str) -> str:
+    """Answer carried by typed {{cloze}} spans, or ""."""
+    words = [_cloze_answer_word(content)
+             for _s, _e, content in _cloze_spans(str(question or ""))
+             if not _is_occlusion_content(content)]
+    return "; ".join(word for word in words if word)
+
+
+def card_form_answer(question: str, answer: str) -> str:
+    """The answer a form save stores: the typed answer, else
+    the cloze words, else the cover labels — exactly what
+    import derives from the same text (v3.10.466)."""
+    typed = str(answer or "").strip()
+    if typed:
+        return typed
+    derived = cloze_form_answer(question)
+    if derived:
+        return derived
+    labels = [o["label"] for o in parse_occlusions(str(question or ""))
+              if o["label"]]
+    return "; ".join(labels)
+
+
+CARD_FIELD_MAX = 100_000
+
+
+def card_form_too_long(question: str, answer: str,
+                       hint: str = "") -> str | None:
+    """Which form field is over the import cap (v3.10.466).
+
+    Pasting a whole article into one box used to save on the
+    phone and then fail every later save on storage quota;
+    refuse it up front in plain words instead.  Import caps
+    fields at the same length, so no real card is refused.
+    """
+    for name, value in (("question", question),
+                        ("answer", answer), ("hint", hint)):
+        if len(str(value or "")) > CARD_FIELD_MAX:
+            return name
+    return None
+
+
+def extract_card_images(text: str) -> tuple[str, list[str]]:
+    """(plain text, image markdown list) for the edit form.
+
+    A photo card's ``![photo](assets/...)`` (or a giant data
+    URL) used to sit raw in the desktop edit boxes, where
+    deleting a character silently broke the photo
+    (v3.10.466).  Editors keep images aside like covers and
+    re-attach them on save; an untouched field is restored
+    verbatim by the caller, so nothing moves.
+    """
+    text = str(text or "")
+    spans = _image_spans(text)
+    if not spans:
+        return text, []
+    out: list[str] = []
+    images: list[str] = []
+    pos = 0
+    for start, end, _alt, _path in spans:
+        out.append(text[pos:start])
+        images.append(text[start:end])
+        pos = end
+    out.append(text[pos:])
+    plain = re.sub(r"[ \t]{2,}", " ", "".join(out))
+    plain = re.sub(r"\n{3,}", "\n\n", plain)
+    return plain.strip(), images
+
+
+def with_card_images(text: str, images) -> str:
+    """Text with kept-aside images re-attached in front."""
+    parts = [str(image) for image in images or () if image]
+    body = str(text or "").strip()
+    if body:
+        parts.append(body)
+    return "\n".join(parts)
 
 
 def find_duplicate_question(cards, question: str,
@@ -2647,8 +2790,15 @@ def _daily_entry(daily, day: str) -> dict:
     entry = (daily or {}).get(day) if isinstance(daily, dict) else None
     if not isinstance(entry, dict):
         return {"reviewed": 0, "correct": 0}
-    return {"reviewed": max(0, _safe_int(entry.get("reviewed", 0))),
-            "correct": max(0, _safe_int(entry.get("correct", 0)))}
+    reviewed = max(0, _safe_int(entry.get("reviewed", 0)))
+    # v3.10.463: correct can never exceed reviewed.  The
+    # clamp used to live only in backup merge, so a stored /
+    # hand-edited entry (reviewed 2, correct 99) flowed into
+    # the week bars and heatmap as an impossible count.
+    return {"reviewed": reviewed,
+            "correct": min(reviewed,
+                           max(0, _safe_int(
+                               entry.get("correct", 0))))}
 
 
 def _clean_daily(raw) -> dict[str, dict]:
@@ -2675,9 +2825,20 @@ def _clean_daily(raw) -> dict[str, dict]:
         key = parsed.isoformat()
         healed = _daily_entry(raw, day)
         previous = clean.get(key)
-        if previous is None or healed["reviewed"] \
-                > previous["reviewed"]:
+        if previous is None:
             clean[key] = healed
+        else:
+            # v3.10.463: two spellings of one day keep the
+            # stronger count per field (like backup merge).
+            # Picking by reviewed alone dropped the correct
+            # count when the other spelling had one more
+            # review but no correct answers recorded.
+            reviewed = max(previous["reviewed"],
+                           healed["reviewed"])
+            clean[key] = {
+                "reviewed": reviewed,
+                "correct": min(reviewed, max(
+                    previous["correct"], healed["correct"]))}
     return clean
 
 
@@ -3183,21 +3344,32 @@ def study_streak_days(daily: dict[str, dict],
     return streak
 
 
-def longest_streak_days(daily: dict[str, dict]) -> int:
+def longest_streak_days(daily: dict[str, dict],
+                        today: date | None = None) -> int:
     """Longest run of consecutive study days ever recorded.
 
     Achievement badges key off this (not the current streak) so an
     unlocked streak badge never re-locks when a streak breaks.
-    Junk dates/entries are ignored.
+    Junk dates/entries are ignored.  With ``today`` given,
+    future-dated entries do not count yet (v3.10.463: a backup
+    from another timezone / a skewed clock unlocked streak
+    badges for days that have not happened, while the stats
+    page total already excluded them since v3.10.431).
     """
+    limit = _clean_today(today).toordinal() \
+        if today is not None else None
     days = set()
     for day in (daily or {}):
         if _daily_entry(daily, day)["reviewed"] <= 0:
             continue
-        try:
-            days.add(date.fromisoformat(str(day)).toordinal())
-        except ValueError:
+        parsed = _parse_day(day if isinstance(day, str)
+                             else _scalar_text(day))
+        if parsed is None:
             continue
+        ordinal = parsed.toordinal()
+        if limit is not None and ordinal > limit:
+            continue
+        days.add(ordinal)
     best = run = 0
     previous = None
     for ordinal in sorted(days):
@@ -3526,20 +3698,52 @@ def mistake_summary(cards: list[Card],
 _FULLWIDTH = {cp: cp - 0xFEE0 for cp in range(0xFF01, 0xFF5F)}
 _FULLWIDTH[0x3000] = 0x20
 
+# v3.10.460: letters with no decomposition that people type
+# without the special letter (æ -> ae), katakana folded to
+# hiragana (カタカナ found by かたかな), and joining marks
+# dropped so don't / don’t / dont and well-known / wellknown
+# are one word to search.  Zero-width characters copied from
+# a web page are dropped too.  Mobile searchFold mirrors this.
+_SEARCH_FOLD_EXTRA = {
+    ord("æ"): "ae", ord("œ"): "oe", ord("ø"): "o",
+    ord("đ"): "d", ord("ł"): "l", ord("þ"): "th",
+    ord("ð"): "d",
+    0x30F7: "わ", 0x30F8: "ゐ", 0x30F9: "ゑ", 0x30FA: "を",
+}
+_SEARCH_FOLD_EXTRA.update(
+    {cp: cp - 0x60 for cp in range(0x30A1, 0x30F7)})
+for _cp in (0x27, 0x2018, 0x2019, 0x02BC, 0x2D, 0x2010,
+            0x2011, 0x2012, 0x2013, 0x2014, 0x2015, 0x2212,
+            0x5F, 0x00AD, 0x200B, 0x200C, 0x200D, 0xFEFF):
+    _SEARCH_FOLD_EXTRA[_cp] = None
+del _cp
+# Combining diacritics only (U+0300–U+036F): café is found
+# by cafe, but Indic vowel signs and other scripts' marks
+# outside this range are never stripped.
+_SEARCH_DIACRITIC_RE = re.compile("[\u0300-\u036f]")
+
 
 def _search_fold(text: str) -> str:
-    """Fold text for search matching (v3.10.384).
+    """Fold text for search matching (v3.10.384, v3.10.460).
 
-    NFC composes decomposed accents (a pasted cafe + combining
-    acute finds the composed café card) and full-width ASCII
+    NFC composes decomposed accents and full-width ASCII
     folds to half-width (an IME left in full-width mode typed
-    ａｐｐｌｅ and found nothing), then casefold.  Deliberately
-    not NFKC: searching "1" must not match ① and "m2" must not
-    match ㎡.  Mobile searchFold mirrors this plus the casefold
-    expansions JS toLowerCase lacks (ß, final sigma, ligatures).
+    ａｐｐｌｅ and found nothing), then casefold.  Accents are
+    then dropped (cafe finds café — nobody types the accent
+    on a phone keyboard), katakana folds to hiragana, and
+    apostrophes / hyphens / underscores join instead of
+    splitting (don't, don’t and dont match; e-mail matches
+    email).  Deliberately not NFKC: searching "1" must not
+    match ① and "m2" must not match ㎡.  Mobile searchFold
+    mirrors this plus the casefold expansions JS toLowerCase
+    lacks (ß, final sigma, ligatures).
     """
-    return unicodedata.normalize("NFC", text) \
+    text = unicodedata.normalize("NFC", text) \
         .translate(_FULLWIDTH).casefold()
+    text = unicodedata.normalize("NFD", text)
+    text = _SEARCH_DIACRITIC_RE.sub("", text)
+    return unicodedata.normalize("NFC", text) \
+        .translate(_SEARCH_FOLD_EXTRA)
 
 
 # Punctuation people wrap a word in when they copy it from a
@@ -3597,13 +3801,17 @@ def _search_text(text) -> str:
 def search_cards(cards: list[Card], query: str) -> list[Card]:
     """Cards whose question, answer, hint or tags match every token.
 
-    Case-insensitive substring search; ``#tag`` tokens match tags,
-    and only the words a person sees are searched — image,
+    Case-insensitive substring search; ``#tag`` tokens match
+    that exact tag only (v3.10.460: #body used to also match
+    a #bodybuilding tag and #數 a #數學 tag, by substring),
+    a lone ``#`` matches cards that have any tag, and only
+    the words a person sees are searched — image,
     cover and cloze syntax and link URLs never match, while a
     cover label and cloze answer still do (v3.10.428).  Edge
     punctuation on a token ("apple,", "「蘋果」") is trimmed.
     An empty query returns every card (browse mode); a query
-    of pure punctuation matches nothing.  ``cards=None``
+    of pure punctuation (other than a lone ``#``) matches
+    nothing.  ``cards=None``
     and a non-text query heal like the other filters (v3.7.9):
     no cards in, no cards out; junk query text is no query.
     The hint is searched too, matching the mobile browser —
@@ -3628,11 +3836,12 @@ def search_cards(cards: list[Card], query: str) -> list[Card]:
     single = tokens[0] if len(tokens) == 1 else None
     for card in cards:
         cached = card._search_cache
-        if cached is not None and cached[0] == card.question \
+        if cached is not None and len(cached) > 5 \
+                and cached[0] == card.question \
                 and cached[1] == card.answer \
                 and cached[2] == card.hint \
                 and cached[3] == card.tags:
-            haystack = cached[4]
+            haystack, tagset = cached[4], cached[5]
         else:
             question = _search_text(card.question)
             answer = _search_text(card.answer)
@@ -3644,22 +3853,41 @@ def search_cards(cards: list[Card], query: str) -> list[Card]:
                             f"{' '.join(tags)}") \
                     if tags else \
                     f"{question} {answer} {hint}"
-                haystack = _search_fold(haystack)
             except TypeError:  # junk non-text tag in a hand-built card
                 tags = [_scalar_text(tag) for tag in tags]
                 haystack = (f"{question} {answer} {hint} "
                             f"{' '.join('#' + tag for tag in tags)} "
                             f"{' '.join(tags)}")
-                haystack = _search_fold(haystack)
+            haystack = _search_fold(haystack)
+            # v3.10.460: a space-free copy too, so the joined
+            # token from well-known finds "well known" (and
+            # applepie finds "apple pie").
+            haystack += " " + "".join(haystack.split())
+            tagset = frozenset(
+                "#" + folded for tag in tags
+                if (folded := _search_fold(
+                    _scalar_text(tag)).lstrip("#")))
             card._search_cache = (card.question, card.answer,
                                   card.hint, list(card.tags or []),
-                                  haystack)
+                                  haystack, tagset)
         if single is not None:
-            if single in haystack:
+            if single == "#":
+                if tagset:
+                    append(card)
+            elif single.startswith("#"):
+                if single in tagset:
+                    append(card)
+            elif single in haystack:
                 append(card)
         else:
             for token in tokens:
-                if token not in haystack:
+                if token == "#":
+                    if not tagset:
+                        break
+                elif token.startswith("#"):
+                    if token not in tagset:
+                        break
+                elif token not in haystack:
                     break
             else:
                 append(card)
@@ -4927,7 +5155,12 @@ def stats_report(cards: list[Card], stats: dict[str, dict],
         "(reps >= 3 and accuracy >= 80%)（已精熟）",
         f"Total answers:  {right + wrong} ({right} right, {wrong} wrong)"
         "（總作答：答對／答錯）",
-        f"Accuracy:       {accuracy:.1f}%（正確率）",
+        # No answers yet reads as a dash, not 0.0% — the
+        # stats page rule since v3.8.1/v3.10.431; the CLI
+        # report still claimed 0% accuracy for a new deck.
+        f"Accuracy:       "
+        + (f"{accuracy:.1f}%" if (right + wrong) else "—")
+        + "（正確率）",
         f"Favourites:     {favourites}（收藏）",
         f"Leeches:        {leeches} "
         "(wrong >= 4 or ease <= 1.6)（困難卡）",
@@ -5629,13 +5862,21 @@ def achievement_badges(cards: list[Card],
             mastered += 1
     # v3.6.2: only real ISO dates count — a junk daily key with a
     # huge count must not unlock answer badges retroactively.
+    # v3.10.463: future-dated daily entries have not
+    # happened yet — they inflated the badge answer count
+    # (1000 future reviews unlocked every answer badge)
+    # while total_reviewed excluded them since v3.10.431.
+    today = _clean_today(today)
     daily_answers = sum(
         _daily_entry(daily, day)["reviewed"] for day in daily
-        if _is_iso_day(day))
+        if (_parsed := _parse_day(
+            day if isinstance(day, str)
+            else _scalar_text(day))) is not None
+        and _parsed <= today)
     # Daily history survives card deletion; card counters survive a
     # stats file that lost its daily map.  Either proves the work.
     answers = max(card_answers, daily_answers)
-    streak = max(longest_streak_days(daily),
+    streak = max(longest_streak_days(daily, today),
                  study_streak_days(daily, today))
     best = 0.0 if isinstance(match_best_seconds, bool) else \
         _safe_float(match_best_seconds, 0.0)
@@ -9414,6 +9655,24 @@ MAX_FOLDERS = 50
 MAX_FOLDER_DECKS = 100
 
 
+def deck_name_key(name) -> str:
+    """Identity key for a deck/folder name (v3.10.465).
+
+    Names that look the same are the same name: case, a
+    composed vs decomposed accent (café either way), and
+    invisible zero-width characters copied from a web page
+    must not create a second, indistinguishable deck or
+    folder — manual rename already refused case variants,
+    while imports and backup merge compared exact strings
+    and happily made the twin.  Whitespace collapses like
+    _single_line; real punctuation still distinguishes.
+    """
+    text = _single_line(name)
+    text = "".join(ch for ch in text
+                   if ch not in "\u200b\u200c\u200d\ufeff")
+    return unicodedata.normalize("NFC", text).casefold()
+
+
 def clean_folders(raw) -> list[dict]:
     """Normalize stored folders; junk in, safe list out."""
     folders: list[dict] = []
@@ -9517,7 +9776,7 @@ def folder_name_problem(folders: list[dict], name: str,
         return "too_long"
     for folder in clean_folders(folders):
         if folder["id"] != exclude_id and \
-                folder["name"].casefold() == cleaned_name.casefold():
+                deck_name_key(folder["name"]) == deck_name_key(cleaned_name):
             return "duplicate"
     return None
 
@@ -9678,6 +9937,7 @@ def _clean_backup_decks(raw, *, complete: bool = False) -> list[dict]:
     decks: list[dict] = []
     if not isinstance(raw, list):
         return decks
+    seen_ids: set[str] = set()
     for deck in raw if complete else raw[:200]:
         if not isinstance(deck, dict):
             continue
@@ -9731,10 +9991,39 @@ def _clean_backup_decks(raw, *, complete: bool = False) -> list[dict]:
         entry = {"name": name or "Deck",
                  "favorite": _clean_bool(deck.get("favorite")),
                  "cards": cards}
-        if deck_id:
+        # v3.10.462: duplicate deck ids on restore — the
+        # phone already dedupes (first deck keeps the id),
+        # but desktop kept both, so folder/cover remapping
+        # keyed by id landed on the LAST deck with that id.
+        # Export (complete) keeps ids as-is: they are unique
+        # file paths there.
+        if deck_id and (complete or deck_id not in seen_ids):
             entry["id"] = deck_id
+            seen_ids.add(deck_id)
         decks.append(entry)
     return decks
+
+
+_BACKUP_SECRET_SETTING_KEYS = frozenset({
+    "gemini_api_key", "gemini_key", "api_key",
+    "geminiApiKey", "geminiKey", "apiKey"})
+
+
+def _strip_backup_secret_settings(settings) -> dict:
+    """Settings as they may travel in a backup (v3.10.462).
+
+    The Gemini key is device-local only and must never ride
+    in a backup — desktop clean_settings already stripped
+    smuggled copies on restore, but the core make/parse/merge
+    path passed them through untouched, so a hand-edited
+    backup (or settings dict) could carry a key into the
+    next export.  Strip at every backup boundary."""
+    healed = _heal_json_value(settings) \
+        if isinstance(settings, dict) else {}
+    if not isinstance(healed, dict):
+        return {}
+    return {k: v for k, v in healed.items()
+            if k not in _BACKUP_SECRET_SETTING_KEYS}
 
 
 def make_backup(stats: dict[str, dict], daily: dict | None = None,
@@ -9777,8 +10066,7 @@ def make_backup(stats: dict[str, dict], daily: dict | None = None,
         "exported_at": _scalar_text(exported_at),
         "stats": enriched,
         "daily": _clean_daily(daily),
-        "settings": _heal_json_value(settings)
-        if isinstance(settings, dict) else {},
+        "settings": _strip_backup_secret_settings(settings),
         "decks": _clean_backup_decks(decks, complete=True),
     }
 
@@ -9801,10 +10089,28 @@ def parse_backup(data) -> dict:
     # v3.6.1: a junk backup_version (list/None/text) used to raise
     # TypeError past the UIs' ValueError handling and crash the
     # restore flow; every damaged backup now fails the same way.
+    # v3.10.462: the version must be a whole number — True,
+    # 1.9 and -3 used to pass here (int() truncates/coerces)
+    # while the phone rejected or misread the same file as
+    # "newer version", so one backup restored on desktop and
+    # failed on the phone with a misleading reason.  Absent
+    # still means 0 (oldest backups); an integer-valued
+    # string stays legal.
     raw_version = data.get("backup_version", 0)
-    try:
+    version = None
+    if isinstance(raw_version, bool):
+        version = None
+    elif isinstance(raw_version, int):
+        version = raw_version
+    elif isinstance(raw_version, float) \
+            and raw_version.is_integer():
         version = int(raw_version)
-    except (TypeError, ValueError, OverflowError):
+    elif isinstance(raw_version, str):
+        try:
+            version = int(raw_version.strip(), 10)
+        except ValueError:
+            version = None
+    if version is None or version < 0:
         raise ValueError(_bilingual(
             "backup file is damaged (bad version)",
             "備份檔已損壞，請改用其他備份"))
@@ -9909,8 +10215,8 @@ def parse_backup(data) -> dict:
         # (Junk daily rejects above since v3.9.1.)
         "daily": data.get("daily")
         if isinstance(data.get("daily"), dict) else {},
-        "settings": data.get("settings")
-        if isinstance(data.get("settings"), dict) else {},
+        "settings": _strip_backup_secret_settings(
+            data.get("settings")),
         # v3.10.4: backup metadata cleans like card text.
         "exported_at": _display_safe(
             _scalar_text(data.get("exported_at"))),
@@ -10097,9 +10403,8 @@ def merge_backup(current_stats: dict, current_daily: dict,
                 "correct": max(old["correct"], new["correct"]),
             }
         daily = _clamp_daily(daily)
-    raw_settings = backup.get("settings")
-    settings = _heal_json_value(raw_settings) \
-        if isinstance(raw_settings, dict) else {}
+    settings = _strip_backup_secret_settings(
+        backup.get("settings"))
     return stats, daily, settings
 
 
@@ -10111,9 +10416,11 @@ def merge_backup(current_stats: dict, current_daily: dict,
 _IMPORT_HEADERS = {
     "question": "q", "front": "q", "q": "q", "text": "q", "題目": "q", "問題": "q",
     "word": "q", "term": "q", "vocabulary": "q", "單字": "q", "詞彙": "q",
+    "正面": "q", "英文": "q", "english": "q", "單詞": "q", "生字": "q",
     "answer": "a", "back": "a", "a": "a", "back extra": "a", "答案": "a",
     "meaning": "a", "definition": "a", "translation": "a",
     "意思": "a", "解釋": "a", "翻譯": "a", "定義": "a",
+    "解答": "a", "背面": "a", "中文": "a", "chinese": "a", "釋義": "a",
     "tags": "tags", "tag": "tags", "標籤": "tags",
     "hint": "hint", "提示": "hint", "example": "hint",
     "sentence": "hint", "例句": "hint",
@@ -10685,23 +10992,41 @@ def _sniff_import_separator(body_lines, default: str) -> str:
     """Separator actually used in the file (v3.10.429).
 
     A .csv saved by Excel in many locales is semicolon-
-    separated, and some tools export pipe-separated text.
-    The extension alone forced comma/tab, so such a file
-    imported zero cards and every row was misreported as
-    "empty answer".  When the expected separator never
-    appears in the first data lines but ";" or "|" leads
-    them (first line, and at least half the sample), that
-    is the separator; a broken later row then warns on its
-    own instead of sinking the whole file.  A file that
+    separated, some tools export pipe-separated text, and
+    a comma-separated .txt / tab-separated .csv simply
+    has the wrong extension.  The extension alone forced
+    comma/tab, so such a file imported zero cards and
+    every row was misreported as "empty answer".  When
+    the expected separator never appears in the first
+    data lines but another separator leads them (first
+    line, and at least half the sample), that is the
+    separator; a broken later row then warns on its own
+    instead of sinking the whole file.  A file that
     really uses the expected separator is untouched, even
     if answers contain semicolons."""
     sample = [ln for ln in body_lines if ln.strip()][:5]
     if not sample or any(default in ln for ln in sample):
         return default
-    for candidate in (";", "|"):
+    # v3.10.461: the extension can simply be wrong about
+    # comma vs tab too — a comma-separated .txt (Quizlet
+    # comma export) or a tab-separated .csv used to import
+    # zero cards misreported as empty answers, exactly
+    # like the semicolon/pipe files above.  Among the
+    # separators that lead the sample, the one appearing
+    # first in the first line wins: the real separator
+    # sits between question and answer, while punctuation
+    # inside an answer ("apple,蘋果;好吃" /
+    # "apple;蘋果,好吃") comes after it.
+    eligible = []
+    for candidate in ("\t", ",", ";", "|"):
+        if candidate == default:
+            continue
         hits = sum(candidate in ln for ln in sample)
         if candidate in sample[0] and hits * 2 >= len(sample):
-            return candidate
+            eligible.append(
+                (sample[0].index(candidate), candidate))
+    if eligible:
+        return min(eligible)[1]
     return default
 
 

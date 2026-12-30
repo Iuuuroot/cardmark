@@ -689,12 +689,11 @@ def clean_settings(data) -> dict:
     cleaned["theme_dark"] = _mem["theme_dark"]
     if cleaned.get("language") not in ("zh", "en"):
         cleaned["language"] = "zh"
-    if not isinstance(cleaned.get("reduce_motion"), bool):
-        cleaned["reduce_motion"] = bool(
-            cleaned.get("reduce_motion")) \
-            if isinstance(cleaned.get("reduce_motion"), (int, float)) \
-            and not isinstance(cleaned.get("reduce_motion"), bool) \
-            else False
+    # v3.10.464: heal like core _clean_bool — a stored
+    # "true" string is on, "false" is off (only numbers
+    # healed before, so "true" silently became off).
+    cleaned["reduce_motion"] = flashdrill._clean_bool(
+        cleaned.get("reduce_motion"))
     for key in ("recent_decks", "deck_history", "favorite_decks"):
         if key in cleaned:
             cleaned[key] = _clean_str_list(cleaned[key])
@@ -979,10 +978,13 @@ def parse_gemini_cards(text) -> list[dict]:
                 # prompt) used to shrink under the 2% floor.
                 if max(x, y, w, h) <= 1:
                     x, y, w, h = x * 100, y * 100, w * 100, h * 100
-                x = min(98.0, max(0.0, x))
-                y = min(98.0, max(0.0, y))
-                w = min(100.0 - x, max(0.0, w))
-                h = min(100.0 - y, max(0.0, h))
+                # v3.10.467: intersect with the photo — a box
+                # entirely outside used to be shifted back in
+                # (x=-50,w=10 became a cover at 0..10).
+                left, top = max(0.0, x), max(0.0, y)
+                w = min(100.0, x + w) - left
+                h = min(100.0, y + h) - top
+                x, y = left, top
                 if w >= 2 and h >= 2:
                     occ = {"x": x, "y": y, "w": w, "h": h}
         tags = row.get("tags") if isinstance(
@@ -1606,6 +1608,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "edit_card": "編輯卡",
         "edit_card_title": "編輯卡片",
         "edit_occ_kept": "這張卡有 {n} 個遮蓋（測驗時先蓋住、翻面才看得到），儲存時會保留，不用打任何語法。",
+        "edit_photo_kept": "這張卡有 {n} 張照片，儲存時會保留，不用打任何語法。",
+        "card_too_long": "內容太長了 — 一格最多 100,000 個字，刪掉一些再儲存",
         "delete_card": "刪除卡",
         "delete_confirm": "確定刪除這張卡？卡片會離開牌組且無法復原（桌面版沒有復原按鈕）；學習進度紀錄會保留，重新加入同一張卡，複習時間會接著算。想救回卡片，先匯出備份再刪。",
         "delete_many_confirm": "確定刪除選取的 {count} 張卡？卡片會離開牌組且無法復原（桌面版沒有復原按鈕）；學習進度紀錄會保留，重新加入同一張卡，複習時間會接著算。想救回卡片，先匯出備份再刪。",
@@ -2236,6 +2240,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "edit_card": "Edit card",
         "edit_card_title": "Edit card",
         "edit_occ_kept": "This card has {n} cover(s) (hidden until you flip it); they are kept when you save — no syntax to type.",
+        "edit_photo_kept": "This card has {n} photo(s); they are kept when you save — no syntax to type.",
+        "card_too_long": "Too long — one box holds at most 100,000 characters; delete some and save again",
         "delete_card": "Delete card",
         "delete_confirm": "Delete this card? It leaves the deck and cannot be undone (desktop has no Undo button); its learning-progress record is kept, so re-adding the same card restores its schedule. Export a backup first if you may want the card back.",
         "delete_many_confirm": "Delete the {count} selected cards? "
@@ -16682,6 +16688,11 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             # Corrupt scheduler/FSRS/goal values must not heal
             # to defaults and overwrite the local setup; drop
             # them from adoption like mobile (v3.10.384).
+            # v3.10.464: same for language/theme/reduce-motion
+            # — a junk language healed to zh and a junk theme
+            # to light, and an old backup with no language at
+            # all flipped an English UI to Chinese because the
+            # cleaned default was adopted unguarded below.
             if isinstance(raw_settings, dict):
                 raw_algo = raw_settings.get("scheduler_algorithm")
                 if "scheduler_algorithm" in present and not (
@@ -16706,6 +16717,30 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                                 _ok = False
                         if not _ok:
                             present.discard(_key)
+                if raw_settings.get("language") not in ("zh", "en"):
+                    present.discard("language")
+                if not (isinstance(raw_settings.get("theme"), str)
+                        and raw_settings.get("theme") in THEMES):
+                    present.discard("theme")
+                _light = raw_settings.get("theme_light")
+                if not (isinstance(_light, str)
+                        and _light in THEMES
+                        and _light not in DARK_THEMES):
+                    present.discard("theme_light")
+                _dark = raw_settings.get("theme_dark")
+                if not (isinstance(_dark, str)
+                        and _dark in DARK_THEMES):
+                    present.discard("theme_dark")
+                _motion = raw_settings.get("reduce_motion")
+                if not (isinstance(_motion, bool)
+                        or (isinstance(_motion, (int, float))
+                            and _motion == _motion
+                            and abs(_motion) != float("inf"))
+                        or (isinstance(_motion, str)
+                            and _motion.strip().lower() in (
+                                "true", "false", "1", "0", "yes",
+                                "no", "y", "n", "on", "off"))):
+                    present.discard("reduce_motion")
             # Mobile backups key folders/covers by deck id;
             # desktop keys them by file path.  Adopting them
             # replaced local folders/covers with dangling
@@ -16723,13 +16758,17 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                         # are never replaced by a merge restore.
                         merged = flashdrill.clean_folders(
                             self.settings.get("folders"))
-                        by_name = {f["name"]: f for f in merged}
+                        by_name = {flashdrill.deck_name_key(f["name"]): f
+                                   for f in merged}
                         for folder in flashdrill.clean_folders(
                                 settings[key]):
-                            same = by_name.get(folder["name"])
+                            same = by_name.get(
+                                    flashdrill.deck_name_key(
+                                        folder["name"]))
                             if same is None:
                                 merged.append(folder)
-                                by_name[folder["name"]] = folder
+                                by_name[flashdrill.deck_name_key(
+                                    folder["name"])] = folder
                             else:
                                 for deck_key in folder["decks"]:
                                     if deck_key not in same["decks"]:
@@ -16816,8 +16855,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 if self._reduce_motion:
                     self.animator.finish_all()
             settings_saved = self._save_settings_quiet()
-            if isinstance(settings.get("language"), str) \
-                    and settings["language"] in STRINGS:
+            if "language" in present \
+                    and settings.get("language") in STRINGS:
                 self.language = settings["language"]
             self.study_plan = flashdrill.clean_study_plan(
                 self.settings.get("study_plan"))
@@ -18178,6 +18217,16 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         entries = self._new_card_entries
         question = entries["new_card_question"].get().strip()
         answer = entries["new_card_answer"].get().strip()
+        # v3.10.466: over-cap paste refused in plain words;
+        # typed {{cloze}} carries its answer like import.
+        too_long = flashdrill.card_form_too_long(question, answer)
+        if too_long:
+            self._new_card_hint.configure(
+                text=self._t("card_too_long"))
+            entries["new_card_question" if too_long == "question"
+                    else "new_card_answer"].focus_set()
+            return
+        answer = flashdrill.card_form_answer(question, answer)
         problem = flashdrill.card_form_problem(question, answer)
         if problem:
             self._new_card_hint.configure(text=self._t(
@@ -18387,11 +18436,18 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         # v3.10.411: raw {{occ:...}} syntax no longer sits in
         # the question box (gibberish, easy to delete by
         # accident); covers are kept aside and re-attached
-        # on save, like mobile.
+        # on save, like mobile.  v3.10.466: photos too — the
+        # raw ![photo](assets/...) (or a giant data URL) sat
+        # in the boxes, where deleting a character silently
+        # broke the photo.
         question_text, occ_syntax = flashdrill.extract_occlusions(
             card.question)
+        question_text, question_images = \
+            flashdrill.extract_card_images(question_text)
+        answer_text, answer_images = \
+            flashdrill.extract_card_images(card.answer)
         specs = (("new_card_question", question_text, 3),
-                 ("new_card_answer", card.answer, 3),
+                 ("new_card_answer", answer_text, 3),
                  ("hint_field", card.hint, 2),
                  ("photo_tags", " ".join(card.tags), 1))
         for key, value, height in specs:
@@ -18422,6 +18478,14 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                      justify="left",
                      font=self._ui_font(occ_note, 11)).pack(
                          anchor="w", pady=(4, 0))
+        photo_count = len(question_images) + len(answer_images)
+        if photo_count:
+            photo_note = self._t("edit_photo_kept", n=photo_count)
+            tk.Label(body, text=photo_note, bg=COLORS["panel"],
+                     fg=COLORS["muted"], wraplength=560,
+                     justify="left",
+                     font=self._ui_font(photo_note, 11)).pack(
+                         anchor="w", pady=(4, 0))
         dup_warned = [None]
 
         def close():
@@ -18429,10 +18493,43 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             window.destroy()
 
         def save():
-            question = fields["new_card_question"].get(
+            question_plain = fields["new_card_question"].get(
                 "1.0", "end").strip()
-            answer = fields["new_card_answer"].get(
+            answer_plain = fields["new_card_answer"].get(
                 "1.0", "end").strip()
+            hint_text = fields["hint_field"].get(
+                "1.0", "end").strip()
+            tags = parse_tag_input(
+                fields["photo_tags"].get("1.0", "end"))
+            # v3.10.466: refuse an over-cap paste in plain
+            # words, like the phone form.
+            too_long = flashdrill.card_form_too_long(
+                question_plain, answer_plain, hint_text)
+            if too_long:
+                hint.configure(text=self._t("card_too_long"))
+                fields[{"question": "new_card_question",
+                        "answer": "new_card_answer",
+                        "hint": "hint_field"}[too_long]].focus_set()
+                return
+            # Re-attach covers/photos; an untouched field
+            # restores the stored text verbatim, so a photo
+            # in the middle of the text does not jump to the
+            # front on a hint-only edit (v3.10.466).
+            question = flashdrill.with_card_images(
+                flashdrill.with_occlusions(
+                    question_plain, occ_syntax),
+                question_images)
+            if question_plain == question_text:
+                question = base.question
+            answer = flashdrill.with_card_images(
+                answer_plain, answer_images)
+            if answer_plain == answer_text and answer_plain:
+                answer = base.answer
+            # v3.10.466: typed {{cloze}} / labelled covers
+            # carry their answer like import derives it.
+            if not answer_plain and not answer_images:
+                answer = flashdrill.card_form_answer(
+                    question, answer)
             problem = flashdrill.card_form_problem(
                 question, answer)
             if problem:
@@ -18444,8 +18541,17 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                        if problem == "question"
                        else "new_card_answer"].focus_set()
                 return
-            question = flashdrill.with_occlusions(
-                question, occ_syntax)
+            # v3.10.466: saving an edit that changed nothing
+            # used to rewrite the deck file and restart the
+            # session (and warn about a pre-existing
+            # duplicate); it just closes now.
+            if question == base.question and \
+                    answer == base.answer and \
+                    hint_text == (base.hint or "").strip() and \
+                    sorted(tags) == sorted(base.tags):
+                close()
+                self._flash_summary(self._t("card_saved"))
+                return
             # v3.10.390: same duplicate warning as add,
             # excluding the card being edited.
             if dup_warned[0] != question and \
@@ -18459,10 +18565,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 return
             try:
                 fresh = self.state.edit_card(
-                    card, question, answer,
-                    fields["hint_field"].get("1.0", "end").strip(),
-                    parse_tag_input(
-                        fields["photo_tags"].get("1.0", "end")),
+                    card, question, answer, hint_text, tags,
                     base=base)
             except (OSError, ValueError) as error:
                 hint.configure(text=str(error))
@@ -20397,6 +20500,13 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                              radius=RADIUS["input"] + 4)
         entry.pack(fill="x", pady=(22, 0))
         entry.insert(0, str(self.daily_goal))
+        # v3.10.464: snapshot for field-level save below.
+        goal_snapshot = {
+            "daily_goal": self.daily_goal,
+            "scheduler_algorithm": self.scheduler_algorithm,
+            "retention_percent": flashdrill._round_half_up(
+                self.fsrs_retention * 100),
+        }
         tk.Label(body, text=self._t("daily_goal_hint"),
                  bg=COLORS["panel"], fg=COLORS["muted"],
                  font=(FONT_CJK, 12), wraplength=420,
@@ -20515,15 +20625,31 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 except Exception:
                     pass
                 return
-            self.daily_goal = flashdrill.clean_daily_goal(entry.get())
-            self.settings["daily_goal"] = self.daily_goal
-            self.scheduler_algorithm = \
-                flashdrill.clean_scheduler_algorithm(scheduler["value"])
-            self.settings["scheduler_algorithm"] = \
-                self.scheduler_algorithm
-            self.fsrs_retention = flashdrill.clean_retention(
-                retention_entry.get())
-            self.settings["fsrs_retention"] = self.fsrs_retention
+            # v3.10.464: only fields changed in this dialog
+            # apply (mobile goalSheetMerge parity) — saving
+            # untouched used to round a stored 90.5% retention
+            # to the displayed 91% and overwrite a newer
+            # settings file value with the stale form value.
+            typed_goal = flashdrill.clean_daily_goal(entry.get())
+            if typed_goal != goal_snapshot["daily_goal"]:
+                self.daily_goal = typed_goal
+                self.settings["daily_goal"] = self.daily_goal
+            typed_algo = flashdrill.clean_scheduler_algorithm(
+                scheduler["value"])
+            if typed_algo != goal_snapshot["scheduler_algorithm"]:
+                self.scheduler_algorithm = typed_algo
+                self.settings["scheduler_algorithm"] = \
+                    self.scheduler_algorithm
+            try:
+                typed_percent = int(
+                    str(retention_entry.get()).strip())
+            except (TypeError, ValueError):
+                typed_percent = goal_snapshot["retention_percent"]
+            if typed_percent != goal_snapshot["retention_percent"]:
+                self.fsrs_retention = flashdrill.clean_retention(
+                    retention_entry.get())
+                self.settings["fsrs_retention"] = \
+                    self.fsrs_retention
             saved = self._save_settings_quiet()
             window.destroy()
             self._draw_dashboard()
