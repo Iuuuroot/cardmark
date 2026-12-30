@@ -1,4 +1,4 @@
-"""v3.10.383: retention/scale null healing parity.
+"""v3.10.384: retention/scale null healing parity.
 
 Desktop clean_retention/clean_fsrs_scale return the
 default (0.90 / 1.0) for null, empty/blank string, list
@@ -23,6 +23,6 @@ class RetentionScaleHealingTests(unittest.TestCase):
         js = (ROOT / "mobile/app.js").read_text(encoding="utf-8")
         self.assertEqual(js.count("Array.isArray(value) ||"), 2)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.383")
+        self.assertEqual(f.__version__, "3.10.384")
 if __name__ == "__main__":
     unittest.main()

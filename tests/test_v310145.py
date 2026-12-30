@@ -1,4 +1,4 @@
-"""v3.10.383: Taste typography pass (native).
+"""v3.10.384: Taste typography pass (native).
 
 Design-resources sweep (Taste Skill: whitespace/type):
 card Q/A already used text-wrap balance/pretty, the chrome
@@ -17,6 +17,6 @@ class TasteTypeTests(unittest.TestCase):
         self.assertIn(".stats-insight p,.empty-state p", css)
         self.assertIn("text-wrap:pretty", css)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.383")
+        self.assertEqual(f.__version__, "3.10.384")
 if __name__ == "__main__":
     unittest.main()

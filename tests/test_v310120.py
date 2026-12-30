@@ -1,4 +1,4 @@
-"""v3.10.383: mobile deck escape/unescape parity.
+"""v3.10.384: mobile deck escape/unescape parity.
 
 Desktop writer backslash-escapes continuation lines that
 look like structure and its parser unescapes only those
@@ -27,6 +27,6 @@ class DeckEscapeParityTests(unittest.TestCase):
         self.assertIn("function escapedDeckContent", js)
         self.assertIn('deckFieldLines("A:", c.a)', js)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.383")
+        self.assertEqual(f.__version__, "3.10.384")
 if __name__ == "__main__":
     unittest.main()

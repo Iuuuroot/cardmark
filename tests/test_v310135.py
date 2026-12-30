@@ -1,4 +1,4 @@
-"""v3.10.383: skip/undo travel like a grade.
+"""v3.10.384: skip/undo travel like a grade.
 
 Skip ("next") hard-cut via render() and undoGrade hard-cut
 back, while grading exits 200ms and springs in 420ms — one
@@ -22,6 +22,6 @@ class SkipUndoTravelTests(unittest.TestCase):
         self.assertIn("gradeAdvanceBusy = false", seg)
         self.assertIn("animateNextCardIn();", seg)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.383")
+        self.assertEqual(f.__version__, "3.10.384")
 if __name__ == "__main__":
     unittest.main()

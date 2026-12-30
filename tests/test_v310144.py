@@ -1,4 +1,4 @@
-"""v3.10.383: hover feedback only where hover exists.
+"""v3.10.384: hover feedback only where hover exists.
 
 Design-resources sweep (Emil design engineering, native):
 the mobile CSS had essentially no :hover states, so the
@@ -17,6 +17,6 @@ class HoverFeedbackTests(unittest.TestCase):
         self.assertIn("@media (hover:hover) and (pointer:fine)", css)
         self.assertIn(".mc-option:not(.right):not(.wrong):hover", css)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.383")
+        self.assertEqual(f.__version__, "3.10.384")
 if __name__ == "__main__":
     unittest.main()

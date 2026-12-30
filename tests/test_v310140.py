@@ -1,4 +1,4 @@
-"""v3.10.383: MC feedback grows in, no layout jump.
+"""v3.10.384: MC feedback grows in, no layout jump.
 
 fb.hidden=false pushed everything below the feedback line
 down in one frame; feedback-rise only moved the text.
@@ -18,6 +18,6 @@ class McFeedbackMorphTests(unittest.TestCase):
         self.assertIn('{ height: "0px", opacity: 0 }', seg)
         self.assertIn('fb.style.overflow = ""', seg)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.383")
+        self.assertEqual(f.__version__, "3.10.384")
 if __name__ == "__main__":
     unittest.main()

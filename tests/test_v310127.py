@@ -1,4 +1,4 @@
-"""v3.10.383: import/duplicate dedup uses the cached key.
+"""v3.10.384: import/duplicate dedup uses the cached key.
 
 Mobile already caches each card's normalized-question key
 (WeakMap, verified against current q/a) for browser sort,
@@ -26,6 +26,6 @@ class CachedQuestionKeyTests(unittest.TestCase):
         self.assertNotIn("normalizeQuestion(c.q)", js)
         self.assertNotIn("normalizeQuestion(card.q)", js)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.383")
+        self.assertEqual(f.__version__, "3.10.384")
 if __name__ == "__main__":
     unittest.main()
