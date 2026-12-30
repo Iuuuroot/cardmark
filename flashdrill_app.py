@@ -631,7 +631,7 @@ def restore_session_resume(resume, cards, deck_paths, stats,
 def _merge_best(key, local, incoming):
     """Best scores never regress on backup restore: sprint/
     blocks keep the higher score, match keeps the lower time
-    (0/None means never played).  Mirrors mobile (v3.10.383)."""
+    (0/None means never played).  Mirrors mobile (v3.10.384)."""
     try:
         local = float(local) if local is not None else 0
     except (TypeError, ValueError):
@@ -693,7 +693,7 @@ def clean_settings(data) -> dict:
     for key in ("recent_decks", "deck_history", "favorite_decks"):
         if key in cleaned:
             cleaned[key] = _clean_str_list(cleaned[key])
-    # v3.10.383: phone backups carry match bests as one
+    # v3.10.384: phone backups carry match bests as one
     # match_best object ({matchBest6: seconds}); flatten to
     # the desktop match_best_<pairs> keys before validating.
     match_best_obj = cleaned.pop("match_best", None)
@@ -859,7 +859,7 @@ def save_settings(settings: dict, path: Optional[Path] = None,
 
 
 # ---------------------------------------------------------------------------
-# Gemini full-auto photo cards (desktop parity with mobile v3.10.383)
+# Gemini full-auto photo cards (desktop parity with mobile v3.10.384)
 #
 # The photo goes to Gemini with the user's own key.  The key
 # lives only in a private file beside settings.json on this
@@ -1267,7 +1267,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "bulk_partial": "只完成一部分：{done}／{total} 張已改動，"
                         "其餘牌組寫入失敗（{error}）。畫面已重新"
                         "載入，請確認後再試。",
-        "photo_saved": "✓ 已加入圖片卡", "photo_auto": "Gemini 自動做卡，開始測驗", "photo_auto_done": "✓ 已自動做成 {n} 張卡，開始測驗", "photo_auto_none": "這張圖找不到可切分的內容，先手動標註吧",
+        "photo_saved": "✓ 已加入圖片卡", "photo_auto": "Gemini 自動做卡（需 Key）", "photo_local": "本機做卡（不用 Key、不用網路）", "photo_local_hint": "自己填題目與意思，也可以先留空；用下方儲存。", "photo_gemini_hint": "需要 Gemini Key，自動填好題目與意思。", "photo_side_hint_q": "測驗時會先看到這張照片，再想答案。", "photo_side_hint_a": "測驗時先看題目，翻面才會看到這張照片。", "photo_auto_done": "✓ 已自動做成 {n} 張卡，開始測驗", "photo_auto_none": "這張圖找不到可切分的內容，先手動標註吧",
         "gemini_key": "Gemini API Key（拍照自動做卡，只存這台裝置）", "gemini_key_ph": "貼上你的 Gemini API Key", "gemini_need_key": "先在「更多」貼上 Gemini API Key，才能全自動做卡", "gemini_working": "Gemini 辨識中…", "gemini_quota": "Gemini 額度不夠，已停止。請通知管理者換帳號，不會自動付費或換帳號", "gemini_fail": "Gemini 辨識失敗，沒有做成卡，請再試一次或手動標註", "gemini_auth": "Gemini Key 無效或權限不足，已停止",
         "images_saved": "✓ 已加入 {count} 張圖片卡",
         "photo_answer_required": "請先填寫答案",
@@ -1275,9 +1275,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "photo_missing": "〔圖片遺失：{path}〕",
         "photo_needs_pillow": "〔此格式需要 Pillow 才能顯示：{path}〕",
         "photo_preview_unavailable": "無法預覽此圖片，仍可儲存",
-        "image_placement": "圖片放在",
-        "image_in_question": "題目",
-        "image_in_answer": "答案",
+        "image_placement": "照片放在",
+        "image_in_question": "題目面",
+        "image_in_answer": "答案面",
         "image_queue": "第 {current} / 共 {total} 張",
         "image_skip": "跳過此張",
         "image_cancel_all": "全部取消",
@@ -1369,11 +1369,6 @@ STRINGS: dict[str, dict[str, str]] = {
         "new_card_required": "題目和答案都要填寫",
         "favorite": "收藏",
         "favorited": "已收藏",
-        "suspend_card": "暫停這張（7 天後自動還原）",
-        "suspend_done": "已暫停，7 天後自動還原",
-        "restore_suspended": "還原暫停的卡",
-        "restore_suspended_done": "已還原 {n} 張暫停的卡",
-        "restore_suspended_none": "沒有暫停的卡",
         "undo": "復原",
         "undo_done": "已復原上一次評分",
         "summary_title": "本輪總結",
@@ -1402,6 +1397,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "theme_coral": "落日珊瑚",
         "theme_nebula": "霧紫星雲",
         "theme_caramel": "焦糖布丁",
+        "theme_mist": "霧灰藍",        "theme_sage": "鼠尾草",        "theme_sand": "燕麥沙",        "theme_plum": "梅灰紫",        "theme_forest": "松林夜",        "theme_cocoa": "可可夜",
         "hint": "提示",
         "next_card": "下一題",
         "speak_question": "朗讀題目",
@@ -1836,7 +1832,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "bulk_partial": "Only part finished: {done} of {total} cards "
                         "changed, the rest failed to write ({error}). "
                         "The view has reloaded — check and try again.",
-        "photo_saved": "✓ Image card added", "photo_auto": "Gemini auto-make cards & quiz", "photo_auto_done": "✓ Made {n} cards — quiz starts now", "photo_auto_none": "No separable content found; annotate manually",
+        "photo_saved": "✓ Image card added", "photo_auto": "Gemini auto-make cards (key needed)", "photo_local": "Make on this device (no key, no network)", "photo_local_hint": "Fill in question and meaning yourself, or leave blank; save below.", "photo_gemini_hint": "Needs a Gemini key; fills in question and meaning for you.", "photo_side_hint_q": "You see this photo first, then recall the answer.", "photo_side_hint_a": "You see the question first; the photo appears on reveal.", "photo_auto_done": "✓ Made {n} cards — quiz starts now", "photo_auto_none": "No separable content found; annotate manually",
         "gemini_key": "Gemini API Key (photo auto-cards, this device only)", "gemini_key_ph": "Paste your Gemini API Key", "gemini_need_key": "Paste a Gemini API Key in More first for full auto cards", "gemini_working": "Gemini is reading the photo…", "gemini_quota": "Gemini quota exhausted — stopped. Notify the owner to switch accounts; no auto payment or account switch", "gemini_fail": "Gemini failed; no cards made. Retry or annotate manually", "gemini_auth": "Gemini key invalid or not permitted — stopped",
         "images_saved": "✓ {count} image cards added",
         "photo_answer_required": "Please fill in the answer first",
@@ -1846,9 +1842,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "photo_needs_pillow": "[Install Pillow to view this format: {path}]",
         "photo_preview_unavailable": "Preview unavailable — you can "
                                      "still save it",
-        "image_placement": "Image in",
-        "image_in_question": "Question",
-        "image_in_answer": "Answer",
+        "image_placement": "Photo on",
+        "image_in_question": "Question side",
+        "image_in_answer": "Answer side",
         "image_queue": "Image {current} of {total}",
         "image_skip": "Skip this one",
         "image_cancel_all": "Cancel all",
@@ -1944,11 +1940,6 @@ STRINGS: dict[str, dict[str, str]] = {
         "new_card_required": "Fill in both question and answer",
         "favorite": "Star",
         "favorited": "Starred",
-        "suspend_card": "Suspend card (auto-restores in 7 days)",
-        "suspend_done": "Suspended; auto-restores in 7 days",
-        "restore_suspended": "Restore suspended",
-        "restore_suspended_done": "Restored {n} suspended cards",
-        "restore_suspended_none": "No suspended cards",
         "undo": "Undo",
         "undo_done": "Last grade undone",
         "summary_title": "Session summary",
@@ -1977,6 +1968,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "theme_coral": "Sunset Coral",
         "theme_nebula": "Nebula Violet",
         "theme_caramel": "Caramel Pudding",
+        "theme_mist": "Mist Grey-Blue",        "theme_sage": "Sage",        "theme_sand": "Oat Sand",        "theme_plum": "Plum Grey",        "theme_forest": "Pine Night",        "theme_cocoa": "Cocoa Night",
         "hint": "Hint",
         "next_card": "Next",
         "speak_question": "Read question",
@@ -2962,7 +2954,7 @@ class AppState:
                 # Mutate in place: the live session holds
                 # references to these dicts, and rebinding
                 # stranded its later grades in the old dict
-                # (v3.10.383).
+                # (v3.10.384).
                 self.stats.clear()
                 self.stats.update(merged_stats)
                 self.daily.clear()
@@ -2997,9 +2989,9 @@ class AppState:
 
     def select(self, mode: str = "all", tag: Optional[str] = None,
                shuffle: bool = False, seed: Optional[int] = None) -> list[Card]:
-        # Elapsed suspensions auto-restore before scoping
-        # (mobile start() parity, v3.10.383).
-        if flashdrill.auto_restore_suspended(self.stats):
+        # Suspend feature removed (v3.10.384): clear legacy
+        # flags so previously suspended cards return.
+        if flashdrill.restore_suspended(self.stats):
             self.save_stats()
         if mode == "mistakes":
             # v3.6.1 mistake book: weakest first; a tag filter
@@ -3259,17 +3251,6 @@ class AppState:
             self.stats, card, not self.is_favorite(card))
         self.save_stats()
         return state
-
-    def suspend_card(self, card: Card) -> bool:
-        state = flashdrill.set_suspended(self.stats, card, True)
-        self.save_stats()
-        return state
-
-    def restore_suspended(self) -> int:
-        count = flashdrill.restore_suspended(self.stats)
-        if count:
-            self.save_stats()
-        return count
 
     def text_target_deck(self) -> Path:
         """Deck a new text card is appended to (mirrors photo cards).
@@ -4407,7 +4388,7 @@ def load_tk_photo(path: Path, max_width: int, max_height: int,
                 # Draft-decode JPEGs near display size and
                 # thumbnail before RGB conversion, so a huge
                 # photo never fully decodes at native pixels
-                # just to fit a card (v3.10.383).
+                # just to fit a card (v3.10.384).
                 if opened.width * opened.height > 200_000_000:
                     return None
                 try:
@@ -5133,34 +5114,40 @@ THEMES = {
     },
 }
 
-# 16 colour themes (v3.10.383): derived from the light/night
+# 16 colour themes (v3.10.384): derived from the light/night
 # token sets so every widget token exists; accent + tinted
 # surfaces only, text tokens keep AA contrast on bg/panel.
 _COLOUR_THEMES = [
-    ("sakura", False, "#fff7f9", "#fdeef3", "#9d3d5c", "#fdfdfd"),
-    ("matcha", False, "#f6f8f0", "#e9f0dd", "#48652f", "#fdfdfd"),
-    ("apricot", False, "#fff8f1", "#fdeadd", "#9a4a1f", "#fdfdfd"),
-    ("lagoon", False, "#f2f9fb", "#e0f0f4", "#17657a", "#fdfdfd"),
-    ("lavender", False, "#f8f6fd", "#ece7f8", "#5b4a9e", "#fdfdfd"),
-    ("butter", False, "#fffaf0", "#f7ecd4", "#7a5a17", "#fdfdfd"),
-    ("aurora", True, "#0a1210", "#14211c", "#7fe0b2", "#06251a"),
-    ("peach", False, "#fff6f3", "#fde6dd", "#a03d2a", "#fdfdfd"),
-    ("mint", False, "#f2fbf7", "#dff3e8", "#1f6b4a", "#fdfdfd"),
-    ("lemon", False, "#fffdf2", "#f6efc9", "#6f5d10", "#fdfdfd"),
-    ("blueberry", False, "#f5f7fe", "#e3e9fa", "#3d4f9e", "#fdfdfd"),
-    ("rose", False, "#fbf5f2", "#f3e4dc", "#8a4a3a", "#fdfdfd"),
-    ("ocean", True, "#08131d", "#102233", "#8fd0f2", "#06202f"),
-    ("coral", True, "#1d100e", "#2b1a16", "#ffb59d", "#33150c"),
-    ("nebula", True, "#120e1f", "#1e1833", "#c4b5fd", "#241547"),
-    ("caramel", False, "#fbf6ec", "#f1e3c8", "#7c4a12", "#fdfdfd"),
+    ("sakura", False, "#fff7f9", "#fef2f6", "#8a5868", "#fdfdfd"),
+    ("matcha", False, "#f6f8f0", "#eff4e6", "#4d5c40", "#fdfdfd"),
+    ("apricot", False, "#fff8f1", "#fef0e6", "#805740", "#fdfdfd"),
+    ("lagoon", False, "#f2f9fb", "#e8f4f7", "#325b66", "#fdfdfd"),
+    ("lavender", False, "#f8f6fd", "#f1eefa", "#6b628e", "#fdfdfd"),
+    ("butter", False, "#fffaf0", "#fbf2e1", "#665632", "#fdfdfd"),
+    ("aurora", True, "#0a1210", "#101a17", "#94c6ae", "#06251a"),
+    ("peach", False, "#fff6f3", "#feede7", "#87544a", "#fdfdfd"),
+    ("mint", False, "#f2fbf7", "#e8f7ef", "#355d4b", "#fdfdfd"),
+    ("lemon", False, "#fffdf2", "#faf5db", "#5d532a", "#fdfdfd"),
+    ("blueberry", False, "#f5f7fe", "#ebeffc", "#58628a", "#fdfdfd"),
+    ("rose", False, "#fbf5f2", "#f7ece6", "#7b5951", "#fdfdfd"),
+    ("ocean", True, "#08131d", "#0c1b29", "#a4c6d8", "#06202f"),
+    ("coral", True, "#1d100e", "#251612", "#e5beb2", "#33150c"),
+    ("nebula", True, "#120e1f", "#19142a", "#cbc3ea", "#241547"),
+    ("caramel", False, "#fbf6ec", "#f5ecd8", "#674c2f", "#fdfdfd"),
+    ("mist", False, "#f4f6f8", "#eaeef2", "#4e5d6a", "#fdfdfd"),
+    ("sage", False, "#f5f7f2", "#ecf0e4", "#535f4c", "#fdfdfd"),
+    ("sand", False, "#faf7f0", "#f4eee1", "#6c5c44", "#fdfdfd"),
+    ("plum", False, "#f8f4f7", "#f0e8ef", "#665363", "#fdfdfd"),
+    ("forest", True, "#0b1410", "#111d17", "#9cbea9", "#0a2417"),
+    ("cocoa", True, "#171009", "#1f160d", "#d3bfaa", "#2e1c08"),
 ]
 for _tid, _dark, _bg, _panel, _acc, _accfg in _COLOUR_THEMES:
     _base = dict(THEMES["night" if _dark else "light"])
     _base.update({
         "void": _bg, "bg": _bg, "panel": _panel,
-        "card": {"aurora": "#1a2b24", "ocean": "#162c42", "coral": "#36221c", "nebula": "#282040"}.get(_tid, _panel) if _dark else _bg, "badge": _bg if _dark else _panel,
+        "card": {"aurora": "#1a2b24", "ocean": "#162c42", "coral": "#36221c", "nebula": "#282040", "forest": "#1a2a20", "cocoa": "#2c2013"}.get(_tid, _panel) if _dark else _bg, "badge": _bg if _dark else _panel,
         "track": _panel, "accent": _acc, "accent_fg": _accfg,
-        "teal": _acc, "pill": {"aurora": "#24382f", "ocean": "#1d3a56", "coral": "#472e27", "nebula": "#342a57"}.get(_tid, "#fefefe") if _dark else "#fefefe",
+        "teal": _acc, "pill": {"aurora": "#24382f", "ocean": "#1d3a56", "coral": "#472e27", "nebula": "#342a57", "forest": "#24382c", "cocoa": "#3a2c1c"}.get(_tid, "#fefefe") if _dark else "#fefefe",
         "pill_fg": "#f5f5f7" if _dark else "#23211f",
     })
     if not _dark:
@@ -5186,6 +5173,12 @@ THEME_LABELS = {
     "coral": ("落日珊瑚", "Sunset Coral"),
     "nebula": ("霧紫星雲", "Nebula Violet"),
     "caramel": ("焦糖布丁", "Caramel Pudding"),
+    "mist": ("霧灰藍", "Mist Grey-Blue"),
+    "sage": ("鼠尾草", "Sage"),
+    "sand": ("燕麥沙", "Oat Sand"),
+    "plum": ("梅灰紫", "Plum Grey"),
+    "forest": ("松林夜", "Pine Night"),
+    "cocoa": ("可可夜", "Cocoa Night"),
 }
 THEME_NAMES = tuple(THEMES)
 
@@ -5218,7 +5211,7 @@ def apply_theme(name) -> str:
 
 
 def theme_swatches() -> list[dict]:
-    """All 18 themes as picker swatches (mobile parity):
+    """All 24 themes as picker swatches (mobile parity):
     bg/panel/accent preview dots + bilingual label, in the
     same order the theme button cycles through."""
     return [{
@@ -6749,8 +6742,6 @@ ICONS: dict[str, tuple] = {
              ("dot", (4.8, 6, 1.1), 1),
              ("dot", (4.8, 12, 1.1), 1),
              ("dot", (4.8, 18, 1.1), 1)),
-    "pause": (("line", ((8.5, 5), (8.5, 19)), 0),
-              ("line", ((15.5, 5), (15.5, 19)), 0)),
     "folder_open": (("line", ((3, 18.5), (5, 10), (21, 10),
                               (19, 18.5), (3, 18.5)), 0),
                     ("line", ((3, 10), (3, 6), (9, 6),
@@ -6793,7 +6784,6 @@ CONTROL_ICONS = {
     "mode_favorites": "star", "search": "search",
     "new_card": "plus", "favorite": "star",
     "favorited": "star_filled", "undo": "undo",
-    "suspend_card": "pause", "restore_suspended": "play",
     "summary_again": "restart", "summary_missed": "missed",
     "theme": "moon", "theme_light": "sun", "theme_night": "moon",
     "hint": "bulb", "next_card": "arrow_right",
@@ -9673,15 +9663,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             summary_row, anim, command=self._undo_grade, height=32,
             radius=RADIUS["pill"], icon=CONTROL_ICONS["undo"],
             tooltip=self._t("undo"), accessible_name=self._t("undo"))
-        self.btn_suspend = AnimatedButton(
-            summary_row, anim, command=self._suspend_current,
-            height=32, radius=RADIUS["pill"],
-            icon=CONTROL_ICONS["suspend_card"],
-            tooltip=self._t("suspend_card"),
-            accessible_name=self._t("suspend_card"))
         self.btn_undo.pack(side="right")
         self.btn_favorite.pack(side="right", padx=(0, SPACE["item"]))
-        self.btn_suspend.pack(side="right", padx=(0, SPACE["item"]))
         self.btn_shortcuts.pack(side="right", padx=(0, SPACE["item"]))
 
         # Dashboard strip (v3.5.1): concise numbers only — due /
@@ -10043,14 +10026,9 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             organize_row, anim, command=self._open_share_dialog,
             height=36, radius=RADIUS["pill"], fill=COLORS["badge"],
             bg=white, icon=CONTROL_ICONS["share_pack"])
-        self.btn_restore_suspended = AnimatedButton(
-            organize_row, anim,
-            command=self._restore_suspended, height=36,
-            radius=RADIUS["pill"], fill=COLORS["badge"],
-            bg=white, icon=CONTROL_ICONS["restore_suspended"])
         flow_row(organize_row, _badge_organize_row, self.lbl_organize,
                  list((self.btn_folders, self.btn_import_quizlet,
-                    self.btn_share, self.btn_restore_suspended)))
+                    self.btn_share)))
 
         # Card — the single focal point, floating on the cool mist field.
         self.card_outer = tk.Frame(self, bg=COLORS["bg"])
@@ -11042,8 +11020,6 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self.btn_folders.configure(text=self._t("folders"))
         self.btn_import_quizlet.configure(
             text=self._t("import_quizlet"))
-        self.btn_restore_suspended.configure(
-            text=self._t("restore_suspended"))
         organize = self._t("organize")
         self.lbl_organize.configure(
             text=letterspace(organize),
@@ -11194,10 +11170,11 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             text=summary, font=self._ui_font(summary, 11))
 
     def _toggle_theme(self) -> None:
-        """Cycle to the next of the 18 themes."""
-        _i = THEME_NAMES.index(self.theme) \
-            if self.theme in THEME_NAMES else -1
-        self._set_theme(THEME_NAMES[(_i + 1) % len(THEME_NAMES)])
+        """Main button: light/night only; colour themes are
+        picked in More (v3.10.384)."""
+        dark = {"night", "aurora", "ocean", "coral", "nebula",
+                "forest", "cocoa"}
+        self._set_theme("light" if self.theme in dark else "night")
 
     def _set_theme(self, name: str) -> None:
         """Apply a picked theme instantly, persist, keep session
@@ -12051,6 +12028,16 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 bg=COLORS["panel"], icon=CONTROL_ICONS["image_upload_many"])
             quick.pack(fill="x", pady=(4, 0))
 
+        for _key in ("photo_gemini_hint", "photo_local",
+                     "photo_local_hint"):
+            _txt = self._t(_key)
+            tk.Label(body, text=_txt, bg=COLORS["panel"],
+                     fg=COLORS["fg"] if _key == "photo_local"
+                     else COLORS["faint"], wraplength=460,
+                     justify="left",
+                     font=self._ui_font(_txt, 11,
+                                        semibold=_key == "photo_local")
+                     ).pack(anchor="w", pady=(8, 0))
         btn_auto = AnimatedButton(
             body, self.animator, text=self._t("photo_auto"),
             command=self._auto_photo_cards, height=44,
@@ -12095,7 +12082,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         return load_gemini_key(gemini_key_path(self.settings_file))
 
     def _auto_photo_cards(self) -> None:
-        """Gemini full-auto cards (mobile v3.10.383 parity):
+        """Gemini full-auto cards (mobile v3.10.384 parity):
         the photo goes to Gemini with the user's own key;
         meaning + occlusion come back as normal editable
         cards and the quiz starts.  No key -> More sheet key
@@ -12343,16 +12330,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
     def _save_photo_dialog(self) -> None:
         question = self._photo_entries["photo_question"].get().strip()
         answer = self._photo_entries["photo_answer"].get().strip()
-        if self._placement_name() == "question" and not answer:
-            self._photo_hint.configure(
-                text=self._t("photo_answer_required"))
-            self._photo_entries["photo_answer"].focus_set()
-            return
-        if self._placement_name() == "answer" and not question:
-            self._photo_hint.configure(
-                text=self._t("photo_question_required_hint"))
-            self._photo_entries["photo_question"].focus_set()
-            return
+        # Local making: meaning/question may stay blank —
+        # the photo itself is the card content (v3.10.384).
         tags = parse_tag_input(self._photo_entries["photo_tags"].get())
         try:
             deck, card = self.state.add_photo_card(
@@ -13113,13 +13092,6 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self.btn_favorite.set_icon(
             CONTROL_ICONS["favorited" if fav else "favorite"],
             pulse=False)
-        if hasattr(self, "btn_suspend"):
-            self.btn_suspend.configure(
-                state="normal" if card is not None
-                and self.practice_kind == "normal"
-                and self.exam is None else "disabled",
-                text="", tooltip=self._t("suspend_card"),
-                accessible_name=self._t("suspend_card"))
         self.btn_undo.configure(
             state="normal" if session is not None and session.can_undo
             and self.practice_kind == "normal"
@@ -13792,8 +13764,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 card.configure(
                     height=scaled_px(20) + len(items) * (
                         scaled_px(self.MORE_ROW_H) + scaled_px(4)))
-        # Theme swatch picker (mobile parity): 18 themes, each
-        # previewed by its bg/panel/accent dots; tapping one
+        # Theme picker (mobile parity): 24 themes in a roomy
+        # 2-column menu, each with a real preview sample; tapping one
         # applies + persists instantly and the sheet reopens
         # in the new theme with that swatch ringed.
         pick_title = self._t("theme_pick")
@@ -13809,16 +13781,16 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self._more_group_labels.append(("theme_pick", pick_label))
         grid = tk.Frame(content, bg=COLORS["panel"])
         grid.pack(fill="x")
-        for col in range(3):
+        for col in range(2):
             grid.columnconfigure(col, weight=1, uniform="theme")
         self._theme_swatches = []
         for index, swatch in enumerate(theme_swatches()):
             cell = tk.Canvas(
-                grid, height=hit_height(58), bg=COLORS["panel"],
+                grid, height=hit_height(104), bg=COLORS["panel"],
                 highlightthickness=0, bd=0, takefocus=1,
                 cursor="hand2")
-            cell.grid(row=index // 3, column=index % 3,
-                      sticky="ew", padx=4, pady=4)
+            cell.grid(row=index // 2, column=index % 2,
+                      sticky="ew", padx=6, pady=6)
 
             def draw(_event=None, cell=cell, swatch=swatch):
                 try:
@@ -13833,19 +13805,22 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                         outline=COLORS["accent"] if selected
                         else COLORS["hairline"],
                         width=2 if selected else 1)
-                    for dot_index, dot in enumerate((
-                            swatch["bg"], swatch["panel"],
-                            swatch["accent"])):
-                        cx = 18 + dot_index * 20
-                        cell.create_oval(
-                            cx - 8, 10, cx + 8, 26, fill=dot,
-                            outline=COLORS["hairline"])
+                    # Real preview: bg, card sample, accent button.
+                    _round_rect(cell, 12, 12, w - 24, 52, 14,
+                                fill=swatch["bg"],
+                                outline=COLORS["hairline"], width=1)
+                    _round_rect(cell, 22, 22, w - 44, 24, 10,
+                                fill=swatch["panel"], outline="", width=0)
+                    _round_rect(cell, 22, 50, 64, 10, 5,
+                                fill=swatch["accent"], outline="", width=0)
                     label = swatch[
                         "en" if self.language == "en" else "zh"]
+                    if selected:
+                        label = label + "  ✓"
                     cell.create_text(
-                        12, h - 16, text=label, anchor="w",
+                        14, h - 18, text=label, anchor="w",
                         fill=COLORS["fg"],
-                        font=self._ui_font(label, 11, semibold=True))
+                        font=self._ui_font(label, 12, semibold=True))
                 except Exception:
                     pass
 
@@ -15987,7 +15962,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 ordered.append((path, self._t("decks_recent")))
         # Missing files never consume list slots, and the
         # list scrolls: the old ordered[:14] hid favourites
-        # behind history/missing paths (v3.10.383).
+        # behind history/missing paths (v3.10.384).
         ordered = [(p, sec) for p, sec in ordered
                    if Path(p).exists()][:60]
         if not ordered:
@@ -16114,7 +16089,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
     def _backup_settings(self) -> dict:
         keep = ("language", "theme", "reduce_motion", "daily_goal",
                 "scheduler_algorithm", "fsrs_retention",
-                # v3.10.383: optimizer scale rides along too
+                # v3.10.384: optimizer scale rides along too
                 # (phone already exported it; desktop dropped).
                 "fsrs_scale",
                 "deck_history", "favorite_decks", "folders",
@@ -16197,7 +16172,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 raw_settings, dict) else set()
             # Corrupt scheduler/FSRS/goal values must not heal
             # to defaults and overwrite the local setup; drop
-            # them from adoption like mobile (v3.10.383).
+            # them from adoption like mobile (v3.10.384).
             if isinstance(raw_settings, dict):
                 raw_algo = raw_settings.get("scheduler_algorithm")
                 if "scheduler_algorithm" in present and not (
@@ -16270,7 +16245,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                         # Bests never regress on restore: a
                         # phone that never played exports 0 and
                         # used to wipe the desktop best
-                        # (v3.10.383; mobile already maxes).
+                        # (v3.10.384; mobile already maxes).
                         self.settings[key] = max(
                             self.settings.get(key) or 0,
                             settings[key] or 0)
@@ -16286,7 +16261,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                     self.settings[key] = _merge_best(
                         key, self.settings.get(key),
                         settings[key])
-            # v3.10.383: phone match_best object flattened by
+            # v3.10.384: phone match_best object flattened by
             # clean_settings into match_best_<pairs> keys.
             if "match_best" in present:
                 for key, value in settings.items():
@@ -17070,42 +17045,6 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             return
         self.state.toggle_favorite(card)
         self._update_buttons()
-        self._draw_dashboard()
-
-    def _suspend_current(self) -> None:
-        session = self.session
-        card = session.current if session is not None else None
-        if card is None or self.practice_kind != "normal" \
-                or self.exam is not None:
-            return
-        self.state.suspend_card(card)
-        # Remove every copy from this queue so undo/resume
-        # can never resurrect a suspended card.
-        removed_before = sum(
-            1 for c in session.cards[:session.index]
-            if c.id == card.id)
-        session.cards = [c for c in session.cards
-                         if c.id != card.id]
-        session.index = max(0, session.index - removed_before)
-        session.revealed = False
-        session.hint_shown = False
-        self._persist_session_resume()
-        self._flash_summary(self._t("suspend_done"))
-        self._show_current("slide", 1)
-        self._update_buttons()
-        self._draw_dashboard()
-
-    def _restore_suspended(self) -> None:
-        if self._assessment_blocked():
-            return
-        count = self.state.restore_suspended()
-        if not count:
-            self._flash_summary(
-                self._t("restore_suspended_none"))
-            return
-        self._flash_summary(self._t(
-            "restore_suspended_done", n=count))
-        self._start_session()
         self._draw_dashboard()
 
     def _undo_grade(self) -> None:

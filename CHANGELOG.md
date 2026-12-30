@@ -2,6 +2,10 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.384] - 2026-12-31
+
+v3.10.384 — Suspend feature removed (previously suspended cards return to practice automatically); toast no longer overlaps bottom action row; 24 soft themes in a roomy 2-column preview menu (main button light/night only); photo cards split into Gemini (key) vs on-device (no key/network) with clear question/answer-side wording. 移除暫停功能（舊暫停卡自動回練習）；提示不再重疊底部按鈕；24 主題柔和配色、2 欄預覽選單（主按鈕只切淺色/夜晚）；照片建卡分 Gemini（需 Key）與本機（不用 Key/網路），題目面/答案面文案清楚。 Local headless checks only; real-device unverified.
+
 ## [3.10.383] - 2026-12-30
 
 v3.10.383 — True/false antonym lookup prototype-safe. 是非題反義詞查表安全。 Local headless checks only; real-device unverified.

@@ -122,7 +122,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import unquote as _url_unquote
 
-__version__ = "3.10.383"
+__version__ = "3.10.384"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 
@@ -849,7 +849,7 @@ def decode_text_bytes(raw: bytes) -> str:
         # ASCII punctuation/newlines carry them), so the
         # distribution test misses it.  Score strict decodings
         # by text-likeness and take a clear winner
-        # (v3.10.383).
+        # (v3.10.384).
         def _score(text: str) -> float:
             if not text:
                 return 0.0
@@ -2076,7 +2076,7 @@ def _clean_bool(value) -> bool:
 
 
 def _is_suspended(rec) -> bool:
-    """Suspended = will not appear (v3.10.383): excluded from
+    """Suspended = will not appear (v3.10.384): excluded from
     every practice scope, due/forecast count and plan pool,
     like mobile filterCards since v3.10.58.  Lifetime totals
     and the card browser still see the card."""
@@ -2142,7 +2142,7 @@ def _json_parse_int(text: str) -> int:
     digits = text.lstrip("-").lstrip("0") or "0"
     if len(digits) > 13:
         # 13 digits covers ms timestamps (suspendedUntil);
-        # beyond that is absurd and clamps (v3.10.383).
+        # beyond that is absurd and clamps (v3.10.384).
         return -9_999_999_999_999 if text.startswith("-") \
             else 9_999_999_999_999
     return int(text)
@@ -3180,9 +3180,10 @@ def is_suspended_card(stats: dict[str, dict], card: Card) -> bool:
 
 def set_suspended(stats: dict[str, dict], card: Card,
                   suspended: bool, now_ms: int | None = None) -> bool:
-    """Park/unpark a card (desktop parity with mobile,
-    v3.10.383): suspended cards leave every practice scope
-    and auto-restore after SUSPEND_DAYS."""
+    """Park/unpark a card (desktop parity with mobile):
+    suspended cards leave every practice scope until the
+    user restores them manually — no expiry (v3.10.384).
+    Legacy suspendedUntil values are ignored."""
     if not isinstance(card, Card) or not isinstance(stats, dict):
         return _clean_bool(suspended)
     record = stats.get(card.id)
@@ -3191,11 +3192,8 @@ def set_suspended(stats: dict[str, dict], card: Card,
         stats[card.id] = record
     record["question"], record["answer"] = card.question, card.answer
     if _clean_bool(suspended):
-        if now_ms is None:
-            now_ms = int(time.time() * 1000)
         record["suspended"] = True
-        record["suspendedUntil"] = int(now_ms) + \
-            SUSPEND_DAYS * 86_400_000
+        record.pop("suspendedUntil", None)
     else:
         record.pop("suspended", None)
         record.pop("suspendedUntil", None)
@@ -3217,24 +3215,10 @@ def restore_suspended(stats: dict[str, dict]) -> int:
 
 def auto_restore_suspended(stats: dict[str, dict],
                            now_ms: int | None = None) -> int:
-    """Unpark suspensions whose expiry elapsed (mobile start()
-    parity); legacy suspensions without expiry stay parked."""
-    if not isinstance(stats, dict):
-        return 0
-    if now_ms is None:
-        now_ms = int(time.time() * 1000)
-    count = 0
-    for record in stats.values():
-        if not isinstance(record, dict) or not _is_suspended(record):
-            continue
-        until = record.get("suspendedUntil")
-        if isinstance(until, (int, float)) \
-                and not isinstance(until, bool) \
-                and 0 < until <= now_ms:
-            record.pop("suspended", None)
-            record.pop("suspendedUntil", None)
-            count += 1
-    return count
+    """Deprecated no-op (v3.10.384): suspension has no expiry,
+    so nothing ever auto-restores; legacy suspendedUntil is
+    ignored. Kept for call-site compatibility."""
+    return 0
 
 
 # v3.5.9: starred-only practice.  The scope selector (all / due /
@@ -3459,7 +3443,7 @@ _FULLWIDTH[0x3000] = 0x20
 
 
 def _search_fold(text: str) -> str:
-    """Fold text for search matching (v3.10.383).
+    """Fold text for search matching (v3.10.384).
 
     NFC composes decomposed accents (a pasted cafe + combining
     acute finds the composed café card) and full-width ASCII
@@ -3743,7 +3727,7 @@ def _fsrs_init_stability(grade: int) -> float:
 
 def _fsrs_init_difficulty(grade: int) -> float:
     # FSRS-4.5: D0(G) = w4 - (G-3)*w5, so a first "Good"
-    # lands on w4 (5.1618).  v3.10.383: this read (grade-1)
+    # lands on w4 (5.1618).  v3.10.384: this read (grade-1)
     # until now, putting every new card 2*w5 (2.46) too easy
     # and stretching intervals ~2.5x by the fifth Good review
     # (measured 4/20/83/302/971d vs the correct
@@ -3760,7 +3744,7 @@ def fsrs_retrievability(elapsed_days: float, stability: float) -> float:
 
 
 def _round_half_up(value: float) -> int:
-    """Math.round for positive values (v3.10.383).
+    """Math.round for positive values (v3.10.384).
 
     Python round() is banker's rounding: interval 1 x ease
     2.5 gave 2 days on desktop and 3 on mobile (47/2000
@@ -3782,7 +3766,7 @@ def fsrs_interval(stability: float, retention=DEFAULT_RETENTION) -> int:
 def _fsrs_next_difficulty(difficulty: float, grade: int) -> float:
     w = FSRS_WEIGHTS
     moved = difficulty - w[6] * (grade - 3)
-    # FSRS-4.5 mean reversion targets D0(3) = w4 (v3.10.383;
+    # FSRS-4.5 mean reversion targets D0(3) = w4 (v3.10.384;
     # D0(4) is the FSRS-5 target and does not pair with these
     # 4.5 weights).
     reverted = w[7] * _fsrs_init_difficulty(3) + (1 - w[7]) * moved
@@ -4195,7 +4179,7 @@ def statistics_page_data(cards: list[Card], stats: dict[str, dict],
         _daily_entry(daily, day)["reviewed"] for day in daily
         if _is_iso_day(day))
     # Half-up percents/scores like mobile Math.round
-    # (v3.10.383): bankers rounding read exam 1/8 as 12
+    # (v3.10.384): bankers rounding read exam 1/8 as 12
     # on desktop and 13 on the phone.
     percent = (_round_half_up(100 * goal_info["today"] / goal_info["goal"])
                if goal_info["goal"] else 100)
@@ -6131,7 +6115,7 @@ def check_typed_answer(typed: str, expected: str) -> dict:
             distance = found
         # A short variant's capped distance (threshold+1 = 1)
         # must not outrank a long variant genuinely within
-        # its threshold: near is per-variant (v3.10.383).
+        # its threshold: near is per-variant (v3.10.384).
         if 0 < found <= threshold and (
                 near_distance is None or found < near_distance):
             near_distance = found
@@ -7698,7 +7682,7 @@ def study_plan_forecast(cards: list[Card], stats: dict[str, dict],
     if base["today_target"]:
         base["today_ratio"] = min(
             1.0, today_done / base["today_target"])
-        # Half-up like mobile Math.round (v3.10.383): Python
+        # Half-up like mobile Math.round (v3.10.384): Python
         # round() is banker's, so 112.5% read 112 on desktop
         # and 113 on the phone for the same plan.
         base["today_percent"] = _round_half_up(
@@ -8781,7 +8765,7 @@ def deck_summaries(cards: list[Card], stats: dict[str, dict],
         entry["cards"] += 1
         card_id = card.id
         rec = stats.get(card_id)
-        # v3.10.383: suspended never counts as due here either
+        # v3.10.384: suspended never counts as due here either
         # (dashboard already excluded it; the deck list showed
         # a due count that could never be cleared).
         if _is_due(rec, today, today_iso) \
@@ -9044,7 +9028,7 @@ def _clean_backup_decks(raw) -> list[dict]:
     """Decks carried inside a backup (mobile shape), cleaned
     and capped.  Desktop backups now include decks too, so a
     backup actually moves cards between phone and desktop
-    (v3.10.383)."""
+    (v3.10.384)."""
     decks: list[dict] = []
     if not isinstance(raw, list):
         return decks
@@ -9245,7 +9229,7 @@ def _keep_stronger(store: dict, key: str, entry: dict) -> None:
     fields it lacks: an older backup with the same counters
     used to replace the current record wholesale, dropping
     FSRS state and pulling the due date earlier.  A surviving
-    suspend also keeps the later auto-restore expiry."""
+    legacy suspendedUntil is preserved but ignored."""
     old = store.get(key)
     if old is None:
         store[key] = entry
@@ -9395,7 +9379,7 @@ def _fill_custom_columns(columns: list[str]) -> list[str]:
     answers, third is a hint/example.  When exactly one side
     mapped, the first unknown field is the other side.  Known
     Front/Back plus unknown metadata columns stay untouched
-    (v3.10.383)."""
+    (v3.10.384)."""
     columns = list(columns)
     unknown = [i for i, key in enumerate(columns) if not key]
     if "q" not in columns and "a" not in columns:
@@ -9856,7 +9840,7 @@ def parse_apkg(path) -> tuple[list[Card], list[str]]:
             if total_notes > len(rows):
                 # Duplicates/empties early in a huge package
                 # used to silently starve valid later notes
-                # (v3.10.383): scan wider and disclose.
+                # (v3.10.384): scan wider and disclose.
                 warnings.append(
                     f"only first {len(rows)} of {total_notes} "
                     "notes scanned "
@@ -9883,7 +9867,7 @@ def parse_apkg(path) -> tuple[list[Card], list[str]]:
         if "image-occlusion:" in raw_q.lower():
             # Anki Image Occlusion notes reference media we do
             # not extract; importing the rect spec as a cloze
-            # answer is garbage.  Skip and count (v3.10.383).
+            # answer is garbage.  Skip and count (v3.10.384).
             skipped["occlusion"] += 1
             continue
         question = _clean_import_field(raw_q)
@@ -10000,7 +9984,7 @@ def parse_import_text(text: str, fmt: str | None = None,
             continue
         directive = directive_re.match(stripped)
         if not directive:
-            # v3.10.383: a leading # comment (no delimiter) is
+            # v3.10.384: a leading # comment (no delimiter) is
             # skipped, not data — it used to stop the scan and
             # poison separator detection ("# comment" + TSV
             # rows imported zero cards).  A # line carrying a
@@ -10389,7 +10373,7 @@ def detect_quizlet_separators(text: str) -> dict:
         # Quizlet semicolon card separator exports as ONE
         # line: apple\t蘋果;banana\t香蕉.  The tabbed-line
         # check below claimed it as newline first, merging
-        # every card into one (v3.10.383).
+        # every card into one (v3.10.384).
         segments = [seg for seg in lines[0].split(";")
                     if seg.strip()]
         if len(segments) >= 2 and all(
@@ -12120,7 +12104,7 @@ def main(argv: list[str] | None = None) -> int:
         # Quota-only plan from the same flags --study-plan uses.
         # Filters/search scope the recommendation too, and the
         # banner goes to stderr when stdout carries an export
-        # so CSV/Anki output stays machine-readable (v3.10.383).
+        # so CSV/Anki output stays machine-readable (v3.10.384).
         scoped = selected if (args.tag or args.missed_only
                               or args.due_only
                               or args.favorites_only
