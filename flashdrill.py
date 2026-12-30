@@ -123,7 +123,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import unquote as _url_unquote
 
-__version__ = "3.10.438"
+__version__ = "3.10.445"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 
@@ -805,12 +805,33 @@ def _extract_tags(text: str) -> tuple[str, list[str]]:
     return cleaned, tags
 
 
-_TAGS_SPLIT_RE = re.compile(r"[,\s]+")
+# v3.10.443: a tag field / Tags: line splits on the
+# separators people actually type — full-width ，、；｜
+# included.  Before, "數學，英文" stayed one glued tag:
+# search #數學 found it by substring, but the tag filter
+# for 數學 matched nothing.  Sentence punctuation typed
+# after a tag ("#數學。") is trimmed too; inner dots and
+# pluses (node.js, c++) stay.
+_TAGS_SPLIT_RE = re.compile(r"[,;|\s，、；｜]+")
+_TAG_EDGE_RE = re.compile(
+    r"^[#＃\[\(（【「『\"']+|[\]\\)）】」』\"'.。．!！?？:：]+$")
+
+
+def parse_tag_input(text) -> list[str]:
+    """Tag field text -> clean sorted tags (``#cat, cute``,
+    ``數學，英文`` and ``#數學。`` all read as typed)."""
+    tags = set()
+    for part in _TAGS_SPLIT_RE.split(_scalar_text(text)):
+        tag = _TAG_EDGE_RE.sub("", part.strip()).lower()
+        # Stripping may expose another edge ("(#數學)。").
+        tag = _TAG_EDGE_RE.sub("", tag)
+        if tag:
+            tags.add(tag)
+    return sorted(tags)
 
 
 def _parse_tags_line(text: str) -> list[str]:
-    parts = _TAGS_SPLIT_RE.split(text.strip())
-    return [p.lstrip("#").lower() for p in parts if p.strip("#")]
+    return parse_tag_input(text)
 
 
 def strip_bom(text: str) -> str:
@@ -3080,13 +3101,15 @@ def save_stats(stats: dict[str, dict], path: Path = STATS_FILE,
     """Write v3 stats atomically.  ``daily=None`` preserves any
     daily counts already in the file, so older callers never
     erase the streak."""
+    # Rebuilding over a corrupt / future-version file backs
+    # the original up first, even if this process never
+    # loaded it (v3.7.5); a known-format file is untouched.
+    # v3.10.439: daily=None took the non-strict load_daily
+    # path, so when preserving that corrupt original failed
+    # the save overwrote the only copy anyway.
+    payload = _read_stats_payload(path, strict_backup=True)
     if daily is None:
-        daily = load_daily(path)
-    else:
-        # Rebuilding over a corrupt / future-version file backs
-        # the original up first, even if this process never
-        # loaded it (v3.7.5); a known-format file is untouched.
-        _read_stats_payload(path, strict_backup=True)
+        daily = _clean_daily(payload.get("daily"))
     # Heal on the way out too: a corrupt in-memory record (huge
     # int, deep nesting) must not make the save itself crash.
     # Serialise before touching disk: a failure here leaves the
@@ -8312,11 +8335,20 @@ def _study_reminder(info: dict) -> dict:
             code = "today_done"
         elif info["streak"] > 0 and info["today_done"] == 0:
             code = "streak_risk"
-        elif info["status"] in ("behind", "past"):
+        elif info["status"] == "past":
+            # v3.10.440: a passed target date used to reuse the
+            # behind copy with negative days ("-3 days left")
+            # and toast daily; it gets its own gentle line and
+            # is not in the toast list.
+            code = "past"
+        elif info["status"] == "behind" \
+                and info["today_remaining"] > 0:
+            # Zero remaining (quotas switched off) must not
+            # read "0 cards left in today's plan" or nag.
             code = "behind"
-        elif info["due_today"]:
+        elif info["due_today"] and info["daily_review"] > 0:
             code = "due_today"
-        elif info["unseen"]:
+        elif info["unseen"] and info["daily_new"] > 0:
             code = "start_new"
     elif info["streak"] > 0 and info["today_done"] == 0:
         code = "streak_risk"
@@ -9599,23 +9631,32 @@ def folder_summaries(folders: list[dict], decks,
             for folder in clean_folders(folders)]
 
 
-def _clean_backup_decks(raw) -> list[dict]:
-    """Decks carried inside a backup (mobile shape), cleaned
-    and capped.  Desktop backups now include decks too, so a
-    backup actually moves cards between phone and desktop
-    (v3.10.384)."""
+def _clean_backup_decks(raw, *, complete: bool = False) -> list[dict]:
+    """Decks carried inside a backup (mobile shape), cleaned.
+
+    Restoring an untrusted backup stays capped (the confirm
+    sheet reports what cleaning dropped).  Exporting the
+    user's own decks must be complete (v3.10.439): the shared
+    caps silently cut a desktop backup at 200 decks / 10,000
+    cards per deck, so a 20,000-card deck exported "successfully"
+    with half its cards missing.  Desktop backups include
+    decks too, so a backup actually moves cards between phone
+    and desktop (v3.10.384)."""
     decks: list[dict] = []
     if not isinstance(raw, list):
         return decks
-    for deck in raw[:200]:
+    for deck in raw if complete else raw[:200]:
         if not isinstance(deck, dict):
             continue
-        name = _display_safe(_scalar_text(deck.get("name")))[:200]
+        name = _display_safe(_scalar_text(deck.get("name")))
+        if not complete:
+            name = name[:200]
         cards = []
         raw_cards = deck.get("cards")
         if not isinstance(raw_cards, list):
             continue
-        for entry in raw_cards[:IMPORT_MAX_CARDS]:
+        for entry in raw_cards if complete \
+                else raw_cards[:IMPORT_MAX_CARDS]:
             if isinstance(entry, Card):
                 q, a = entry.question, entry.answer
                 tags, hint = entry.tags, entry.hint
@@ -9630,25 +9671,30 @@ def _clean_backup_decks(raw) -> list[dict]:
                 cloze = _clean_bool(entry.get("cloze"))
             else:
                 continue
-            q = q[:4_000_000]
-            a = a[:4_000_000]
+            if not complete:
+                q = q[:4_000_000]
+                a = a[:4_000_000]
             if not q.strip() and not a.strip():
                 continue
             clean_tags = []
             if isinstance(tags, list):
-                for tag in tags[:32]:
+                for tag in tags if complete else tags[:32]:
                     text = _display_safe(
                         _scalar_text(tag)).strip().lstrip("#")
                     if text:
-                        clean_tags.append(text[:64])
+                        clean_tags.append(
+                            text if complete else text[:64])
             cards.append({"q": q, "a": a, "tags": clean_tags,
-                          "hint": hint[:100_000],
+                          "hint": hint if complete
+                          else hint[:100_000],
                           "cloze": bool(cloze)})
         # Empty decks, favourite flag and deck id travel too:
         # dropping them broke folders/covers keyed by id and
         # silently deleted empty decks on restore.
         deck_id = _display_safe(
-            _scalar_text(deck.get("id"))).strip()[:512]
+            _scalar_text(deck.get("id"))).strip()
+        if not complete:
+            deck_id = deck_id[:512]
         entry = {"name": name or "Deck",
                  "favorite": _clean_bool(deck.get("favorite")),
                  "cards": cards}
@@ -9700,7 +9746,7 @@ def make_backup(stats: dict[str, dict], daily: dict | None = None,
         "daily": _clean_daily(daily),
         "settings": _heal_json_value(settings)
         if isinstance(settings, dict) else {},
-        "decks": _clean_backup_decks(decks),
+        "decks": _clean_backup_decks(decks, complete=True),
     }
 
 
@@ -12064,6 +12110,41 @@ def markdown_to_html(text: str) -> str:
     return "".join(out)
 
 
+def _print_text(text) -> str:
+    """Card text as a person reads it on the print sheet.
+
+    v3.10.442: cloze syntax printed verbatim
+    (``{{c1::Paris::city}}`` in the question cell, answer
+    cell blank) and an occlusion's label vanished with its
+    syntax, so the sheet read as gibberish / lost the word
+    the cover hid.  The sheet shows questions and answers
+    side by side, so a cloze prints its answer word (hint
+    in plain words) and a cover prints what it hid.
+    """
+    raw = text if type(text) is str else _scalar_text(text)
+    if "{{" not in raw:
+        return raw
+    raw = _OCCLUSION_RE.sub(
+        lambda m: (f"（遮住的是：{(m.group(5) or '').strip()} / "
+                   f"covered: {(m.group(5) or '').strip()}）"
+                   if (m.group(5) or "").strip()
+                   else "（照片遮蓋 / photo cover）"), raw)
+
+    def cloze_words(content: str) -> str:
+        content = content.strip()
+        if _is_occlusion_content(content):
+            return "（照片遮蓋 / photo cover）"
+        content = re.sub(r"^c\d+\s*::", "", content,
+                         flags=re.IGNORECASE)
+        answer, _, hint = content.partition("::")
+        answer = answer.strip() or "[...]"
+        hint = hint.replace("::", " ").strip()
+        return (f"{answer}（提示 / hint: {hint}）"
+                if hint else answer)
+
+    return _sub_cloze(raw, cloze_words)
+
+
 def printable_html(cards: list[Card], title: str = "CardMark",
                    language: str = "zh") -> str:
     """Standalone printable HTML: Q/A table, bilingual headings.
@@ -12105,7 +12186,7 @@ def printable_html(cards: list[Card], title: str = "CardMark",
             (_single_line(tag)
              for tag in _tag_items(card.tags)) if text)
         hint = (f'<div class="hint">'
-                f'提示 / Hint: {markdown_to_html(card.hint)}</div>'
+                f'提示 / Hint: {markdown_to_html(_print_text(card.hint))}</div>'
                 ) if card.hint else ""
         tag_html = (f'<div class="tags">'
                     f'<span class="sr-only">標籤 / Tags: </span>'
@@ -12113,9 +12194,9 @@ def printable_html(cards: list[Card], title: str = "CardMark",
         rows.append(
             f'<tr><th scope="row" class="num" '
             f'aria-label="第 {i} 張 / Card {i}">{i}</th>'
-            f'<td dir="auto">{markdown_to_html(card.question)}'
+            f'<td dir="auto">{markdown_to_html(_print_text(card.question))}'
             f"{hint}{tag_html}</td>"
-            f'<td dir="auto">{markdown_to_html(card.answer)}</td>'
+            f'<td dir="auto">{markdown_to_html(_print_text(card.answer))}</td>'
             f"</tr>")
     if not rows:
         rows.append(
@@ -12147,6 +12228,7 @@ ul{{list-style:none;margin:4px 0;padding-left:2px}}
 li{{margin:2px 0;overflow-wrap:anywhere}}
 code{{background:#f0f0f2;padding:1px 5px;border-radius:5px;
 overflow-wrap:anywhere}}
+pre{{white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0}}
 a{{color:#0645ad;overflow-wrap:anywhere}}
 a:visited{{color:#5a3696}}
 a:focus-visible{{outline:3px solid #0645ad;outline-offset:2px}}

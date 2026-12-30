@@ -83,7 +83,7 @@ no cloud, your decks stay plain files you own.
 | 🧭 Adaptive Learn (v3.5.5) | Weakest cards first; a correct answer levels the card up to a reversed question (answer → question), a wrong one restarts it and brings it back soon. SM-2 is recorded once, when the card is mastered |
 | 🧩 Match game (v3.5.5) | Pair 6 question tiles with their answer tiles against the clock; best time kept locally. Pure game — never touches SM-2 |
 | ⭐ Starred-only practice (v3.5.9) | One scope selector （全部 / 今天要複習 / 錯多於對 / ★收藏 / 困難卡 — all / due / missed / starred / leeches) drives *every* mode, with a one-tap starred entry showing the starred count. An empty scope is explained, never silently replaced by the whole deck; distractor pools still use the whole deck, so even one starred card can start Learn / multiple choice |
-| ✗ Mistake book (v3.6.1) | Cards you answer wrong auto-collect into a **Mistake book** scope beside starred-only, weakest first, with a one-tap entry on desktop + mobile. One correct answer demotes a card; two correct in a row graduate it out. Existing progress counts too — past misses are already in the book. CLI: `--mistakes-only` |
+| ✗ Mistake book (v3.6.1) | Cards you answer wrong auto-collect into a **Mistake book** scope beside starred-only, weakest first (unless Shuffle is on, which shuffles the order and says so), with a one-tap entry on desktop + mobile. One correct answer keeps a card in; two correct in a row move it out. Match misses and unanswered exam cards do not enter. Existing progress counts too — past misses are already in the book. CLI: `--mistakes-only` |
 | ⌨️ Keyboard shortcuts & accessibility (v3.6.2) | Press `?` for the in-app shortcut sheet (desktop + mobile external keyboards): reveal, grade, star, read aloud, modes, scope, theme/language. Aria labels/roles, visible focus and reduced-motion support |
 | 📅 Study plan (v3.7.0) | Set a target date (e.g. exam day) + daily new/review quotas; CardMark spreads unseen cards and the SM-2 due distribution over the remaining days, shows today's plan card with a completion ring on the dashboard, projects the finish date, and flags ahead/behind with a streak reminder (mobile Notification permission is only requested from your tap) |
 | 📦 Share packs (v3.7.0) | Export a deck as one `.cardmark.json` share pack (image references listed with a note — files are not embedded), preview name/card count before importing, or copy share text / a `CM1.` share code for a friend. Zero dependencies, no QR/CDN; the same pack and code work on desktop and mobile |
@@ -619,7 +619,7 @@ both via the official Google Fonts repository, plus **jf open
 | 🧭 適應性學習 Learn（v3.5.5） | 弱卡優先；答對升級成反向出題（看答案想題目），答錯重來並很快再出現。掌握時才記一次 SM-2 |
 | 🧩 配對遊戲 Match（v3.5.5） | 6 對題目／答案磚計時配對，最佳成績本地保存。純遊戲，不影響 SM-2 |
 | ⭐ 收藏專練（v3.5.9） | 一個範圍選擇（全部／今天要複習／錯多於對／★收藏／常答錯）驅動*所有*模式，一鍵收藏入口附收藏張數。空範圍會明確提示，絕不偷偷改用全牌組；干擾選項仍用全牌組，一張收藏卡也能開始 Learn／選擇題 |
-| ✗ 錯題本（v3.6.1） | 答錯的卡自動收集成「錯題本」範圍，與收藏專練並列、最弱的先練，桌面＋手機都有一鍵入口。答對一次降權，連對兩次從錯題本畢業。舊進度也算 — 以前答錯的卡已經在錯題本裡。CLI：`--mistakes-only` |
+| ✗ 錯題本（v3.6.1） | 答錯的卡自動收集成「錯題本」範圍，與收藏專練並列、最弱的先練（洗牌開啟時順序會打亂、提示也會講明），桌面＋手機都有一鍵入口。答對一次還在，連續答對兩次離開錯題本。配對配錯、考試沒作答不會進來。舊進度也算 — 以前答錯的卡已經在錯題本裡。CLI：`--mistakes-only` |
 | ⌨️ 鍵盤快捷鍵與無障礙（v3.6.2） | 按 `?` 開自製快捷鍵一覽（桌面＋手機外接鍵盤）：顯示答案、評分、收藏、朗讀、模式、範圍、主題／語言。aria 標籤、focus 可見、尊重 reduced-motion |
 | 📅 學習計畫排程（v3.7.0） | 設定目標日期（如考試日）＋每日新卡／複習配額；CardMark 依未學卡與 SM-2 到期分布自動算每日配額，儀表板顯示今日計畫卡＋完成率環，預測完成日期並提示超前／落後與連續天數提醒（手機通知權限只在你點按鈕時請求） |
 | 📦 分享包（v3.7.0） | 把牌組匯出成單一 `.cardmark.json` 分享包（圖片引用附清單說明，檔案未內嵌），匯入前先預覽名稱／張數確認，或複製分享文字／`CM1.` 分享碼傳給朋友。零依賴、不用 QR／CDN，桌面與手機互通 |

@@ -1134,9 +1134,23 @@ def tts_command(text: str, language: str,
             "Add-Type -AssemblyName System.Speech;"
             "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer;"
             "$want = $env:CARDMARK_TTS_LANG;"
+            # v3.10.441: exact culture only meant a zh-TW card
+            # on a machine with only a zh-CN voice fell back
+            # to the default (often English) voice and read
+            # garbled with no note.  Prefer exact, then any
+            # voice for the same language; none at all exits
+            # non-zero so the caller explains instead.
+            "$primary = $want.Split('-')[0];"
+            "$picked = $null; $fallback = $null;"
             "foreach ($v in $s.GetInstalledVoices()) {"
-            "  if ($v.VoiceInfo.Culture.Name -eq $want) {"
-            "    $s.SelectVoice($v.VoiceInfo.Name); break } };"
+            "  $culture = $v.VoiceInfo.Culture.Name;"
+            "  if ($culture -eq $want) { $picked = $v; break }"
+            "  if (-not $fallback -and"
+            "      $culture.Split('-')[0] -eq $primary) {"
+            "    $fallback = $v } };"
+            "if (-not $picked) { $picked = $fallback };"
+            "if (-not $picked) { exit 3 };"
+            "$s.SelectVoice($picked.VoiceInfo.Name);"
             "$s.Rate = [int]$env:CARDMARK_TTS_RATE;"
             "$s.Speak($env:CARDMARK_TTS_TEXT)")
         exe = which("powershell") or which("pwsh") or "powershell"
@@ -1274,7 +1288,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "photo_question_required": "題目（必填）",
         "photo_answer": "答案（必填）",
         "photo_answer_optional": "答案文字（可留空）",
-        "photo_tags": "標籤（以空格分隔）",
+        "photo_tags": "標籤（空格或逗號分隔）",
         "photo_target": "儲存到 {deck}，圖片放在旁邊的 assets 資料夾",
         "photo_save": "儲存圖片卡",
         "cancel": "取消",
@@ -1352,6 +1366,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "empty_deck": "已載入 {files} 個檔案，但裡面沒有卡片（0 張）。"
                       "檢查格式（## 題目）或新增卡片後再試。",
         "no_deck": "尚未載入牌組。開啟 Markdown 檔案，或載入內建範例開始練習。",
+        "first_run_examples": "第一次使用？這是內建範例，可以先練看看。做自己的卡：點「新增卡」或拍照做卡；已有檔案就開啟或匯入，自己的卡不會混進範例裡。",
         "loaded": "已載入 {cards} 張卡（{files} 個檔案）",
         "progress": "第 {current} / {total} 張",
         "streak": "連勝 {streak} · 正確率 {accuracy}",
@@ -1433,7 +1448,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "next_card": "下一題",
         "speak_question": "朗讀題目",
         "speak_answer": "朗讀答案",
-        "tts_unavailable": "剛才唸不出來。先確認音量沒關，再按一次；還是不行，可能是這台電腦沒有裝這個語言的語音，換一台試試。",
+        "tts_unavailable": "剛才唸不出來。先確認音量沒關，再按一次；還是不行，可能是這台電腦沒有裝這個語言的語音 — 到系統的語音設定加裝後再試，或自己唸出聲練習。",
         "tts_empty": "這一面沒有文字可以唸（可能是照片卡）。翻面或換一張試試。",
         "decks": "牌組",
         "decks_title": "牌組管理",
@@ -1631,7 +1646,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "stats_weekdays": "一二三四五六日",
         "stats_weekday": "星期{weekday}",
         "stats_goal_done": "今日完成 {today} / {goal} 張",
-        "stats_goal_remaining": "還差 {count} 張達標",
+        "stats_goal_remaining": "還差 {count} 張就到今天的目標，不用急",
         "stats_goal_reached": "今日目標達成！",
         "stats_streak": "連續學習",
         "stats_total_reviewed": "總複習數",
@@ -1658,10 +1673,12 @@ STRINGS: dict[str, dict[str, str]] = {
         "bulk_favorite": "批量收藏",
         "bulk_delete": "批量刪除",
         "bulk_tag": "加標籤",
-        "bulk_tag_hint": "標籤（空格分隔，之後搜 #標籤）",
+        "bulk_tag_hint": "標籤（空格或逗號分隔，之後搜 #標籤）",
         "bulk_done": "✓ 已處理 {count} 張卡",
         "bulk_fav_done": "★ 已收藏 {count} 張 — 選「收藏」範圍就只練這些",
         "bulk_tag_done": "✓ 已幫 {count} 張加上標籤 — 搜尋 #標籤 就找得到",
+        "bulk_fav_already": "★ 選的卡都已經收藏了，不用再按",
+        "bulk_tag_already": "✓ 選的卡都已經有這些標籤了",
         "select_first": "先勾選卡片，再按收藏或加標籤",
         "tag_first": "先輸入標籤，再按加標籤",
         "browser_hint": "搜尋題目 / 答案 / #標籤，可多選（Ctrl/Shift）",
@@ -1724,11 +1741,12 @@ STRINGS: dict[str, dict[str, str]] = {
         "scope_empty": "這個範圍沒有卡片，換個範圍或標籤試試。",
         "mode_mistakes": "錯題本",
         "mistakes_practice": "錯題本專練",
-        "mistakes_empty": "錯題本是空的。先練「全部」，答錯的卡會自動收集到這裡；連續答對兩次就會離開錯題本。",
+        "mistakes_empty": "錯題本是空的。先練「全部」，答錯的卡會自動收集到這裡；答對一次還在，連續答對兩次就會離開錯題本。配對配錯、考試沒作答不會進來。",
         "missed_empty": "沒有答錯比較多的卡，很好 🎉 這裡放歷來答錯次數不少於答對的卡；答對多了就會離開這裡。",
         "leeches_empty": "沒有常答錯的卡，很好 🎉",
         "due_empty": "今天要複習的都清完了 🎉 可以換「全部」學新卡，或今天先休息。",
-        "mistakes_started": "✗ 錯題本 · {count} 張（最弱的先練，連對兩次畢業）",
+        "mistakes_started": "✗ 錯題本 · {count} 張（最弱的先練，連續答對兩次就離開錯題本）",
+        "mistakes_started_shuffled": "✗ 錯題本 · {count} 張（洗牌開啟，順序已打亂；連續答對兩次就離開錯題本）",
         "badges_title": "成就徽章",
         "badges_count": "已解鎖 {unlocked} / {total}",
         "badge_progress": "{current} / {target}",
@@ -1806,13 +1824,14 @@ STRINGS: dict[str, dict[str, str]] = {
         "cover_saved": "✓ 封面已更新",
         "cover_edit": "封面",
         "shortcut_today": "今日推薦一鍵開始",
-        "reminder_streak_risk": "已連續學習 {streak} 天。今天有空的話，複習幾張就好（今日計畫還差 {remaining} 張）。",
-        "reminder_behind": "照自己的步調來就好 — 今日計畫還差 {remaining} 張，目標剩 {days} 天。",
-        "reminder_due_today": "今天有 {due} 張要複習，今日計畫還差 {remaining} 張。",
+        "reminder_streak_risk": "已連續學習 {streak} 天。今天有空的話，複習幾張就好。",
+        "reminder_behind": "照自己的步調來就好 — 今日計畫還差 {remaining} 張，不用一次做完。",
+        "reminder_past": "目標日期過了也沒關係 — 有空再慢慢來，或重新設一個日期。",
+        "reminder_due_today": "今天有 {due} 張要複習，有空再慢慢來就好。",
         "reminder_today_done": "今日計畫完成！連續學習 {streak} 天。",
         "reminder_plan_done": "學習計畫全部完成，太強了！",
-        "reminder_start_new": "今天來學新卡吧，今日計畫還差 {remaining} 張。",
-        "reminder_rest": "今天沒有要複習的，可以休息或先學新卡。",
+        "reminder_start_new": "今天有新卡可以學，有空再開始就好（今日計畫還差 {remaining} 張）。",
+        "reminder_rest": "今天照自己的步調來就好。",
         "share": "分享包",
         "share_title": "分享包（.cardmark.json）",
         "share_hint": "把目前牌組傳給朋友：小牌組複製分享碼貼給對方就好；大牌組匯出分享包檔案再傳。照片檔案不會跟著走。匯入時會先預覽，確認後才加入，不會蓋掉你現在的牌組。",
@@ -1883,7 +1902,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "photo_question_required": "Question (required)",
         "photo_answer": "Answer (required)",
         "photo_answer_optional": "Answer text (optional)",
-        "photo_tags": "Tags (space-separated)",
+        "photo_tags": "Tags (space- or comma-separated)",
         "photo_target": "Saved to {deck}, image in its assets folder",
         "photo_save": "Save image card",
         "cancel": "Cancel",
@@ -1966,6 +1985,12 @@ STRINGS: dict[str, dict[str, str]] = {
                       "add a card.",
         "no_deck": "No deck loaded yet. Open Markdown files or load the "
                    "built-in examples to begin.",
+        "first_run_examples": "First time here? These are the built-in "
+                              "examples — try practising. For your own "
+                              "cards, add a card or make one from a "
+                              "photo; if you already have a file, open "
+                              "or import it, so your cards do not mix "
+                              "into the examples.",
         "loaded": "Loaded {cards} card(s) from {files} file(s)",
         "progress": "Card {current} / {total}",
         "streak": "Streak {streak} · Accuracy {accuracy}",
@@ -2048,7 +2073,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "next_card": "Next",
         "speak_question": "Read question",
         "speak_answer": "Read answer",
-        "tts_unavailable": "It could not read just now. Check the volume is on and try again; if it still fails, this computer may not have a voice for this language.",
+        "tts_unavailable": "It could not read just now. Check the volume is on and try again; if it still fails, this computer may not have a voice for this language — add one in the system speech settings, or say it out loud yourself.",
         "tts_empty": "No words to read on this side (it may be a photo card). Flip the card or try the next one.",
         "decks": "Decks",
         "decks_title": "Deck library",
@@ -2255,7 +2280,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "stats_weekdays": "Mon Tue Wed Thu Fri Sat Sun",
         "stats_weekday": "{weekday}",
         "stats_goal_done": "{today} / {goal} cards today",
-        "stats_goal_remaining": "{count} more to reach the goal",
+        "stats_goal_remaining": "{count} more to today's goal — no rush",
         "stats_goal_reached": "Daily goal reached!",
         "stats_streak": "Study streak",
         "stats_total_reviewed": "Total reviews",
@@ -2282,10 +2307,12 @@ STRINGS: dict[str, dict[str, str]] = {
         "bulk_favorite": "Star selected",
         "bulk_delete": "Delete selected",
         "bulk_tag": "Add tags",
-        "bulk_tag_hint": "Tags (space-separated; search #tag later)",
+        "bulk_tag_hint": "Tags (space- or comma-separated; search #tag later)",
         "bulk_done": "✓ {count} cards updated",
         "bulk_fav_done": "★ Starred {count} cards — pick the Starred scope to practise only these",
         "bulk_tag_done": "✓ Tags added to {count} cards — search #tag to find them",
+        "bulk_fav_already": "★ Those cards are already starred",
+        "bulk_tag_already": "✓ Those cards already have those tags",
         "select_first": "Select cards first, then star or tag them",
         "tag_first": "Type a tag first, then tap Add tags",
         "browser_hint": "Search question / answer / #tag; "
@@ -2349,11 +2376,12 @@ STRINGS: dict[str, dict[str, str]] = {
         "scope_empty": "No cards in this scope — try another scope or tag.",
         "mode_mistakes": "Mistakes",
         "mistakes_practice": "Mistake book",
-        "mistakes_empty": "The mistake book is empty. Practise under All first — missed cards collect here automatically, and two correct in a row moves a card out.",
+        "mistakes_empty": "The mistake book is empty. Practise under All first — missed cards collect here automatically; one correct keeps a card in, and two correct in a row moves a card out. Match misses and unanswered exam cards do not enter.",
         "missed_empty": "No cards missed more than answered right. Cards missed at least as often as answered right live here; more right answers move them out.",
         "leeches_empty": "No often-missed cards. Well done.",
         "due_empty": "All caught up for today. Switch to All for new cards, or rest.",
-        "mistakes_started": "\u2717 Mistake book \u00b7 {count} cards (weakest first; two correct in a row graduates)",
+        "mistakes_started": "\u2717 Mistake book \u00b7 {count} cards (weakest first; two correct in a row moves a card out)",
+        "mistakes_started_shuffled": "\u2717 Mistake book \u00b7 {count} cards (Shuffle is on, so the order is shuffled; two correct in a row moves a card out)",
         "badges_title": "Achievements",
         "badges_count": "{unlocked} of {total} unlocked",
         "badge_progress": "{current} / {target}",
@@ -2431,13 +2459,14 @@ STRINGS: dict[str, dict[str, str]] = {
         "cover_saved": "\u2713 Cover updated",
         "cover_edit": "Cover",
         "shortcut_today": "Start today's picks",
-        "reminder_streak_risk": "{streak} days in a row. If you have a moment today, a few cards is plenty ({remaining} left in today's plan).",
-        "reminder_behind": "At your own pace — {remaining} cards left in today's plan, {days} days to the target.",
-        "reminder_due_today": "{due} cards to review today, {remaining} left in today's plan.",
+        "reminder_streak_risk": "{streak} days in a row. If you have a moment today, a few cards is plenty.",
+        "reminder_behind": "At your own pace — {remaining} cards left in today's plan, no need to finish them all at once.",
+        "reminder_past": "The target date has passed, and that is fine — carry on when you have time, or set a new date.",
+        "reminder_due_today": "{due} cards to review today — whenever you have a moment.",
         "reminder_today_done": "Today's plan complete! {streak}-day streak.",
         "reminder_plan_done": "Study plan fully complete. Amazing!",
-        "reminder_start_new": "Learn some new cards today — {remaining} left in today's plan.",
-        "reminder_rest": "Nothing to review today. Rest, or learn new cards.",
+        "reminder_start_new": "New cards are ready when you are ({remaining} left in today's plan).",
+        "reminder_rest": "Take today at your own pace.",
         "share": "Share pack",
         "share_title": "Share pack (.cardmark.json)",
         "share_hint": "Send this deck to a friend: copy a share code for a small deck, or export the pack file for a big one. Photo files do not travel with it. Imports preview first and never replace your current decks.",
@@ -3116,9 +3145,16 @@ class AppState:
             # narrows the book without losing that order.
             selected = flashdrill.mistake_cards(self.cards, self.stats)
             if tag:
-                wanted = tag.lstrip("#").lower()
-                selected = [c for c in selected
-                            if wanted in c.tags]
+                # v3.10.444: normalise like filter_cards —
+                # exact matching made a capitalised tag
+                # (Math) match nothing here while every
+                # other scope matched it.
+                wanted = tag.strip().lstrip("#").strip().casefold()
+                selected = [
+                    c for c in selected
+                    if wanted in {
+                        str(t).strip().lstrip("#").strip().casefold()
+                        for t in (c.tags or [])}]
         else:
             selected = flashdrill.filter_cards(
                 self.cards, self.stats,
@@ -3611,10 +3647,19 @@ class AppState:
             cards, flashdrill.delete_cards_from_text)
 
     def bulk_favorite(self, cards: Sequence[Card]) -> int:
+        # v3.10.443: count only newly starred — re-starring
+        # already-starred cards used to report them as new.
+        newly = 0
+        seen = set()
         for card in cards:
+            if card.id in seen:
+                continue
+            seen.add(card.id)
+            if not flashdrill.is_favorite(self.stats, card):
+                newly += 1
             flashdrill.set_favorite(self.stats, card, True)
         self.save_stats()
-        return len(cards)
+        return newly
 
     def bulk_add_tags(self, cards: Sequence[Card],
                       tags: Sequence[str]) -> int:
@@ -4227,10 +4272,10 @@ def is_photo_file(path: Path) -> bool:
 
 
 def parse_tag_input(text: str) -> list[str]:
-    """Tags field text -> clean tag list (``#cat, cute`` -> both)."""
-    return sorted({part.lstrip("#").strip().lower()
-                   for part in re.split(r"[,\s]+", text or "")
-                   if part.strip("# ")})
+    """Tags field text -> clean tag list; core parser, so
+    full-width separators (數學，英文) split like spaces
+    (v3.10.443)."""
+    return flashdrill.parse_tag_input(text)
 
 
 class ImageUploadQueue:
@@ -11713,6 +11758,15 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             self._load(recent)
         else:
             self._load_examples()
+            # v3.10.445: a first launch landed straight on an
+            # example card with nothing saying it was only an
+            # example or how to make your own cards (the phone
+            # has had a first-run guide since v3.10.401).
+            # Recent decks are remembered after this load, so
+            # this only speaks on a truly first launch.
+            if self.state.cards or self.state.deck_paths:
+                self._flash_summary(
+                    self._t("first_run_examples"))
 
     def _load(self, paths: Sequence[Path]) -> None:
         if self._assessment_blocked():
@@ -12731,8 +12785,13 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             self._toggle_adjust()
         self._start_session("slide", 1)
         self._refresh_summary()
+        # v3.10.444: Shuffle reshuffles the session, so
+        # do not still announce weakest-first.
+        shuffled = bool(getattr(self, "var_shuffle", None)
+                        and self.var_shuffle.get())
         self._flash_summary(self._t(
-            "mistakes_started", count=count))
+            "mistakes_started_shuffled" if shuffled
+            else "mistakes_started", count=count))
 
     def _selected_tag(self) -> Optional[str]:
         index = self.cmb_tag.current()
@@ -18635,11 +18694,12 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 # mobile already said select cards first.
                 self._flash_summary(self._t("select_first"))
                 return
-            self.state.bulk_favorite(cards)
+            newly = self.state.bulk_favorite(cards)
             refresh(force=True)
             self._draw_dashboard()
             self._flash_summary(
-                self._t("bulk_fav_done", count=len(cards)))
+                self._t("bulk_fav_done", count=newly)
+                if newly else self._t("bulk_fav_already"))
 
         def bulk_delete():
             flush_pending()
@@ -18683,6 +18743,10 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             if not tags:
                 self._flash_summary(self._t("tag_first"))
                 return
+            wanted = {t.lower() for t in tags}
+            changed = sum(
+                1 for c in cards
+                if not wanted <= {t.lower() for t in c.tags})
             try:
                 self.state.bulk_add_tags(cards, tags)
             except BulkPartialError as partial:
@@ -18703,7 +18767,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             refresh(force=True)
             self._refresh_tags()
             self._flash_summary(
-                self._t("bulk_tag_done", count=len(cards)))
+                self._t("bulk_tag_done", count=changed)
+                if changed else self._t("bulk_tag_already"))
 
         actions = tk.Frame(body, bg=COLORS["panel"])
         actions.pack(fill="x", pady=(12, 0))
