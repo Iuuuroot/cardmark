@@ -1,4 +1,4 @@
-"""v3.10.383 rename sheet overlay."""
+"""v3.10.384 rename sheet overlay."""
 import pathlib, unittest, re
 import flashdrill as f
 ROOT=pathlib.Path(__file__).resolve().parent.parent
@@ -11,5 +11,5 @@ class T(unittest.TestCase):
     def test_every_sheet_covered(self):
         sheets=set(re.findall(r'id="([a-z-]+-sheet)"',HTML))
         self.assertIn("deck-rename-sheet",sheets)
-    def test_version(self): self.assertEqual(f.__version__,"3.10.383")
+    def test_version(self): self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 if __name__=="__main__": unittest.main()

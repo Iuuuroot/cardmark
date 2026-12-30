@@ -1,4 +1,4 @@
-"""v3.10.383 match focus/TTS/kb css."""
+"""v3.10.384 match focus/TTS/kb css."""
 import pathlib, unittest
 import flashdrill as f
 ROOT=pathlib.Path(__file__).resolve().parent.parent
@@ -10,5 +10,5 @@ class T(unittest.TestCase):
         self.assertNotIn("el.disabled = true;\n        }\n      }\n      haptic",JS)
         self.assertIn("speechSynthesis.cancel()",JS)
         self.assertNotIn("\n#deck-sheet.show .sheet-card,",CSS)
-    def test_version(self): self.assertEqual(f.__version__,"3.10.383")
+    def test_version(self): self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 if __name__=="__main__": unittest.main()

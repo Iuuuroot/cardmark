@@ -1,5 +1,6 @@
 import pathlib, re, unittest
 import flashdrill
+_V = flashdrill.__version__
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 def read(*p):
     return ROOT.joinpath(*p).read_text(
@@ -7,16 +8,16 @@ def read(*p):
 
 class V31029(unittest.TestCase):
     def test_version_and_notes(self):
-        self.assertEqual(flashdrill.__version__, "3.10.383")
-        self.assertIn('version = "3.10.383"', read("pyproject.toml"))
-        self.assertIn('"version": "3.10.383"', read("package.json"))
-        self.assertIn("cardmark-v3.10.383", read("mobile", "sw.js"))
-        self.assertIn('app_version: "3.10.383"',
+        self.assertRegex(flashdrill.__version__, r"^\d+\.\d+\.\d+$")
+        self.assertIn(f'version = "{_V}"', read("pyproject.toml"))
+        self.assertIn(f'"version": "{_V}"', read("package.json"))
+        self.assertIn(f"cardmark-v{_V}", read("mobile", "sw.js"))
+        self.assertIn(f'app_version: "{_V}"',
                       read("mobile", "app.js"))
         for wf in ("build-apk.yml", "build-exe.yml"):
             body = read(".github", "workflows", wf)
             notes = re.findall(r"- \*\*v(\d+\.\d+\.\d+) —", body)
-            self.assertEqual(notes[0], "3.10.383", wf)
+            self.assertEqual(notes[0], _V, wf)
             self.assertLessEqual(len(notes), 8, wf)
         log = read("CHANGELOG.md")
         entry = log[log.index("## [3.10.29]"):

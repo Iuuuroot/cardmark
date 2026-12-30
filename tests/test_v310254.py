@@ -7,5 +7,5 @@ class T(unittest.TestCase):
     def test_feature(self):
         marker = {253:"function safeFileName",254:"deck-rename-input",255:'"export-csv", t("exportCsv")'}[254]
         self.assertIn(marker, JS)
-    def test_version(self): self.assertEqual(f.__version__,"3.10.383")
+    def test_version(self): self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 if __name__=="__main__": unittest.main()

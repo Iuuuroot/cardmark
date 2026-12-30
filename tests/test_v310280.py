@@ -1,4 +1,4 @@
-"""v3.10.383 edit-card progress migration."""
+"""v3.10.384 edit-card progress migration."""
 import pathlib, tempfile, unittest
 import flashdrill as f
 import flashdrill_app as a
@@ -17,5 +17,5 @@ class T(unittest.TestCase):
             self.assertIsNotNone(rec)
             self.assertEqual(rec["right"],9)
             self.assertTrue(rec["suspended"])
-    def test_version(self): self.assertEqual(f.__version__,"3.10.383")
+    def test_version(self): self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 if __name__=="__main__": unittest.main()

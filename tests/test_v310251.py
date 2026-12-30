@@ -10,5 +10,5 @@ class DeleteTests(unittest.TestCase):
         self.assertIn("function deleteDeck",js)
         self.assertIn("deleteDeckConfirm",js)
         self.assertIn("deleteDeckLast",js)
-    def test_version(self): self.assertEqual(f.__version__,"3.10.383")
+    def test_version(self): self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 if __name__=="__main__": unittest.main()

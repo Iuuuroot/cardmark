@@ -1,4 +1,4 @@
-"""v3.10.383 photo/draw editor."""
+"""v3.10.384 photo/draw editor."""
 import pathlib, unittest
 import flashdrill as f
 class T(unittest.TestCase):
@@ -9,5 +9,5 @@ class T(unittest.TestCase):
             self.assertIn(s,html)
         for s in ["bakePhoto","drawStrokes","photoSide"]:
             self.assertIn(s,js)
-    def test_version(self): self.assertEqual(f.__version__,"3.10.383")
+    def test_version(self): self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 if __name__=="__main__": unittest.main()

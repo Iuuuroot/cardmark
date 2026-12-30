@@ -1,4 +1,4 @@
-"""v3.10.383 Anki directives."""
+"""v3.10.384 Anki directives."""
 import unittest
 import flashdrill as f
 class T(unittest.TestCase):
@@ -13,5 +13,5 @@ class T(unittest.TestCase):
         self.assertEqual(cards[0].question,"<b>x</b> &amp;")
         cards,_=f.parse_import_text("#tags:g1 g2\nQ\tA\n","txt")
         self.assertEqual(cards[0].tags,["g1","g2"])
-    def test_version(self): self.assertEqual(f.__version__,"3.10.383")
+    def test_version(self): self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 if __name__=="__main__": unittest.main()

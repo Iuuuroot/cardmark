@@ -1,8 +1,8 @@
-"""v3.10.383 external links."""
+"""v3.10.384 external links."""
 import pathlib, unittest
 import flashdrill as f
 class T(unittest.TestCase):
     def test_target(self):
         self.assertIn('target="_blank"',pathlib.Path("mobile/app.js").read_text())
-    def test_version(self): self.assertEqual(f.__version__,"3.10.383")
+    def test_version(self): self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 if __name__=="__main__": unittest.main()

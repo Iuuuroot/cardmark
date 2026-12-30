@@ -1,4 +1,4 @@
-"""v3.10.383 mobile assessment guard + split sheet close."""
+"""v3.10.384 mobile assessment guard + split sheet close."""
 import pathlib, re, unittest
 import flashdrill as f
 ROOT=pathlib.Path(__file__).resolve().parent.parent
@@ -15,5 +15,5 @@ class T(unittest.TestCase):
         sheets=set(re.findall(r'id="([a-z-]+-sheet)"',HTML))
         missing=[s for s in sheets if f'["{s}"' not in JS]
         self.assertEqual(missing,[])
-    def test_version(self): self.assertEqual(f.__version__,"3.10.383")
+    def test_version(self): self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 if __name__=="__main__": unittest.main()

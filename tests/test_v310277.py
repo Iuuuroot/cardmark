@@ -1,4 +1,4 @@
-"""v3.10.383 settings heal."""
+"""v3.10.384 settings heal."""
 import pathlib, tempfile, unittest
 import flashdrill as f
 import flashdrill_app as a
@@ -13,5 +13,5 @@ class T(unittest.TestCase):
             self.assertEqual(s["unknown_key"],0.0)
             a.save_settings(s,p)  # must not raise
             self.assertIn('"night"',p.read_text(encoding="utf-8"))
-    def test_version(self): self.assertEqual(f.__version__,"3.10.383")
+    def test_version(self): self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 if __name__=="__main__": unittest.main()

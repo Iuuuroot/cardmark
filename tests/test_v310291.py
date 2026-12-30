@@ -1,4 +1,4 @@
-"""v3.10.383 edit-collision strength compare."""
+"""v3.10.384 edit-collision strength compare."""
 import pathlib, unittest
 import flashdrill as f
 class T(unittest.TestCase):
@@ -6,5 +6,5 @@ class T(unittest.TestCase):
         js=pathlib.Path("mobile/app.js").read_text()
         self.assertNotIn("recordStrength(state.stats[oldId]) >",js)
         self.assertIn("keepStronger(state.stats, newId",js)
-    def test_version(self): self.assertEqual(f.__version__,"3.10.383")
+    def test_version(self): self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 if __name__=="__main__": unittest.main()

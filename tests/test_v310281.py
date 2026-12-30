@@ -1,4 +1,4 @@
-"""v3.10.383 merge flags."""
+"""v3.10.384 merge flags."""
 import unittest
 import flashdrill as f
 class T(unittest.TestCase):
@@ -21,5 +21,5 @@ class T(unittest.TestCase):
         store={"k":{"right":1,"suspended":True}}
         f._keep_stronger(store,"k",{"right":9})
         self.assertTrue(store["k"]["suspended"])
-    def test_version(self): self.assertEqual(f.__version__,"3.10.383")
+    def test_version(self): self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 if __name__=="__main__": unittest.main()

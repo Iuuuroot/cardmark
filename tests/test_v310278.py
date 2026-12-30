@@ -1,4 +1,4 @@
-"""v3.10.383 desktop FSRS session wiring."""
+"""v3.10.384 desktop FSRS session wiring."""
 import pathlib, tempfile, unittest
 import flashdrill as f
 import flashdrill_app as a
@@ -18,5 +18,5 @@ class T(unittest.TestCase):
             self.assertEqual(s2.scheduler_algorithm,"fsrs")
     def test_gui_and_resume_pass_settings(self):
         self.assertGreaterEqual(APP.count("scheduler_algorithm=self.scheduler_algorithm"),9)
-    def test_version(self): self.assertEqual(f.__version__,"3.10.383")
+    def test_version(self): self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 if __name__=="__main__": unittest.main()

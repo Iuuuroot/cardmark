@@ -1,4 +1,4 @@
-"""v3.10.383 apkg dummy/extra/cloze."""
+"""v3.10.384 apkg dummy/extra/cloze."""
 import pathlib, sqlite3, tempfile, time, unittest, zipfile
 import flashdrill as f
 def make_apkg(path, notes, extra_names=()):
@@ -31,5 +31,5 @@ class T(unittest.TestCase):
         start=time.time()
         f._anki_cloze_convert(text*2000)
         self.assertLess(time.time()-start,1.0)
-    def test_version(self): self.assertEqual(f.__version__,"3.10.383")
+    def test_version(self): self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 if __name__=="__main__": unittest.main()

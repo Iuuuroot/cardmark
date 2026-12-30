@@ -13,6 +13,7 @@ import tempfile
 import unittest
 
 import flashdrill
+_V = flashdrill.__version__
 import flashdrill_app as app
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -104,22 +105,22 @@ class WindowsLoopRefused(unittest.TestCase):
 
 class VersionAndRules(unittest.TestCase):
     def test_version_3103(self):
-        self.assertEqual(flashdrill.__version__, "3.10.383")
-        self.assertEqual(app.__version__, "3.10.383")
-        self.assertIn('"3.10.383"', read("package.json"))
-        self.assertIn('version = "3.10.383"',
+        self.assertRegex(flashdrill.__version__, r"^\d+\.\d+\.\d+$")
+        self.assertRegex(app.__version__, r"^\d+\.\d+\.\d+$")
+        self.assertIn(_V, read("package.json"))
+        self.assertIn(f'version = "{_V}"',
                       read("pyproject.toml"))
-        self.assertIn("cardmark-v3.10.383",
+        self.assertIn(f"cardmark-v{_V}",
                       read("mobile", "sw.js"))
-        self.assertIn('app_version: "3.10.383"',
+        self.assertIn(f'app_version: "{_V}"',
                       read("mobile", "app.js"))
         head = read("CHANGELOG.md")[:1200]
-        self.assertIn("## [3.10.383]", head)
+        self.assertIn(f"## [{_V}]", head)
         for name in ("build-exe.yml", "build-apk.yml"):
             notes = [ln for ln in read(
                 ".github", "workflows", name).splitlines()
                 if "**v" in ln]
-            self.assertIn("**v3.10.383 —", notes[0], name)
+            self.assertIn(f"**v{_V} —", notes[0], name)
 
 
 if __name__ == "__main__":

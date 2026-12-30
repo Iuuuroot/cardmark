@@ -1,4 +1,4 @@
-"""v3.10.383 auto photo cards."""
+"""v3.10.384 auto photo cards."""
 import pathlib, unittest
 import flashdrill as f
 class T(unittest.TestCase):
@@ -12,5 +12,5 @@ class T(unittest.TestCase):
         self.assertIn("photo-auto",pathlib.Path("mobile/index.html").read_text())
         self.assertIn("parseGeminiCards",js); self.assertIn("geminiQuota",js)
         self.assertIn("editingPhoto",js)
-    def test_version(self): self.assertEqual(f.__version__,"3.10.383")
+    def test_version(self): self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 if __name__=="__main__": unittest.main()

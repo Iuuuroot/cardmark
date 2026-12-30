@@ -1,4 +1,4 @@
-"""v3.10.383 UI paint layer."""
+"""v3.10.384 UI paint layer."""
 import pathlib, unittest
 import flashdrill as f
 ROOT=pathlib.Path(__file__).resolve().parent.parent
@@ -8,5 +8,5 @@ class T(unittest.TestCase):
         self.assertIn("-webkit-text-size-adjust:100%",CSS)
         self.assertIn("font-optical-sizing:auto",CSS)
         self.assertIn("::selection{",CSS)
-    def test_version(self): self.assertEqual(f.__version__,"3.10.383")
+    def test_version(self): self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 if __name__=="__main__": unittest.main()

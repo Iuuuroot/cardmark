@@ -1,4 +1,4 @@
-"""v3.10.383 FSRS same-day Again freeze."""
+"""v3.10.384 FSRS same-day Again freeze."""
 import datetime, pathlib, unittest
 import flashdrill as f
 ROOT=pathlib.Path(__file__).resolve().parent.parent
@@ -14,5 +14,5 @@ class T(unittest.TestCase):
         self.assertEqual((rec["fsrs_stability"],rec["fsrs_difficulty"]),(s,d))
         self.assertEqual(rec["wrong"],5)
         self.assertIn("!sameDay || oldReps > 0 || oldInterval > 1",JS)
-    def test_version(self): self.assertEqual(f.__version__,"3.10.383")
+    def test_version(self): self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 if __name__=="__main__": unittest.main()

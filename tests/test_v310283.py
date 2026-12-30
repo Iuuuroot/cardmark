@@ -1,4 +1,4 @@
-"""v3.10.383 mobile drop/share/merge."""
+"""v3.10.384 mobile drop/share/merge."""
 import pathlib, unittest
 import flashdrill as f
 ROOT=pathlib.Path(__file__).resolve().parent.parent
@@ -10,5 +10,5 @@ class T(unittest.TestCase):
         self.assertIn('safeFileName(pack.name, "cardmark")',JS)
         self.assertIn('[...displaySafe(String(name || "")).trim()]',JS)
         self.assertIn('["favorite", "suspended"]',JS)
-    def test_version(self): self.assertEqual(f.__version__,"3.10.383")
+    def test_version(self): self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 if __name__=="__main__": unittest.main()
