@@ -41,7 +41,7 @@ function stripBom(text) {
   return String(text || "").replace(/^\uFEFF+/, "");
 }
 
-// v3.10.134: deck-line escaping mirrors desktop
+// v3.10.165: deck-line escaping mirrors desktop
 // _escape_deck_line/_escaped_deck_content (v3.7.2 QA there):
 // continuation lines that look like structure (blank, ---,
 // Q:/A:/Hint:/Tags:, headings, fences, list-carried markers)
@@ -97,7 +97,10 @@ function deckFieldLines(marker, text, escapeHash) {
   const lines = String(text || "").split("\n");
   let first = lines[0] || "";
   if (escapeHash) {
-    first = first.replace(/(?<!\S)#(?=[^\W_])/gu, "\\#");
+    // v3.10.165: Unicode lookahead — [^\W_] is ASCII-only
+    // in JS, so "蘋果 #水果" was written unescaped and
+    // desktop re-read it as question 蘋果 + tag 水果.
+    first = first.replace(/(?<!\S)#(?=[\p{L}\p{N}])/gu, "\\#");
   }
   return [`${marker} ${first}`,
     ...lines.slice(1).map(escapeDeckLine)];
@@ -127,11 +130,21 @@ function parseDeck(text) {
     "^(?:(?:\\*\\*|__)\\s*(?:tags?|標籤)\\s*[:：]?\\s*(?:\\*\\*|__)" +
     "\\s*[:：]?\\s*|(?:tags?|標籤)\\s*[:：]\\s*)(.*)$", "i");
   const extractTags = (first) => {
-    for (const m of first.matchAll(/(?<!\S)#([A-Za-z0-9][\w\-/]*)/g)) {
+    // v3.10.165: mirror desktop _extract_tags — Unicode tag
+    // names (Chinese #生物 harvests) and a purely numeric
+    // #123 stays question text.  Mobile was ASCII-only and
+    // ate issue numbers as tags, so a deck round-tripping
+    // phone -> desktop changed its questions.
+    const re = /(?<!\S)#([\p{L}\p{N}][\p{L}\p{N}_\-/]*)/gu;
+    let out = "", pos = 0;
+    for (const m of first.matchAll(re)) {
+      if (!/[\p{L}_]/u.test(m[1])) continue;
       tags.push(m[1].toLowerCase());
+      out += first.slice(pos, m.index);
+      pos = m.index + m[0].length;
     }
-    return first.replace(/(?<!\S)#[A-Za-z0-9][\w\-/]*/g, "")
-      .replace(/[ \t]{2,}/g, " ").trim();
+    out += first.slice(pos);
+    return out.replace(/[ \t]{2,}/g, " ").trim();
   };
   const reset = () => {
     q = null; a = null; hint = null; tags = []; last = null; kind = null;
@@ -225,7 +238,7 @@ function parseDeck(text) {
       }
       continue;
     }
-    // v3.10.134 backslash-escaped content line: content,
+    // v3.10.165 backslash-escaped content line: content,
     // never structure (mirrors desktop parse_text).
     const escaped = raw.startsWith("\\")
       ? escapedDeckContent(raw) : null;
@@ -432,24 +445,37 @@ function cardId(card) {
    with NaN / string concatenation.  Mirrors flashdrill._safe_int
    / _clean_stats / _daily_entry on desktop. */
 function safeNum(value) {
-  // v3.10.134: cap at desktop MAX_SAFE_COUNT — a corrupt
+  // v3.10.165: cap at desktop MAX_SAFE_COUNT — a corrupt
   // stored count (right=1e20) healed to 1e9 on desktop but
   // stayed 1e20 on the phone, dominating badge/accuracy/
   // merge-strength math and round-tripping through backup.
+  // v3.10.165: desktop int() rejects "1e3"/"0x10"/[5]; JS
+  // Number() accepted them, so a junk backup count could
+  // outrank real progress in a merge on the phone only.
+  if (typeof value === "string") {
+    const text = value.trim();
+    if (!/^[+-]?\d+$/.test(text)) return 0;
+    value = Number(text);
+  } else if (typeof value !== "number" &&
+             typeof value !== "boolean") {
+    return 0;
+  }
   const n = Number(value);
   return Number.isFinite(n)
     ? Math.min(1000000000, Math.max(0, Math.floor(n))) : 0;
 }
 function safeEase(value) {
-  // v3.10.134: null/empty/non-numeric heals to the 2.5
+  // v3.10.165: null/empty/non-numeric heals to the 2.5
   // default like desktop; Number(null) is 0, which used
   // to clamp to the hardest ease 1.3 on the phone only.
   if (value == null ||
       (typeof value === "string" && !value.trim())) return 2.5;
+  if (typeof value !== "number" && typeof value !== "string" &&
+      typeof value !== "boolean") return 2.5;
   const n = Number(value);
   return Number.isFinite(n) ? Math.min(10, Math.max(1.3, n)) : 2.5;
 }
-// v3.10.134: stored-boolean heal mirroring desktop
+// v3.10.165: stored-boolean heal mirroring desktop
 // _clean_bool — the string "false" is not true.  JS
 // truthiness starred favorite:"false" and suspended
 // (vanished) suspended:"false" cards on the phone only.
@@ -484,7 +510,11 @@ function cleanRecord(rec) {
   for (const field of ["due", "last_reviewed", "last",
                        "last_wrong"]) {
     if (field in out && out[field] != null) {
-      out[field] = String(out[field]);
+      // v3.10.165: junk shapes heal to null like desktop,
+      // never "[object Object]".
+      out[field] = typeof out[field] === "string" ||
+        typeof out[field] === "number"
+        ? String(out[field]) : null;
     }
   }
   if ("recent_results" in out) {
@@ -512,7 +542,10 @@ function setOwn(obj, key, value) {
 }
 function cleanStats(raw) {
   const out = {};
-  if (!raw || typeof raw !== "object") return out;
+  // v3.10.165: an array is not a stats map (desktop {}).
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return out;
+  }
   for (const [key, rec] of Object.entries(raw)) {
     const healed = cleanRecord(rec);
     // Stronger record wins a key collision, never just the
@@ -525,11 +558,14 @@ function cleanStats(raw) {
 }
 function cleanDaily(raw) {
   const out = {};
-  if (!raw || typeof raw !== "object") return out;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return out;
+  }
   for (const [day, entry] of Object.entries(raw)) {
-    if (!entry || typeof entry !== "object") continue;
+    if (!entry || typeof entry !== "object" ||
+        Array.isArray(entry)) continue;
     // v3.6.1: junk date keys no longer pollute streak/heatmap.
-    // v3.10.134: normalize the key like desktop _clean_daily
+    // v3.10.165: normalize the key like desktop _clean_daily
     // ("20261227" / a week date used to be dropped here, so
     // the day's counts silently vanished); two spellings of
     // one day keep the stronger counts.
@@ -809,7 +845,7 @@ function sm2Update(rec, grade, today = new Date()) {
   const legacyInBook = !recentResults(rec).length &&
     mistakeScore(rec) > 0;
   const todayKey = localDayKey(today);
-  // v3.10.134: parsed day, not raw string equality — a
+  // v3.10.165: parsed day, not raw string equality — a
   // last_reviewed stored as "20261230" is still today
   // (desktop _parse_day); string equality inflated the
   // interval on same-day repeats.
@@ -883,7 +919,7 @@ function cleanSchedulerAlgorithm(value) {
     value.trim().toLowerCase() === "fsrs" ? "fsrs" : "sm2";
 }
 function cleanRetention(value) {
-  // v3.10.134: null/blank/array heals to the 0.90 default
+  // v3.10.165: null/blank/array heals to the 0.90 default
   // like desktop; Number(null) is 0, which used to clamp
   // to the 0.80 floor (longest intervals) on the phone.
   if (value == null || Array.isArray(value) ||
@@ -895,7 +931,7 @@ function cleanRetention(value) {
 }
 const fsrsClampD = (d) => Math.min(10, Math.max(1, d));
 const fsrsInitS = (g) => FSRS_WEIGHTS[g - 1];
-// v3.10.134: FSRS-4.5 D0(G) = w4 - (G-3)*w5 (first Good =
+// v3.10.165: FSRS-4.5 D0(G) = w4 - (G-3)*w5 (first Good =
 // w4).  This read (g-1), making every new card 2.46 too easy
 // and stretching intervals ~2.5x by the fifth Good review.
 const fsrsInitD = (g) =>
@@ -922,7 +958,7 @@ function fsrsSeed(rec, grade) {
   return [fsrsInitS(grade), fsrsInitD(grade)];
 }
 function cleanFsrsScale(value) {
-  // v3.10.134: same null/blank/array healing as retention
+  // v3.10.165: same null/blank/array healing as retention
   // (desktop default 1.0; Number(null)=0 clamped to the
   // 0.5 floor and halved intervals on the phone).
   if (value == null || Array.isArray(value) ||
@@ -937,7 +973,7 @@ function fsrsOptimize(records) {
   for (const rec of Object.values(records || {})) {
     if (!rec || !Array.isArray(rec.fsrs_log)) continue;
     for (const e of rec.fsrs_log) {
-      // v3.10.134: exactly 3 fields and int-truncated
+      // v3.10.165: exactly 3 fields and int-truncated
       // grade like desktop — a fractional grade 1.5 counted
       // as recall here but lapse on desktop, adopting the
       // opposite stability scale (2.0 vs 0.5).
@@ -980,7 +1016,7 @@ function fsrsUpdate(rec, grade, today = new Date(), retention = 0.9,
   const legacyInBook = !recentResults(rec).length &&
     mistakeScore(rec) > 0;
   const todayKey = localDayKey(today);
-  // v3.10.134: tolerant day parse like desktop — a basic/
+  // v3.10.165: tolerant day parse like desktop — a basic/
   // datetime last day still yields the real elapsed days
   // instead of 0 (stability froze on the phone).
   const lastKey = parseDayValue(rec.last_reviewed) ||
@@ -1004,7 +1040,7 @@ function fsrsUpdate(rec, grade, today = new Date(), retention = 0.9,
       Math.round(stability * 10000) / 10000]);
     rec.fsrs_log = rec.fsrs_log.slice(-200);
   }
-  // Mean reversion targets D0(3) = w4 in FSRS-4.5 (v3.10.134).
+  // Mean reversion targets D0(3) = w4 in FSRS-4.5 (v3.10.165).
   const nextDifficulty = () => fsrsClampD(
     w[7] * fsrsInitD(3) + (1 - w[7]) *
     (difficulty - w[6] * (grade - 3)));
@@ -1073,23 +1109,36 @@ function isDue(rec, today = new Date()) {
   return isDueOn(rec, localDayKey(today));
 }
 
-// v3.10.134: search folding mirrors desktop _search_fold —
+// v3.10.165: search folding mirrors desktop _search_fold —
 // NFC composes decomposed accents, full-width ASCII folds to
 // half-width (IME left in full-width mode found nothing), and
 // the casefold expansions toLowerCase lacks (ß->ss, final
 // sigma, ligatures) match desktop casefold.  Deliberately not
 // NFKC: "1" must not match ①, "m2" must not match ㎡.
-function searchFold(text) {
-  return String(text || "").normalize("NFC")
-    .replace(/[！-～]/g,
-      (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0))
-    .replace(/　/g, " ")
-    .toLowerCase()
+// v3.10.165: the casefold expansions JS toLowerCase lacks
+// but Python casefold() (desktop) performs. Shared by search
+// and answer normalisation so both fold identically.
+function caseFoldExtra(text) {
+  return text
     .replace(/ß/g, "ss").replace(/ς/g, "σ")
     .replace(/ﬀ/g, "ff").replace(/ﬁ/g, "fi")
     .replace(/ﬂ/g, "fl").replace(/ﬃ/g, "ffi")
     .replace(/ﬄ/g, "ffl").replace(/ﬅ/g, "st")
-    .replace(/ﬆ/g, "st");
+    .replace(/ﬆ/g, "st")
+    .replace(/µ/g, "μ").replace(/ſ/g, "s")
+    .replace(/ϐ/g, "β").replace(/ϑ/g, "θ")
+    .replace(/ϕ/g, "φ").replace(/ϖ/g, "π")
+    .replace(/ϰ/g, "κ").replace(/ϱ/g, "ρ")
+    .replace(/ϵ/g, "ε").replace(/ŉ/g, "ʼn")
+    .replace(/ǰ/g, "ǰ").replace(/ΐ/g, "ΐ")
+    .replace(/ΰ/g, "ΰ").replace(/և/g, "եւ");
+}
+function searchFold(text) {
+  return caseFoldExtra(String(text || "").normalize("NFC")
+    .replace(/[！-～]/g,
+      (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0))
+    .replace(/　/g, " ")
+    .toLowerCase());
 }
 function searchMatcher(query) {
   const tokens = searchFold(query)
@@ -1275,7 +1324,12 @@ function mistakeSummary(cards, stats) {
   for (const card of cards || []) unique.set(cardId(card), card);
   let mistakes = 0;
   for (const card of unique.values()) {
-    if (inMistakeBook((stats || {})[cardId(card)])) mistakes++;
+    const rec = (stats || {})[cardId(card)];
+    // v3.10.165: suspended mistakes are not in the book
+    // (scanMistakes/scopeCounts exclude them; this summary
+    // gated the button into an empty queue).
+    if (rec && cleanBool(rec.suspended)) continue;
+    if (inMistakeBook(rec)) mistakes++;
   }
   const total = unique.size;
   return { total, mistakes,
@@ -1350,7 +1404,7 @@ function hintFor(card, lang = "zh", reverse = false) {
 }
 
 function formatDeck(cards) {
-  // v3.10.134: field lines escape like the desktop writer,
+  // v3.10.165: field lines escape like the desktop writer,
   // so multiline answers with blank/marker lines round-trip.
   return cards.map((c) => {
     const lines = deckFieldLines("Q:", c.q, true);
@@ -1436,7 +1490,9 @@ function detectSpeechLanguage(text) {
 }
 
 function normalizeChoice(text) {
-  return speechText(text).toLowerCase()
+  // v3.10.165: caseFoldExtra — straße/strasse are the same
+  // answer (desktop casefold), so MC never offers both.
+  return caseFoldExtra(speechText(text).toLowerCase())
     .replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim();
 }
 // v3.8.5: per-card speech/normalised text, cached in a
@@ -1456,10 +1512,25 @@ function cardSpeech(card) {
   const entry = {
     q: card && card.q, a: card && card.a,
     qSpeech, aSpeech,
-    qKey: normalizeChoice(card && card.q),
-    aKey: normalizeChoice(card && card.a),
     typedQ: null, typedA: null, questionKey: null,
   };
+  // v3.10.165: qKey/aKey normalisation is lazy — learnQueue
+  // only needs qSpeech/aSpeech non-empty, but building the
+  // cache entry normalised every card's q and a up front
+  // (cold Learn entry ~315ms at 20,000 cards).
+  let qKey = null, aKey = null;
+  Object.defineProperties(entry, {
+    qKey: { enumerable: true,
+      get() {
+        if (qKey === null) qKey = normalizeChoice(entry.q);
+        return qKey;
+      } },
+    aKey: { enumerable: true,
+      get() {
+        if (aKey === null) aKey = normalizeChoice(entry.a);
+        return aKey;
+      } },
+  });
   if (card && typeof card === "object") {
     _cardSpeechCache.set(card, entry);
   }
@@ -1476,7 +1547,7 @@ function cardTypedKeys(card) {
 function cardQuestionKey(card) {
   const entry = cardSpeech(card);
   if (entry.questionKey === null) {
-    // v3.10.134: null-safe — duplicate scan crashed on a
+    // v3.10.165: null-safe — duplicate scan crashed on a
     // junk entry; desktop filters junk cards instead.
     entry.questionKey = normalizeQuestion(card && card.q);
   }
@@ -1550,10 +1621,10 @@ function makeMultipleChoice(card, pool, rng = Math.random,
   return { options: choices,
            correctIndex: choices.indexOf(correct), correct };
 }
-// v3.10.134: cards MC can actually ask (a distractor exists).
+// v3.10.165: cards MC can actually ask (a distractor exists).
 // Entering MC with an unbuildable card used to degrade
 // silently to flip+grade under a "Multiple choice" label.
-// v3.10.134: this used to call makeMultipleChoice per card,
+// v3.10.165: this used to call makeMultipleChoice per card,
 // rescanning the whole pool each time — quadratic, measured
 // 2.9s at 4,000 cards and ~70s at 20,000, freezing the tap
 // that enters MC mode.  makeMultipleChoice returns non-null
@@ -1720,7 +1791,7 @@ function createLearnSession(cards, pool, target = LEARN_TARGET,
         built = makeMultipleChoice(card, session.pool, rng, false);
       }
       if (!built) {
-        // v3.10.134: no distractor exists (single card / every
+        // v3.10.165: no distractor exists (single card / every
         // answer the same) — Learn is flip + self-grade, so a
         // one-option self-check keeps the round answerable
         // instead of question()=null wedging startLearn (the
@@ -1810,7 +1881,7 @@ function matchBoard(cards, pairs = MATCH_PAIRS, rng = Math.random) {
     const aKey = speech.aKey;
     if (!qKey || !aKey || qKey === aKey) continue;
     if (seenQ.has(qKey) || seenA.has(aKey)) continue;
-    // v3.10.134 cross ambiguity (desktop since v3.7.2): this
+    // v3.10.165 cross ambiguity (desktop since v3.7.2): this
     // question equals an earlier card's answer (or vice
     // versa) — two tiles would carry the same text with
     // different partners, and tapping the textually right
@@ -2264,7 +2335,7 @@ function editDistance(a, b, limit = null) {
   // limit + 1 once the distance is known to exceed it (v3.6.1:
   // a huge paste must not freeze Write/Spell).
   if (a === b) return 0;
-  // v3.10.134: mirror desktop — trim common prefix/suffix,
+  // v3.10.165: mirror desktop — trim common prefix/suffix,
   // shorter string across the row, full band without a
   // limit.  The old band=lb cut off the optimal path when
   // a was much longer than b: editDistance("a"*10,"aa")
@@ -3214,7 +3285,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.134",
+    app_version: "3.10.165",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -3483,12 +3554,17 @@ function mergeBackupData(current, backup, mode = "merge") {
     if (!rec || typeof rec !== "object") continue;
     const entry = cleanRecord(rec);
     if (!entry) continue;
-    const id = (entry.question != null && entry.answer != null)
+    // v3.10.165: re-key only on a real question+answer pair
+    // (desktop `if question and answer`); an empty question
+    // used to re-key to an orphan id no card can match. The
+    // q/a stay on the entry like desktop, so an orphan record
+    // re-exported in a backup can still reconnect when its
+    // deck returns (makeBackup refreshes matched faces).
+    const id = (entry.question && entry.answer)
       ? cardId({ q: String(entry.question), a: String(entry.answer) })
       : key;
     // v3.7.6: two incoming records re-keying to the same card
     // keep the stronger one, never just the later one.
-    delete entry.question; delete entry.answer;
     if (id) keepStronger(incoming, id, entry);
   }
   let stats, daily;
@@ -3712,7 +3788,7 @@ function classifyCardGesture(dx, dy, durationMs, opts = {}) {
   }
   // Flick: short but fast, and the recent velocity must agree
   // with the travel direction (a drag back toward centre at
-  // release is a change of mind, not a grade).  v3.10.134:
+  // release is a change of mind, not a grade).  v3.10.165:
   // the 350ms cap only bounds the average-velocity fallback;
   // a measured recent velocity grades however long the press
   // was held before the flick (hold, then flick is a flick).
@@ -3733,7 +3809,7 @@ function classifyCardGesture(dx, dy, durationMs, opts = {}) {
 // rubber-band resistance past it, and a hard cap so the card
 // never leaves the column.  Returns null while the movement
 // is still a scroll/tap, so the card does not move at all.
-// v3.10.134 (measured v113): the dead zone is subtracted from
+// v3.10.165 (measured v113): the dead zone is subtracted from
 // the visual offset — the card used to jump 0 -> 8px the frame
 // the drag locked (and 8 -> 0 -> -8 back through centre), so
 // it never truly followed the finger.  Past the bar the old
@@ -3768,7 +3844,7 @@ function swipeDragOffset(dx, dy, cardWidth) {
            armed: Math.abs(x) >= threshold,
            direction: x > 0 ? "right" : "left" };
 }
-// v3.10.134 release velocity from finger samples [{pos, at}]:
+// v3.10.165 release velocity from finger samples [{pos, at}]:
 // the last ~90ms, anchored on the earliest sample at least
 // 40ms old when one exists (a bare 100ms average diluted a
 // fast flick after a slow start; a bare last-two-samples
@@ -3992,17 +4068,25 @@ const ACHIEVEMENT_BADGES = [
   ["match_30", "\u{1F680}", "match", 30],
 ];
 function achievementBadges(cards, stats, daily, matchBestSeconds,
-                           today = new Date()) {
+                           today = new Date(), precomputed) {
   stats = stats || {}; daily = daily || {};
-  const seen = new Set();
+  // v3.10.165: renderStats already scanned every card for
+  // the summary; its right+wrong and mastered count are
+  // exactly this scan's inputs.
   let cardAnswers = 0, mastered = 0;
-  for (const card of cards || []) {
-    const id = cardId(card);
-    if (seen.has(id)) continue;
-    seen.add(id);
-    const rec = stats[id] || {};
-    cardAnswers += safeNum(rec.right) + safeNum(rec.wrong);
-    if (masteryBucket(stats[id]) === "mastered") mastered++;
+  if (precomputed) {
+    cardAnswers = precomputed.cardAnswers;
+    mastered = precomputed.mastered;
+  } else {
+    const seen = new Set();
+    for (const card of cards || []) {
+      const id = cardId(card);
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const rec = stats[id] || {};
+      cardAnswers += safeNum(rec.right) + safeNum(rec.wrong);
+      if (masteryBucket(stats[id]) === "mastered") mastered++;
+    }
   }
   let dailyAnswers = 0;
   for (const day of Object.keys(daily)) {
@@ -4226,7 +4310,7 @@ function decodeSeparator(value, kind) {
     .replace(/\\t/g, "\t").replace(/\\n/g, "\n")
     .replace(/\\r/g, "\r").replace(/\u0000/g, "\\");
 }
-// v3.10.134: trailing inline #tags from the question's
+// v3.10.165: trailing inline #tags from the question's
 // first line only (mirrors desktop _import_question):
 // "#tag question" and "apple #fruit red" stay literal,
 // purely numeric #123 stays text, Chinese tags harvest.
@@ -4335,7 +4419,7 @@ function isLeech(rec) {
   return reviews >= 3 && safeEase(rec.ease ?? 2.5) <= LEECH_EASE;
 }
 function cleanDailyGoal(value) {
-  // v3.10.134: bool heals like desktop (True->1, False->1
+  // v3.10.165: bool heals like desktop (True->1, False->1
   // via the floor); parseInt(true) is NaN -> default 20.
   const goal = typeof value === "boolean"
     ? (value ? 1 : 0) : parseInt(value, 10);
@@ -4405,6 +4489,16 @@ function statsSummary(cards, stats, daily, goal, today = new Date()) {
   const seen = new Set();
   const todayKey = localDayKey(today);
   let right = 0, wrong = 0, due = 0, totalCards = 0;
+  let masteredCards = 0;
+  // v3.10.165: forecast buckets fill in this same pass —
+  // dueForecast() re-scanned all cards (~14ms at 20,000)
+  // every stats render, on top of this loop and badges.
+  const forecastKeys = [], forecastCounts = new Array(14).fill(0);
+  for (let i = 0; i < 14; i++) {
+    const day = new Date(today);
+    day.setDate(day.getDate() + i);
+    forecastKeys.push(localDayKey(day));
+  }
   for (const c of cards || []) {
     const id = cardId(c);
     if (seen.has(id)) continue;
@@ -4413,8 +4507,22 @@ function statsSummary(cards, stats, daily, goal, today = new Date()) {
     const rec = stats[id] || {};
     right += safeNum(rec.right);
     wrong += safeNum(rec.wrong);
-    if (isDueOn(stats[id], todayKey) && !cleanBool(rec.suspended)) due++;
+    if (masteryBucket(stats[id]) === "mastered") masteredCards++;
+    if (cleanBool(rec.suspended)) continue;
+    if (isDueOn(stats[id], todayKey)) due++;
+    const dueKey = dueDayKey(stats[id]);
+    if (dueKey) {
+      let offset = forecastKeys.indexOf(dueKey);
+      if (offset < 0 && dueKey < forecastKeys[0]) offset = 0;
+      if (offset >= 0) forecastCounts[offset]++;
+    }
   }
+  const forecast = forecastKeys.map((date, i) => {
+    const day = new Date(today);
+    day.setDate(day.getDate() + i);
+    return { date, weekday: (day.getDay() + 6) % 7,
+             due: forecastCounts[i], isToday: i === 0 };
+  });
   const goalInfo = dailyGoalProgress(daily, goal, today);
   const week = [];
   for (let offset = 6; offset >= 0; offset--) {
@@ -4442,9 +4550,9 @@ function statsSummary(cards, stats, daily, goal, today = new Date()) {
         ? dailyEntry(daily, day).reviewed : 0), 0),
     totalCards,
     accuracy: (right + wrong) ? right / (right + wrong) : 0,
-    right, wrong, due,
+    right, wrong, due, masteredCards,
     heatmap: heatmapData(daily, 12, today), week,
-    forecast: dueForecast(cards, stats, 14, today),
+    forecast,
   };
 }
 function normalizeQuestion(text) {
@@ -4524,14 +4632,19 @@ function sortCards(cards, stats, sort = "added", limit) {
     ? (c) => cardQuestionKey(c)
     : sort === "accuracy"
       ? (c) => cardAccuracy((stats || {})[cardId(c)])
-      // v3.10.134: parsed day, not the raw spelling — a due
+      // v3.10.165: parsed day, not the raw spelling — a due
       // stored as "20261228" / a datetime sorted by its
       // spelling, not its date (desktop v3.8.4).  New/junk
       // due sorts first, as on desktop.
       : (c) => dueDayKey((stats || {})[cardId(c)]) || "";
   const indexed = list.map((c, i) => [i, c, keyOf(c)]);
   const cmp = sort === "question"
-    ? (a, b) => a[2].localeCompare(b[2]) || a[0] - b[0]
+    // v3.10.165: codepoint order like desktop sort_cards,
+    // not locale collation — localeCompare filed Ära/éclair
+    // under a/e on the phone while desktop puts them after
+    // z, so the same deck browsed in different order.
+    ? (a, b) => (a[2] < b[2] ? -1 : a[2] > b[2] ? 1 : 0) ||
+        a[0] - b[0]
     : sort === "accuracy"
       ? (a, b) => {
           if (a[2] === null && b[2] === null) return a[0] - b[0];
@@ -4596,16 +4709,20 @@ function isFormulaCell(text) {
 }
 function csvEscapeCell(text) {
   text = typeof text === "string" ? text : String(text ?? "");
-  if (isFormulaCell(text) ||
-      (text.startsWith("'") && isFormulaCell(text.slice(1)))) {
+  // v3.10.165: any run of leading apostrophes before a
+  // formula gets one more (desktop _csv_escape_cell);
+  // mobile only looked one deep, so "''=SUM(A1)" exported
+  // bare here and desktop's export re-imported with an
+  // extra apostrophe on the phone.
+  if (isFormulaCell(text.replace(/^'+/, ""))) {
     return "'" + text;
   }
   return text;
 }
 function csvUnescapeCell(text) {
   text = String(text || "");
-  if (text.startsWith("'") && (isFormulaCell(text.slice(1)) ||
-      (text[1] === "'" && isFormulaCell(text.slice(2))))) {
+  if (text.startsWith("'") &&
+      isFormulaCell(text.slice(1).replace(/^'+/, ""))) {
     return text.slice(1);
   }
   return text;
@@ -4625,23 +4742,154 @@ function exportCardsCsv(cards) {
   return rows.map((row) => row.map(cell).join(","))
     .join("\r\n") + "\r\n";
 }
+// v3.10.165: port of desktop _strip_import_html — a bare
+// opening tag flanked by alphanumerics with no closing
+// counterpart is math ("a<b>c"), not markup, and stays
+// literal; comments/doctype strip; real Anki markup strips.
+const IMPORT_VOID_TAGS = new Set(
+  "br img hr meta link input col wbr source".split(" "));
+const IMPORT_KNOWN_TAGS = new Set((
+  "a abbr b blockquote body br code div em font h1 h2 h3 h4 " +
+  "h5 h6 head html i img li ol p pre s small span strong sub " +
+  "sup table tbody td th thead tr u ul hr meta link input " +
+  "col wbr source ruby rt rp").split(" "));
+function stripImportHtml(text) {
+  if (!text.includes("<") || !text.includes(">")) return text;
+  const candidates = [];
+  let pos = 0, nextGt = text.indexOf(">", pos);
+  for (;;) {
+    const start = text.indexOf("<", pos);
+    if (start < 0 || nextGt < 0) break;
+    if (start > nextGt) {
+      nextGt = text.indexOf(">", start);
+      if (nextGt < 0) break;
+    }
+    if (text.startsWith("<!--", start)) {
+      const end = text.indexOf("-->", start + 4);
+      if (end < 0) break;
+      candidates.push([start, end + 3, "", false, true, true]);
+      pos = end + 3;
+      continue;
+    }
+    if (text.startsWith("<!", start) ||
+        text.startsWith("<?", start)) {
+      candidates.push([start, nextGt + 1, "", false, true, true]);
+      pos = nextGt + 1;
+      continue;
+    }
+    const match = /^<\/?([A-Za-z][A-Za-z0-9-]*)/.exec(
+      text.slice(start, nextGt + 1));
+    if (!match) { pos = start + 1; continue; }
+    const afterName = start + match[0].length;
+    if (afterName < text.length &&
+        !/[\s/>]/.test(text[afterName])) {
+      pos = start + 1;
+      continue;
+    }
+    const innerLt = text.indexOf("<", afterName);
+    if (innerLt >= 0 && innerLt < nextGt) {
+      pos = innerLt;
+      continue;
+    }
+    const attrs = text.slice(afterName, nextGt).trim();
+    candidates.push([start, nextGt + 1,
+      match[1].toLowerCase(), text[start + 1] === "/",
+      Boolean(attrs.replace(/\//g, "")), attrs.endsWith("/")]);
+    pos = nextGt + 1;
+  }
+  if (!candidates.length) return text;
+  const opening = new Set(), closingNames = new Set();
+  for (const [, , name, closing] of candidates) {
+    if (!name) continue;
+    (closing ? closingNames : opening).add(name);
+  }
+  let out = "", last = 0;
+  for (const [start, end, name, closing, hasAttrs, selfClose]
+       of candidates) {
+    out += text.slice(last, start);
+    let replacement = null;
+    if (!name) replacement = "";
+    else if (name === "br" && !closing) replacement = "\n";
+    else if (closing && ["div", "p", "li"].includes(name)) {
+      replacement = "\n";
+    } else if (closing) {
+      if (IMPORT_KNOWN_TAGS.has(name) || opening.has(name)) {
+        replacement = "";
+      }
+    } else if (selfClose || hasAttrs ||
+               IMPORT_VOID_TAGS.has(name) ||
+               closingNames.has(name)) {
+      replacement = "";
+    } else {
+      const before = start > 0 ? text[start - 1] : "";
+      const after = end < text.length ? text[end] : "";
+      if (!(/[\p{L}\p{N}]/u.test(before) &&
+            /[\p{L}\p{N}]/u.test(after))) {
+        replacement = "";
+      }
+    }
+    out += replacement === null
+      ? text.slice(start, end) : replacement;
+    last = end;
+  }
+  return out + text.slice(last);
+}
+// Named entities: Latin-1 set (160-255 in order) + the
+// punctuation/symbol names Anki exports actually emit.
+// Numeric (&#65; / &#x41;) decode fully, like html.unescape.
+const IMPORT_ENTITIES = {};
+("nbsp iexcl cent pound curren yen brvbar sect uml copy ordf " +
+ "laquo not shy reg macr deg plusmn sup2 sup3 acute micro " +
+ "para middot cedil sup1 ordm raquo frac14 frac12 frac34 " +
+ "iquest Agrave Aacute Acirc Atilde Auml Aring AElig Ccedil " +
+ "Egrave Eacute Ecirc Euml Igrave Iacute Icirc Iuml ETH " +
+ "Ntilde Ograve Oacute Ocirc Otilde Ouml times Oslash Ugrave " +
+ "Uacute Ucirc Uuml Yacute THORN szlig agrave aacute acirc " +
+ "atilde auml aring aelig ccedil egrave eacute ecirc euml " +
+ "igrave iacute icirc iuml eth ntilde ograve oacute ocirc " +
+ "otilde ouml divide oslash ugrave uacute ucirc uuml yacute " +
+ "thorn yuml").split(" ").forEach((name, i) => {
+  IMPORT_ENTITIES[name] = String.fromCharCode(160 + i);
+});
+Object.assign(IMPORT_ENTITIES, {
+  amp: "&", lt: "<", gt: ">", quot: '"', apos: "'",
+  hellip: "…", mdash: "—", ndash: "–", lsquo: "‘",
+  rsquo: "’", ldquo: "“", rdquo: "”", bull: "•",
+  dagger: "†", Dagger: "‡", permil: "‰", prime: "′",
+  Prime: "″", euro: "€", trade: "™", larr: "←", uarr: "↑",
+  rarr: "→", darr: "↓", harr: "↔", minus: "−", lowast: "∗",
+  radic: "√", infin: "∞", cap: "∩", cup: "∪", ne: "≠",
+  equiv: "≡", le: "≤", ge: "≥", alpha: "α", beta: "β",
+  gamma: "γ", delta: "δ", epsilon: "ε", theta: "θ",
+  lambda: "λ", mu: "μ", pi: "π", sigma: "σ", phi: "φ",
+  omega: "ω", Alpha: "Α", Beta: "Β", Gamma: "Γ",
+  Delta: "Δ", Theta: "Θ", Lambda: "Λ", Pi: "Π",
+  Sigma: "Σ", Phi: "Φ", Omega: "Ω",
+});
+function decodeImportEntities(text) {
+  // Single-pass: "&amp;lt;" stays "&lt;".
+  return text.replace(/&(#x[0-9a-fA-F]+|#\d+|[A-Za-z][A-Za-z0-9]+);/g,
+    (m, e) => {
+      if (e[0] === "#") {
+        const n = e[1] === "x" || e[1] === "X"
+          ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+        return n > 0 && n <= 0x10FFFF &&
+          !(n >= 0xD800 && n <= 0xDFFF)
+          ? String.fromCodePoint(n) : m;
+      }
+      return Object.prototype.hasOwnProperty.call(
+        IMPORT_ENTITIES, e) ? IMPORT_ENTITIES[e] : m;
+    });
+}
 function cleanImportField(text) {
   // Also undoes the CSV formula-escape apostrophe our own
   // export adds ('=SUM(...) -> =SUM(...)); a genuine leading
-  // apostrophe before anything else is untouched.
-  return csvUnescapeCell(stripBom(text)
-    // v3.10.2: imported fields never carry display-unsafe
-    // controls / bidi overrides into rendered cards.
-    .replace(DISPLAY_UNSAFE_RE, "\ufffd")
-    .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<\/(?:div|p|li)>/gi, "\n")
-    // v3.10.14: only known HTML tags are stripped — a math
-    // inequality like "x < 5 and y > 3" is card content.
-    .replace(/<\/?(?:b|i|u|s|em|strong|span|div|p|li|ul|ol|a|sub|sup|code|pre|blockquote|h[1-6]|table|tr|td|th|img|hr|font|small|mark)(?:\s[^>]*)?\/?>/gi, "")
-    // Single-pass entity decode: "&amp;lt;" stays "&lt;".
-    .replace(/&(amp|lt|gt|quot|#39);/g, (m, e) =>
-      ({ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" }[e]))
-    .trim()).trim();
+  // apostrophe before anything else is untouched. Order
+  // mirrors desktop: strip HTML, formula-unescape, then
+  // entity-decode (&#39; must not be eaten as the escape).
+  const cleaned = stripImportHtml(stripBom(text)
+    .replace(DISPLAY_UNSAFE_RE, "\ufffd")).trim();
+  return decodeImportEntities(csvUnescapeCell(cleaned)).trim();
 }
 function parseImportText(text, fmt, existing) {
   let separator = null, columns = null, columnsExplicit = false;
@@ -4651,7 +4899,7 @@ function parseImportText(text, fmt, existing) {
     const stripped = line.trim();
     if (headerBlock && stripped.startsWith("#")) {
       const low = stripped.toLowerCase();
-      // v3.10.134: directive / data / comment precedence
+      // v3.10.165: directive / data / comment precedence
       // (mirrors desktop): a real Anki directive is a
       // header, a # line carrying a tab/comma is a
       // #-initial card (was silently dropped), any other
@@ -4709,7 +4957,7 @@ function parseImportText(text, fmt, existing) {
   const cards = [], warnings = [];
   const tagsColumn = columns.indexOf("tags");
   rows.forEach((row, index) => {
-    // v3.10.134: mid-file # comment rows skip silently
+    // v3.10.165: mid-file # comment rows skip silently
     // (desktop); they used to warn empty-answer.
     if (row.length === 1 && row[0].trim().startsWith("#")) return;
     const fields = { q: "", a: "", tags: "", hint: "" };
@@ -4724,7 +4972,7 @@ function parseImportText(text, fmt, existing) {
         (!question ? "question" : "answer") + ")");
       return;
     }
-    // v3.10.134: inline #tags harvest only when no tags
+    // v3.10.165: inline #tags harvest only when no tags
     // column carries them (desktop v3.7.8); with one, the
     // question is literal so "#fruit" round-trips.
     const hasTagsColumn = tagsColumn >= 0 &&
@@ -4980,7 +5228,7 @@ function planInt(value, fallback, cap) {
 }
 function cleanStudyPlan(raw) {
   if (!raw || typeof raw !== "object") return null;
-  // v3.10.134: normalize like desktop clean_study_plan —
+  // v3.10.165: normalize like desktop clean_study_plan —
   // a basic/datetime/week-date target is kept, not dropped.
   let target = parseDayValue(
     raw.target_date || raw.targetDate || "") || "";
@@ -4993,7 +5241,7 @@ function cleanStudyPlan(raw) {
                        PLAN_DEFAULT_NEW, PLAN_MAX_NEW),
     daily_review: planInt(raw.daily_review ?? raw.dailyReview,
                           PLAN_DEFAULT_REVIEW, PLAN_MAX_REVIEW),
-    // v3.10.134: missing defaults on, explicit 0/null/""
+    // v3.10.165: missing defaults on, explicit 0/null/""
     // means off (desktop bool(raw.get("reminder", True)));
     // !== false healed every explicit off back to on.
     reminder: "reminder" in raw ? !!raw.reminder : true,
@@ -5002,7 +5250,7 @@ function cleanStudyPlan(raw) {
 function ceilDiv(total, per) {
   return per > 0 ? Math.ceil(Math.max(0, total) / per) : 0;
 }
-// v3.10.134: last day offset on which review work happens,
+// v3.10.165: last day offset on which review work happens,
 // simulating day by day (mirrors desktop
 // _review_finish_offset): a review cannot be done before
 // its due date, each day clears at most perDay of the
@@ -5146,7 +5394,7 @@ function studyPlanForecast(cards, stats, daily, plan,
     info.todayPercent =
       Math.round(100 * info.todayDone / info.todayTarget);
   } else { info.todayRatio = 1; info.todayPercent = 100; }
-  // v3.10.134: projected finish at the user's own pace,
+  // v3.10.165: projected finish at the user's own pace,
   // simulated day by day like desktop (v3.7.7 there): new
   // cards are taken in at daily_new per day from today, and
   // existing reviews are cleared at daily_review per day
@@ -5304,7 +5552,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   }
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.134",
+    share_version: SHARE_VERSION, app_version: "3.10.165",
     name: displaySafe(String(name || "")).trim().slice(0, 120) ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -5736,9 +5984,13 @@ function smartShuffle(cards, seed = "", limit) {
   return picked.map((entry) => entry.card);
 }
 function todayRecommendation(cards, stats, daily, plan,
-                             today = new Date()) {
+                             today = new Date(), precomputed) {
   stats = stats || {};
-  const info = studyPlanForecast(cards, stats, daily, plan, today);
+  // v3.10.165: dashboard already computed the forecast for
+  // the plan card in the same aggregate pass; recomputing
+  // it here doubled the scan (~30ms at 20,000 cards).
+  const info = precomputed ||
+    studyPlanForecast(cards, stats, daily, plan, today);
   let reviewQuota = info.active ? info.reviewQuota
     : TODAY_DEFAULT_REVIEW;
   let newQuota = info.active ? info.newQuota : TODAY_DEFAULT_NEW;
@@ -6259,7 +6511,7 @@ function sheetSpringStep(state, target, dtMs, opts) {
   const done = Math.abs(x - goal) < 0.5 && Math.abs(v) < 14;
   return { x: done ? goal : x, v: done ? 0 : v, done };
 }
-/* ---- v3.10.134: edge-swipe-back for full pages ----
+/* ---- v3.10.165: edge-swipe-back for full pages ----
    Stats/match/blocks/sprint are pushed pages with a back
    pill; iOS pops them with a left-edge drag.  Pure
    decisions first: 24px edge zone, 10px slop subtracted
@@ -6365,7 +6617,7 @@ function blocksDrawRatio(y, reduced) {
    - the persisted state drops the top-level cards alias
      (healState re-derives it from the active deck), halving
      the JSON a photo/20k deck serialises, writes and parses. */
-// v3.10.134: stored-day parser mirroring desktop
+// v3.10.165: stored-day parser mirroring desktop
 // _parse_day.  Desktop accepts the ISO shapes other ends /
 // hand edits produce — "2027-01-09", "20270109", datetimes
 // ("2027-01-09T00:30+08:00", calendar day as written, no
@@ -6734,6 +6986,40 @@ function statsInsight(summary) {
 // same de-dupe starred/mistake summaries use), so the mode
 // sheet can label each chip and dim empty scopes without six
 // filterCards walks per render.  Mirrors filterCards exactly.
+// v3.10.165: dashboard counts + scope counts in ONE pass.
+// The aggregate refresh ran both loops back to back every
+// grade (~35ms combined at 20,000 cards). Semantics differ
+// per consumer and are preserved exactly: dashboard due
+// includes suspended/new cards and total counts every
+// unique card; scope counts skip suspended entirely.
+function aggregateCounts(cards, stats, today = new Date()) {
+  const scope = { all: 0, due: 0, missed: 0, favorites: 0,
+                  leeches: 0, mistakes: 0 };
+  let right = 0, wrong = 0, due = 0, total = 0;
+  const seen = new Set();
+  const todayKey = localDayKey(today);
+  for (const card of cards || []) {
+    if (!card || typeof card !== "object") continue;
+    const id = cardId(card);
+    if (seen.has(id)) continue;
+    seen.add(id);
+    total++;
+    const rec = (stats || {})[id] || {};
+    right += safeNum(rec.right);
+    wrong += safeNum(rec.wrong);
+    const isDue = isDueOn(rec, todayKey);
+    if (isDue) due++;
+    if (cleanBool(rec.suspended)) continue;
+    scope.all++;
+    if (isDue) scope.due++;
+    if (safeNum(rec.wrong) > 0 &&
+        safeNum(rec.wrong) >= safeNum(rec.right)) scope.missed++;
+    if (cleanBool(rec.favorite)) scope.favorites++;
+    if (isLeech(rec)) scope.leeches++;
+    if (inMistakeBook(rec)) scope.mistakes++;
+  }
+  return { scope, dash: { due, total, right, wrong } };
+}
 function scopeCounts(cards, stats, today = new Date()) {
   const counts = { all: 0, due: 0, missed: 0, favorites: 0,
                    leeches: 0, mistakes: 0 };
@@ -7345,6 +7631,7 @@ if (typeof module !== "undefined" && module.exports) {
                      createDebouncer, searchKeyAction,
                      resultNavIndex, EMPTY_STATE_SPECS,
                      emptyStateSpec, statsInsight, scopeCounts,
+                     aggregateCounts,
                      examProgress, importProgress,
                      summarizeImportWarnings, importErrorKind,
                      recoveryNoticeKind, attemptQuarantine,
@@ -8458,6 +8745,11 @@ if (typeof document !== "undefined") {
     if (!el) return;
     const value = String(text);
     if (el.dataset.nfValue === value) return;
+    // v3.10.165: roll from the previous digits (right-aligned)
+    // so a decreasing count rolls down instead of always
+    // spinning up from 0 through every intermediate value.
+    const prevDigits = (el.dataset.nfValue || "")
+      .replace(/[^0-9]/g, "");
     el.dataset.nfValue = value;
     el.setAttribute("aria-label", value);
     if (reduceMotion() || !/[0-9]/.test(value)) {
@@ -8469,6 +8761,9 @@ if (typeof document !== "undefined") {
     // span — dashboard/stats strong is flex with gap:4px,
     // so per-letter spans spaced "days" out as "d a y s".
     const parts = value.match(/[0-9]|[^0-9]+/g) || [];
+    const digitTotal = parts.filter(
+      p => p >= "0" && p <= "9").length;
+    let digitIndex = 0;
     for (const ch of parts) {
       if (ch >= "0" && ch <= "9") {
         const col = document.createElement("span");
@@ -8479,10 +8774,16 @@ if (typeof document !== "undefined") {
           const s = document.createElement("span");
           s.textContent = String(d); strip.appendChild(s);
         }
-        strip.style.transform = "translateY(0)";
+        const prevAt = prevDigits.length - digitTotal + digitIndex;
+        const from = prevAt >= 0 ? prevDigits[prevAt] : "0";
+        digitIndex++;
+        strip.style.transform = "translateY(-" + from + "em)";
         col.appendChild(strip); frag.appendChild(col);
         requestAnimationFrame(() => requestAnimationFrame(() => {
           strip.style.transform = "translateY(-" + ch + "em)";
+          // Release the compositor layer once settled (.55s).
+          setTimeout(() => { strip.style.willChange = "auto"; },
+                     600);
         }));
       } else {
         const s = document.createElement("span");
@@ -8672,8 +8973,30 @@ if (typeof document !== "undefined") {
   });
   let toastTimer = null;
   function toast(msg) {
-    $("toast").textContent = msg;
-    $("toast").classList.add("show");
+    const el = $("toast");
+    // v3.10.165: morph width/height when the message changes
+    // while visible (import progress re-toasts repeatedly);
+    // width:max-content snapped the pill and its centred
+    // position every update.  Single small pill: the one
+    // layout animation worth paying for.  Reduced motion:
+    // instant swap.
+    const wasShowing = el.classList.contains("show");
+    const fromW = wasShowing ? el.offsetWidth : 0;
+    const fromH = wasShowing ? el.offsetHeight : 0;
+    el.textContent = msg;
+    el.classList.add("show");
+    if (wasShowing && !reduceMotion() &&
+        typeof el.animate === "function") {
+      const toW = el.offsetWidth, toH = el.offsetHeight;
+      if (Math.abs(toW - fromW) > 2 ||
+          Math.abs(toH - fromH) > 2) {
+        el.animate([
+          { width: fromW + "px", height: fromH + "px" },
+          { width: toW + "px", height: toH + "px" },
+        ], { duration: 240,
+             easing: "cubic-bezier(.32,.72,0,1)" });
+      }
+    }
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => $("toast").classList.remove("show"),
       Math.min(8000, 2600 + String(msg).length * 70));
@@ -8919,7 +9242,7 @@ if (typeof document !== "undefined") {
     return html;
   }
   let lastDashCounts = null;  // {cards, due, total, acc, streak}
-  function dashboard(chromeOnly) {
+  function dashboard(chromeOnly, agg) {
     // v3.6.0 perf: one pass, cardId hashed once per card
     // (was three passes / three hashes per render).
     // Language/theme cannot change the counts: reuse them and
@@ -8929,22 +9252,14 @@ if (typeof document !== "undefined") {
       lastDashCounts.day === localDayKey()
       ? lastDashCounts : null;
     if (!counts) {
-      let right = 0, wrong = 0, due = 0;
-      const seen = new Set();  // v3.6.1: duplicate ids count once
-      const todayKey = localDayKey();
-      for (const c of state.cards) {
-        const id = cardId(c);
-        if (seen.has(id)) continue;
-        seen.add(id);
-        const rec = state.stats[id] || {};
-        right += safeNum(rec.right);
-        wrong += safeNum(rec.wrong);
-        if (isDueOn(rec, todayKey)) due++;
-      }
+      // v3.10.165: shared aggregate pass when available.
+      const dash = agg ? agg.dash
+        : aggregateCounts(state.cards, state.stats).dash;
       counts = { cards: state.cards, day: localDayKey(),
-        due, total: seen.size,
-        acc: (right + wrong)
-          ? Math.round(100 * right / (right + wrong)) + "%" : "—",
+        due: dash.due, total: dash.total,
+        acc: (dash.right + dash.wrong)
+          ? Math.round(100 * dash.right /
+              (dash.right + dash.wrong)) + "%" : "—",
         streak: streakDays(state.daily) };
       lastDashCounts = counts;
     }
@@ -8952,8 +9267,9 @@ if (typeof document !== "undefined") {
     rollNumber($("m-total"), counts.total);
     rollNumber($("m-acc"), counts.acc);
     rollNumber($("m-streak"), counts.streak + " " + t("days"));
-    renderPlanCard();
-    renderTodayCard();
+    const info = planInfo();
+    renderPlanCard(info);
+    renderTodayCard(info);
   }
   // v3.5.9: one scope for every mode.  practiceCards() is the
   // starred/due/missed/... subset; distractor pools still use the
@@ -9267,6 +9583,26 @@ if (typeof document !== "undefined") {
       }
     });
   }
+  // v3.10.165: scroll-choreographed reveal (GSAP principle,
+  // native): stats panels below the fold used to play their
+  // list-rise on page open, unseen.  IntersectionObserver
+  // reveals each panel once as it scrolls into view; no IO
+  // or reduced motion leaves them simply visible.
+  if (typeof IntersectionObserver !== "undefined" &&
+      !prefersReducedMotion()) {
+    const revealObserver = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        entry.target.classList.add("in");
+        revealObserver.unobserve(entry.target);
+      }
+    }, { threshold: 0.12 });
+    document.querySelectorAll("#stats-page .stats-panel")
+      .forEach((panel) => {
+        panel.classList.add("scroll-reveal");
+        revealObserver.observe(panel);
+      });
+  }
   // v3.6.2: sheet show/hide race guard — rapid close→reopen
   // must not let the close timer hide the reopened sheet.
   function showSheet(id, returnFocus) {
@@ -9388,7 +9724,7 @@ if (typeof document !== "undefined") {
   // cancels and springs back from the reached position.
   // Reduced motion hides instantly, as before.
   const pageExitAnims = new Map();
-  // v3.10.134: an edge-swipe exit already travelled the
+  // v3.10.165: an edge-swipe exit already travelled the
   // page off-screen; its close* cleanup must hide at once
   // instead of replaying the down-fade from rest.
   const pageExitSuppress = new Set();
@@ -9500,17 +9836,19 @@ if (typeof document !== "undefined") {
     $("image-open").setAttribute("aria-expanded", "false");
   }
   let lastScopeCounts = null;  // {cards, ...scopeCounts}
-  function refreshModeSheet(chromeOnly) {
+  function refreshModeSheet(chromeOnly, agg) {
     // Scope counts cannot change on a language or theme
     // switch: reuse them, only the labels re-translate.
-    // Otherwise one scopeCounts pass labels every chip, the
-    // starred/mistake banners and the summary line together.
+    // Otherwise one aggregate pass (shared with dashboard,
+    // v3.10.165) labels every chip, the starred/mistake
+    // banners and the summary line together.
     let counts = chromeOnly && lastScopeCounts &&
       lastScopeCounts.cards === state.cards
       ? lastScopeCounts : null;
     if (!counts) {
       counts = { cards: state.cards,
-                 ...scopeCounts(state.cards, state.stats) };
+                 ...(agg ? agg.scope
+                     : scopeCounts(state.cards, state.stats)) };
       lastScopeCounts = counts;
     }
     const kindKeys = { mc: "mcMode", exam: "examMode",
@@ -10083,14 +10421,17 @@ if (typeof document !== "undefined") {
   // Interruptible: a new advance cancels the old one.
   let cardAdvanceAnim = null;
   let gradeAdvanceBusy = false;  // v3.10.111 exit in flight
-  function animateNextCardIn() {
+  function animateNextCardIn(direction) {
     const plan = cardAdvancePlan(prefersReducedMotion());
     if (!plan.enterMs || !MAIN_NODE ||
         typeof MAIN_NODE.animate !== "function") return;
     if (cardAdvanceAnim) cardAdvanceAnim.cancel();
+    // v3.10.165: direction -1 enters from the left (undo
+    // travels back the way the grade went); default +1.
+    const fromX = direction === -1 ? -28 : 28;
     MAIN_NODE.style.willChange = "transform, opacity";
     const anim = MAIN_NODE.animate([
-      { transform: "translate3d(28px,0,0) scale(.99)",
+      { transform: "translate3d(" + fromX + "px,0,0) scale(.99)",
         opacity: 0 },
       { transform: "translate3d(0,0,0) scale(1)",
         opacity: 1 },
@@ -10223,9 +10564,11 @@ if (typeof document !== "undefined") {
     aggregateScheduler.schedule(() => {
       const chrome = aggregateChromeOnly;
       aggregateChromeOnly = true;
-      dashboard(chrome);
+      const agg = chrome ? null
+        : aggregateCounts(state.cards, state.stats);
+      dashboard(chrome, agg);
       if (!$("stats-page").hidden) renderStats();
-      refreshModeSheet(chrome);
+      refreshModeSheet(chrome, agg);
     });
   }
   function render(opts) {
@@ -10559,6 +10902,10 @@ if (typeof document !== "undefined") {
         return;
       }
       gradeAdvanceBusy = true;
+      // v3.10.165: haptic at the tap, like MC — it used to
+      // fire after the 200ms exit, detached from the press
+      // (and Learn self-grade never fired at all).
+      if (!opts || !opts.silentHaptic) haptic(gradeHapticKind(g));
       const token = sessionToken, id = cardId(card);
       transitionAdvance(() => {
         gradeAdvanceBusy = false;
@@ -10566,13 +10913,15 @@ if (typeof document !== "undefined") {
         if (token !== sessionToken || !now ||
             cardId(now) !== id || !revealed ||
             remoteAssessmentBlocked()) return;
-        grade(g, { ...opts, committed: true });
+        grade(g, { ...opts, committed: true,
+                   silentHaptic: true });
         focusStudyFlow();
       });
       return;
     }
     if (practiceKind === "learn" && learn) {
       // Self-grade: Good/Easy = knew it, Again/Hard = not yet.
+      if (!opts || !opts.silentHaptic) haptic(gradeHapticKind(g));
       commitLearn(g >= 3);
       return;
     }
@@ -10652,6 +11001,7 @@ if (typeof document !== "undefined") {
       } else exam.results[snap.id] = snap.examResult;
     }
     render();
+    animateNextCardIn(-1);  // v3.10.165: back from the left
     if (!$("grades").hidden && GRADE_NODES[0] &&
         !GRADE_NODES[0].disabled) {
       GRADE_NODES[0].focus({ preventScroll: true });
@@ -10721,7 +11071,9 @@ if (typeof document !== "undefined") {
     // Their inputs are all in this key; text/ring above stay
     // live, the heavy DOM only rebuilds when data changes.
     const badges = achievementBadges(state.cards, state.stats,
-      state.daily, matchBestSeconds());
+      state.daily, matchBestSeconds(), new Date(),
+      { cardAnswers: data.right + data.wrong,
+        mastered: data.masteredCards });
     const statsDomKey = [state.lang, data.year, data.month,
       data.day, data.totalReviewed,
       data.heatmap.map((d) => d.reviewed).join(","),
@@ -11275,6 +11627,8 @@ if (typeof document !== "undefined") {
       t("quizletConfirm", { n: preview.total });
     return preview;
   }
+  const debouncedQuizlet = createDebouncer(
+    refreshQuizletPreview, SEARCH_DEBOUNCE_MS);
   function openQuizletImport() {
     if (assessmentBlocked()) return;
     $("quizlet-text").placeholder = t("quizletPastePh");
@@ -11289,6 +11643,7 @@ if (typeof document !== "undefined") {
   }
   let quizletBusy = false;
   function confirmQuizletImport() {
+    debouncedQuizlet.cancel();
     if (assessmentBlocked()) return;
     if (quizletBusy) return;  // rapid double-tap imports once
     quizletBusy = true;
@@ -11477,6 +11832,23 @@ if (typeof document !== "undefined") {
     const fb = $("mc-feedback");
     fb.hidden = false;
     fb.textContent = mcFeedback;
+    // v3.10.165: grow the feedback line in instead of
+    // pushing everything below it down in one frame; the
+    // feedback-rise keyframe only moved the text itself.
+    if (!prefersReducedMotion() &&
+        typeof fb.animate === "function") {
+      const toH = fb.offsetHeight;
+      if (toH > 2) {
+        fb.style.overflow = "hidden";
+        const anim = fb.animate([
+          { height: "0px", opacity: 0 },
+          { height: toH + "px", opacity: 1 },
+        ], { duration: 300,
+             easing: "cubic-bezier(.32,.72,0,1)" });
+        const done = () => { fb.style.overflow = ""; };
+        anim.onfinish = done; anim.oncancel = done;
+      }
+    }
     if (exam) pendingExamAnswer = { card, ok, exam };
     const kindAtAnswer = practiceKind;
     const cardAtAnswer = card;
@@ -12287,8 +12659,8 @@ if (typeof document !== "undefined") {
       past: "planStatusPast" }[info.status];
     return key ? t(key) : "";
   }
-  function renderPlanCard() {
-    const info = planInfo();
+  function renderPlanCard(precomputed) {
+    const info = precomputed || planInfo();
     const ring = $("plan-ring-fill");
     const circumference = 2 * Math.PI * 26;
     ring.style.strokeDasharray = String(circumference);
@@ -12677,7 +13049,7 @@ if (typeof document !== "undefined") {
     toast(t("examExited"));
     start();
   }
-  // v3.10.134: Learn/MC get the same always-visible end
+  // v3.10.165: Learn/MC get the same always-visible end
   // button the exam has — leaving used to mean reopening
   // the mode sheet and re-tapping the active tile.
   function exitLearn() {
@@ -12855,7 +13227,7 @@ if (typeof document !== "undefined") {
   });
   let themeSwitchTimer = 0;
   $("theme").addEventListener("click", () => {
-    // v3.10.134: crossfade every surface together.  Only
+    // v3.10.165: crossfade every surface together.  Only
     // body/pills transitioned before; card/dashboard/sheet
     // snapped, so mid-toggle was grey body + dark cards +
     // light pills.  The class is temporary (380ms) so the
@@ -12889,7 +13261,23 @@ if (typeof document !== "undefined") {
     slotSwapLockUntil = Date.now() + SLOT_SWAP_LOCK_MS;
     const hadFocus = document.activeElement === $("reveal") ||
       document.activeElement === document.body;
+    // v3.10.165: morph the card height as the answer lands
+    // instead of the whole column jumping in one frame
+    // while the answer rises.  #card is overflow:hidden, so
+    // the growing answer is revealed by the morph itself.
+    const cardNode = $("card");
+    const fromH = cardNode ? cardNode.offsetHeight : 0;
     render();
+    if (cardNode && fromH && !prefersReducedMotion() &&
+        typeof cardNode.animate === "function") {
+      const toH = cardNode.offsetHeight;
+      if (Math.abs(toH - fromH) > 2) {
+        cardNode.animate([
+          { height: fromH + "px" }, { height: toH + "px" },
+        ], { duration: 340,
+             easing: "cubic-bezier(.32,.72,0,1)" });
+      }
+    }
     // v3.10.111: the answer rises in (380ms spring, same
     // rhythm as the grade slot) instead of popping at full
     // opacity while only the grades animated.
@@ -12979,15 +13367,28 @@ if (typeof document !== "undefined") {
     if (!current() || practiceKind === "test" ||
         practiceKind === "learn" ||
         TYPED_MODES.includes(practiceKind)) return;
-    index++; revealed = false; hintShown = false;  // skip: no grading
-    mcCurrent = null; mcAnswered = false; mcAnsweredIndex = null; mcFeedback = "";
-    if (exam && index >= queue.length) {
-      finishExam(false);
-      focusStudyFlow();
-      return;
-    }
-    render();
-    if (!$("done").hidden) focusStudyFlow();
+    // v3.10.165: skip travels like a grade (200ms exit,
+    // commit, 420ms spring entrance) instead of hard-cutting;
+    // guards re-checked at commit like grade().
+    const token = sessionToken, skipId = cardId(current());
+    gradeAdvanceBusy = true;
+    transitionAdvance(() => {
+      gradeAdvanceBusy = false;
+      const now = current();
+      if (token !== sessionToken || !now ||
+          cardId(now) !== skipId ||
+          remoteAssessmentBlocked()) return;
+      index++; revealed = false; hintShown = false;  // skip: no grading
+      mcCurrent = null; mcAnswered = false; mcAnsweredIndex = null; mcFeedback = "";
+      if (exam && index >= queue.length) {
+        finishExam(false);
+        focusStudyFlow();
+        return;
+      }
+      render();
+      animateNextCardIn();
+      if (!$("done").hidden) focusStudyFlow();
+    });
   });
   // v3.10.58: suspend (Anki-style) — park a card so it
   // leaves every practice scope until restored in More.
@@ -13016,7 +13417,7 @@ if (typeof document !== "undefined") {
     if (remoteAssessmentBlocked()) return;
     if (practiceKind === "mc") { start(); return; }
     if (!practiceCards().length) { scopeEmptyToast(); return; }
-    // v3.10.134: never enter MC on cards with no possible
+    // v3.10.165: never enter MC on cards with no possible
     // options — that degraded silently to flip+grade under
     // a Multiple-choice label.  Ask only buildable cards
     // and say how many were skipped.
@@ -13187,9 +13588,10 @@ if (typeof document !== "undefined") {
     if (e.key === "Enter") submitSprint();
   });
   // ---- v3.7.2: today's picks + deck cover sheet ----
-  function todayInfo() {
+  function todayInfo(precomputed) {
     return todayRecommendation(state.cards, state.stats,
-                               state.daily, state.studyPlan);
+                               state.daily, state.studyPlan,
+                               new Date(), precomputed);
   }
   // In-progress normal/MC session the user can pick straight
   // back up (restored on reload, or simply mid-queue).  The
@@ -13218,8 +13620,8 @@ if (typeof document !== "undefined") {
     }
     toast(t("sessionRestored", { i: info.i, n: info.n }));
   }
-  function renderTodayCard() {
-    const rec = todayInfo();
+  function renderTodayCard(precomputed) {
+    const rec = todayInfo(precomputed);
     const deck = state.decks[state.activeDeck] || {};
     ensureDeckIds(state);
     const cover = deckCoverFor(state.deckCovers, deck.id);
@@ -13674,8 +14076,15 @@ if (typeof document !== "undefined") {
   $("split-cancel").addEventListener("click", () => {
     hideSheet("split-sheet");
   });
-  $("split-text").addEventListener("input", refreshSplitPreview);
+  // v3.10.165: preview reparse is ~100ms on a 20,000-line
+  // paste; coalesce keystrokes like search does.  Opening
+  // the sheet and separator taps stay immediate.
+  const debouncedSplit = createDebouncer(refreshSplitPreview,
+                                         SEARCH_DEBOUNCE_MS);
+  $("split-text").addEventListener("input",
+    () => debouncedSplit.schedule());
   $("split-confirm").addEventListener("click", () => {
+    debouncedSplit.cancel();
     if (assessmentBlocked()) return;
     const { cards } = textToCards($("split-text").value);
     if (!cards.length) { toast(t("splitNone")); return; }
@@ -13695,12 +14104,12 @@ if (typeof document !== "undefined") {
   $("quizlet-confirm").addEventListener("click",
     confirmQuizletImport);
   $("quizlet-text").addEventListener("input",
-    refreshQuizletPreview);
+    () => debouncedQuizlet.schedule());
   $("quizlet-term-custom").addEventListener("input", () => {
-    quizletSep.term = "custom"; refreshQuizletPreview();
+    quizletSep.term = "custom"; debouncedQuizlet.schedule();
   });
   $("quizlet-card-custom").addEventListener("input", () => {
-    quizletSep.card = "custom"; refreshQuizletPreview();
+    quizletSep.card = "custom"; debouncedQuizlet.schedule();
   });
   document.querySelectorAll("[data-term-sep]").forEach((b) =>
     b.addEventListener("click", () => {
@@ -13855,6 +14264,7 @@ if (typeof document !== "undefined") {
         delete cardEl.dataset.swipe;
         delete cardEl.dataset.swipeLabel;
         press.armed = false;
+        press.paintKey = null;
       }
       return;
     }
@@ -13863,15 +14273,27 @@ if (typeof document !== "undefined") {
       cardEl.classList.add("is-swiping");
     }
     e.preventDefault();
-    cardEl.style.setProperty("--swipe-x", drag.x + "px");
-    cardEl.style.setProperty("--swipe-rot",
-      (prefersReducedMotion() ? 0 : drag.rotation) + "deg");
-    cardEl.style.setProperty("--swipe-progress",
-      String(drag.progress));
-    cardEl.dataset.swipe = drag.direction;
-    cardEl.dataset.swipeLabel = t("grades")[
-      drag.direction === "right" ? 2 : 0].replace(/^\d+\s*/, "");
-    cardEl.classList.toggle("is-armed", drag.armed);
+    // v3.10.165: quantise paint writes — 120Hz pointermove
+    // wrote three custom properties + dataset + class per
+    // event; sub-pixel repeats now skip the style write
+    // (armed/haptic edge still evaluated every event).
+    const paintKey = Math.round(drag.x * 2) + "|" +
+      drag.direction + "|" + (drag.armed ? 1 : 0);
+    if (paintKey !== press.paintKey) {
+      press.paintKey = paintKey;
+      cardEl.style.setProperty("--swipe-x", drag.x + "px");
+      cardEl.style.setProperty("--swipe-rot",
+        (prefersReducedMotion() ? 0 : drag.rotation) + "deg");
+      cardEl.style.setProperty("--swipe-progress",
+        String(Math.round(drag.progress * 50) / 50));
+      if (cardEl.dataset.swipe !== drag.direction) {
+        cardEl.dataset.swipe = drag.direction;
+        cardEl.dataset.swipeLabel = t("grades")[
+          drag.direction === "right" ? 2 : 0]
+          .replace(/^\d+\s*/, "");
+      }
+      cardEl.classList.toggle("is-armed", drag.armed);
+    }
     if (drag.armed && !press.armed) haptic("tap");
     press.armed = drag.armed;
   });
@@ -14228,8 +14650,11 @@ if (typeof document !== "undefined") {
     }
     if (settings.fsrs_retention != null) {
       state.fsrsRetention = cleanRetention(settings.fsrs_retention);
-      if (settings.fsrs_scale != null)
-        state.fsrsScale = cleanFsrsScale(settings.fsrs_scale);
+    }
+    // v3.10.165: scale restores on its own — a backup with
+    // only fsrs_scale (no retention) used to drop it.
+    if (settings.fsrs_scale != null) {
+      state.fsrsScale = cleanFsrsScale(settings.fsrs_scale);
     }
     if (settings.theme === "light" || settings.theme === "night") {
       state.theme = settings.theme;
@@ -14293,16 +14718,23 @@ if (typeof document !== "undefined") {
       state.blocksBest = Math.max(state.blocksBest || 0,
                                   settings.blocks_best);
     }
+    // v3.10.165: desktop writes flat match_best_<pairs> keys,
+    // phone writes a match_best object — accept both shapes.
+    const matchBests = [];
     if (settings.match_best &&
         typeof settings.match_best === "object") {
-      for (const [key, value] of
-           Object.entries(settings.match_best)) {
-        if (/^matchBest\d+$/.test(key) &&
-            typeof value === "number" &&
-            Number.isFinite(value) && value > 0) {
-          state[key] = state[key] > 0
-            ? Math.min(state[key], value) : value;
-        }
+      matchBests.push(...Object.entries(settings.match_best));
+    }
+    for (const [key, value] of Object.entries(settings)) {
+      const m = /^match_best_(\d+)$/.exec(key);
+      if (m) matchBests.push(["matchBest" + m[1], value]);
+    }
+    for (const [key, value] of matchBests) {
+      if (/^matchBest\d+$/.test(key) &&
+          typeof value === "number" &&
+          Number.isFinite(value) && value > 0) {
+        state[key] = state[key] > 0
+          ? Math.min(state[key], value) : value;
       }
     }
     ensureDeckIds(state);
@@ -15468,7 +15900,7 @@ if (typeof document !== "undefined") {
             return;
           }
           state.phase = "dragging";
-          // v3.10.134: anchor at the intent point.  Painting
+          // v3.10.165: anchor at the intent point.  Painting
           // baseOffset + total dy jumped the sheet ~7px the
           // frame the drag locked (the 6px intent slop landed
           // at once); anchored, it follows from where it is
@@ -15543,7 +15975,7 @@ if (typeof document !== "undefined") {
     }, true);
   }
   installSheetDrag();
-  /* v3.10.134 edge-swipe-back + sticky-head scroll state.
+  /* v3.10.165 edge-swipe-back + sticky-head scroll state.
      Full pages follow a left-edge drag (shadow + rounded
      leading corners while travelling), release decides
      close vs spring-back from distance/velocity, and the
@@ -15795,15 +16227,20 @@ if (typeof document !== "undefined") {
         state.decks[state.activeDeck]) {
       state.decks[state.activeDeck].cards = state.cards;
     }
-    let base = null;
-    try {
-      base = lastSavedJson
-        ? healState(JSON.parse(lastSavedJson)) : null;
-    } catch (err) { base = null; }
     const hadPendingWrite = persistScheduler.pending ||
       !!chromeSaveTimer ||
       (lastSavedJson !== null &&
        serializeState(state) !== lastSavedJson);
+    // v3.10.165: the three-way merge base (parse+heal of the
+    // whole saved state) is only needed with a pending local
+    // write; the common sync path paid it every time.
+    let base = null;
+    if (hadPendingWrite) {
+      try {
+        base = lastSavedJson
+          ? healState(JSON.parse(lastSavedJson)) : null;
+      } catch (err) { base = null; }
+    }
     state = hadPendingWrite
       ? mergePendingProgress(state, healed, base) : healed;
     folderPractice = null;

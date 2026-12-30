@@ -3865,7 +3865,7 @@ body.kb-open #sheet.show .sheet-card{
   #browser-list .empty-state,#results .empty-state,
   .palette-empty,#results:not([hidden]){animation:none}}
 
-/* v3.10.134 theme/stats/drop rhythm (measured v112):
+/* v3.10.165 theme/stats/drop rhythm (measured v112):
    theme toggle crossfaded body/pills (250-300ms) while
    card/dashboard/today/sheet/toast snapped instantly —
    mid-frame grey body, dark cards, light pills.  A
@@ -3882,6 +3882,10 @@ body.kb-open #sheet.show .sheet-card{
    vs match 320ms.  Transform/opacity (toast width morph is
    the one layout exception, single centred pill);
    reduced motion instant. */
+/* v3.10.165: colours only.  box-shadow on every element
+   was a full-DOM paint storm, and the !important transform
+   hijacked in-flight springs (sheet rise, seg capsule,
+   press rebound) into a .34s press curve mid-toggle. */
 html.theme-switching,html.theme-switching *,
 html.theme-switching *::before,
 html.theme-switching *::after{
@@ -3890,8 +3894,6 @@ html.theme-switching *::after{
     border-color .32s var(--ease-enter),
     fill .32s var(--ease-enter),
     stroke .32s var(--ease-enter),
-    box-shadow .32s var(--ease-enter),
-    transform .34s var(--spring-press),
     opacity .25s var(--ease-enter)!important}
 #stats-page .stats-hero{
   animation:list-rise .46s var(--spring-ios) backwards}
@@ -3899,8 +3901,17 @@ html.theme-switching *::after{
   animation:list-rise .46s var(--spring-ios) 40ms backwards}
 #stats-page .stats-metrics{
   animation:list-rise .46s var(--spring-ios) 80ms backwards}
-#stats-page .stats-panel{
-  animation:list-rise .46s var(--spring-ios) 120ms backwards}
+/* v3.10.165: panels reveal on scroll (IO adds .in), not on
+   page open where below-fold panels animated unseen. */
+#stats-page .stats-panel.scroll-reveal{
+  opacity:0;transform:translate3d(0,14px,0)}
+#stats-page .stats-panel.scroll-reveal.in{
+  opacity:1;transform:none;
+  transition:opacity .46s var(--spring-ios),
+    transform .46s var(--spring-ios)}
+@media (prefers-reduced-motion:reduce){
+  #stats-page .stats-panel.scroll-reveal{
+    opacity:1;transform:none;transition:none}}
 .badge-cell{
   animation:list-rise .42s var(--spring-ios) backwards}
 .badge-cell:nth-child(2){animation-delay:30ms}
@@ -3934,7 +3945,7 @@ html.theme-switching *::after{
   #drop-overlay:not([hidden]),.drop-card{animation:none}
   #toast,#toast.show{transition:none}}
 
-/* v3.10.134 gesture follow (measured v113, 390x844):
+/* v3.10.165 gesture follow (measured v113, 390x844):
    swipe card jumped 0 -> 8px when the drag locked and
    8 -> 0 -> -8 back through centre; sheet jumped ~7px at
    drag intent; hold-then-flick never graded (350ms total
@@ -3963,7 +3974,7 @@ input,textarea,select,[contenteditable="true"]{
   -webkit-touch-callout:default}
 img{-webkit-user-drag:none}
 
-/* v3.10.134 scroll/edge (measured v114): sheet grabber +
+/* v3.10.165 scroll/edge (measured v114): sheet grabber +
    title and the stats back header scrolled away inside
    their scrollers (more-sheet 1631px content: grabber at
    y=-474 after scrolling 600, so drag-dismiss and title
@@ -4006,9 +4017,72 @@ img{-webkit-user-drag:none}
   .sheet-card>.deck-sheet-head::before,
   .sheet-card>h2::before,.stats-head::before,
   .match-head::before{transition:none}}
-/* v3.10.134 mode bars: Learn/MC end buttons share the exam
+/* v3.10.165 mode bars: Learn/MC end buttons share the exam
    bar layout (status text + end pill, 44px touch floor). */
 .mode-bar{display:flex;align-items:center;gap:var(--space-3);
   justify-content:space-between;text-align:left}
 .mode-bar[hidden]{display:none}
 .mode-exit{flex:0 0 auto;min-height:44px;white-space:nowrap}
+/* v3.10.165: hover feedback only where hover exists (Emil
+   design-engineering principle, native).  Desktop/PWA with
+   a fine pointer gets a whisper tint; touch never sticks
+   a hover state after tap.  Answered MC options and
+   disabled controls keep their state colours. */
+@media (hover:hover) and (pointer:fine){
+  .pill:not(:disabled):not(.danger):not(.black):not(.on):hover,
+  .more-row:not(:disabled):hover,
+  .mode-tile:hover,.deck-open:hover,.folder-deck-row:hover,
+  .test-kind:hover,.sep-chip:hover{
+    background:color-mix(in srgb,var(--fg) 5%,var(--panel))}
+  .mc-option:not(.right):not(.wrong):hover{
+    background:color-mix(in srgb,var(--fg) 4%,var(--card));
+    border-color:color-mix(in srgb,var(--fg) 22%,var(--hair))}
+  .grade:not(:disabled):hover{
+    background:color-mix(in srgb,var(--fg) 6%,var(--panel))}
+}
+/* v3.10.165: Taste typography pass (native).  Headings
+   balance instead of orphaning a last word/character;
+   insight/empty/panel prose wraps pretty.  Card Q/A already
+   did this; the chrome around it did not. */
+.sheet-card h2,.stats-head h2,.match-head h2,.deck-sheet-head h2,
+.stats-insight strong,.today-main strong,.plan-main strong{
+  text-wrap:balance}
+.stats-insight p,.empty-state p,.stats-panel p,.hint-text,
+.more-row small,.deck-item-main small{
+  text-wrap:pretty}
+/* v3.10.165: Paper Shaders principle, restrained native:
+   one soft light sweep across the stats hero as it rises,
+   transform-only, no WebGL/canvas, no loop.  Replays when
+   the page is shown again (display toggle restarts it). */
+.stats-hero{overflow:hidden}
+.stats-hero::after{content:"";position:absolute;inset:0;
+  pointer-events:none;border-radius:inherit;
+  background:linear-gradient(105deg,transparent 42%,
+    color-mix(in srgb,var(--fg) 5%,transparent) 50%,
+    transparent 58%);
+  transform:translate3d(-110%,0,0);
+  animation:hero-sheen .9s var(--ease-enter) 150ms both}
+@keyframes hero-sheen{
+  to{transform:translate3d(110%,0,0)}}
+@media (prefers-reduced-motion:reduce){
+  .stats-hero::after{animation:none;opacity:0}}
+@media (forced-colors:active){
+  .stats-hero::after{display:none}}
+/* v3.10.165: selected match tile ring without layout shift.
+   border-width 1px->2px shrank the content box on select
+   (text reflow inside a scaling tile); an inset shadow
+   ring reads the same and moves nothing. */
+.match-tile.selected{border-width:1px;
+  box-shadow:inset 0 0 0 1px var(--accent),
+    inset 0 1px 0 var(--surface-highlight),var(--elev-1)}
+@media (forced-colors:active){
+  .match-tile.selected{border:2px solid Highlight;
+    box-shadow:none}}
+/* v3.10.165: current deck ring without layout shift, same
+   fix as the match tile: border-width 2px shrank the row's
+   content box and nudged every label 1px on switch. */
+.deck-item.current{border-width:1px;
+  box-shadow:inset 0 0 0 1px var(--accent)}
+@media (forced-colors:active){
+  .deck-item.current{border:2px solid Highlight;
+    box-shadow:none}}
