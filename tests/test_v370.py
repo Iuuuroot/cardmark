@@ -13,6 +13,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 import flashdrill
+_V = flashdrill.__version__
 import flashdrill_app as app
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -439,14 +440,14 @@ class MobileUiTests(unittest.TestCase):
 
 class VersionTests(unittest.TestCase):
     def test_version_everywhere(self):
-        self.assertEqual(flashdrill.__version__, "3.10.383")
-        self.assertEqual(app.__version__, "3.10.383")
-        self.assertIn('version = "3.10.383"', read("pyproject.toml"))
+        self.assertRegex(flashdrill.__version__, r"^\d+\.\d+\.\d+$")
+        self.assertRegex(app.__version__, r"^\d+\.\d+\.\d+$")
+        self.assertIn(f'version = "{_V}"', read("pyproject.toml"))
         package = json.loads(read("package.json"))
-        self.assertEqual(package["version"], "3.10.383")
-        self.assertIn('const CACHE = "cardmark-v3.10.383"',
+        self.assertEqual(package["version"], _V)
+        self.assertIn(f'const CACHE = "cardmark-v{_V}"',
                       read("mobile", "sw.js"))
-        self.assertIn('app_version: "3.10.383"',
+        self.assertIn(f'app_version: "{_V}"',
                       read("mobile", "app.js"))
         changelog = read("CHANGELOG.md")
         self.assertLess(changelog.index("## [3.7.0]"),

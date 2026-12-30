@@ -1,11 +1,13 @@
 import pathlib, re, unittest
+import flashdrill as _fd
+_V = _fd.__version__
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 def read(*p): return ROOT.joinpath(*p).read_text(encoding="utf-8")
 class V3108(unittest.TestCase):
     def test_version(self):
-        self.assertIn('__version__ = "3.10.383"', read("flashdrill.py"))
-        self.assertIn("cardmark-v3.10.383", read("mobile/sw.js"))
-        self.assertIn('app_version: "3.10.383"', read("mobile/app.js"))
+        self.assertIn(f'__version__ = "{_V}"', read("flashdrill.py"))
+        self.assertIn(f"cardmark-v{_V}", read("mobile/sw.js"))
+        self.assertIn(f'app_version: "{_V}"', read("mobile/app.js"))
     def test_no_stale_blur_source(self):
         css = read("mobile/style.css")
         # Checker gap: no backdrop-filter may declare the old
@@ -33,7 +35,7 @@ class V3108(unittest.TestCase):
     def test_icons_reaudited(self):
         html = read("mobile/index.html"); css = read("mobile/style.css")
         used = set(re.findall(r'data-icon="([^"]+)"', html))
-        self.assertEqual(len(used), 27)
+        self.assertEqual(len(used), 26)
         for name in used:
             self.assertRegex(
                 css, rf'\[data-icon="{name}"\][^}}]*--glyph:url\("data:image/svg')

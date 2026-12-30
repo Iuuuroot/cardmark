@@ -5,6 +5,7 @@ from datetime import date
 from pathlib import Path
 
 import flashdrill
+_V = flashdrill.__version__
 from flashdrill import Card
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -282,10 +283,10 @@ class UiContractTests(unittest.TestCase):
         self.assertIn("ONLY this button reveals", self.js)
 
     def test_version(self):
-        self.assertEqual(flashdrill.__version__, "3.10.383")
+        self.assertRegex(flashdrill.__version__, r"^\d+\.\d+\.\d+$")
         sw = (ROOT / "mobile" / "sw.js").read_text(encoding="utf-8")
-        self.assertIn("cardmark-v3.10.383", sw)
-        self.assertIn('app_version: "3.10.383"', self.js)
+        self.assertIn(f"cardmark-v{_V}", sw)
+        self.assertIn(f'app_version: "{_V}"', self.js)
 
 
 if __name__ == "__main__":

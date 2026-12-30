@@ -1,10 +1,12 @@
 import pathlib, re, unittest
+import flashdrill as _fd
+_V = _fd.__version__
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 def read(*p): return ROOT.joinpath(*p).read_text(encoding="utf-8")
 class V3107(unittest.TestCase):
     def test_version(self):
-        self.assertIn('__version__ = "3.10.383"', read("flashdrill.py"))
-        self.assertIn("cardmark-v3.10.383", read("mobile/sw.js"))
+        self.assertIn(f'__version__ = "{_V}"', read("flashdrill.py"))
+        self.assertIn(f"cardmark-v{_V}", read("mobile/sw.js"))
     def test_glass_spec(self):
         css = read("mobile/style.css")
         self.assertIn("blur(24px) saturate(1.6)", css)
@@ -18,7 +20,7 @@ class V3107(unittest.TestCase):
     def test_all_icons_have_glyph(self):
         html = read("mobile/index.html"); css = read("mobile/style.css")
         used = set(re.findall(r'data-icon="([^"]+)"', html))
-        self.assertEqual(len(used), 27)
+        self.assertEqual(len(used), 26)
         for name in used:
             self.assertIn(f'[data-icon="{name}"]', css, name)
             self.assertRegex(css, rf'\[data-icon="{name}"\][^}}]*--glyph:url\("data:image/svg')

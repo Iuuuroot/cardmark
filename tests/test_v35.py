@@ -8,6 +8,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 import flashdrill
+_V = flashdrill.__version__
 import flashdrill_app as app
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -227,19 +228,19 @@ class DesktopStateTests(unittest.TestCase):
         self.assertEqual(app.CONTROL_ICONS["mode_leeches"], "missed")
 
     def test_version_synced(self):
-        self.assertEqual(flashdrill.__version__, "3.10.383")
-        self.assertIn('version = "3.10.383"',
+        self.assertRegex(flashdrill.__version__, r"^\d+\.\d+\.\d+$")
+        self.assertIn(f'version = "{_V}"',
                       (ROOT / "pyproject.toml").read_text(
                           encoding="utf-8"))
         package = json.loads(
             (ROOT / "package.json").read_text(encoding="utf-8"))
-        self.assertEqual(package["version"], "3.10.383")
-        self.assertIn("cardmark-v3.10.383",
+        self.assertEqual(package["version"], _V)
+        self.assertIn(f"cardmark-v{_V}",
                       (ROOT / "mobile" / "sw.js").read_text(
                           encoding="utf-8"))
         mobile = (ROOT / "mobile" / "app.js").read_text(
             encoding="utf-8")
-        self.assertIn('app_version: "3.10.383"', mobile)
+        self.assertIn(f'app_version: "{_V}"', mobile)
         self.assertIn("markdownToHtml", mobile)
         index = (ROOT / "mobile" / "index.html").read_text(
             encoding="utf-8")

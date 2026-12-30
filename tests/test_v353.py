@@ -12,6 +12,7 @@ import pathlib
 import unittest
 
 import flashdrill
+_V = flashdrill.__version__
 from flashdrill import parse_text
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -107,10 +108,10 @@ class NewFormatParserTests(unittest.TestCase):
 
 class MobileImportFeedbackTests(unittest.TestCase):
     def test_version_synced(self):
-        self.assertEqual(flashdrill.__version__, "3.10.383")
-        self.assertIn("cardmark-v3.10.383",
+        self.assertRegex(flashdrill.__version__, r"^\d+\.\d+\.\d+$")
+        self.assertIn(f"cardmark-v{_V}",
                       (ROOT / "mobile" / "sw.js").read_text(encoding="utf-8"))
-        self.assertIn('app_version: "3.10.383"', APP_JS)
+        self.assertIn(f'app_version: "{_V}"', APP_JS)
 
     def test_md_import_toasts_on_zero_cards_and_errors(self):
         handler = APP_JS.split('$("import-file")')[1].split(

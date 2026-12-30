@@ -60,7 +60,7 @@ console.log(left.length);
             '[id$="-sheet"].closing,#sheet.closing'
             '{pointer-events:auto}', css)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.383")
+        self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 
 if __name__ == "__main__":
     unittest.main()

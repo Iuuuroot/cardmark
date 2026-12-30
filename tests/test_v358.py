@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest import mock
 
 import flashdrill
+_V = flashdrill.__version__
 import flashdrill_app as app
 from flashdrill import Card
 
@@ -454,10 +455,10 @@ class UiContractTests(unittest.TestCase):
         self.assertIn("ONLY this button reveals", self.js)
 
     def test_version(self):
-        self.assertEqual(flashdrill.__version__, "3.10.383")
+        self.assertRegex(flashdrill.__version__, r"^\d+\.\d+\.\d+$")
         sw = (ROOT / "mobile" / "sw.js").read_text(encoding="utf-8")
-        self.assertIn("cardmark-v3.10.383", sw)
-        self.assertIn('app_version: "3.10.383"', self.js)
+        self.assertIn(f"cardmark-v{_V}", sw)
+        self.assertIn(f'app_version: "{_V}"', self.js)
         changelog = (ROOT / "CHANGELOG.md").read_text(
             encoding="utf-8")
         self.assertIn("## [3.5.8]", changelog)

@@ -46,7 +46,7 @@ class TypographyTests(unittest.TestCase):
 
     def test_version(self):
         import flashdrill
-        self.assertEqual(flashdrill.__version__, "3.10.383")
+        self.assertRegex(flashdrill.__version__, r"^\d+\.\d+\.\d+$")
 
 
 if __name__ == "__main__":

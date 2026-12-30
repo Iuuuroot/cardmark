@@ -10,6 +10,7 @@ import pathlib
 import unittest
 
 import flashdrill
+_V = flashdrill.__version__
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CSS = (ROOT / "mobile" / "style.css").read_text(encoding="utf-8")
@@ -17,8 +18,8 @@ CSS = (ROOT / "mobile" / "style.css").read_text(encoding="utf-8")
 
 class ResponsiveLayoutTests(unittest.TestCase):
     def test_version(self):
-        self.assertEqual(flashdrill.__version__, "3.10.383")
-        self.assertIn("cardmark-v3.10.383",
+        self.assertRegex(flashdrill.__version__, r"^\d+\.\d+\.\d+$")
+        self.assertIn(f"cardmark-v{_V}",
                       (ROOT / "mobile" / "sw.js").read_text(encoding="utf-8"))
 
     def test_no_horizontal_shift(self):

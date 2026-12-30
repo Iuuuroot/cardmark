@@ -6,6 +6,7 @@ from datetime import date
 from pathlib import Path
 
 import flashdrill
+_V = flashdrill.__version__
 from flashdrill import Card
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -75,7 +76,7 @@ class BomTests(unittest.TestCase):
             self.assertEqual(len(cards), 1)
         backup = flashdrill.make_backup({}, {})
         parsed = flashdrill.parse_backup(BOM + json.dumps(backup))
-        self.assertEqual(parsed["app_version"], "3.10.383")
+        self.assertEqual(parsed["app_version"], _V)
 
     def test_strip_bom_only_at_start(self):
         self.assertEqual(flashdrill.strip_bom(BOM + BOM + "x"), "x")
@@ -352,10 +353,10 @@ class UiContractTests(unittest.TestCase):
         self.assertIn('"practice": "練習"', self.app)
 
     def test_version(self):
-        self.assertEqual(flashdrill.__version__, "3.10.383")
+        self.assertRegex(flashdrill.__version__, r"^\d+\.\d+\.\d+$")
         sw = (ROOT / "mobile" / "sw.js").read_text(encoding="utf-8")
-        self.assertIn("cardmark-v3.10.383", sw)
-        self.assertIn('app_version: "3.10.383"', self.js)
+        self.assertIn(f"cardmark-v{_V}", sw)
+        self.assertIn(f'app_version: "{_V}"', self.js)
         changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
         self.assertIn("## [3.5.6]", changelog)
         for workflow in ("build-apk.yml", "build-exe.yml"):
