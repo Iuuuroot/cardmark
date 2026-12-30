@@ -1,4 +1,4 @@
-"""v3.10.134: search folding (full-width / accents / casefold).
+"""v3.10.165: search folding (full-width / accents / casefold).
 
 Measured on v3.10.116: a full-width query (ａｐｐｌｅ, IME left
 in full-width mode) and a decomposed-accent query (cafe +
@@ -41,6 +41,6 @@ class SearchFoldTests(unittest.TestCase):
         self.assertIn('replace(/ß/g, "ss")', js)
         self.assertIn("searchFold(query)", js)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.134")
+        self.assertEqual(f.__version__, "3.10.165")
 if __name__ == "__main__":
     unittest.main()

@@ -1,4 +1,4 @@
-"""v3.10.134: FSRS-4.5 initial difficulty / mean reversion.
+"""v3.10.165: FSRS-4.5 initial difficulty / mean reversion.
 
 D0(G) = w4 - (G-3)*w5 (first Good = w4 = 5.1618) and the
 difficulty update mean-reverts to D0(3).  The old (grade-1)
@@ -40,6 +40,6 @@ class FsrsDifficultyTests(unittest.TestCase):
         self.assertIn("(g - 3) * FSRS_WEIGHTS[5]", js)
         self.assertIn("w[7] * fsrsInitD(3)", js)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.134")
+        self.assertEqual(f.__version__, "3.10.165")
 if __name__ == "__main__":
     unittest.main()

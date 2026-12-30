@@ -1,4 +1,4 @@
-"""v3.10.134: iOS gesture follow (slop-subtracted swipe/sheet
+"""v3.10.165: iOS gesture follow (slop-subtracted swipe/sheet
 drag, smooth rubber band, hold-then-flick, anchored release
 velocity, long-press chrome)."""
 import pathlib, unittest
@@ -7,7 +7,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 class GestureFollowTests(unittest.TestCase):
     def test_css(self):
         css = (ROOT / "mobile/style.css").read_text(encoding="utf-8")
-        tail = css[css.index("v3.10.134 gesture"):]
+        tail = css[css.index("v3.10.165 gesture"):]
         self.assertIn("-webkit-touch-callout:none", tail)
         self.assertIn("touch-action:manipulation", tail)
         self.assertIn("user-select:text", tail)
@@ -22,6 +22,6 @@ class GestureFollowTests(unittest.TestCase):
         self.assertIn("gesture-geometry", audit)
         self.assertIn("GESTURE FOLLOW LOST", audit)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.134")
+        self.assertEqual(f.__version__, "3.10.165")
 if __name__ == "__main__":
     unittest.main()
