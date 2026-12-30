@@ -32,6 +32,7 @@ whole behaviour is unit-testable headlessly (see ``tests/``).
 from __future__ import annotations
 
 import argparse
+import base64
 import copy
 import errno
 import json
@@ -46,6 +47,8 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.error
+import urllib.request
 from datetime import datetime
 from functools import lru_cache as _lru_cache
 from pathlib import Path
@@ -628,7 +631,7 @@ def restore_session_resume(resume, cards, deck_paths, stats,
 def _merge_best(key, local, incoming):
     """Best scores never regress on backup restore: sprint/
     blocks keep the higher score, match keeps the lower time
-    (0/None means never played).  Mirrors mobile (v3.10.368)."""
+    (0/None means never played).  Mirrors mobile (v3.10.383)."""
     try:
         local = float(local) if local is not None else 0
     except (TypeError, ValueError):
@@ -657,6 +660,12 @@ def clean_settings(data) -> dict:
     cleaned = flashdrill._heal_json_value(data)
     if not isinstance(cleaned, dict):
         return {}
+    # The Gemini key is device-local only (its own 0600 file,
+    # never settings): strip any copy a hand-edited settings
+    # file or an imported backup tries to smuggle in, so it
+    # can never ride along in a backup/share export either.
+    for key in ("gemini_api_key", "gemini_key", "api_key"):
+        cleaned.pop(key, None)
     # Known keys keep their original values for their own
     # validators below: healing first clamped the resume
     # timestamp to 1e9 (expired) and turned NaN bests into
@@ -684,7 +693,7 @@ def clean_settings(data) -> dict:
     for key in ("recent_decks", "deck_history", "favorite_decks"):
         if key in cleaned:
             cleaned[key] = _clean_str_list(cleaned[key])
-    # v3.10.368: phone backups carry match bests as one
+    # v3.10.383: phone backups carry match bests as one
     # match_best object ({matchBest6: seconds}); flatten to
     # the desktop match_best_<pairs> keys before validating.
     match_best_obj = cleaned.pop("match_best", None)
@@ -847,6 +856,226 @@ def save_settings(settings: dict, path: Optional[Path] = None,
     # externally merged) so the caller's base matches disk.
     return written
 
+
+
+# ---------------------------------------------------------------------------
+# Gemini full-auto photo cards (desktop parity with mobile v3.10.383)
+#
+# The photo goes to Gemini with the user's own key.  The key
+# lives only in a private file beside settings.json on this
+# device — never in settings, backups or share packs (the
+# backup exporter is an allowlist and clean_settings strips
+# key-shaped fields).  Quota exhaustion stops and notifies:
+# no silent fallback to fake cards, no account switching,
+# no payment.  Pure helpers below are headless-testable; the
+# HTTP opener is injectable so tests never touch the network.
+# ---------------------------------------------------------------------------
+
+GEMINI_MODEL = "gemini-3.5-flash-lite"
+GEMINI_ENDPOINT = ("https://generativelanguage.googleapis.com"
+                   f"/v1beta/models/{GEMINI_MODEL}:generateContent")
+GEMINI_KEY_FILENAME = ".cardmark-gemini-key"
+GEMINI_PROMPT = (
+    "把這張照片做成字卡。只回 JSON 陣列，"
+    "最多 20 張，每張 {q,a,hint,tags,occ}。"
+    "q 是問題或挖空題，a 是答案與意思（全部填好，"
+    "使用者不用打字，之後可修改），hint 簡短提示，"
+    "tags 陣列。occ 是要遮住的區域百分比 "
+    "{x,y,w,h}（0-100），不遮就 null。"
+    "語言跟照片內容一致，意思用繁體中文說明。")
+
+
+class GeminiError(Exception):
+    """kind: quota / auth / other — the UI stops and notifies."""
+
+    def __init__(self, kind: str):
+        super().__init__(kind)
+        self.kind = kind
+
+
+def gemini_key_path(settings_file: Optional[Path] = None) -> Path:
+    """Device-local key file, beside the settings file."""
+    base = Path(settings_file).parent if settings_file \
+        else settings_path().parent
+    return base / GEMINI_KEY_FILENAME
+
+
+def load_gemini_key(path: Optional[Path] = None) -> str:
+    try:
+        return Path(path or gemini_key_path()) \
+            .read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeError):
+        return ""
+
+
+def save_gemini_key(key: str, path: Optional[Path] = None) -> None:
+    """Persist the user's own key locally (0600); empty clears."""
+    target = Path(path or gemini_key_path())
+    key = (key or "").strip()
+    if not key:
+        try:
+            target.unlink()
+        except OSError:
+            pass
+        return
+    atomic_write_text(target, key + "\n", new_file_mode=0o600)
+    try:  # an existing file kept its old mode; tighten it
+        os.chmod(target, 0o600)
+    except OSError:
+        pass
+
+
+def parse_gemini_cards(text) -> list[dict]:
+    """Gemini JSON -> [{q,a,hint,tags,occ}] (mobile parity)."""
+    data = None
+    try:
+        data = json.loads(str(text or ""))
+    except ValueError:
+        match = re.search(r"\[[\s\S]*\]", str(text or ""))
+        if match:
+            try:
+                data = json.loads(match.group(0))
+            except ValueError:
+                data = None
+    rows = data if isinstance(data, list) else (
+        data.get("cards") if isinstance(data, dict)
+        and isinstance(data.get("cards"), list) else [])
+    def scalar(value):
+        return str(value) if isinstance(
+            value, (str, int, float)) and not isinstance(
+                value, bool) else ""
+    def clean(value, cap):
+        text = scalar(value)
+        text = re.sub(r"!\[[^\]]*\]\([^)]*\)", " ", text)
+        text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text)
+        text = re.sub(r"\{\{[^}]*\}\}", " ", text)
+        text = re.sub(r"https?://\S+", " ", text)
+        return re.sub(r"[ \t]+", " ", text).strip()[:cap]
+    out, seen = [], set()
+    for row in rows[:20]:
+        if not isinstance(row, dict):
+            continue
+        question = clean(row.get("q") or row.get("question"), 500)
+        answer = clean(row.get("a") or row.get("answer")
+                       or row.get("meaning"), 1000)
+        if not answer or (question, answer) in seen:
+            continue
+        seen.add((question, answer))
+        occ = None
+        raw_occ = row.get("occ") or row.get("occlusion")
+        if isinstance(raw_occ, dict):
+            try:
+                x, y = float(raw_occ["x"]), float(raw_occ["y"])
+                w, h = float(raw_occ["w"]), float(raw_occ["h"])
+            except (KeyError, TypeError, ValueError):
+                x = y = w = h = float("nan")
+            if all(math.isfinite(v) for v in (x, y, w, h)):
+                x = min(98.0, max(0.0, x))
+                y = min(98.0, max(0.0, y))
+                w = min(100.0 - x, max(0.0, w))
+                h = min(100.0 - y, max(0.0, h))
+                if w >= 2 and h >= 2:
+                    occ = {"x": x, "y": y, "w": w, "h": h}
+        tags = row.get("tags") if isinstance(
+            row.get("tags"), list) else []
+        out.append({
+            "q": question, "a": answer,
+            "hint": clean(row.get("hint"), 200),
+            "tags": [tag for tag in (
+                re.sub(r"[^\w-]+", "-", scalar(t).lstrip("#")
+                       .lower()).strip("-")[:64] for t in tags)
+                if tag][:5],
+            "occ": occ})
+    return out
+
+
+def gemini_error_kind(status: int, body_text) -> str:
+    body = str(body_text or "")
+    if status == 429 or "RESOURCE_EXHAUSTED" in body:
+        return "quota"
+    if status in (401, 403) or re.search(
+            r"API_KEY_INVALID|API key not valid", body,
+            re.IGNORECASE):
+        return "auth"
+    return "other"
+
+
+def gemini_request_cards(image_bytes: bytes, mime_type: str,
+                         api_key: str, opener=None,
+                         timeout: float = 60.0) -> list[dict]:
+    """One Gemini call -> parsed cards; raises GeminiError.
+
+    Exactly one attempt: on quota/auth/network failure the
+    caller stops and notifies — never retries onto another
+    account and never pays.  The key travels only in the
+    x-goog-api-key header to Google's endpoint.
+    """
+    payload = json.dumps({
+        "contents": [{"parts": [
+            {"text": GEMINI_PROMPT},
+            {"inline_data": {
+                "mime_type": mime_type,
+                "data": base64.b64encode(image_bytes)
+                .decode("ascii")}}]}],
+        "generationConfig": {
+            "responseMimeType": "application/json"},
+    }).encode("utf-8")
+    request = urllib.request.Request(
+        GEMINI_ENDPOINT, data=payload, method="POST",
+        headers={"Content-Type": "application/json",
+                 "x-goog-api-key": api_key})
+    open_url = opener or urllib.request.urlopen
+    try:
+        with open_url(request, timeout=timeout) as response:
+            status = getattr(response, "status", 200) or 200
+            body = response.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as error:
+        try:
+            body = error.read().decode("utf-8", "replace")
+        except Exception:
+            body = ""
+        raise GeminiError(
+            gemini_error_kind(error.code, body)) from None
+    except Exception:
+        raise GeminiError("other") from None
+    if status < 200 or status >= 300:
+        raise GeminiError(gemini_error_kind(status, body))
+    try:
+        parsed = json.loads(body)
+        parts = parsed["candidates"][0]["content"]["parts"]
+        text = "".join(str(part.get("text") or "")
+                       for part in parts
+                       if isinstance(part, dict))
+    except (ValueError, KeyError, IndexError, TypeError):
+        raise GeminiError("other") from None
+    return parse_gemini_cards(text)
+
+
+def gemini_card_blocks(cards: Sequence[dict],
+                       asset_name: str) -> list[str]:
+    """Parsed Gemini cards -> editable deck blocks.
+
+    Meaning lands in A:, the occlusion rectangle rides in Q:
+    beside the photo (hidden until reveal, exactly like a
+    hand-annotated card), hint/tags keep their fields — every
+    card is a normal quiz-able, editable deck card.
+    """
+    blocks = []
+    for card in cards:
+        occ = card.get("occ")
+        question = card.get("q") or ""
+        if occ:
+            syntax = ("{{occ:%.1f,%.1f,%.1f,%.1f}}"
+                      % (occ["x"], occ["y"], occ["w"], occ["h"]))
+            question = syntax + ("\n" + question if question
+                                 else "")
+        tags = list(dict.fromkeys(
+            ["auto"] + list(card.get("tags") or [])))
+        blocks.append(flashdrill.format_photo_card(
+            f"{PHOTO_ASSETS_DIR}/{asset_name}", question,
+            card.get("a") or "", tags,
+            hint=card.get("hint") or ""))
+    return blocks
 
 
 # ---------------------------------------------------------------------------
@@ -1038,7 +1267,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "bulk_partial": "只完成一部分：{done}／{total} 張已改動，"
                         "其餘牌組寫入失敗（{error}）。畫面已重新"
                         "載入，請確認後再試。",
-        "photo_saved": "✓ 已加入圖片卡", "photo_auto": "自動做卡，開始測驗", "photo_auto_done": "✓ 已自動做成 {n} 張卡", "photo_auto_none": "找不到可切分的內容",
+        "photo_saved": "✓ 已加入圖片卡", "photo_auto": "Gemini 自動做卡，開始測驗", "photo_auto_done": "✓ 已自動做成 {n} 張卡，開始測驗", "photo_auto_none": "這張圖找不到可切分的內容，先手動標註吧",
+        "gemini_key": "Gemini API Key（拍照自動做卡，只存這台裝置）", "gemini_key_ph": "貼上你的 Gemini API Key", "gemini_need_key": "先在「更多」貼上 Gemini API Key，才能全自動做卡", "gemini_working": "Gemini 辨識中…", "gemini_quota": "Gemini 額度不夠，已停止。請通知管理者換帳號，不會自動付費或換帳號", "gemini_fail": "Gemini 辨識失敗，沒有做成卡，請再試一次或手動標註", "gemini_auth": "Gemini Key 無效或權限不足，已停止",
         "images_saved": "✓ 已加入 {count} 張圖片卡",
         "photo_answer_required": "請先填寫答案",
         "photo_question_required_hint": "圖片放在答案時，請先填寫題目",
@@ -1153,7 +1383,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "summary_again": "再練一次",
         "summary_missed": "只練錯題",
         "summary_no_missed": "全部答對，沒有錯題 🎉",
-        "theme": "主題",
+        "theme": "主題", "theme_pick": "主題（點選即時預覽）",
         "theme_light": "淺色",
         "theme_night": "夜晚",
         "theme_sakura": "櫻吹雪粉",
@@ -1606,7 +1836,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "bulk_partial": "Only part finished: {done} of {total} cards "
                         "changed, the rest failed to write ({error}). "
                         "The view has reloaded — check and try again.",
-        "photo_saved": "✓ Image card added", "photo_auto": "Auto-make cards & quiz", "photo_auto_done": "✓ Made {n} cards", "photo_auto_none": "No separable content found",
+        "photo_saved": "✓ Image card added", "photo_auto": "Gemini auto-make cards & quiz", "photo_auto_done": "✓ Made {n} cards — quiz starts now", "photo_auto_none": "No separable content found; annotate manually",
+        "gemini_key": "Gemini API Key (photo auto-cards, this device only)", "gemini_key_ph": "Paste your Gemini API Key", "gemini_need_key": "Paste a Gemini API Key in More first for full auto cards", "gemini_working": "Gemini is reading the photo…", "gemini_quota": "Gemini quota exhausted — stopped. Notify the owner to switch accounts; no auto payment or account switch", "gemini_fail": "Gemini failed; no cards made. Retry or annotate manually", "gemini_auth": "Gemini key invalid or not permitted — stopped",
         "images_saved": "✓ {count} image cards added",
         "photo_answer_required": "Please fill in the answer first",
         "photo_question_required_hint":
@@ -1727,7 +1958,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "summary_again": "Practice again",
         "summary_missed": "Missed only",
         "summary_no_missed": "All correct — no missed cards 🎉",
-        "theme": "Theme",
+        "theme": "Theme", "theme_pick": "Theme (tap to preview)",
         "theme_light": "Light",
         "theme_night": "Night",
         "theme_sakura": "Sakura Pink",
@@ -2731,7 +2962,7 @@ class AppState:
                 # Mutate in place: the live session holds
                 # references to these dicts, and rebinding
                 # stranded its later grades in the old dict
-                # (v3.10.368).
+                # (v3.10.383).
                 self.stats.clear()
                 self.stats.update(merged_stats)
                 self.daily.clear()
@@ -2767,7 +2998,7 @@ class AppState:
     def select(self, mode: str = "all", tag: Optional[str] = None,
                shuffle: bool = False, seed: Optional[int] = None) -> list[Card]:
         # Elapsed suspensions auto-restore before scoping
-        # (mobile start() parity, v3.10.368).
+        # (mobile start() parity, v3.10.383).
         if flashdrill.auto_restore_suspended(self.stats):
             self.save_stats()
         if mode == "mistakes":
@@ -3629,7 +3860,7 @@ class AppState:
                         answer=extract(entry.get("a", "")),
                         tags=list(entry.get("tags") or []),
                         hint=entry.get("hint", ""),
-                        cloze=bool(entry.get("cloze"))))
+                        cloze=flashdrill._clean_bool(entry.get("cloze"))))
                 stem = "".join(
                     ch if ch.isalnum() or ch in "-_ " else "-"
                     for ch in str(deck.get("name") or "Deck")
@@ -4176,7 +4407,7 @@ def load_tk_photo(path: Path, max_width: int, max_height: int,
                 # Draft-decode JPEGs near display size and
                 # thumbnail before RGB conversion, so a huge
                 # photo never fully decodes at native pixels
-                # just to fit a card (v3.10.368).
+                # just to fit a card (v3.10.383).
                 if opened.width * opened.height > 200_000_000:
                     return None
                 try:
@@ -4902,7 +5133,7 @@ THEMES = {
     },
 }
 
-# 16 colour themes (v3.10.368): derived from the light/night
+# 16 colour themes (v3.10.383): derived from the light/night
 # token sets so every widget token exists; accent + tinted
 # surfaces only, text tokens keep AA contrast on bg/panel.
 _COLOUR_THEMES = [
@@ -4927,9 +5158,9 @@ for _tid, _dark, _bg, _panel, _acc, _accfg in _COLOUR_THEMES:
     _base = dict(THEMES["night" if _dark else "light"])
     _base.update({
         "void": _bg, "bg": _bg, "panel": _panel,
-        "card": {"aurora": "#1a2b24", "ocean": "#162c42", "coral": "#36221c", "nebula": "#282040"}.get(_tid, _panel) if _dark else _bg, "badge": _panel,
+        "card": {"aurora": "#1a2b24", "ocean": "#162c42", "coral": "#36221c", "nebula": "#282040"}.get(_tid, _panel) if _dark else _bg, "badge": _bg if _dark else _panel,
         "track": _panel, "accent": _acc, "accent_fg": _accfg,
-        "teal": _acc, "pill": _panel,
+        "teal": _acc, "pill": {"aurora": "#24382f", "ocean": "#1d3a56", "coral": "#472e27", "nebula": "#342a57"}.get(_tid, "#fefefe") if _dark else "#fefefe",
         "pill_fg": "#f5f5f7" if _dark else "#23211f",
     })
     if not _dark:
@@ -4984,6 +5215,20 @@ def apply_theme(name) -> str:
     COLORS.update(THEMES[CURRENT_THEME])
     THEME_GENERATION += 1
     return CURRENT_THEME
+
+
+def theme_swatches() -> list[dict]:
+    """All 18 themes as picker swatches (mobile parity):
+    bg/panel/accent preview dots + bilingual label, in the
+    same order the theme button cycles through."""
+    return [{
+        "id": name,
+        "zh": THEME_LABELS[name][0],
+        "en": THEME_LABELS[name][1],
+        "bg": THEMES[name]["bg"],
+        "panel": THEMES[name]["panel"],
+        "accent": THEMES[name]["accent"],
+    } for name in THEME_NAMES]
 
 
 # Spacing scale (px): generous, consistent breathing room.
@@ -10949,12 +11194,20 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             text=summary, font=self._ui_font(summary, 11))
 
     def _toggle_theme(self) -> None:
-        """Flip light/night instantly, persist, keep session state.
-        A save failure still completes the switch, with a hint."""
+        """Cycle to the next of the 18 themes."""
         _i = THEME_NAMES.index(self.theme) \
             if self.theme in THEME_NAMES else -1
-        self.theme = apply_theme(
-            THEME_NAMES[(_i + 1) % len(THEME_NAMES)])
+        self._set_theme(THEME_NAMES[(_i + 1) % len(THEME_NAMES)])
+
+    def _set_theme(self, name: str) -> None:
+        """Apply a picked theme instantly, persist, keep session
+        state.  A save failure still completes the switch, with
+        a hint.  The More sheet reopens in the new theme (its
+        registered reopen), so the swatch picker previews live
+        with the new selection ringed."""
+        if normalize_theme(name) == self.theme:
+            return
+        self.theme = apply_theme(name)
         self.settings["theme"] = self.theme
         saved = self._save_settings_quiet(flash=False)
         try:
@@ -11804,6 +12057,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             radius=RADIUS["pill"], fill=COLORS["accent"],
             fg=COLORS["accent_fg"], bg=COLORS["panel"])
         btn_auto.pack(fill="x", pady=(10, 0))
+        self._photo_auto_btn = btn_auto
         actions = tk.Frame(body, bg=COLORS["panel"])
         actions.pack(fill="x", pady=(14, 0))
         if batch:
@@ -11837,76 +12091,183 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         entries["photo_question"].focus_set()
         window.grab_set()
 
+    def _gemini_key(self) -> str:
+        return load_gemini_key(gemini_key_path(self.settings_file))
+
     def _auto_photo_cards(self) -> None:
-        """No-typing auto cards: ink-band split, cover band,
-        answer is the band crop; then start studying."""
-        try:
-            from PIL import Image, ImageOps
-            deck = self.state.photo_target_deck()
-            asset = copy_photo_asset(self._photo_image_path, deck)
-            with Image.open(asset) as im:
-                im = ImageOps.exif_transpose(im)
-                if im.mode in ("RGBA", "LA", "P"):
-                    bg = Image.new("RGB", im.size, "white")
-                    bg.paste(im, mask=im.convert("RGBA").split()[-1])
-                    im = bg
+        """Gemini full-auto cards (mobile v3.10.383 parity):
+        the photo goes to Gemini with the user's own key;
+        meaning + occlusion come back as normal editable
+        cards and the quiz starts.  No key -> More sheet key
+        field (photo sheet resumes after).  Quota/auth/failure
+        stops and notifies — no fake fallback cards, no
+        account switch, no payment."""
+        if getattr(self, "_gemini_busy", False):
+            return
+        if not self._gemini_key():
+            self._show_toast(self._t("gemini_need_key"))
+            self._gemini_resume_photo = True
+            self._close_photo_dialog()
+            self._open_more()
+            entry = getattr(self, "_gemini_key_entry", None)
+            if entry is not None:
+                entry.focus_set()
+            return
+        image_path = Path(self._photo_image_path)
+        dialog = self._photo_dialog
+        btn = getattr(self, "_photo_auto_btn", None)
+        self._gemini_busy = True
+        if btn is not None:
+            btn.configure(state="disabled",
+                          text=self._t("gemini_working"))
+        result: dict = {}
+
+        def work():
+            try:
+                data, mime = self._gemini_image_bytes(image_path)
+                result["cards"] = gemini_request_cards(
+                    data, mime, self._gemini_key())
+            except GeminiError as error:
+                result["error"] = error.kind
+            except Exception:
+                result["error"] = "other"
+
+        threading.Thread(target=work, daemon=True,
+                         name="cardmark-gemini").start()
+
+        def poll():
+            if not result:
+                if self._photo_dialog is dialog:
+                    self.after(120, poll)
                 else:
-                    im = im.convert("RGB")
-                im.save(asset, quality=88)
-                small = im.resize((min(400, im.width),
-                    max(1, round(im.height * min(400, im.width)
-                                 / im.width))))
-                px = small.load()
-                rows = []
-                for y in range(small.height):
-                    dark = sum(1 for x in range(0, small.width, 2)
-                               if sum(px[x, y]) < 420)
-                    rows.append(dark / max(1, small.width / 2))
-                bands = flashdrill.content_bands(rows)
-                if not bands:
-                    self._photo_hint.configure(
-                        text=self._t("photo_auto_none"))
-                    asset.unlink(missing_ok=True)
-                    return
-                blocks = []
-                for i, band in enumerate(bands):
-                    y = max(0.0, band["y"] - 1)
-                    h = min(100 - y, band["h"] + 2)
-                    crop = im.crop((0, int(y / 100 * im.height),
-                                    im.width,
-                                    int((y + h) / 100 * im.height)))
-                    crop_path = asset.with_name(
-                        f"{asset.stem}-band{i}.jpg")
-                    crop.save(crop_path, quality=85)
-                    occ = flashdrill.occlusion_syntax(2, y, 96, h, "") \
-                        if hasattr(flashdrill, "occlusion_syntax") \
-                        else "{{occ:2,%.1f,96,%.1f}}" % (y, h)
-                    blocks.append(
-                        f"Q: ![photo](assets/{asset.name}) {occ}\n"
-                        f"A: ![photo](assets/{crop_path.name})\n"
-                        f"Tags: auto\n")
-            append_blocks_to_deck(deck, blocks)
+                    self._gemini_busy = False
+                return
+            self._gemini_busy = False
+            if self._photo_dialog is not dialog:
+                return  # cancelled meanwhile: write nothing
+            if btn is not None:
+                btn.configure(state="normal",
+                              text=self._t("photo_auto"))
+            if "error" in result:
+                kind = result["error"]
+                self._photo_hint.configure(text=self._t(
+                    "gemini_quota" if kind == "quota" else
+                    "gemini_auth" if kind == "auth"
+                    else "gemini_fail"))
+                return
+            cards = result.get("cards") or []
+            if not cards:
+                self._photo_hint.configure(
+                    text=self._t("photo_auto_none"))
+                return
+            self._finish_gemini_cards(image_path, cards)
+
+        self.after(120, poll)
+
+    def _gemini_image_bytes(self, image_path: Path):
+        """(jpeg_bytes, mime) for Gemini: EXIF-upright, white
+        background, max 768 wide like mobile, so occlusion
+        percentages line up with the stored asset.  Without
+        Pillow only a raw JPEG/PNG can go as-is."""
+        if Image is None:
+            suffix = image_path.suffix.lower()
+            mime = {".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+                    ".png": "image/png"}.get(suffix)
+            if mime is None:
+                raise GeminiError("other")
+            return image_path.read_bytes(), mime
+        import io
+        with Image.open(image_path) as im:
+            if im.width * im.height > 50_000_000:
+                raise GeminiError("other")
+            try:
+                im.draft("RGB", (768, 768))
+            except Exception:
+                pass
+            im = ImageOps.exif_transpose(im)
+            if im.mode in ("RGBA", "LA", "P"):
+                bg = Image.new("RGB", im.size, "white")
+                bg.paste(im, mask=im.convert("RGBA").split()[-1])
+                im = bg
+            else:
+                im = im.convert("RGB")
+            if im.width > 768:
+                im = im.resize(
+                    (768, max(1, round(im.height * 768
+                                       / im.width))))
+            buffer = io.BytesIO()
+            im.save(buffer, "JPEG", quality=72)
+            return buffer.getvalue(), "image/jpeg"
+
+    def _finish_gemini_cards(self, image_path: Path,
+                             cards: list) -> None:
+        """Store the photo once, append every Gemini card,
+        then advance the batch or start the quiz."""
+        try:
+            deck = self.state.photo_target_deck()
+            asset = copy_photo_asset(image_path, deck)
+            try:
+                if Image is not None:
+                    # Normalise orientation in place so the
+                    # occlusion rects sit on the shown image.
+                    with Image.open(asset) as im:
+                        im = ImageOps.exif_transpose(im)
+                        if im.mode in ("RGBA", "LA", "P") and \
+                                asset.suffix.lower() in (
+                                    ".jpg", ".jpeg"):
+                            bg = Image.new("RGB", im.size,
+                                           "white")
+                            bg.paste(
+                                im, mask=im.convert("RGBA")
+                                .split()[-1])
+                            im = bg
+                        im.save(asset)
+                blocks = gemini_card_blocks(cards, asset.name)
+                append_blocks_to_deck(deck, blocks)
+            except BaseException:
+                asset.unlink(missing_ok=True)
+                raise
             if deck in self.state.deck_paths:
                 self.state.load_paths(self.state.deck_paths)
             else:
                 self.state.load_paths([deck])
-            self._close_photo_dialog()
-            if self._image_queue is not None:
-                self._image_queue.advance()
-                if not self._image_queue.done:
-                    self._open_photo_dialog(
-                        self._image_queue.current)
-                    self._show_toast(
-                        self._t("photo_auto_done", n=len(blocks)))
-                    return
-            self._image_queue = None
-            self._show_toast(self._t("photo_auto_done", n=len(blocks)))
-            self._mode_index = 0
-            self._refresh_tags(); self._refresh_status()
-            self._start_session("slide", 1)
-            self._refresh_summary()
         except Exception as exc:
             self._photo_hint.configure(text=str(exc))
+            return
+        self._close_photo_dialog()
+        if self._image_queue is not None:
+            self._image_queue.advance()
+            if not self._image_queue.done:
+                self._open_photo_dialog(
+                    self._image_queue.current)
+                self._show_toast(
+                    self._t("photo_auto_done", n=len(blocks)))
+                return
+        self._image_queue = None
+        self._show_toast(
+            self._t("photo_auto_done", n=len(blocks)))
+        self.settings["recent_decks"] = [
+            str(p) for p in self.state.deck_paths]
+        self._save_settings_quiet()
+        self._mode_index = 0
+        self.seg_mode.select(0, animate=False)
+        self.badge_mode.set_icon(CONTROL_ICONS["mode_all"])
+        self.var_shuffle.set(False)
+        self.var_reverse.set(False)
+        self._refresh_tags()
+        self.cmb_tag.current(0)
+        self._refresh_status()
+        self._start_session("slide", 1)
+        if self.session is not None and self.state.cards:
+            new_ids = {c.id for c in self.state.cards[-len(blocks):]}
+            for index, candidate in enumerate(self.session.cards):
+                if candidate.id in new_ids:
+                    self.session.index = index
+                    self.session.revealed = False
+                    break
+            self._show_current("slide", 1)
+            self._persist_session_resume()
+        self._refresh_summary()
 
     def _on_placement(self, index: int) -> None:
         self._image_placement = int(index)
@@ -13409,6 +13770,9 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             card.pack(fill="x")
             for label_key, icon_key, command in items:
                 def run(cmd=command):
+                    # Navigating elsewhere abandons a pending
+                    # photo-sheet resume (Gemini key detour).
+                    self._gemini_resume_photo = False
                     self._close_more()
                     cmd()
                 btn = AnimatedButton(
@@ -13428,6 +13792,102 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 card.configure(
                     height=scaled_px(20) + len(items) * (
                         scaled_px(self.MORE_ROW_H) + scaled_px(4)))
+        # Theme swatch picker (mobile parity): 18 themes, each
+        # previewed by its bg/panel/accent dots; tapping one
+        # applies + persists instantly and the sheet reopens
+        # in the new theme with that swatch ringed.
+        pick_title = self._t("theme_pick")
+        pick_label = tk.Label(
+            content, text=letterspace(pick_title),
+            bg=COLORS["panel"], fg=COLORS["muted"],
+            font=(text_font_family(pick_title, FONT_SEMIBOLD,
+                                   FONT_CJK),
+                  TYPE_SCALE["label"],
+                  "bold" if contains_cjk(pick_title)
+                  else "normal"))
+        pick_label.pack(anchor="w", pady=(18, 8))
+        self._more_group_labels.append(("theme_pick", pick_label))
+        grid = tk.Frame(content, bg=COLORS["panel"])
+        grid.pack(fill="x")
+        for col in range(3):
+            grid.columnconfigure(col, weight=1, uniform="theme")
+        self._theme_swatches = []
+        for index, swatch in enumerate(theme_swatches()):
+            cell = tk.Canvas(
+                grid, height=hit_height(58), bg=COLORS["panel"],
+                highlightthickness=0, bd=0, takefocus=1,
+                cursor="hand2")
+            cell.grid(row=index // 3, column=index % 3,
+                      sticky="ew", padx=4, pady=4)
+
+            def draw(_event=None, cell=cell, swatch=swatch):
+                try:
+                    w, h = cell.winfo_width(), cell.winfo_height()
+                    if w <= 4 or h <= 4:
+                        return
+                    cell.delete("all")
+                    selected = self.theme == swatch["id"]
+                    _round_rect(
+                        cell, 1, 1, w - 2, h - 2, 16,
+                        fill=COLORS["card"],
+                        outline=COLORS["accent"] if selected
+                        else COLORS["hairline"],
+                        width=2 if selected else 1)
+                    for dot_index, dot in enumerate((
+                            swatch["bg"], swatch["panel"],
+                            swatch["accent"])):
+                        cx = 18 + dot_index * 20
+                        cell.create_oval(
+                            cx - 8, 10, cx + 8, 26, fill=dot,
+                            outline=COLORS["hairline"])
+                    label = swatch[
+                        "en" if self.language == "en" else "zh"]
+                    cell.create_text(
+                        12, h - 16, text=label, anchor="w",
+                        fill=COLORS["fg"],
+                        font=self._ui_font(label, 11, semibold=True))
+                except Exception:
+                    pass
+
+            def pick(_event=None, theme_id=swatch["id"]):
+                self._set_theme(theme_id)
+                return "break"
+
+            cell.bind("<Configure>", draw)
+            cell.bind("<ButtonRelease-1>", pick)
+            cell.bind("<Return>", pick)
+            cell.bind("<space>", pick)
+            self._theme_swatches.append((swatch["id"], cell, draw))
+        # Gemini key (mobile parity): password field, saved to
+        # this device only as it is typed; never in settings,
+        # backups or share packs.
+        key_title = self._t("gemini_key")
+        key_label = tk.Label(
+            content, text=key_title, bg=COLORS["panel"],
+            fg=COLORS["muted"], wraplength=460, justify="left",
+            font=self._ui_font(key_title, 11))
+        key_label.pack(anchor="w", pady=(18, 6))
+        self._more_group_labels.append(("gemini_key", key_label))
+        key_entry = RoundedEntry(
+            content, font=(FONT_CJK, 13), height=44,
+            fill=COLORS["card"], bg=COLORS["panel"],
+            radius=RADIUS["input"] + 4)
+        key_entry.pack(fill="x")
+        key_entry.entry.configure(show="•")
+        existing_key = self._gemini_key()
+        if existing_key:
+            key_entry.insert(0, existing_key)
+        self._gemini_key_entry = key_entry
+
+        def save_key(_event=None):
+            try:
+                save_gemini_key(
+                    key_entry.get(),
+                    gemini_key_path(self.settings_file))
+            except OSError:
+                pass
+        key_entry.bind("<KeyRelease>", save_key)
+        key_entry.bind("<FocusOut>", save_key)
         tk.Frame(content, bg=COLORS["panel"], height=6).pack(fill="x")
         # Cancel pinned to the bottom, outside the scroll area,
         # but created last so Tab walks the menu rows first and
@@ -13462,7 +13922,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                     continue
                 title = self._t(group_key)
                 label.configure(
-                    text=letterspace(title),
+                    text=title if group_key == "gemini_key"
+                    else letterspace(title),
                     font=(text_font_family(
                         title, FONT_SEMIBOLD, FONT_CJK),
                         TYPE_SCALE["label"],
@@ -13483,15 +13944,30 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                     close_btn.configure(text=self._t("cancel"))
             except Exception:
                 pass
+        for _theme_id, cell, draw in getattr(
+                self, "_theme_swatches", []):
+            try:
+                if cell.winfo_exists():
+                    draw()
+            except Exception:
+                pass
 
     def _close_more(self) -> None:
         window = getattr(self, "_more_dialog", None)
         self._more_dialog = None
+        self._gemini_key_entry = None
         if window is not None:
             try:
                 window.destroy()
             except Exception:
                 pass
+        # Gemini key detour: the photo sheet that sent the
+        # user here to paste a key comes back, queue intact.
+        if getattr(self, "_gemini_resume_photo", False):
+            self._gemini_resume_photo = False
+            queue = getattr(self, "_image_queue", None)
+            if queue is not None and queue.current is not None:
+                self._open_photo_dialog(queue.current)
 
     def _check_typed(self) -> None:
         if self.practice_kind in ("write", "spell", "dictation") \
@@ -15511,7 +15987,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 ordered.append((path, self._t("decks_recent")))
         # Missing files never consume list slots, and the
         # list scrolls: the old ordered[:14] hid favourites
-        # behind history/missing paths (v3.10.368).
+        # behind history/missing paths (v3.10.383).
         ordered = [(p, sec) for p, sec in ordered
                    if Path(p).exists()][:60]
         if not ordered:
@@ -15638,7 +16114,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
     def _backup_settings(self) -> dict:
         keep = ("language", "theme", "reduce_motion", "daily_goal",
                 "scheduler_algorithm", "fsrs_retention",
-                # v3.10.368: optimizer scale rides along too
+                # v3.10.383: optimizer scale rides along too
                 # (phone already exported it; desktop dropped).
                 "fsrs_scale",
                 "deck_history", "favorite_decks", "folders",
@@ -15721,7 +16197,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 raw_settings, dict) else set()
             # Corrupt scheduler/FSRS/goal values must not heal
             # to defaults and overwrite the local setup; drop
-            # them from adoption like mobile (v3.10.368).
+            # them from adoption like mobile (v3.10.383).
             if isinstance(raw_settings, dict):
                 raw_algo = raw_settings.get("scheduler_algorithm")
                 if "scheduler_algorithm" in present and not (
@@ -15794,7 +16270,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                         # Bests never regress on restore: a
                         # phone that never played exports 0 and
                         # used to wipe the desktop best
-                        # (v3.10.368; mobile already maxes).
+                        # (v3.10.383; mobile already maxes).
                         self.settings[key] = max(
                             self.settings.get(key) or 0,
                             settings[key] or 0)
@@ -15810,7 +16286,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                     self.settings[key] = _merge_best(
                         key, self.settings.get(key),
                         settings[key])
-            # v3.10.368: phone match_best object flattened by
+            # v3.10.383: phone match_best object flattened by
             # clean_settings into match_best_<pairs> keys.
             if "match_best" in present:
                 for key, value in settings.items():
@@ -16603,13 +17079,25 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 or self.exam is not None:
             return
         self.state.suspend_card(card)
-        session.skip()
+        # Remove every copy from this queue so undo/resume
+        # can never resurrect a suspended card.
+        removed_before = sum(
+            1 for c in session.cards[:session.index]
+            if c.id == card.id)
+        session.cards = [c for c in session.cards
+                         if c.id != card.id]
+        session.index = max(0, session.index - removed_before)
+        session.revealed = False
+        session.hint_shown = False
+        self._persist_session_resume()
         self._flash_summary(self._t("suspend_done"))
         self._show_current("slide", 1)
         self._update_buttons()
         self._draw_dashboard()
 
     def _restore_suspended(self) -> None:
+        if self._assessment_blocked():
+            return
         count = self.state.restore_suspended()
         if not count:
             self._flash_summary(

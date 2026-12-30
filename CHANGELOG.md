@@ -2,6 +2,66 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.383] - 2026-12-30
+
+v3.10.383 — True/false antonym lookup prototype-safe. 是非題反義詞查表安全。 Local headless checks only; real-device unverified.
+
+## [3.10.382] - 2026-12-30
+
+v3.10.382 — Inline code fence in question no longer swallows following cards on edit/delete; print HTML strips occlusion syntax. 行內 fence 不吞牌組、列印不洩漏遮擋語法。 Local headless checks only; real-device unverified.
+
+## [3.10.381] - 2026-12-30
+
+v3.10.381 — MC buildable check excludes same-question cards like makeMultipleChoice. 選擇題可用性與出題一致。 Local headless checks only; real-device unverified.
+
+## [3.10.380] - 2026-12-30
+
+v3.10.380 — Share pack dropped cards disclosed on mobile make/parse. 分享包丟卡揭露。 Local headless checks only; real-device unverified.
+
+## [3.10.379] - 2026-12-30
+
+v3.10.379 — Backup record question/answer junk shapes heal instead of re-keying to fake cards. 備份垃圾欄位不產生假卡。 Local headless checks only; real-device unverified.
+
+## [3.10.378] - 2026-12-30
+
+v3.10.378 — Share pack non-scalar fields heal to empty instead of [object Object] cards. 分享包垃圾欄位不做假卡。 Local headless checks only; real-device unverified.
+
+## [3.10.377] - 2026-12-30
+
+v3.10.377 — Share tags scan for 32 unique, deck cover __proto__ merge safe. 分享標籤與封面合併修正。 Local headless checks only; real-device unverified.
+
+## [3.10.376] - 2026-12-30
+
+v3.10.376 — Suspend undo resets reveal/hint, share tag iteration capped with truncation disclosure. 復原不洩漏答案、分享標籤不凍結。 Local headless checks only; real-device unverified.
+
+## [3.10.375] - 2026-12-30
+
+v3.10.375 — Suspend undo session guard, dictation cloze crash/eaten-answer fixes, share tag code-point cap. 復原不污染其他模式、聽寫不崩潰。 Local headless checks only; real-device unverified.
+
+## [3.10.374] - 2026-12-30
+
+v3.10.374 — More navigation no longer reopens photo sheet, dictation cloze single-pass fill, suspend undo reinserts card, Gemini tag code-point cap. 導覽與聽寫修正。 Local headless checks only; real-device unverified.
+
+## [3.10.373] - 2026-12-30
+
+v3.10.373 — More-row navigation abandons photo resume, suspend duplicate removal keeps queue index, negated-only true/false answers get antonyms, dictation cloze blanks/parts match and $-safe replacement, Gemini tag cap on desktop and code-point-safe truncation on mobile. 導覽不誤開照片、暫停不跳卡。 Local headless checks only; real-device unverified.
+
+## [3.10.372] - 2026-12-30
+
+v3.10.372 — Mobile suspend keeps session progress (queue removal, no restart), Gemini no-key keeps the photo and resumes after key entry, theme background syncs on switch and preload fallback covers all 18 themes, desktop Gemini image pixel cap + draft decode, negated numeric true/false, Gemini tag length cap, share cloze cleanBool, dictation cloze flag-only. 暫停不重置進度、無 Key 照片不遺失。 Local headless checks only; real-device unverified.
+
+## [3.10.371] - 2026-12-30
+
+v3.10.371 — Same-day Again/Good alternation can no longer bypass the lapse freeze: lapse_day is recorded and FSRS stability/difficulty and SM-2 ease move at most once per day (desktop + mobile); true/false false statements handle already-negated and boolean answers with antonyms; share-pack cloze comes from the flag only, literal [...] stays literal. 同日交替不再連續扣分、是非題否定正確。 Local headless checks only; real-device unverified.
+
+## [3.10.370] - 2026-12-30
+
+v3.10.370 — Theme preload bgMap defined (18 themes no white flash, dark color-scheme), photo draft box preview follows drag, Gemini cards sanitized (no external images/links/occ injection, scalar-only, dedupe, occ clamp) with honest error kinds and async guards/timeout, suspended list photo title, grade-transition suspend guard, desktop theme pill/track distinct, Gemini finish clears filters and jumps to new cards, suspend cannot resurrect via undo, restore blocked during assessment, MC never uses same-prompt cards as distractors, multi-blank cloze typed grading in exam/blocks/sprint, backup merge dates normalized. 主題首屏、Gemini 消毒、選擇題同題排除、暫停不復活。 Local headless checks only; real-device unverified.
+
+## [3.10.369] - 2026-12-30
+
+v3.10.369 — Desktop parity: Gemini full-auto photo cards (own key device-local only, quota stops and notifies) and 18-theme swatch picker with instant preview in settings; mobile 360px card-action icon row back above the 44px touch floor (six buttons, tighter gap, wraps under 340px). 桌面 Gemini 拍照做卡與主題色票、360px 圖示列修復。 Local headless checks only; real-device unverified.
+
 ## [3.10.368] - 2026-12-30
 
 v3.10.368 — Gemini full-auto photo cards: photo/import image goes to Gemini with the user own key (device-local only, never backup/share), meaning and occlusion annotations generated ready to quiz and editable; quota exhaustion stops and notifies, no payment or account switching. 拍照全自動 Gemini 做卡，額度不夠停並通知。 Local headless checks only; real-device unverified.
