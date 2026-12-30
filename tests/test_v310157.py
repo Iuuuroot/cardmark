@@ -1,4 +1,4 @@
-"""v3.10.276: import HTML/entity cleanup parity.
+"""v3.10.383: import HTML/entity cleanup parity.
 
 Mobile stripped <b> out of "a<b>c" (math became "ac"),
 decoded only 5 entities (Anki &nbsp;/&eacute;/&#65; stayed
@@ -23,6 +23,6 @@ class ImportHtmlTests(unittest.TestCase):
         self.assertIn("function stripImportHtml", js)
         self.assertIn("function decodeImportEntities", js)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.276")
+        self.assertEqual(f.__version__, "3.10.383")
 if __name__ == "__main__":
     unittest.main()

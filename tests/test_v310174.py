@@ -1,4 +1,4 @@
-"""v3.10.276: exam hint caches available count.
+"""v3.10.383: exam hint caches available count.
 
 Count/minutes keystrokes re-filtered the deck per input
 event for the hint.  Cached at open, sync invalidates.
@@ -11,6 +11,6 @@ class ExamHintTests(unittest.TestCase):
         js = (ROOT / "mobile/app.js").read_text(encoding="utf-8")
         self.assertIn("examAvailable", js)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.276")
+        self.assertEqual(f.__version__, "3.10.383")
 if __name__ == "__main__":
     unittest.main()

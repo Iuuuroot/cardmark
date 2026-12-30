@@ -1,4 +1,4 @@
-"""v3.10.276: deck header aria writes guarded."""
+"""v3.10.383: deck header aria writes guarded."""
 import pathlib, unittest
 import flashdrill as f
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -8,6 +8,6 @@ class DeckAriaTests(unittest.TestCase):
         self.assertIn('setAttr($("deck-open"), "aria-label"', js)
         self.assertIn('setAttr($("deck-star"), "aria-pressed"', js)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.276")
+        self.assertEqual(f.__version__, "3.10.383")
 if __name__ == "__main__":
     unittest.main()

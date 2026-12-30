@@ -1,4 +1,4 @@
-"""v3.10.276: backup settings carry fsrs_scale + match bests.
+"""v3.10.383: backup settings carry fsrs_scale + match bests.
 
 Desktop export dropped fsrs_scale (optimizer result lost on
 device change) and restore ignored the phone's match_best
@@ -25,6 +25,6 @@ class BackupSettingsTests(unittest.TestCase):
                       (ROOT / "flashdrill_app.py").read_text(
                           encoding="utf-8"))
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.276")
+        self.assertEqual(f.__version__, "3.10.383")
 if __name__ == "__main__":
     unittest.main()

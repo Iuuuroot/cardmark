@@ -1,4 +1,4 @@
-"""v3.10.276: segmented capsule placement guarded."""
+"""v3.10.383: segmented capsule placement guarded."""
 import pathlib, unittest
 import flashdrill as f
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -8,6 +8,6 @@ class SegGuardTests(unittest.TestCase):
         self.assertIn("nav._segInd", js)
         self.assertIn("ind._segTransform", js)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.276")
+        self.assertEqual(f.__version__, "3.10.383")
 if __name__ == "__main__":
     unittest.main()

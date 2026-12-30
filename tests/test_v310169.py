@@ -1,4 +1,4 @@
-"""v3.10.276: cross-tab sync skips re-serialise.
+"""v3.10.383: cross-tab sync skips re-serialise.
 
 Adopting a remote save re-serialised the healed state to
 mark it saved, and overwrote the mark with unmerged state
@@ -13,6 +13,6 @@ class SyncMarkTests(unittest.TestCase):
         self.assertIn("if (!hadPendingWrite) lastSavedJson = e.newValue;", js)
         self.assertNotIn("lastSavedJson = serializeState(healed);", js)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.276")
+        self.assertEqual(f.__version__, "3.10.383")
 if __name__ == "__main__":
     unittest.main()

@@ -1,4 +1,4 @@
-"""v3.10.276: one aggregate pass for dashboard + scope counts.
+"""v3.10.383: one aggregate pass for dashboard + scope counts.
 
 Every grade's aggregate refresh ran the dashboard loop and
 the scopeCounts loop back to back. aggregateCounts computes
@@ -17,6 +17,6 @@ class AggregateCountsTests(unittest.TestCase):
         self.assertIn("dashboard(chrome, agg)", js)
         self.assertIn("refreshModeSheet(chrome, agg)", js)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.276")
+        self.assertEqual(f.__version__, "3.10.383")
 if __name__ == "__main__":
     unittest.main()

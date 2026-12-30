@@ -1,4 +1,4 @@
-"""v3.10.276: #columns unknown names skipped (parity)."""
+"""v3.10.383: #columns unknown names skipped (parity)."""
 import pathlib, unittest
 import flashdrill as f
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -14,6 +14,6 @@ class ColumnsTests(unittest.TestCase):
         self.assertIn('mapped.includes("q")', js)
         self.assertIn("header.filter(Boolean).length >= 3", js)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.276")
+        self.assertEqual(f.__version__, "3.10.383")
 if __name__ == "__main__":
     unittest.main()

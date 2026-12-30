@@ -1,4 +1,4 @@
-"""v3.10.276: deck sheet reuses built list.
+"""v3.10.383: deck sheet reuses built list.
 
 Open force-rebuilt rows + per-deck summaries even when
 unchanged.  Memo tracks built/language; cross-tab force
@@ -13,6 +13,6 @@ class DeckOpenTests(unittest.TestCase):
         self.assertIn('renderDecks("open")', js)
         self.assertIn("deckListMemo.built", js)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.276")
+        self.assertEqual(f.__version__, "3.10.383")
 if __name__ == "__main__":
     unittest.main()

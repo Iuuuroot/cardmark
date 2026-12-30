@@ -1,4 +1,4 @@
-"""v3.10.276: empty-state icons write once.
+"""v3.10.383: empty-state icons write once.
 
 render()/renderStats re-parsed the same SVG every tap/frame.
 dataset-guarded setIcon writes only on change.
@@ -12,6 +12,6 @@ class SetIconTests(unittest.TestCase):
         self.assertIn("function setIcon(el, name)", js)
         self.assertIn('setIcon($("empty-icon")', js)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.276")
+        self.assertEqual(f.__version__, "3.10.383")
 if __name__ == "__main__":
     unittest.main()
