@@ -1308,7 +1308,7 @@ STRINGS: dict[str, dict[str, str]] = {
                         "其餘牌組寫入失敗（{error}）。畫面已重新"
                         "載入，請確認後再試。",
         "photo_saved": "✓ 已加入圖片卡", "photo_auto": "Gemini 自動做卡（需 Key）", "photo_local": "本機做卡（不用 Key、不用網路）", "photo_local_hint": "照片不會傳出去。自己填題目與意思，也可以先留空；用下方儲存。", "photo_gemini_hint": "照片會上傳給 Gemini（需要網路和 Key），自動填好題目與意思；不想上傳就用本機做卡。", "photo_save_fail": "卡片還沒存下來，照片還在這裡。清出磁碟空間或檢查檔案權限，再按一次儲存。", "photo_auto_save_fail": "Gemini 做好的卡還沒存下來，照片還在這裡。清出磁碟空間或檢查檔案權限，再按一次「Gemini 自動做卡」（會再辨識一次），或改用本機做卡自己填。", "photo_side_hint_q": "測驗時會先看到這張照片，再想答案。", "photo_side_hint_a": "測驗時先看題目，翻面才會看到這張照片。", "photo_auto_done": "✓ 已自動做成 {n} 張卡，開始測驗", "photo_auto_none": "這張照片找不到可以切成卡的內容。換一張清楚一點的，或自己填題目與意思",
-        "gemini_key": "Gemini API Key（拍照自動做卡，只存這台裝置）", "gemini_key_ph": "貼上你的 Gemini API Key", "gemini_need_key": "還沒貼 Gemini Key — 貼上才能自動做卡；不想用 Key 就自己填題目與意思", "gemini_working": "Gemini 辨識中…", "gemini_quota": "Gemini 額度用完了，已停止，不會自動付費。換一支 Key，或自己填題目與意思", "gemini_fail": "Gemini 沒做成卡，照片還在。可以再試一次，或自己填題目與意思", "gemini_busy": "Gemini 現在忙不過來（不是你的照片或 Key 的問題），照片還在。等一下再試，或自己填題目與意思", "gemini_timeout": "等 Gemini 等太久了，照片還在。可以再試一次，或自己填題目與意思", "gemini_offline": "連不上網路，Gemini 用不了。改用本機做卡（不用網路），或連上網路再試。", "gemini_auth": "Gemini Key 不能用（打錯或沒權限），已停止。檢查 Key，或自己填題目與意思",
+        "gemini_key": "Gemini 的鑰匙（API Key，拍照自動做卡，只存這台裝置）", "gemini_key_ph": "貼上你的 Gemini API Key", "gemini_need_key": "還沒貼 Gemini Key — 貼上才能自動做卡；不想用 Key 就自己填題目與意思", "gemini_working": "Gemini 辨識中…", "gemini_quota": "Gemini 額度用完了，已停止，不會自動付費。換一支 Key，或自己填題目與意思", "gemini_fail": "Gemini 沒做成卡，照片還在。可以再試一次，或自己填題目與意思", "gemini_busy": "Gemini 現在忙不過來（不是你的照片或 Key 的問題），照片還在。等一下再試，或自己填題目與意思", "gemini_timeout": "等 Gemini 等太久了，照片還在。可以再試一次，或自己填題目與意思", "gemini_offline": "連不上網路，Gemini 用不了。改用本機做卡（不用網路），或連上網路再試。", "gemini_auth": "Gemini Key 不能用（打錯或沒權限），已停止。檢查 Key，或自己填題目與意思",
         "images_saved": "✓ 已加入 {count} 張圖片卡",
         "photo_answer_required": "請先填寫答案",
         "photo_question_required_hint": "圖片放在答案時，請先填寫題目",
@@ -1607,8 +1607,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "edit_card_title": "編輯卡片",
         "edit_occ_kept": "這張卡有 {n} 個遮蓋（測驗時先蓋住、翻面才看得到），儲存時會保留，不用打任何語法。",
         "delete_card": "刪除卡",
-        "delete_confirm": "確定刪除這張卡？卡片會離開牌組且無法復原（桌面版沒有復原按鈕）；學習進度紀錄會保留，重新加入同一張卡可恢復排程。想救回卡片，先匯出備份再刪。",
-        "delete_many_confirm": "確定刪除選取的 {count} 張卡？卡片會離開牌組且無法復原（桌面版沒有復原按鈕）；學習進度紀錄會保留，重新加入同一張卡可恢復排程。想救回卡片，先匯出備份再刪。",
+        "delete_confirm": "確定刪除這張卡？卡片會離開牌組且無法復原（桌面版沒有復原按鈕）；學習進度紀錄會保留，重新加入同一張卡，複習時間會接著算。想救回卡片，先匯出備份再刪。",
+        "delete_many_confirm": "確定刪除選取的 {count} 張卡？卡片會離開牌組且無法復原（桌面版沒有復原按鈕）；學習進度紀錄會保留，重新加入同一張卡，複習時間會接著算。想救回卡片，先匯出備份再刪。",
         "card_saved": "✓ 卡片已更新",
         "card_deleted": "✓ 卡片已刪除",
         "cards_deleted": "✓ 已刪除 {count} 張卡",
@@ -1628,13 +1628,13 @@ STRINGS: dict[str, dict[str, str]] = {
         "daily_goal_hint": "每天想複習幾張就填幾張（1–500）。達到了只會輕輕提示一次，不會催你。",
         "daily_goal_bad": "每日目標還沒填好 — 請填 1 到 500 的整數，原本的目標沒有改。",
         "scheduler_title": "複習排程（決定下次何時複習）",
-        "scheduler_hint": "SM-2 是經典排程，不用調；FSRS 會依你的記憶調整間隔，下面的「想記住多少」和間隔調整只在選 FSRS 時有用。",
+        "scheduler_hint": "經典排程（SM-2）不用調；依記憶調整（FSRS）會看你記得多少來決定下次複習，下面的設定只在選 FSRS 時有用。不確定就用經典排程。",
         "retention_title": "想記住多少（80–97%，90 是一般建議）— 越高複習越勤",
         "retention_bad": "「想記住多少」還沒填好 — 請填 80 到 97 的整數（90 是一般建議），原本的設定沒有改。",
         "fsrs_optimize": "依我的紀錄調整複習間隔",
         "fsrs_optimize_need": "需要至少 50 筆複習紀錄（目前 {samples} 筆）",
         "fsrs_optimize_done": "✓ 已依 {samples} 筆紀錄調整：之後複習間隔會{dir}一點，不用再設定。",
-        "fsrs_optimize_keep": "已檢查 {samples} 筆紀錄，預設參數已適合你",
+        "fsrs_optimize_keep": "已檢查 {samples} 筆紀錄，現在的複習間隔已經適合你，不用改",
         "goal_progress": "今日目標 {today}/{goal}",
         "goal_reached": "今日目標達成！{today}/{goal}",
         "goal_saved": "✓ 每日目標已設為 {goal} 張",
@@ -1698,6 +1698,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "folder_meta_empty": "{decks} 個牌組 · 還沒有卡，先加入有卡的牌組",
         "folder_empty": "還沒有資料夾。建立一個，把多個牌組歸在一起，一鍵合併練習。",
         "folder_no_decks": "這個資料夾還沒有牌組，先編輯加入牌組。",
+        "folder_no_cards": "這個資料夾裡的牌組還沒有卡 — 先在牌組裡新增或匯入卡片，再回來合併練習。",
         "folder_limit": "⚠ 資料夾已達上限（{n} 個），先刪除一個再新增",
         "folder_name_empty": "⚠ 先幫資料夾取個名字",
         "folder_name_duplicate": "⚠ 已有同名資料夾，換一個名稱",
@@ -1753,11 +1754,11 @@ STRINGS: dict[str, dict[str, str]] = {
         "badge_match_best": "最佳 {seconds} 秒",
         "badge_match_none": "尚未完成配對遊戲",
         "shortcuts_title": "鍵盤快捷鍵",
-        "shortcuts_hint": "不用背，忘了就按 ? 回來看。打字輸入時單鍵快捷鍵不會觸發；Ctrl 組合與 Esc 仍可用。",
+        "shortcuts_hint": "不用背，忘了就按 ? 回來看。打字輸入時單鍵快捷鍵不會觸發，Ctrl+Z 是復原文字；其他 Ctrl 組合與 Esc 仍可用。",
         "shortcut_shortcuts": "開啟快捷鍵一覽",
         "shortcut_reveal": "顯示答案（只有此按鈕／空白鍵）",
         "shortcut_grade": "評分：不會／有點難／記得／很熟",
-        "shortcut_option": "選擇題選項 A–D",
+        "shortcut_option": "選擇題選項 A–D（或 1–4）",
         "shortcut_next": "下一題（不評分）",
         "shortcut_hint": "提示",
         "shortcut_favorite": "收藏／取消收藏",
@@ -1781,12 +1782,13 @@ STRINGS: dict[str, dict[str, str]] = {
         "shortcut_theme": "切換淺色／夜晚",
         "shortcut_language": "切換繁中／English",
         "shortcut_undo": "復原上一次評分",
+        "shortcut_paste_photo": "貼上複製好的圖片做卡（輸入欄外）",
         "shortcut_new_card": "新增卡片",
         "shortcut_palette": "快速搜尋卡片",
         "shortcut_close": "關閉彈窗／返回",
         "shortcut_sprint": "打字競速",
         "plan": "學習計畫",
-        "plan_title": "學習計畫排程",
+        "plan_title": "學習計畫（每天學幾張）",
         "plan_hint": "設定目標日期（如考試日）與每天想學的新卡／複習量，CardMark 會自動算今天要做多少、預計何時完成。",
         "plan_target": "目標日期（YYYY-MM-DD，可留空）",
         "plan_daily_new": "每日新卡（張，0–500）",
@@ -1796,10 +1798,10 @@ STRINGS: dict[str, dict[str, str]] = {
         "plan_clear": "清除計畫",
         "plan_saved": "✓ 學習計畫已儲存",
         "plan_cleared": "學習計畫已清除",
-        "plan_bad_date": "日期格式不對，請用 YYYY-MM-DD（例如 2027-01-15），或留空只用每日配額。",
+        "plan_bad_date": "日期格式不對，請用 YYYY-MM-DD（例如 2027-01-15），或留空只設定每天學幾張。",
         "plan_quota_bad": "每日張數還沒填好 — 新卡請填 0 到 500、複習請填 0 到 1000 的整數，原本的計畫沒有改。",
         "plan_today": "今日計畫 {done}/{target} 張 · 新卡 {new} · 複習 {review}",
-        "plan_none": "尚未設定學習計畫 — 點這裡設定目標日期與每日配額",
+        "plan_none": "尚未設定學習計畫 — 點這裡設定目標日期與每天學幾張",
         "plan_status_ahead": "超前進度",
         "plan_status_on_track": "進度正常",
         "plan_status_behind": "比原計畫慢一點，照自己的步調就好",
@@ -1814,9 +1816,10 @@ STRINGS: dict[str, dict[str, str]] = {
         "today_start": "一鍵開始 {count} 張",
         "today_empty": "今天沒有要複習的，也沒有錯題和新卡，休息一下",
         "today_started": "今日推薦 {count} 張 · 錯題 {mistakes} · 要複習 {due} · 新卡 {new}",
-        "today_none": "今日推薦是空的 — 沒有要複習的、錯題或新卡",
+        "today_none": "今日推薦是空的 — 沒有要複習的、錯題或新卡。換「全部」學新卡，或今天先休息。",
+        "today_no_cards": "這個牌組還沒有卡 — 先新增卡、開啟牌組，或拍照做卡，今日推薦就會出現。",
         "cover_title": "牌組封面",
-        "cover_hint": "為「{name}」選封面色與圖示（只存在本機，不改牌組檔）。",
+        "cover_hint": "為「{name}」選封面色與圖示（只記在這台裝置，不會改牌組內容）。",
         "cover_color": "封面色",
         "cover_icon": "圖示",
         "cover_reset": "恢復預設",
@@ -2225,8 +2228,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "backup_done_decks": "✓ Progress restored ({mode}); imported {n} deck cards",
         "backup_bad": "Could not restore: {error}\n\nCheck that this is a CardMark "
                       "backup JSON and try again; your progress was not changed.",
-        "mode_leeches": "Leeches",
-        "leech_badge": "⚠ Leech",
+        "mode_leeches": "Often missed",
+        "leech_badge": "⚠ Often missed",
         "library": "Library",
         "browser": "Browser",
         "browser_title": "Card browser",
@@ -2262,13 +2265,13 @@ STRINGS: dict[str, dict[str, str]] = {
         "daily_goal_hint": "How many cards a day feels right (1-500). Reaching it gets one gentle note, never nagging.",
         "daily_goal_bad": "Daily goal not saved — enter a whole number from 1 to 500. Your current goal is unchanged.",
         "scheduler_title": "Review schedule (when cards come back)",
-        "scheduler_hint": "SM-2 is the classic schedule, nothing to tune; FSRS adapts spacing to your memory, and the two settings below only apply with FSRS.",
+        "scheduler_hint": "Classic schedule (SM-2) needs no tuning; memory-based spacing (FSRS) decides the next review from how well you remember, and the settings below only apply with FSRS. Not sure? Stay with Classic.",
         "retention_title": "How much you want to remember (80-97%, 90 is a good default) — higher means reviewing more often",
         "retention_bad": "How much to remember is not saved — enter a whole number from 80 to 97 (90 is a good default). Your current setting is unchanged.",
         "fsrs_optimize": "Tune review spacing from my history",
-        "fsrs_optimize_need": "Needs 50+ logged FSRS reviews (have {samples})",
+        "fsrs_optimize_need": "Needs 50+ review records first (have {samples}); review for a while, then come back",
         "fsrs_optimize_done": "✓ Adjusted from {samples} reviews: gaps between reviews will get a bit {dir}. Nothing else to set.",
-        "fsrs_optimize_keep": "Checked {samples} reviews; defaults already fit",
+        "fsrs_optimize_keep": "Checked {samples} reviews; your current review spacing already fits you, so nothing changed",
         "goal_progress": "Today {today}/{goal}",
         "goal_reached": "Daily goal reached! {today}/{goal}",
         "goal_saved": "✓ Daily goal set to {goal} cards",
@@ -2333,6 +2336,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "folder_meta_empty": "{decks} decks · no cards yet — add a deck with cards",
         "folder_empty": "No folders yet. Create one to group decks and practise them together in one tap.",
         "folder_no_decks": "This folder has no decks yet — edit it to add some.",
+        "folder_no_cards": "The decks in this folder have no cards yet — add or import cards in a deck first, then come back to practise them together.",
         "folder_limit": "⚠ Folder limit reached ({n}); delete one first",
         "folder_name_empty": "⚠ Give the folder a name first",
         "folder_name_duplicate": "⚠ A folder with that name exists",
@@ -2388,11 +2392,11 @@ STRINGS: dict[str, dict[str, str]] = {
         "badge_match_best": "Best {seconds}s",
         "badge_match_none": "No finished Match game yet",
         "shortcuts_title": "Keyboard shortcuts",
-        "shortcuts_hint": "No need to memorise — press ? any time to check. Single-key shortcuts pause while you type; Ctrl combos and Esc still work.",
+        "shortcuts_hint": "No need to memorise — press ? any time to check. Single-key shortcuts pause while you type and Ctrl+Z undoes text there; other Ctrl combos and Esc still work.",
         "shortcut_shortcuts": "Open this shortcut sheet",
         "shortcut_reveal": "Show answer (button / Space only)",
         "shortcut_grade": "Grade Forgot / Shaky / Got it / Easy",
-        "shortcut_option": "Pick multiple-choice option A–D",
+        "shortcut_option": "Pick multiple-choice option A–D (or 1–4)",
         "shortcut_next": "Next card (no grade)",
         "shortcut_hint": "Hint",
         "shortcut_favorite": "Star / unstar card",
@@ -2416,6 +2420,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "shortcut_theme": "Toggle light / night",
         "shortcut_language": "Toggle 繁中 / English",
         "shortcut_undo": "Undo last grade",
+        "shortcut_paste_photo": "Paste a copied picture as a card (outside text fields)",
         "shortcut_new_card": "New card",
         "shortcut_palette": "Quick-search cards",
         "shortcut_close": "Close sheet / go back",
@@ -2431,10 +2436,10 @@ STRINGS: dict[str, dict[str, str]] = {
         "plan_clear": "Clear plan",
         "plan_saved": "✓ Study plan saved",
         "plan_cleared": "Study plan cleared",
-        "plan_bad_date": "Date must be YYYY-MM-DD (e.g. 2027-01-15), or empty for quota-only.",
+        "plan_bad_date": "Date must be YYYY-MM-DD (e.g. 2027-01-15), or empty to set only how many cards per day.",
         "plan_quota_bad": "Daily amounts not saved — enter whole numbers: new cards 0 to 500, reviews 0 to 1000. Your current plan is unchanged.",
         "plan_today": "Today's plan {done}/{target} · new {new} · review {review}",
-        "plan_none": "No study plan yet — tap to set a target date and daily quotas",
+        "plan_none": "No study plan yet — tap to set a target date and how many cards per day",
         "plan_status_ahead": "Ahead of schedule",
         "plan_status_on_track": "On track",
         "plan_status_behind": "A little slower than planned — your own pace is fine",
@@ -2449,9 +2454,10 @@ STRINGS: dict[str, dict[str, str]] = {
         "today_start": "Start {count} cards",
         "today_empty": "Nothing to review, no mistakes or new cards today — rest day",
         "today_started": "Today's picks: {count} cards · mistakes {mistakes} · to review {due} · new {new}",
-        "today_none": "Today's picks are empty — nothing to review, no mistakes or new cards",
+        "today_none": "Today's picks are empty — nothing to review, no mistakes or new cards. Switch to All to learn new cards, or rest today.",
+        "today_no_cards": "This deck has no cards yet — add a card, open a deck, or make one from a photo and today's picks will appear.",
         "cover_title": "Deck cover",
-        "cover_hint": "Pick a cover colour and icon for \u201c{name}\u201d (stored locally; the deck file is untouched).",
+        "cover_hint": "Pick a cover colour and icon for \u201c{name}\u201d (remembered on this device only; your cards do not change).",
         "cover_color": "Colour",
         "cover_icon": "Icon",
         "cover_reset": "Reset to default",
@@ -5643,6 +5649,74 @@ TOAST_DURATIONS = {"success": 4000, "info": 4000,
                    "warning": 6000, "error": 7000}
 
 
+def toast_duration(kind: str, text: str,
+                   queued: bool = False) -> int:
+    """How long a pill stays (pure, v3.10.449).
+
+    Fixed per-kind dwell cut long plain guidance off
+    mid-read (a 90-character recovery hint got the same
+    4s as "Saved"); reading time now grows with length,
+    matching the phone.  A queued pill still moves on
+    sooner so a burst cannot replay for half a minute,
+    but never below its reading floor.
+    """
+    base = TOAST_DURATIONS.get(kind, TOAST_DURATIONS["info"])
+    reading = min(10000, 2600 + len(str(text or "")) * 70)
+    duration = max(base, reading)
+    if queued:
+        duration = min(duration, max(TOAST_QUEUED_MS,
+                                     reading // 2))
+    return duration
+
+
+def toast_wrap(label: str, max_width: int, measure,
+               max_lines: int = 3) -> list:
+    """Wrap a pill label instead of truncating it (pure).
+
+    v3.10.449: the desktop pill was one line and long
+    messages were cut with "…" -- often exactly the
+    next-step half.  Wrap on spaces (CJK runs break by
+    character), at most ``max_lines``; only the overflow
+    beyond that earns the ellipsis.
+    """
+    text = " ".join(str(label or "").split())
+    if not text:
+        return [""]
+    if measure(text) <= max_width:
+        return [text]
+    lines, line = [], ""
+    tokens = []  # (text, joiner before it)
+    for word in text.split(" "):
+        # Long unbroken runs (CJK sentences, paths) break
+        # per character so they can still wrap.
+        if measure(word) > max_width:
+            tokens.extend((ch, "" if i else " ")
+                          for i, ch in enumerate(word))
+        else:
+            tokens.append((word, " "))
+    for token, joiner in tokens:
+        trial = token if not line else line + joiner + token
+        if line and measure(trial) > max_width:
+            lines.append(line)
+            line = token
+            if len(lines) == max_lines:
+                break
+        else:
+            line = trial
+    else:
+        if line:
+            lines.append(line)
+    if len(lines) > max_lines:
+        lines = lines[:max_lines]
+    joined = "".join(lines).replace(" ", "")
+    if len(joined) < len(text.replace(" ", "")) and lines:
+        last = lines[-1].rstrip()
+        while last and measure(last + "…") > max_width:
+            last = last[:-1].rstrip()
+        lines[-1] = last + "…"
+    return lines or [text]
+
+
 def toast_kind(text: str, kind: Optional[str] = None) -> str:
     """Resolve a toast kind (pure, v3.8.1).
 
@@ -8515,6 +8589,12 @@ class RoundedEntry(tk.Canvas if tk is not None else object):  # type: ignore[mis
             fg=COLORS["fg"], insertbackground=COLORS["fg"],
             **selection_colors(),
             relief="flat", highlightthickness=0, bd=0)
+        # v3.10.455: holding Enter in a field auto-repeats
+        # Return; one press submits once (typed answer,
+        # save fields), like the phone and the custom
+        # controls.  Fresh presses fall through unchanged.
+        attach_repeat_guard(self.entry,
+                            ("<Return>", "<KP_Enter>"))
         self.entry.bind("<FocusIn>", self._on_focus)
         self.entry.bind("<FocusOut>", self._on_blur)
         self.bind("<Configure>", self._layout)
@@ -11953,9 +12033,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self._flash_token += 1
         self._toast_shown_at = time.monotonic()
         self._show_toast(text, kind, keep_geometry=queued)
-        duration = TOAST_DURATIONS[kind]
-        if queued:
-            duration = min(duration, TOAST_QUEUED_MS)
+        duration = toast_duration(kind, text, queued)
         if getattr(self, "_toast_queue", None):
             duration = min(duration, TOAST_MIN_MS)
         self._schedule_toast_timer(duration)
@@ -12018,10 +12096,15 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             # sideways between messages (v3.8.3).
             width = min(cap, max(width, self._toast_width))
         self._toast_width = width
-        # Truncate to the pill so long paths never overflow it.
-        while label and _text_width(self, label, font) > width - 48:
-            label = label[:-2].rstrip() + "…"
-        toast_h = scaled_px(42)
+        # v3.10.449: wrap long guidance onto up to three
+        # lines instead of truncating it with "…" -- the
+        # cut half was usually the next step.  The pill
+        # grows upward from its anchor (centre), so the
+        # buttons below stay uncovered.
+        lines = toast_wrap(
+            label, width - 48,
+            lambda s: _text_width(self, s, font))
+        toast_h = scaled_px(42 + 20 * (len(lines) - 1))
         toast.configure(width=width, height=toast_h)
         toast.delete("all")
         _round_rect(toast, 1, 1, width - 2, toast_h - 2,
@@ -12037,7 +12120,9 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                   secondary=icon_secondary(COLORS["accent_fg"],
                                            COLORS["accent"]))
         toast.create_text(width / 2 + scaled_px(12),
-                          toast_h / 2, text=label,
+                          toast_h / 2,
+                          text="\n".join(lines),
+                          justify="center",
                           fill=COLORS["accent_fg"], font=font)
         if keep_geometry and getattr(self, "_toast_y", None) \
                 is not None:
@@ -13680,16 +13765,9 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             else:
                 return "break"
         if action is None:
-            # Legacy U = undo (kept from before the mapping).
-            # Same rulebook as every plain letter (v3.8.3):
-            # Shift+U / Alt+U / Super+U are not U, and holding
-            # U undoes once.
-            if (not ctrl and not alt and not shift
-                    and not mods["meta"] and not repeat
-                    and not self._typing(event)
-                    and key.lower() == "u" and top is self):
-                self._undo_grade()
-                return "break"
+            # U = undo lives in the core mapping since
+            # v3.10.446 (it was a desktop-only legacy here
+            # while the phone ignored it).
             # Long-card reading keys (v3.8.2): the card surface
             # is takefocus=0, so PageDown/Down/Home/End belong
             # to it (or to the open adjust overlay) whenever no
@@ -13821,6 +13899,12 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             if event is not None:
                 return self._on_undo_key(event)
             self._undo_grade()
+        elif action == "paste_photo":
+            # Ctrl+V: the <Control-v> bind_all twin; whichever
+            # binding runs first returns "break" after pasting,
+            # so the picture is pasted once.  Typing never
+            # resolves here (core keeps text paste).
+            return self._on_paste_key(event)
         elif action == "new_card":
             self._open_new_card()
         elif action == "palette":
@@ -14540,7 +14624,14 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                             total=self.learn.total)
         else:
             title = self._t("mc_title")
-        self.lbl_mc.configure(text=title, font=self._ui_font(title, 11))
+        # v3.10.456: the feedback title carries the correct
+        # answer (truncated to 60 chars); without a wrap
+        # length one unbroken answer widened past a narrow
+        # window instead of wrapping inside it.
+        self.lbl_mc.configure(
+            text=title, font=self._ui_font(title, 11),
+            wraplength=max(240, self.winfo_width()
+                           - 2 * SPACE["page"] - 16))
         avail = max(320, self.winfo_width() - 2 * SPACE["page"] - 80)
         # Long options: cap each row by window height and truncate
         # with an ellipsis instead of eating the whole card.
@@ -14627,7 +14718,9 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             btn._draw()
         self.lbl_mc.configure(
             text=self._mc_feedback,
-            font=self._ui_font(self._mc_feedback, 12, semibold=True))
+            font=self._ui_font(self._mc_feedback, 12, semibold=True),
+            wraplength=max(240, self.winfo_width()
+                           - 2 * SPACE["page"] - 16))
         delay = flashdrill.mc_feedback_delay_ms(
             correct, self._reduce_motion)
         # v3.10.16: remember the pending commit so theme
@@ -17130,7 +17223,9 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         mix = (self._t("today_mix", mistakes=rec["mistakes"],
                        due=rec["due"], new=rec["new"])
                if rec["total"]
-               else without_leading_emoji(self._t("today_empty")))
+               else without_leading_emoji(self._t(
+                   "today_empty" if self.state.cards
+                   else "today_no_cards")))
         mix_font = self._ui_named_font(mix, 11)
         mix = ellipsize_to_width(
             mix, avail, lambda t: _text_width(canvas, t, mix_font))
@@ -17303,7 +17398,9 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self._flush_mc_pending()
         rec = self.state.today_recommendation(self.study_plan)
         if not rec["total"]:
-            self._flash_summary(self._t("today_none"), kind="warning")
+            self._flash_summary(self._t(
+                "today_none" if self.state.cards
+                else "today_no_cards"), kind="warning")
             return
         if self._adjust_open:
             self._toggle_adjust()
@@ -18906,9 +19003,16 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self._flush_mc_pending()
         paths = [Path(k) for k in folder.get("decks", [])
                  if Path(k).exists()]
-        if not paths or not flashdrill.folder_cards(
+        if not paths:
+            self._flash_summary(self._t("folder_no_decks"),
+                                kind="warning")
+            return
+        if not flashdrill.folder_cards(
                 folder, self.state.deck_entries(paths)):
-            self._flash_summary(self._t("folder_no_decks"), kind="warning")
+            # v3.10.448: member decks exist but hold no
+            # cards — say so, not "no decks".
+            self._flash_summary(self._t("folder_no_cards"),
+                                kind="warning")
             return
         self._load(paths)
         seen: set[str] = set()
@@ -19832,6 +19936,15 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             "share_current", name=pack["name"],
             count=pack["card_count"],
             images=len(pack["images"]))
+        # v3.10.458: say before exporting what the limits
+        # cut — desktop exported a >10,000-card / over-long
+        # deck silently (the phone at least showed dropped).
+        if pack.get("dropped_cards"):
+            current += "\n" + self._t(
+                "share_dropped", n=pack["dropped_cards"])
+        if pack.get("truncated_cards"):
+            current += "\n" + self._t(
+                "share_truncated", n=pack["truncated_cards"])
         tk.Label(body, text=current, bg=COLORS["panel"],
                  fg=COLORS["fg"],
                  font=self._ui_font(current, 13),
@@ -20318,7 +20431,10 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 fsrs_widgets["optimize"].configure(
                     state="normal" if fsrs_on else "disabled")
 
-        for value, label in (("sm2", "SM-2"), ("fsrs", "FSRS")):
+        algo_labels = (("sm2", "Classic SM-2"), ("fsrs", "Memory-based FSRS")) \
+            if self.language == "en" else \
+            (("sm2", "經典排程 SM-2"), ("fsrs", "依記憶調整 FSRS"))
+        for value, label in algo_labels:
             button = AnimatedButton(
                 algo_row, self.animator, text=label,
                 command=lambda v=value: (
@@ -20982,13 +21098,25 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         if not self.animator.is_running("stats-height"):
             self._place_stats(current)
         # Content slides in from the right as the sheet grows.
+        # v3.10.453: pack_configure relayouts the panel, and
+        # the 120Hz tick called it even when the integer
+        # padding had not moved (28px over 320ms) — only
+        # re-pack when the pixel actually changes.
+        self._stats_slide_pad = 52
         self.lbl_stats.pack_configure(padx=(52, 24))
         self.animator.animate(
             "stats-slide", 52.0, 24.0, SLIDE_MS, IOS_EASE,
-            lambda v: self.lbl_stats.pack_configure(padx=(int(v), 24)))
+            self._slide_stats_label)
         self.animator.animate(
             "stats-height", float(current), float(target),
             HEIGHT_MS, IOS_EASE, self._place_stats)
+
+    def _slide_stats_label(self, value: float) -> None:
+        pad = int(value)
+        if getattr(self, "_stats_slide_pad", None) == pad:
+            return
+        self._stats_slide_pad = pad
+        self.lbl_stats.pack_configure(padx=(pad, 24))
 
     def _show_text_dialog(self, title: str, body: str) -> None:
         window = tk.Toplevel(self)

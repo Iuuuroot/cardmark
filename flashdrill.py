@@ -123,7 +123,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import unquote as _url_unquote
 
-__version__ = "3.10.445"
+__version__ = "3.10.459"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 
@@ -7088,10 +7088,11 @@ KEYBOARD_SHORTCUTS = (
     ("match", "G"),
     ("today", "Y"),
     ("stats", "I"),
-    ("search", "/"),
+    ("search", "/ / Ctrl+F"),
     ("theme", "Shift+T"),
     ("language", "Shift+L"),
-    ("undo", "Ctrl+Z"),
+    ("undo", "Ctrl+Z / U"),
+    ("paste_photo", "Ctrl+V"),
     ("new_card", "Ctrl+N"),
     ("palette", "Ctrl+K"),
     ("close", "Esc"),
@@ -7105,13 +7106,14 @@ _SHORTCUT_PLAIN = {
     "[": "scope_prev", "]": "scope_next",
     "k": "mistakes", "*": "starred",
     "l": "learn", "c": "choice", "x": "exam", "g": "match",
-    "y": "today",
+    "y": "today", "u": "undo",
     "i": "stats", "/": "search",
     "escape": "close", "esc": "close",
 }
 _SHORTCUT_SHIFT = {"r": "read_slow", "t": "theme", "l": "language"}
 _SHORTCUT_CTRL = {"z": "undo", "f": "search", "n": "new_card",
-                  "k": "palette", "/": "shortcuts"}
+                  "k": "palette", "v": "paste_photo",
+                  "/": "shortcuts"}
 
 
 def shortcut_action(key, *, ctrl: bool = False, meta: bool = False,
@@ -7138,7 +7140,12 @@ def shortcut_action(key, *, ctrl: bool = False, meta: bool = False,
     shortcut the ``?`` sheet lists (Shift+N must not skip a
     card; Caps Lock still works, since it reports shift=False;
     Shift symbols that ARE the listed keys — ``?`` and ``*`` —
-    still resolve).
+    still resolve).  U undoes the last grade on every end
+    (v3.10.446: it was desktop-only while the README and
+    the undo row implied it everywhere), Ctrl+F is listed
+    beside / for search, and Ctrl+V pastes a photo card
+    outside text fields (the phone gained the paste
+    handler to match desktop).
     """
     if composing or repeat:
         return None
@@ -7150,8 +7157,11 @@ def shortcut_action(key, *, ctrl: bool = False, meta: bool = False,
         if "\uff01" <= char <= "\uff5e" else char
         for char in _scalar_text(key))
     lowered = raw.lower()
-    if (ctrl or meta) and typing and lowered == "z":
-        return None  # v3.10.12: text undo while typing
+    if (ctrl or meta) and typing and lowered in ("z", "v"):
+        # v3.10.12: text undo while typing; v3.10.446: text
+        # paste while typing (Ctrl+V pastes a photo only
+        # outside text fields, like desktop always did).
+        return None
     if ctrl or meta:
         if shift and lowered != "/":
             return None
@@ -8787,7 +8797,9 @@ def share_text(pack: dict, language: str = "zh",
     if len(code) > 8000:
         code = ""
     dropped = max(0, _safe_int(pack.get("dropped_cards", 0)))
-    truncated = _clean_bool(pack.get("truncated")) or dropped > 0
+    shortened = max(0, _safe_int(pack.get("truncated_cards", 0)))
+    truncated = _clean_bool(pack.get("truncated")) \
+        or dropped > 0 or shortened > 0
     if _clean_language(language) == "en":
         lines = [
             f"📚 CardMark deck: {parsed_name} ({count} cards)",
@@ -8802,9 +8814,21 @@ def share_text(pack: dict, language: str = "zh",
                 "listed in the pack; image files are not "
                 "embedded.")
         if truncated:
+            # v3.10.458: say which limit bit — "0 cards left
+            # out" when only a long card was shortened reads
+            # as a contradiction.
+            if dropped and shortened:
+                detail = (f"{dropped} card(s) left out, "
+                          f"{shortened} shortened")
+            elif dropped:
+                detail = f"{dropped} card(s) left out"
+            elif shortened:
+                detail = f"{shortened} long card(s) shortened"
+            else:
+                detail = "some content was cut"
             lines.append(
                 "Note: this pack was truncated at the share "
-                f"limits ({dropped} card(s) left out).")
+                f"limits ({detail}).")
     else:
         lines = [
             f"📚 CardMark 牌組：{parsed_name}（{count} 張卡）",
@@ -8817,8 +8841,17 @@ def share_text(pack: dict, language: str = "zh",
                 f"注意：分享包內列出 {image_count} 個圖片引用；"
                 "圖片檔案本身未內嵌。")
         if truncated:
+            if dropped and shortened:
+                detail = (f"{dropped} 張卡未包含，"
+                          f"{shortened} 張被截短")
+            elif dropped:
+                detail = f"{dropped} 張卡未包含"
+            elif shortened:
+                detail = f"{shortened} 張太長的卡被截短"
+            else:
+                detail = "部分內容被截短"
             lines.append(
-                f"注意：此分享包已達上限截斷（{dropped} 張卡未包含）。")
+                f"注意：此分享包已達上限截斷（{detail}）。")
     if code:
         # Label the code (v3.8.4): a bare CM1.… line gives a
         # screen-reader user no idea what the long token is or
@@ -12905,7 +12938,19 @@ def main(argv: list[str] | None = None) -> int:
               else sys.stdout)
         selected = rec["cards"]
         if not selected:
-            print("Nothing due, missed or new — rest day!（今天休息）")
+            # v3.10.448: an empty deck / empty filter is
+            # not a rest day; name the real next step.
+            if not cards:
+                print("This deck has no cards yet — add or "
+                      "import cards first.（這個牌組還沒有卡，"
+                      "先新增或匯入卡片）")
+            elif not scoped:
+                print("No cards match the current filter — "
+                      "clear the filter to see everything."
+                      "（沒有符合篩選的卡，清掉篩選看全部）")
+            else:
+                print("Nothing due, missed or new — rest day!"
+                      "（今天休息）")
             return 0
     elif args.study_plan:
         info = study_plan_forecast(
