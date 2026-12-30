@@ -2,6 +2,30 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.255] - 2026-12-30
+
+v3.10.255 — Command palette gains Rename deck and Export CSV, so the new actions are searchable like every other feature. 命令面板可搜尋改名與匯出 CSV。 Local headless checks only; real-device unverified.
+
+## [3.10.254] - 2026-12-30
+
+v3.10.254 — Deck rename sheet: Enter saves (IME composition excluded). 改名按 Enter 儲存。 Local headless checks only; real-device unverified.
+
+## [3.10.253] - 2026-12-30
+
+v3.10.253 — Export filenames follow the deck name (.md/.csv/print), sanitised for Windows-hostile characters. 匯出檔名跟隨牌組名稱。 Local headless checks only; real-device unverified.
+
+## [3.10.252] - 2026-12-30
+
+v3.10.252 — Mobile CSV export. The More menu now exports the active deck as CSV (same columns and formula escaping as desktop, UTF-8 BOM for Excel), re-importable in CardMark. 行動版可匯出 CSV，與桌面格式一致可再匯入。 Local headless checks only; real-device unverified.
+
+## [3.10.251] - 2026-12-30
+
+v3.10.251 — Mobile deck delete. Deleting the active deck asks first, removes folder membership and cover, keeps progress records so re-importing restores the schedule, and refuses to delete the last deck. 行動版可刪除牌組（需確認、進度保留）。 Local headless checks only; real-device unverified.
+
+## [3.10.250] - 2026-12-30
+
+v3.10.250 — Mobile deck rename. Rename the active deck from More; the deck id is kept so folders, covers and progress follow, and blank/duplicate names are refused. 行動版可改名牌組。 Local headless checks only; real-device unverified.
+
 ## [3.10.249] - 2026-12-30
 
 v3.10.249 — Release notes aligned with the shipped run (match crash, cloze leak, parity and motion fixes). 發布說明對齊實際內容。 Local headless checks only; real-device unverified.

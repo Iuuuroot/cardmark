@@ -122,7 +122,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import unquote as _url_unquote
 
-__version__ = "3.10.249"
+__version__ = "3.10.255"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 
@@ -1966,7 +1966,7 @@ def _clean_bool(value) -> bool:
 
 
 def _is_suspended(rec) -> bool:
-    """Suspended = will not appear (v3.10.249): excluded from
+    """Suspended = will not appear (v3.10.255): excluded from
     every practice scope, due/forecast count and plan pool,
     like mobile filterCards since v3.10.58.  Lifetime totals
     and the card browser still see the card."""
@@ -3192,7 +3192,7 @@ _FULLWIDTH[0x3000] = 0x20
 
 
 def _search_fold(text: str) -> str:
-    """Fold text for search matching (v3.10.249).
+    """Fold text for search matching (v3.10.255).
 
     NFC composes decomposed accents (a pasted cafe + combining
     acute finds the composed café card) and full-width ASCII
@@ -3474,7 +3474,7 @@ def _fsrs_init_stability(grade: int) -> float:
 
 def _fsrs_init_difficulty(grade: int) -> float:
     # FSRS-4.5: D0(G) = w4 - (G-3)*w5, so a first "Good"
-    # lands on w4 (5.1618).  v3.10.249: this read (grade-1)
+    # lands on w4 (5.1618).  v3.10.255: this read (grade-1)
     # until now, putting every new card 2*w5 (2.46) too easy
     # and stretching intervals ~2.5x by the fifth Good review
     # (measured 4/20/83/302/971d vs the correct
@@ -3491,7 +3491,7 @@ def fsrs_retrievability(elapsed_days: float, stability: float) -> float:
 
 
 def _round_half_up(value: float) -> int:
-    """Math.round for positive values (v3.10.249).
+    """Math.round for positive values (v3.10.255).
 
     Python round() is banker's rounding: interval 1 x ease
     2.5 gave 2 days on desktop and 3 on mobile (47/2000
@@ -3513,7 +3513,7 @@ def fsrs_interval(stability: float, retention=DEFAULT_RETENTION) -> int:
 def _fsrs_next_difficulty(difficulty: float, grade: int) -> float:
     w = FSRS_WEIGHTS
     moved = difficulty - w[6] * (grade - 3)
-    # FSRS-4.5 mean reversion targets D0(3) = w4 (v3.10.249;
+    # FSRS-4.5 mean reversion targets D0(3) = w4 (v3.10.255;
     # D0(4) is the FSRS-5 target and does not pair with these
     # 4.5 weights).
     reverted = w[7] * _fsrs_init_difficulty(3) + (1 - w[7]) * moved
@@ -3905,7 +3905,7 @@ def statistics_page_data(cards: list[Card], stats: dict[str, dict],
         _daily_entry(daily, day)["reviewed"] for day in daily
         if _is_iso_day(day))
     # Half-up percents/scores like mobile Math.round
-    # (v3.10.249): bankers rounding read exam 1/8 as 12
+    # (v3.10.255): bankers rounding read exam 1/8 as 12
     # on desktop and 13 on the phone.
     percent = (_round_half_up(100 * goal_info["today"] / goal_info["goal"])
                if goal_info["goal"] else 100)
@@ -7345,7 +7345,7 @@ def study_plan_forecast(cards: list[Card], stats: dict[str, dict],
     if base["today_target"]:
         base["today_ratio"] = min(
             1.0, today_done / base["today_target"])
-        # Half-up like mobile Math.round (v3.10.249): Python
+        # Half-up like mobile Math.round (v3.10.255): Python
         # round() is banker's, so 112.5% read 112 on desktop
         # and 113 on the phone for the same plan.
         base["today_percent"] = _round_half_up(
@@ -8424,7 +8424,7 @@ def deck_summaries(cards: list[Card], stats: dict[str, dict],
         entry["cards"] += 1
         card_id = card.id
         rec = stats.get(card_id)
-        # v3.10.249: suspended never counts as due here either
+        # v3.10.255: suspended never counts as due here either
         # (dashboard already excluded it; the deck list showed
         # a due count that could never be cleared).
         if _is_due(rec, today, today_iso) \
@@ -9410,7 +9410,7 @@ def parse_import_text(text: str, fmt: str | None = None,
             continue
         directive = directive_re.match(stripped)
         if not directive:
-            # v3.10.249: a leading # comment (no delimiter) is
+            # v3.10.255: a leading # comment (no delimiter) is
             # skipped, not data — it used to stop the scan and
             # poison separator detection ("# comment" + TSV
             # rows imported zero cards).  A # line carrying a
