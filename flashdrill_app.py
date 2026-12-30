@@ -995,7 +995,9 @@ def parse_gemini_cards(text) -> list[dict]:
             row.get("tags"), list) else []
         out.append({
             "q": question, "a": answer,
-            "hint": clean(row.get("hint"), 200),
+            # v3.10.491: hint under any spelling (提示 /
+            # example / full-width key), like q/a aliases.
+            "hint": clean(flashdrill._card_hint(row), 200),
             "tags": [tag for tag in (
                 re.sub(r"[^\w-]+", "-", scalar(t).lstrip("#")
                        .lower()).strip("-")[:64] for t in tags)
@@ -3612,18 +3614,27 @@ class AppState:
             if new_rec is None:
                 self.stats[new_id] = old_rec
             else:
-                if old_rec.get("favorite"):
+                # v3.10.490: truthiness starred a record
+                # whose favorite was the string "false"
+                # (and missed alias spellings) on edit.
+                if flashdrill._record_favorite(old_rec):
+                    flashdrill._pop_favorite_keys(new_rec)
                     new_rec["favorite"] = True
-                if old_rec.get("suspended"):
+                if flashdrill._clean_bool(
+                        old_rec.get("suspended")):
                     new_rec["suspended"] = True
                 # v3.10.20: records carry right/wrong, never
                 # "answers" — the old comparison always saw
                 # 0>0 and dropped the stronger progress.
                 if flashdrill._record_strength(old_rec) > \
                         flashdrill._record_strength(new_rec):
-                    keep_fav = new_rec.get("favorite")
-                    keep_susp = new_rec.get("suspended")
+                    keep_fav = flashdrill._record_favorite(
+                        new_rec) or flashdrill._record_favorite(
+                        old_rec)
+                    keep_susp = flashdrill._clean_bool(
+                        new_rec.get("suspended"))
                     self.stats[new_id] = old_rec
+                    flashdrill._pop_favorite_keys(old_rec)
                     if keep_fav:
                         old_rec["favorite"] = True
                     if keep_susp:
@@ -4047,7 +4058,7 @@ class AppState:
             deck_id = str(deck.get("id") or "")
             if deck_id:
                 id_map[deck_id] = str(path)
-            if deck.get("favorite") and \
+            if flashdrill._record_favorite(deck) and \
                     str(path) not in favorite_paths:
                 favorite_paths.append(str(path))
 
@@ -16765,7 +16776,11 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                     favs.remove(p)
                 else:
                     favs.insert(0, p)
-                self.settings["favorite_decks"] = favs[:20]
+                # v3.10.490: the clean cap is 50 — starring
+                # one deck used to truncate a restored list
+                # of 50 favourites to 20, silently un-starring
+                # thirty decks.
+                self.settings["favorite_decks"] = favs[:50]
                 self._save_settings_quiet()
                 close()
                 self._open_decks()
@@ -16903,8 +16918,27 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                         and raw_algo.strip().lower()
                         in ("sm2", "fsrs")):
                     present.discard("scheduler_algorithm")
-                for _key in ("fsrs_retention", "fsrs_scale",
-                             "daily_goal"):
+                # v3.10.487: the goal adopts only a plain
+                # integer spelling / finite number; the
+                # float guard below let "30.5"/"1e2" in
+                # and clean_daily_goal healed them to 20
+                # over the local goal (phone dropped
+                # every text goal instead).
+                if "daily_goal" in present and not \
+                        flashdrill.daily_goal_setting_ok(
+                            raw_settings.get("daily_goal")):
+                    present.discard("daily_goal")
+                # v3.10.488: a junk study_plan (a string, a
+                # list) adopted here and healed to no plan
+                # over the local one; the phone drops a
+                # non-object plan and keeps local.  Null
+                # stays a legal clear, a dict restores.
+                _plan = raw_settings.get("study_plan")
+                if "study_plan" in present and \
+                        _plan is not None and \
+                        not isinstance(_plan, dict):
+                    present.discard("study_plan")
+                for _key in ("fsrs_retention", "fsrs_scale"):
                     if _key in present:
                         _raw = raw_settings.get(_key)
                         _ok = (isinstance(_raw, (int, float))
@@ -18877,7 +18911,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         def row_text(card) -> str:
             rec = self.state.stats.get(card.id, {})
             acc = flashdrill.card_accuracy(rec)
-            marks = ("★ " if rec.get("favorite") else "") + \
+            marks = ("★ " if flashdrill._record_favorite(rec)
+                     else "") + \
                 ("⚠ " if flashdrill.is_leech(rec) else "")
             meta = f"due {rec.get('due') or 'new'}"
             if acc is not None:

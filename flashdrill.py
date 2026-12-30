@@ -123,7 +123,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import unquote as _url_unquote
 
-__version__ = "3.10.486"
+__version__ = "3.10.495"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 
@@ -240,22 +240,35 @@ def _scan_bare_dest(text: str, i: int) -> tuple[int, int]:
 # simulator and the deck-text writer's escaping (v3.7.2 QA: the
 # span logic used to recognise only ``Q:`` and swallowed the next
 # card in every other format).
+# v3.10.492: full-width Ｑ／Ａ／Ｔａｇｓ markers (IME left in
+# full-width mode, like Ｈｉｎｔ in v3.10.491) are the same
+# markers — pasted Ｑ：/Ａ： used to become two fake cards
+# (Ｑ -> apple, Ａ -> 蘋果) in paste-split and no card at
+# all in a deck file.  Mobile mirrors this.
+_Q_WORDS = r"q|ｑ|question|ｑｕｅｓｔｉｏｎ|front|ｆｒｏｎｔ|題目|問題|正面"
+_A_WORDS = r"a|ａ|answer|ａｎｓｗｅｒ|back|ｂａｃｋ|答案|背面"
 _Q_MARKER_RE = re.compile(
-    r"^(?:(?:\*\*|__)\s*(?:q|question|front|題目|問題|正面)"
+    r"^(?:(?:\*\*|__)\s*(?:" + _Q_WORDS + r")"
     r"\s*[:：]?\s*(?:\*\*|__)\s*[:：]?\s*|"
-    r"(?:q|question|front|題目|問題|正面)\s*[:：]\s*)(.*)$",
+    r"(?:" + _Q_WORDS + r")\s*[:：]\s*)(.*)$",
     re.IGNORECASE)
 _A_MARKER_RE = re.compile(
-    r"^(?:(?:\*\*|__)\s*(?:a|answer|back|答案|背面)"
+    r"^(?:(?:\*\*|__)\s*(?:" + _A_WORDS + r")"
     r"\s*[:：]?\s*(?:\*\*|__)\s*[:：]?\s*|"
-    r"(?:a|answer|back|答案|背面)\s*[:：]\s*)(.*)$",
+    r"(?:" + _A_WORDS + r")\s*[:：]\s*)(.*)$",
     re.IGNORECASE)
+# v3.10.491: a full-width Ｈｉｎｔ： marker (IME left in
+# full-width mode) is the same marker — it used to fall
+# through as answer text, polluting the answer and losing
+# the hint.  Mobile mirrors this.
 _HINT_MARKER_RE = re.compile(
-    r"^(?:(?:\*\*|__)\s*(?:hint|提示)\s*[:：]?\s*(?:\*\*|__)"
-    r"\s*[:：]?\s*|(?:hint|提示)\s*[:：]\s*)(.*)$", re.IGNORECASE)
+    r"^(?:(?:\*\*|__)\s*(?:hint|ｈｉｎｔ|提示)\s*[:：]?\s*(?:\*\*|__)"
+    r"\s*[:：]?\s*|(?:hint|ｈｉｎｔ|提示)\s*[:：]\s*)(.*)$",
+    re.IGNORECASE)
 _TAGS_MARKER_RE = re.compile(
-    r"^(?:(?:\*\*|__)\s*(?:tags?|標籤)\s*[:：]?\s*(?:\*\*|__)"
-    r"\s*[:：]?\s*|(?:tags?|標籤)\s*[:：]\s*)(.*)$", re.IGNORECASE)
+    r"^(?:(?:\*\*|__)\s*(?:tags?|ｔａｇｓ?|標籤)\s*[:：]?\s*(?:\*\*|__)"
+    r"\s*[:：]?\s*|(?:tags?|ｔａｇｓ?|標籤)\s*[:：]\s*)(.*)$",
+    re.IGNORECASE)
 _HEADING_RE = re.compile(r"^#{2,6}\s+(.+?)\s*#*\s*$")
 _TITLE_RE = re.compile(r"^#\s+")
 _LIST_RE = re.compile(r"^(\s*)(?:[-*+]|\d+[.)])\s+(\S.*?)\s*$")
@@ -898,9 +911,11 @@ _SEPARATOR_FULL_RE = re.compile(r"-{3,}|\*{3,}|_{3,}")
 _TITLE_LINE_RE = re.compile(r"#\s+")
 _INDENTED_RE = re.compile(r"\s{2,}\S")
 _HEADING_Q_RE = re.compile(
-    r"q|question|front|題目|問題|正面", re.IGNORECASE)
+    r"q|ｑ|question|ｑｕｅｓｔｉｏｎ|front|ｆｒｏｎｔ|題目|問題|正面",
+    re.IGNORECASE)
 _HEADING_A_RE = re.compile(
-    r"a|answer|back|答案|背面", re.IGNORECASE)
+    r"a|ａ|answer|ａｎｓｗｅｒ|back|ｂａｃｋ|答案|背面",
+    re.IGNORECASE)
 
 
 def _clean_tag_name(tag) -> str:
@@ -1505,14 +1520,14 @@ def parse_text(text: str, source: str = "<text>") -> tuple[list[Card], list[Issu
         # only the one regex that could match runs per line.
         # Bold markers (**Q** / __A__) try all four, in order.
         first = marker_text[:1] or " "
-        if first in "qQfF題問正":
+        if first in "qQｑＱfFｆＦ題問正":
             match = q_marker.match(marker_text)
             if match:
                 start_question(match.group(1), "explicit", lineno)
                 if match.group(1).strip().startswith(("```", "~~~")):
                     in_fence = True; fence_line = lineno
                 continue
-        elif first in "aAbB答背":
+        elif first in "aAａＡbBｂＢ答背":
             match = a_marker.match(marker_text)
             if match and (state is not None
                           and not "\n".join(a_lines).strip()
@@ -1525,14 +1540,14 @@ def parse_text(text: str, source: str = "<text>") -> tuple[list[Card], list[Issu
                 if match.group(1).strip().startswith(("```", "~~~")):
                     in_fence = True; fence_line = lineno
                 continue
-        elif first in "hH提":
+        elif first in "hHｈＨ提":
             match = hint_marker.match(marker_text)
             if match and state is not None:
                 state = "hint"
                 if match.group(1).strip():
                     hint_lines.append(match.group(1).strip())
                 continue
-        elif first in "tT標":
+        elif first in "tTｔＴ標":
             match = tags_marker.match(marker_text)
             if match and state is not None:
                 tags.extend(parse_tags_cached(match.group(1)))
@@ -1693,8 +1708,19 @@ def _alnum_fold(text) -> str:
     """Case-folded letters/digits only (v3.10.25): tag/hint
     answer-hiding compares this form so punctuation cannot
     smuggle the answer past the check — "#paris" leaked the
-    answer "Paris." because "paris." is not in "paris"."""
-    return "".join(ch for ch in _scalar_text(text).casefold()
+    answer "Paris." because "paris." is not in "paris".
+
+    v3.10.491: look-alike spellings fold the same way — a
+    hint spelling the answer full-width (Ｐａｒｉｓ) or with
+    a decomposed accent (cafe + combining acute for café)
+    printed verbatim before reveal, because the fold kept
+    those code points distinct.  NFC composes, full-width
+    ASCII folds half-width, then casefold (ß/ligatures
+    already expand there).  Mobile tagLeaksAnswer mirrors
+    this."""
+    folded = unicodedata.normalize(
+        "NFC", _scalar_text(text)).translate(_FULLWIDTH)
+    return "".join(ch for ch in folded.casefold()
                    if ch.isalnum())
 
 
@@ -1711,7 +1737,13 @@ def hint_for(card: Card, language: str = "zh",
         # of AttributeError past every UI handler.
         return "想想看，再看一次題目。" if zh \
             else "Think about the prompt once more."
-    if card.hint and not reverse:
+    # v3.10.491: a whitespace/invisible-only hint is no hint
+    # — it used to print verbatim as a blank hint bubble
+    # instead of the auto hint (print already skipped it,
+    # v3.10.471).  Mobile hintFor mirrors this.
+    if card.hint.translate(
+            {0x200B: None, 0x200C: None, 0x200D: None,
+             0xFEFF: None}).strip() and not reverse:
         # A deck hint that contains the answer (ignoring
         # punctuation/case) must not print verbatim — the hint
         # button is live in MC/exam, so "It is Paris!" gave
@@ -2402,16 +2434,111 @@ def _clean_count(value, default: int, lo: int = 0,
 
 
 def _clean_bool(value) -> bool:
-    """Stored boolean heal: the string "false" is not True."""
+    """Stored boolean heal: the string "false" is not True.
+
+    v3.10.490: look-alike spellings are the same boolean —
+    full-width "ｔｒｕｅ" / "１" (an IME left in full-width
+    mode, like the goal/plan numbers) and a zero-width
+    character copied from a web page used to heal to False,
+    silently un-starring a card whose star was written that
+    way.  Mobile cleanBool mirrors this."""
     if isinstance(value, bool):
         return value
     if isinstance(value, (int, float)):
         return value == value and value not in (0, float("inf"),
                                                 float("-inf"))
     if isinstance(value, str):
-        return value.strip().lower() in (
+        text = "".join(
+            chr(ord(ch) - 0xFEE0) if "\uff01" <= ch <= "\uff5e"
+            else str(unicodedata.digit(ch))
+            if unicodedata.category(ch) == "Nd" else ch
+            for ch in value
+            if ch not in "\u200b\u200c\u200d\ufeff")
+        return text.strip().lower() in (
             "true", "1", "yes", "y", "on")
     return False
+
+
+# v3.10.490: the star under a look-alike key is the same
+# star.  A hand-edited backup (or another app's export)
+# writing favourite/starred/star — or Favorite, or the
+# full-width key — used to keep the flag as an unknown
+# extra field while every starred surface read only
+# "favorite", so the card showed unstarred and sat out
+# starred practice; un-starring then deleted only
+# "favorite" and the alias resurrected the star on the
+# next clean.  Any spelling counts (OR, like the merge
+# flags), cleaning canonicalises to favorite: True-or-
+# absent, and set_favorite removes every spelling.
+_FAVORITE_KEYS = frozenset(
+    ("favorite", "favourite", "starred", "star"))
+
+
+def _is_favorite_key(key) -> bool:
+    if type(key) is not str:
+        return False
+    text = "".join(
+        chr(ord(ch) - 0xFEE0) if "\uff01" <= ch <= "\uff5e"
+        else ch for ch in key.strip()
+        if ch not in "\u200b\u200c\u200d\ufeff")
+    return text.lower() in _FAVORITE_KEYS
+
+
+def _record_favorite(rec) -> bool:
+    """The star on a stats record / deck, any spelling."""
+    if not isinstance(rec, dict):
+        return False
+    return any(_clean_bool(value) for key, value in rec.items()
+               if _is_favorite_key(key))
+
+
+def _pop_favorite_keys(rec: dict) -> None:
+    for key in [k for k in rec if _is_favorite_key(k)]:
+        rec.pop(key, None)
+
+
+# v3.10.491: the hint under a look-alike key is the same
+# hint.  Question/answer already read their long spellings
+# (question/answer beside q/a) in share packs and backups,
+# but the hint read only "hint" — a hand-edited backup or
+# another app's export writing 提示 / Hint / example /
+# sentence / 例句 (the spellings the CSV header importer
+# already maps to hint) or the full-width key lost the
+# hint silently on restore/import.  The canonical key
+# wins when it carries text; a blank canonical hint falls
+# through to the first alias that does.  Mobile cardHint
+# mirrors this.
+_HINT_KEYS = ("hint", "提示", "example", "sentence", "例句")
+
+
+def _is_hint_key(key) -> str | None:
+    """The canonical hint key ``key`` spells, or None."""
+    if type(key) is not str:
+        return None
+    text = "".join(
+        chr(ord(ch) - 0xFEE0) if "\uff01" <= ch <= "\uff5e"
+        else ch for ch in key.strip()
+        if ch not in "\u200b\u200c\u200d\ufeff")
+    text = text.lower()
+    return text if text in _HINT_KEYS else None
+
+
+def _card_hint(rec) -> str:
+    """The hint on a stored card dict, any spelling."""
+    if not isinstance(rec, dict):
+        return ""
+    found: dict[str, str] = {}
+    for key, value in rec.items():
+        canon = _is_hint_key(key)
+        if canon is None or canon in found:
+            continue
+        text = _scalar_text(value)
+        if text.strip():
+            found[canon] = text
+    for canon in _HINT_KEYS:
+        if canon in found:
+            return found[canon]
+    return ""
 
 
 def _recent_entry(item) -> int | None:
@@ -2659,18 +2786,27 @@ def _clean_record(rec) -> dict | None:
         clean = True
         fixes: dict = {}
         drop = object()  # fix sentinel: remove the key
+        fav_seen = fav_value = False
         for key, value in rec.items():
             if type(key) is not str or not key or len(key) > 512 \
                     or (not key.isascii()
                         and _SURROGATE_RE.search(key)):
                 clean = False
                 break
-            if key in ("favorite", "suspended"):
+            if _is_favorite_key(key):
                 # The star heals to True-or-absent whatever
                 # shape it arrived in (desktop/mobile write
-                # favorite:false explicitly); that one field
-                # must not send the whole record down the
+                # favorite:false explicitly; v3.10.490: an
+                # alias key canonicalises to "favorite", any
+                # spelling true wins); that one field must
+                # not send the whole record down the
                 # recursive heal (v3.8.5).
+                fav_seen = True
+                fav_value = fav_value or _clean_bool(value)
+                if key != "favorite":
+                    fixes[key] = drop
+                continue
+            if key == "suspended":
                 if value is not True:
                     fixes[key] = True if _clean_bool(value) \
                         else drop
@@ -2753,6 +2889,8 @@ def _clean_record(rec) -> dict | None:
             clean = False
             break
         if clean:
+            if fav_seen:
+                fixes["favorite"] = True if fav_value else drop
             out = dict(rec)
             for key, value in fixes.items():
                 if value is drop:
@@ -2792,11 +2930,11 @@ def _clean_record(rec) -> dict | None:
     if "ease" in out:
         out["ease"] = min(10.0, max(
             MIN_EASE, _safe_float(out["ease"], DEFAULT_EASE)))
-    if "favorite" in out:
-        if _clean_bool(out["favorite"]):
-            out["favorite"] = True
-        else:
-            out.pop("favorite", None)
+    # v3.10.490: any star spelling canonicalises.
+    _fav = _record_favorite(out)
+    _pop_favorite_keys(out)
+    if _fav:
+        out["favorite"] = True
     if "suspended" in out:
         if _clean_bool(out["suspended"]):
             out["suspended"] = True
@@ -3327,10 +3465,15 @@ def merge_stats_external(local_stats, local_daily,
         # won on answers (a star added in the file used to vanish
         # when local had one more review, and vice versa).
         merged = dict(winner)
+        _pop_favorite_keys(merged)
         for flag in ("favorite", "suspended"):
-            base_flag = _clean_bool((base or {}).get(flag))
-            local_flag = _clean_bool(rec.get(flag))
-            file_flag = _clean_bool((current or {}).get(flag)) \
+            def flag_value(rec):
+                return _record_favorite(rec) \
+                    if flag == "favorite" else _clean_bool(
+                        (rec or {}).get(flag))
+            base_flag = flag_value(base)
+            local_flag = flag_value(rec)
+            file_flag = flag_value(current) \
                 if current is not None else base_flag
             chosen = local_flag if local_flag != base_flag \
                 else file_flag
@@ -3469,6 +3612,11 @@ def study_streak_days(daily: dict[str, dict],
     until the day actually ends.
     """
     today = _clean_today(today)
+    # v3.10.489: look-alike day spellings ("20261231",
+    # a datetime key) are the same day — the isoformat
+    # lookup below missed them, so a streak recorded
+    # under those keys read as broken.
+    daily = _clean_daily(daily)
 
     def studied(day: date) -> bool:
         return _daily_entry(daily, day.isoformat())["reviewed"] > 0
@@ -3546,8 +3694,7 @@ def is_favorite(stats: dict[str, dict], card: Card) -> bool:
     if not isinstance(card, Card):
         return False
     record = (_as_stats(stats)).get(card.id)
-    return bool(isinstance(record, dict)
-                and _clean_bool(record.get("favorite")))
+    return _record_favorite(record)
 
 
 def set_favorite(stats: dict[str, dict], card: Card,
@@ -3563,10 +3710,11 @@ def set_favorite(stats: dict[str, dict], card: Card,
         record = _blank_record(card)
         stats[card.id] = record
     record["question"], record["answer"] = card.question, card.answer
+    # v3.10.490: remove every spelling, or an alias left
+    # behind resurrects the star on the next clean.
+    _pop_favorite_keys(record)
     if _clean_bool(favorite):
         record["favorite"] = True
-    else:
-        record.pop("favorite", None)
     return _clean_bool(favorite)
 
 
@@ -3644,8 +3792,7 @@ def starred_cards(cards: list[Card],
             continue
         seen.add(card_id)
         rec = stats.get(card_id)
-        if isinstance(rec, dict) and _clean_bool(
-                rec.get("favorite")):
+        if _record_favorite(rec):
             result.append(card)
     return result
 
@@ -4083,8 +4230,7 @@ def dashboard_stats(cards: list[Card], stats: dict[str, dict],
         if record:
             if rec.get("last_reviewed"):
                 reviewed_cards += 1
-            fav = rec.get("favorite")
-            if fav and (fav is True or _clean_bool(fav)):
+            if _record_favorite(rec):
                 favorites += 1
             # is_leech(rec), reusing the counters above
             # (clamped >= 0, exactly as is_leech reads them).
@@ -4303,6 +4449,14 @@ def clean_retention(value) -> float:
     return min(MAX_RETENTION, max(MIN_RETENTION, number))
 
 
+def _fold_nd_digits(text: str) -> str:
+    """Unicode decimal digits (full-width etc.) as ASCII."""
+    return "".join(
+        str(unicodedata.digit(ch))
+        if unicodedata.category(ch) == "Nd" else ch
+        for ch in text)
+
+
 def _typed_int_problem(value, low: int, high: int) -> str | None:
     """v3.10.432: what the user typed in a settings box.
 
@@ -4313,7 +4467,11 @@ def _typed_int_problem(value, low: int, high: int) -> str | None:
     """
     if isinstance(value, bool):
         return "invalid"
-    text = str(value).strip() if value is not None else ""
+    # v3.10.487: full-width digits look like the number
+    # they are; typing ３０ in the goal box was refused
+    # although int() reads it as 30.
+    text = _fold_nd_digits(
+        str(value).strip()) if value is not None else ""
     if not text:
         return "empty"
     try:
@@ -4745,12 +4903,52 @@ def leech_cards(cards: list[Card], stats: dict[str, dict]) -> list[Card]:
             and not _is_suspended(stats.get(c.id))]
 
 
+def _daily_goal_value(value, sentinel: int = 999) -> int | None:
+    """One stored goal spelling, healed (v3.10.487).
+
+    Numbers truncate; text must be a plain integer
+    spelling (full-width digits and 3_0 included).
+    Before, int()/parseInt split the platforms: "３０"
+    read 30 on desktop and 20 on the phone, "30abc"
+    read 20 on desktop and 30 on the phone.
+    """
+    if isinstance(value, bool):
+        return 1 if value else 0
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        if value != value or abs(value) == float("inf"):
+            return None
+        return int(value)
+    if isinstance(value, str):
+        text = _fold_nd_digits(value.strip())
+        if not re.fullmatch(r"[+-]?\d(?:_?\d)*", text):
+            return None
+        digits = text.lstrip("+-").replace("_", "").lstrip("0")
+        if len(digits) > len(str(sentinel)):
+            return -sentinel if text.startswith("-") else sentinel
+        return int(text.replace("_", ""))
+    return None
+
+
 def clean_daily_goal(value) -> int:
-    try:
-        goal = int(value)
-    except (TypeError, ValueError, OverflowError):
+    goal = _daily_goal_value(value)
+    if goal is None:
         return DEFAULT_DAILY_GOAL
     return max(1, min(500, goal))
+
+
+def daily_goal_setting_ok(value) -> bool:
+    """A backup goal worth adopting over the local one.
+
+    A plain integer spelling (full-width included) or a
+    finite number restores; "30.5"/"1e2"/junk used to be
+    adopted on desktop and healed to 20 over the local
+    goal, while the phone dropped every text goal.
+    """
+    if isinstance(value, bool):
+        return False
+    return _daily_goal_value(value) is not None
 
 
 def daily_goal_input_problem(value) -> str | None:
@@ -4900,9 +5098,15 @@ def statistics_page_data(cards: list[Card], stats: dict[str, dict],
     # backup from another timezone) have not happened yet;
     # they used to inflate the lifetime total and hide the
     # empty state before any real review.
+    # v3.10.489: count the cleaned daily map — a compact
+    # ("20261231") or datetime day key sorted after the
+    # ISO today string and dropped out of the total,
+    # while badges counted it (twice when both spellings
+    # of one day were stored).
     total_reviewed = sum(
-        _daily_entry(daily, day)["reviewed"] for day in daily
-        if _is_iso_day(day) and str(day) <= today.isoformat())
+        entry["reviewed"]
+        for day, entry in _clean_daily(daily).items()
+        if day <= today.isoformat())
     # Half-up percents/scores like mobile Math.round
     # (v3.10.384): bankers rounding read exam 1/8 as 12
     # on desktop and 13 on the phone.
@@ -5078,7 +5282,7 @@ def filter_cards(cards: list[Card], stats: dict[str, dict],
                 continue
         if due_only and not _is_due(rec, today, today_iso):
             continue
-        if favorites_only and not (rec and _clean_bool(rec.get("favorite"))):
+        if favorites_only and not _record_favorite(rec):
             continue
         if leeches_only and not is_leech(rec):
             continue
@@ -5343,8 +5547,7 @@ def stats_report(cards: list[Card], stats: dict[str, dict],
                 max(0, raw_right), max(0, raw_wrong),
                 max(0, _safe_int(record.get("reps", 0)))) >= 3:
             mastered += 1
-        fav = record.get("favorite")
-        if fav and (fav is True or _clean_bool(fav)):
+        if _record_favorite(record):
             favourites += 1
         ease = record.get("ease", DEFAULT_EASE)
         if record and (raw_wrong >= LEECH_WRONG_THRESHOLD
@@ -6271,17 +6474,22 @@ def achievement_badges(cards: list[Card],
     # (1000 future reviews unlocked every answer badge)
     # while total_reviewed excluded them since v3.10.431.
     today = _clean_today(today)
+    # v3.10.489: two spellings of one day are one day —
+    # summing raw keys counted "2026-12-31" plus
+    # "20261231" twice (600 reviews unlocked the
+    # 1,000-answer badge) while the cleaned total
+    # beside it read 600.  Count the cleaned map,
+    # like _clean_daily / total_reviewed.
+    cleaned_daily = _clean_daily(daily)
     daily_answers = sum(
-        _daily_entry(daily, day)["reviewed"] for day in daily
-        if (_parsed := _parse_day(
-            day if isinstance(day, str)
-            else _scalar_text(day))) is not None
-        and _parsed <= today)
+        entry["reviewed"]
+        for day, entry in cleaned_daily.items()
+        if day <= today.isoformat())
     # Daily history survives card deletion; card counters survive a
     # stats file that lost its daily map.  Either proves the work.
     answers = max(card_answers, daily_answers)
-    streak = max(longest_streak_days(daily, today),
-                 study_streak_days(daily, today))
+    streak = max(longest_streak_days(cleaned_daily, today),
+                 study_streak_days(cleaned_daily, today))
     best = 0.0 if isinstance(match_best_seconds, bool) else \
         _safe_float(match_best_seconds, 0.0)
     best = best if best > 0 else 0.0
@@ -8847,13 +9055,61 @@ PLAN_FORECAST_DAYS = 60
 
 
 def _plan_int(value, default: int, cap: int) -> int:
+    # v3.10.488: one stored spelling, healed like the
+    # daily goal (v3.10.487).  int()/parseInt split the
+    # platforms: a quota written "３０" read 30 here and
+    # the 10/50 default on the phone, "30abc" read the
+    # default here and 30 on the phone, "1e2" read 1.
     if isinstance(value, bool):
         return default
-    try:
-        number = int(value)
-    except (TypeError, ValueError, OverflowError):
+    number = _daily_goal_value(value, sentinel=9999)
+    if number is None:
         return default
     return max(0, min(cap, number))
+
+
+def _plan_field(raw: dict, snake: str, camel: str):
+    """A quota under either spelling (v3.10.488).
+
+    The phone always read dailyNew/dailyReview; desktop
+    only daily_new/daily_review, so a camelCase plan was
+    active on the phone and no plan at all here.  The
+    first usable spelling wins; a junk snake value no
+    longer blocks a good camel one (or the reverse).
+    """
+    for key in (snake, camel):
+        if key in raw and raw[key] is not None and \
+                not isinstance(raw[key], bool) and \
+                _daily_goal_value(raw[key], sentinel=9999) \
+                is not None:
+            return raw[key]
+    for key in (snake, camel):
+        if key in raw:
+            return raw[key]
+    return None
+
+
+def _plan_target(raw: dict):
+    """Target day under either spelling (v3.10.488).
+
+    Full-width digits in the date heal like the quotas;
+    a junk target_date no longer blocks a good
+    targetDate, and containers/bools are not dates (the
+    phone stringified ["2027-01-01"] into a real one).
+    """
+    for key in ("target_date", "targetDate"):
+        value = raw.get(key)
+        if isinstance(value, date):
+            return value
+        if isinstance(value, bool):
+            continue
+        if isinstance(value, int):
+            value = str(value)
+        if isinstance(value, str):
+            parsed = _parse_day(_fold_nd_digits(value))
+            if parsed is not None:
+                return parsed
+    return None
 
 
 def plan_quota_input_problem(value, cap: int) -> str | None:
@@ -8876,19 +9132,20 @@ def clean_study_plan(raw) -> dict | None:
     """
     if not isinstance(raw, dict):
         return None
-    parsed_target = _parse_day(
-        _scalar_text(raw.get("target_date")))
+    parsed_target = _plan_target(raw)
     target = parsed_target.isoformat() if parsed_target else ""
-    has_quota = ("daily_new" in raw or "daily_review" in raw)
+    has_quota = any(key in raw for key in (
+        "daily_new", "daily_review", "dailyNew", "dailyReview"))
     if not target and not has_quota:
         return None
     return {
         "target_date": target,
-        "daily_new": _plan_int(raw.get("daily_new"),
-                               PLAN_DEFAULT_NEW, PLAN_MAX_NEW),
-        "daily_review": _plan_int(raw.get("daily_review"),
-                                  PLAN_DEFAULT_REVIEW,
-                                  PLAN_MAX_REVIEW),
+        "daily_new": _plan_int(
+            _plan_field(raw, "daily_new", "dailyNew"),
+            PLAN_DEFAULT_NEW, PLAN_MAX_NEW),
+        "daily_review": _plan_int(
+            _plan_field(raw, "daily_review", "dailyReview"),
+            PLAN_DEFAULT_REVIEW, PLAN_MAX_REVIEW),
         # v3.10.469: a stored "false"/"off" reminder is off,
         # like every other boolean setting (_clean_bool);
         # bool("false") turned the reminder back on.  Missing
@@ -9219,7 +9476,7 @@ def _share_card_fields_checked(card) -> tuple[dict, bool]:
         question = card.get("question", card.get("q", ""))
         answer = card.get("answer", card.get("a", ""))
         tags = card.get("tags") or []
-        hint = card.get("hint") or ""
+        hint = _card_hint(card)
         cloze = _clean_bool(card.get("cloze"))
     else:
         question = getattr(card, "question", "")
@@ -10263,10 +10520,8 @@ def deck_summaries(cards: list[Card], stats: dict[str, dict],
         if _is_due(rec, today, today_iso) \
                 and not _is_suspended(rec):
             entry["due"] += 1
-        if isinstance(rec, dict):
-            fav = rec.get("favorite")
-            if fav and (fav is True or _clean_bool(fav)):
-                entry["favorites"] += 1
+        if _record_favorite(rec):
+            entry["favorites"] += 1
         # Per-deck mastery counted in this same pass (v3.8.5:
         # mastery_summary re-swept every deck's cards).
         # Duplicate ids count once per deck, as before; the
@@ -10605,7 +10860,7 @@ def _clean_backup_decks(raw, *, complete: bool = False) -> list[dict]:
                 a = _scalar_text(entry.get("a")
                                  or entry.get("answer"))
                 tags = entry.get("tags") or []
-                hint = _scalar_text(entry.get("hint"))
+                hint = _card_hint(entry)
                 cloze = _clean_bool(entry.get("cloze"))
             else:
                 continue
@@ -10634,7 +10889,7 @@ def _clean_backup_decks(raw, *, complete: bool = False) -> list[dict]:
         if not complete:
             deck_id = deck_id[:512]
         entry = {"name": name or "Deck",
-                 "favorite": _clean_bool(deck.get("favorite")),
+                 "favorite": _record_favorite(deck),
                  "cards": cards}
         # v3.10.462: duplicate deck ids on restore — the
         # phone already dedupes (first deck keeps the id),
@@ -10934,9 +11189,11 @@ def _keep_stronger(store: dict, key: str, entry: dict) -> None:
         return
 
     def merge_flags(dst: dict, src: dict) -> None:
-        for flag in ("favorite", "suspended"):
-            if _clean_bool(src.get(flag)):
-                dst[flag] = True
+        if _record_favorite(src):
+            _pop_favorite_keys(dst)
+            dst["favorite"] = True
+        if _clean_bool(src.get("suspended")):
+            dst["suspended"] = True
         if _clean_bool(dst.get("suspended")):
             def until_value(rec):
                 value = rec.get("suspendedUntil")
@@ -13371,7 +13628,24 @@ def progress_bar(done: int, total: int, width: int = 20) -> str:
 # Q:/A: blocks via parse_text, "term - definition" / tab / colon
 # lines, and **bold** spans becoming cloze cards.
 _SPLIT_SEPARATORS = ("\t", " — ", " – ", " - ", "：", ": ", "＝", " = ")
-_SPLIT_BOLD_RE = re.compile(r"\*\*([^*]{1,80})\*\*")
+# v3.10.492: full-width ＊＊bold＊＊ pasted with the IME in
+# full-width mode is the same cloze bold.
+_SPLIT_BOLD_RE = re.compile(
+    r"(?:\*\*([^*]{1,80})\*\*|＊＊([^＊]{1,80})＊＊)")
+# v3.10.492: notes copied from a web page carry look-alike
+# spaces (NBSP, thin space, ideographic space) around the
+# separator and invisible BOM / zero-width space glued to
+# terms — "apple\u00a0-\u00a0蘋果" matched no separator and
+# the whole line was skipped.  They are the same spaces.
+_PASTE_SPACE_RE = re.compile(
+    "[\u00a0\u2000-\u200a\u202f\u205f\u3000]")
+_PASTE_INVISIBLE_RE = re.compile("[\u200b\ufeff]")
+# Bullet / enumeration prefixes copied with the notes
+# (• term, 1、term, (1) term, ① term) are list furniture,
+# not part of the question.
+_SPLIT_PREFIX_RE = re.compile(
+    r"^(?:[-*+]\s+|[•・·▪◦]\s*|\d+[.)]\s+|\d+、\s*"
+    r"|\(\d+\)\s*|[①-⑳]\s*)")
 
 
 def text_to_cards(text: str) -> tuple[list[Card], int]:
@@ -13396,20 +13670,21 @@ def text_to_cards(text: str) -> tuple[list[Card], int]:
         return True
 
     q_marker = re.compile(
-        r"(?i)^(?:q|question|front|題目|問題|正面)\s*[:：]")
+        r"(?i)^(?:" + _Q_WORDS + r")\s*[:：]")
     field_marker = re.compile(
-        r"(?i)^(?:a|answer|back|答案|背面|hint|提示|"
-        r"tags?|標籤)\s*[:：]")
+        r"(?i)^(?:" + _A_WORDS + r"|hint|ｈｉｎｔ|提示|"
+        r"tags?|ｔａｇｓ?|標籤)\s*[:：]")
     answer_marker = re.compile(
-        r"(?i)^(?:a|answer|back|答案|背面)\s*[:：]")
+        r"(?i)^(?:" + _A_WORDS + r")\s*[:：]")
 
     def looks_like_plain_card(line: str) -> bool:
-        stripped = re.sub(r"^[-*+]\s+", "", line)
-        stripped = re.sub(r"^\d+[.)]\s+", "", stripped)
+        stripped = _SPLIT_PREFIX_RE.sub("", line)
         return bool(_SPLIT_BOLD_RE.search(stripped)) or any(
             sep in stripped for sep in _SPLIT_SEPARATORS)
 
-    blocks = re.split(r"\n\s*\n", text or "")
+    text = _PASTE_INVISIBLE_RE.sub(
+        "", _PASTE_SPACE_RE.sub(" ", text or ""))
+    blocks = re.split(r"\n\s*\n", text)
     for block in blocks:
         lines = [line.strip() for line in block.splitlines()
                  if line.strip()]
@@ -13456,9 +13731,9 @@ def text_to_cards(text: str) -> tuple[list[Card], int]:
             if not lines:
                 continue
         for line in lines:
-            line = re.sub(r"^[-*+]\s+", "", line)
-            line = re.sub(r"^\d+[.)]\s+", "", line)
-            bold = _SPLIT_BOLD_RE.findall(line)
+            line = _SPLIT_PREFIX_RE.sub("", line)
+            bold = [a or b for a, b in
+                    _SPLIT_BOLD_RE.findall(line)]
             if bold:
                 question = _SPLIT_BOLD_RE.sub("[...]", line)
                 if not add(question, "; ".join(
