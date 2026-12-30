@@ -963,6 +963,34 @@ const THEMES = [
 const THEME_IDS = THEMES.map((x) => x.id);
 function cleanTheme(v) { return THEME_IDS.includes(v) ? v : "light"; }
 function themeInfo(id) { return THEMES.find((x) => x.id === id) || THEMES[0]; }
+// v3.10.414: the main button only flips light/night, but it
+// used to throw away the colour theme picked in More —
+// sakura -> night -> light, and the sakura choice was gone.
+// Remember one pick per side; flipping back returns to it.
+function cleanThemeSide(v, dark) {
+  const t = themeInfo(cleanTheme(v));
+  return t.dark === !!dark ? t.id : (dark ? "night" : "light");
+}
+function cleanThemeMemory(raw) {
+  const src = raw && typeof raw === "object" ? raw : {};
+  const theme = cleanTheme(src.theme);
+  const dark = themeInfo(theme).dark;
+  return {
+    theme,
+    themeLight: THEME_IDS.includes(src.themeLight) &&
+        !themeInfo(src.themeLight).dark
+      ? src.themeLight : (dark ? "light" : theme),
+    themeDark: THEME_IDS.includes(src.themeDark) &&
+        themeInfo(src.themeDark).dark
+      ? src.themeDark : (dark ? theme : "night"),
+  };
+}
+function toggleThemeChoice(raw) {
+  const mem = cleanThemeMemory(raw);
+  return themeInfo(mem.theme).dark
+    ? { ...mem, theme: mem.themeLight }
+    : { ...mem, theme: mem.themeDark };
+}
 function healState(raw) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     return null;
@@ -972,7 +1000,7 @@ function healState(raw) {
   }
   const state = { ...raw };
   state.lang = raw.lang === "en" ? "en" : "zh";
-  state.theme = cleanTheme(raw.theme);
+  Object.assign(state, cleanThemeMemory(raw));
   state.mode = cleanScope(raw.mode);
   state.shuffle = !!raw.shuffle;
   state.haptics = cleanHaptics(raw.haptics);
@@ -1382,7 +1410,32 @@ function fsrsUpdate(rec, grade, today = new Date(), retention = 0.9,
   if (grade === 1) rec.last_wrong = rec.last;
   return rec;
 }
-function scheduleUpdate(rec, grade, today, algorithm, retention,
+  // v3.10.412: plain words for when a card comes back, and a
+  // no-touch preview so grade buttons can say 明天 / 6 天後 /
+  // 約 2 個月後 before you pick (mirrors flashdrill).
+  function nextReviewLabel(days, lang) {
+    const n = Math.max(1, Math.trunc(Number(days)) || 1);
+    const en = String(lang || "").toLowerCase().startsWith("en");
+    if (n === 1) return en ? "tomorrow" : "明天";
+    if (n < 30) return en ? `in ${n} days` : `${n} 天後`;
+    if (n < 365) {
+      const m = Math.max(1, Math.round(n / 30));
+      return en ? `in about ${m} month${m > 1 ? "s" : ""}`
+        : `約 ${m} 個月後`;
+    }
+    const y = Math.max(1, Math.round(n / 365));
+    return en ? `in about ${y} year${y > 1 ? "s" : ""}`
+      : `約 ${y} 年後`;
+  }
+  function previewInterval(rec, grade, algorithm, retention,
+                           scale) {
+    const probe = rec && typeof rec === "object"
+      ? JSON.parse(JSON.stringify(rec)) : {};
+    scheduleUpdate(probe, grade, new Date(), algorithm,
+                   retention, scale);
+    return Math.max(1, Math.trunc(Number(probe.interval)) || 1);
+  }
+  function scheduleUpdate(rec, grade, today, algorithm, retention,
                         scale) {
   return cleanSchedulerAlgorithm(algorithm) === "fsrs"
     ? fsrsUpdate(rec, grade, today, retention, scale)
@@ -1636,6 +1689,19 @@ const OFFLINE_SHELL = ["./", "index.html", "style.css", "app.js",
   "icon-512.png", "icon-maskable-512.png", "icon.svg",
   "fonts/jf-openhuninn-2.1.woff2",
   "fonts/OFL-openhuninn.txt"];
+// v3.10.415: a resumed PWA may not navigate for days, and
+// browsers only re-check sw.js on navigation (or ~daily), so
+// a long-lived app never learned about new versions.  Ask
+// for an update check when the app comes back to the front
+// or back online — throttled, and never while offline.
+const UPDATE_CHECK_MS = 60 * 60 * 1000;
+function updateCheckDue(last, now, online) {
+  if (online === false) return false;
+  const prev = Number(last), at = Number(now);
+  if (!Number.isFinite(at)) return false;
+  if (!Number.isFinite(prev) || prev <= 0) return true;
+  return at - prev >= UPDATE_CHECK_MS;
+}
 
 // v3.10.16: tags/hints must not leak the expected answer
 // before reveal (a #PARIS tag answered the card, exam
@@ -3276,7 +3342,10 @@ function dropRoute(name) {
   const ext = lower.split(".").pop();
   if (["md", "markdown", "txt"].includes(ext))
     return "import-file";
-  if (["csv", "tsv"].includes(ext)) return "import-csv-file";
+  if (["csv", "tsv", "apkg", "xlsx", "xls", "ods",
+       "numbers", "pdf", "doc", "docx", "ppt", "pptx",
+       "zip", "rar", "7z"].includes(ext))
+    return "import-csv-file";
   if (ext === "json") return "backup-file";
   if (["png", "jpg", "jpeg", "gif", "webp", "heic"]
       .includes(ext)) return "album-file";
@@ -3825,10 +3894,12 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.395",
+    app_version: "3.10.416",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
+                theme_light: cleanThemeSide(state.themeLight, false),
+                theme_dark: cleanThemeSide(state.themeDark, true),
                 mode: state.mode, shuffle: !!state.shuffle,
                 haptics: state.haptics !== false,
                 daily_goal: cleanDailyGoal(state.dailyGoal),
@@ -3901,7 +3972,12 @@ function parseBackup(data) {
   const dropped = { decks: 0, cards: 0, stats: 0, daily: 0,
                     folders: 0, covers: 0 };
   if ("decks" in data && data.decks != null) {
-    if (!Array.isArray(data.decks) || !data.decks.length) {
+    // v3.10.399: an empty decks list is legal — a backup made
+    // with no decks open (either app) carries decks: [] plus
+    // real progress, and rejecting it made that progress
+    // unrestorable.  Restore keeps local decks when the list
+    // is empty; damaged/non-empty-but-lost decks still reject.
+    if (!Array.isArray(data.decks)) {
       throw new Error("backup file is damaged (bad decks)");
     }
     decks = cleanDecks(data.decks);
@@ -3910,7 +3986,8 @@ function parseBackup(data) {
         ? d.cards.length : 0), 0);
     const cleanCardsTotal = decks.reduce(
       (sum, d) => sum + d.cards.length, 0);
-    if (!decks.length || (rawCards > 0 && !cleanCardsTotal)) {
+    if ((data.decks.length && !decks.length) ||
+        (rawCards > 0 && !cleanCardsTotal)) {
       throw new Error("backup file is damaged (bad decks)");
     }
     dropped.decks = data.decks.length - decks.length;
@@ -3932,6 +4009,16 @@ function parseBackup(data) {
   }
   if ("theme" in settings && !THEME_IDS.includes(settings.theme)) {
     delete settings.theme;
+  }
+  // v3.10.414: remembered per-side picks; junk or a pick from
+  // the wrong side is dropped, never coerced over local.
+  for (const [key, dark] of [["theme_light", false],
+                             ["theme_dark", true]]) {
+    if (key in settings &&
+        (!THEME_IDS.includes(settings[key]) ||
+         themeInfo(settings[key]).dark !== dark)) {
+      delete settings[key];
+    }
   }
   if ("mode" in settings) {
     if (typeof settings.mode === "string" &&
@@ -4305,7 +4392,9 @@ function backupSummary(backup) {
     dropped: ["decks", "cards", "stats", "daily", "folders",
               "covers"].reduce((sum, k) =>
       sum + (Number(dropped[k]) > 0 ? Number(dropped[k]) : 0), 0),
-    hasDecks: Array.isArray(b.decks),
+    // v3.10.399: decks: [] carries no decks — say so on the
+    // confirm sheet instead of implying decks will restore.
+    hasDecks: Array.isArray(b.decks) && b.decks.length > 0,
   };
 }
 // v3.10.13: point incoming folder membership / covers at the
@@ -4790,6 +4879,20 @@ function createFolder(folders, name, deckKeys) {
     decks };
   return { folders: cleaned.concat([folder]), folder };
 }
+// v3.10.402 (mirrors flashdrill.folder_name_problem): blank
+// names used to silently become 資料夾/Folder and duplicates
+// were allowed — same-named folders look identical in the
+// list and backup-merge folds them into one.  Same rules as
+// deck names; callers explain in plain words.
+function folderNameProblem(folders, name, excludeId) {
+  const next = displaySafe(String(name || ""))
+    .replace(/\s+/g, " ").trim().slice(0, 60);
+  if (!next) return "blank";
+  return cleanFolders(folders).some((f) =>
+    f.id !== excludeId &&
+    f.name.toLowerCase() === next.toLowerCase())
+    ? "duplicate" : null;
+}
 function renameFolder(folders, folderId, name) {
   const cleaned = cleanFolders(folders);
   for (const folder of cleaned) {
@@ -4819,6 +4922,50 @@ function renameDeck(decks, deckId, name) {
   }
   deck.name = next;
   return { decks: cleaned, renamed: true, name: next };
+}
+// v3.10.401: a brand-new user only had the sample deck and
+// no way to make their own — their first cards landed inside
+// the sample deck (desktop already separates own cards from
+// the built-in examples).  Create an empty deck with the
+// same name rules as rename (blank/duplicate refused).
+function createDeck(decks, name) {
+  const cleaned = cleanDecks(decks);
+  const next = displaySafe(String(name || ""))
+    .replace(/\s+/g, " ").trim().slice(0, 80);
+  if (!next) return { decks: cleaned, created: false };
+  if (cleaned.some((d) =>
+      d.name.toLowerCase() === next.toLowerCase())) {
+    return { decks: cleaned, created: false, duplicate: true };
+  }
+  cleaned.push({ id: null, name: next, favorite: false,
+                 cards: [] });
+  return { decks: cleanDecks(cleaned), created: true,
+           name: next, index: cleaned.length - 1 };
+}
+// v3.10.401: untouched first run = only the sample deck,
+// its original cards, and no study records yet.  Anything
+// else (own deck, edited sample, any progress) is not a
+// first run, so the guide never nags an existing user.
+let sampleQuestionsCache = null;
+function isFirstRunSample(state) {
+  if (!state || !Array.isArray(state.decks) ||
+      state.decks.length !== 1) return false;
+  const deck = state.decks[0];
+  if (!deck || (deck.name !== "範例牌組" &&
+      deck.name !== "Sample deck")) return false;
+  if (state.stats && Object.keys(state.stats).length) {
+    return false;
+  }
+  if (state.daily && Object.keys(state.daily).length) {
+    return false;
+  }
+  if (!sampleQuestionsCache) {
+    sampleQuestionsCache =
+      parseDeck(SAMPLE_DECK).map((c) => c.q);
+  }
+  const cards = Array.isArray(deck.cards) ? deck.cards : [];
+  return cards.length === sampleQuestionsCache.length &&
+    cards.every((c, i) => c && c.q === sampleQuestionsCache[i]);
 }
 // v3.10.251: deleting a deck removes it from folders and
 // drops its cover, but learning-progress records stay (keyed
@@ -5101,6 +5248,15 @@ function cleanDailyGoal(value) {
   return Number.isFinite(goal)
     ? Math.max(1, Math.min(500, goal)) : DEFAULT_DAILY_GOAL;
 }
+function goalInputProblem(value) {
+  // v3.10.404: mirror of daily_goal_input_problem — typed
+  // input must not silently become 20/clamped on save.
+  const text = value == null ? "" : String(value).trim();
+  if (!text) return "empty";
+  if (!/^\+?\d+$/.test(text)) return "invalid";
+  const goal = parseInt(text, 10);
+  return goal >= 1 && goal <= 500 ? null : "range";
+}
 function dailyGoalProgress(daily, goal, today = new Date()) {
   goal = cleanDailyGoal(goal);
   const done = dailyEntry(
@@ -5153,6 +5309,18 @@ function dueForecast(cards, stats, days = 14, today = new Date()) {
     return { date, weekday: (day.getDay() + 6) % 7,
              due: counts[i], isToday: i === 0 };
   });
+}
+function statsChartState(week, forecast) {
+  // v3.10.413: mirror of stats_chart_state — an all-zero
+  // chart must explain itself instead of looking broken.
+  const total = (rows, key) => (rows || []).reduce(
+    (n, row) => n + (row && typeof row === "object"
+      ? Math.max(0, safeNum(row[key])) : 0), 0);
+  const weekTotal = total(week, "reviewed");
+  const forecastTotal = total(forecast, "due");
+  return { weekTotal, forecastTotal,
+           weekEmpty: weekTotal === 0,
+           forecastEmpty: forecastTotal === 0 };
 }
 function statsSummary(cards, stats, daily, goal, today = new Date()) {
   // Dedicated Statistics page numbers (v3.5.1), mirrors desktop
@@ -5285,8 +5453,11 @@ function removeCardOccurrences(cards, selected) {
 }
 function cardAccuracy(rec) {
   if (!rec || typeof rec !== "object") return null;
-  const total = safeNum(rec.right) + safeNum(rec.wrong);
-  return total ? safeNum(rec.right) / total : null;
+  // v3.10.398: right was healed twice per card in the
+  // browser accuracy sort (20,000 cards per keystroke).
+  const right = safeNum(rec.right);
+  const total = right + safeNum(rec.wrong);
+  return total ? right / total : null;
 }
 function sortCards(cards, stats, sort = "added", limit) {
   // v3.7.9: keys are computed once per card, never inside the
@@ -5924,6 +6095,21 @@ function textToCards(text) {
   }
   return { cards, skipped };
 }
+// v3.10.410: paste-split preview state in plain words.
+// Empty box is not an error, the preview shows real sample
+// cards (not just a count), and the 10,000-card save cap is
+// said out loud instead of silently truncating on confirm.
+const SPLIT_MAX_CARDS = 10000;
+function splitPreviewState(text) {
+  if (!String(text || "").trim()) {
+    return { kind: "empty", cards: [], skipped: 0,
+             samples: [], total: 0, truncated: false };
+  }
+  const { cards, skipped } = textToCards(text);
+  return { kind: cards.length ? "ok" : "none", cards, skipped,
+           samples: cards.slice(0, 3), total: cards.length,
+           truncated: cards.length > SPLIT_MAX_CARDS };
+}
 // v3.10.35 image occlusion (mirrors flashdrill.parse_occlusions):
 // {{occ:x,y,w,h:label}} percent rectangles hidden until reveal.
 const OCCLUSION_RE =
@@ -5947,6 +6133,25 @@ function occlusionSyntax(x, y, w, h, label) {
 }
 function stripOcclusions(text) {
   return String(text || "").replace(OCCLUSION_RE, "").trim();
+}
+// v3.10.411: editors keep occlusion syntax out of the
+// question box (it read as gibberish and could be deleted
+// by accident); covers are shown on the photo instead and
+// the syntax is re-attached on save.
+function extractOcclusions(text) {
+  const syntax = [...String(text || "").matchAll(OCCLUSION_RE)]
+    .map((m) => m[0]);
+  return { text: stripOcclusions(text)
+             .replace(/[ \t]{2,}/g, " ").trim(), syntax };
+}
+function withOcclusions(text, syntax) {
+  let out = String(text || "").trim();
+  for (const item of syntax || []) {
+    if (item && !out.includes(item)) {
+      out = (out + " " + item).trim();
+    }
+  }
+  return out;
 }
 function occlusionHtml(html, occlusions) {
   if (!occlusions.length || !html.includes('class="card-img"')) {
@@ -6150,29 +6355,46 @@ function markdownToHtml(text) {
   return out.join("").replace(/(<br>)+$/, "");
 }
 function printableHtml(cards, title = "CardMark", lang = "zh") {
-  const rows = (cards || []).map((c, i) =>
-    `<tr><td class="num">${i + 1}</td><td>${markdownToHtml(c.q)}` +
-    (c.hint ? `<div class="hint">${svgIcon("bulb", "hint-icon")} ${markdownToHtml(c.hint)}</div>` : "") +
-    `<div class="tags">${escapeHtml((c.tags || [])
-      .map((t) => "#" + t).join(" "))}</div></td>` +
-    `<td>${markdownToHtml(c.a)}</td></tr>`).join("");
+  const list = cards || [];
+  const rows = list.length ? list.map((c, i) => {
+    const tags = (c.tags || []).filter(Boolean)
+      .map((t) => "#" + t).join(" ");
+    return `<tr><th scope="row" class="num" ` +
+      `aria-label="第 ${i + 1} 張 / Card ${i + 1}">${i + 1}</th>` +
+      `<td dir="auto">${markdownToHtml(c.q)}` +
+      (c.hint ? `<div class="hint">提示 / Hint: ` +
+        `${markdownToHtml(c.hint)}</div>` : "") +
+      (tags ? `<div class="tags"><span class="sr-only">` +
+        `標籤 / Tags: </span>${escapeHtml(tags)}</div>` : "") +
+      `</td><td dir="auto">${markdownToHtml(c.a)}</td></tr>`;
+  }).join("") :
+    `<tr><td colspan="3">尚無字卡 / No flashcards yet.</td></tr>`;
   return `<!DOCTYPE html>\n<html lang="${lang === "zh" ? "zh-Hant" : "en"}">` +
     `<head><meta charset="utf-8"><title>${escapeHtml(title)} — ` +
     `CardMark 字卡 / Flashcards</title><style>` +
     `body{font-family:sans-serif;margin:32px;color:#111}` +
-    `table{border-collapse:collapse;width:100%}` +
+    `table{border-collapse:collapse;width:100%;table-layout:fixed}` +
+    `.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;` +
+    `clip:rect(0 0 0 0);white-space:nowrap}` +
     `th,td{border:1px solid #ddd;padding:10px 12px;vertical-align:top;` +
-    `text-align:left;line-height:1.5}th{background:#f7f7f8}` +
-    `.num{color:#888;width:2.5em;text-align:center}` +
-    `.tags{color:#888;font-size:12px;margin-top:6px}` +
-    `.hint{color:#666;font-size:13px;margin-top:6px}` +
+    `text-align:left;line-height:1.5;overflow-wrap:anywhere}` +
+    `th{background:#f7f7f8}thead{display:table-header-group}` +
+    `.num{background:#fff;color:#595959;width:2.5em;text-align:center;` +
+    `font-weight:400}` +
+    `.tags{color:#595959;font-size:12px;margin-top:6px}` +
+    `.hint{color:#444444;font-size:13px;margin-top:6px}` +
     `code{background:#f0f0f2;padding:1px 5px;border-radius:5px}` +
     `img{max-width:100%;max-height:240px;border-radius:12px}` +
-    `@media print{body{margin:12mm}tr{break-inside:avoid}}` +
+    `@media print{@page{margin:12mm}body{margin:0}` +
+    `tr{break-inside:avoid}}` +
     `</style></head><body><h1>CARDMARK · ${escapeHtml(title)}</h1>` +
-    `<p>字卡列印版 / Printable flashcards · ${(cards || []).length} ` +
-    `張 / cards</p><table><thead><tr><th>#</th>` +
-    `<th>題目 / Question</th><th>答案 / Answer</th></tr></thead>` +
+    `<p>字卡列印版 / Printable flashcards · ${list.length} ` +
+    `張 / cards</p><table><caption class="sr-only">字卡清單：題目與答案 / ` +
+    `Flashcard list: questions and answers</caption>` +
+    `<colgroup><col class="num"><col><col></colgroup>` +
+    `<thead><tr><th scope="col" aria-label="編號 / Number">#</th>` +
+    `<th scope="col">題目 / Question</th>` +
+    `<th scope="col">答案 / Answer</th></tr></thead>` +
     `<tbody>${rows}</tbody></table></body></html>\n`;
 }
 
@@ -6576,7 +6798,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   }
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.395",
+    share_version: SHARE_VERSION, app_version: "3.10.416",
     name: [...displaySafe(String(name || "")).trim()].slice(0, 120).join("") ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -7386,6 +7608,19 @@ function speakableText(opts) {
       ? speechText(o.reverse ? card.q : card.a) : "";
   }
   return speechText(o.learnPrompt != null ? o.learnPrompt : card.q);
+}
+// v3.10.403: speechSynthesis reports failures through
+// utterance.onerror, which used to be unhandled — tapping
+// the speaker on a device whose voice engine fails (no voice
+// for the language, audio busy) did nothing at all.  Our own
+// cancel() (new reading / card change) also fires an error
+// on the previous utterance; that one must stay silent.
+function ttsErrorKind(error) {
+  const name = typeof error === "string" ? error
+    : (error && typeof error.error === "string"
+       ? error.error : "");
+  return name === "canceled" || name === "cancelled" ||
+    name === "interrupted" ? "cancelled" : "failed";
 }
 // Session counters can never exceed the queue they describe:
 // reviewed clamps to the queue length, correct to reviewed.
@@ -8255,6 +8490,19 @@ function importErrorKind(error) {
       message.includes("full")) return "storage";
   return "unknown";
 }
+// v3.10.409: binary files picked/dropped into a text import
+// used to be read as text and blamed on empty answers /
+// missing columns.  Name the real problem + next step.
+function importUnsupportedKind(name) {
+  const ext = String(name || "").toLowerCase()
+    .split(".").pop();
+  if (ext === "apkg") return "apkg";
+  if (["xlsx", "xls", "ods", "numbers"].includes(ext))
+    return "sheet";
+  if (["pdf", "doc", "docx", "ppt", "pptx", "zip", "rar",
+       "7z"].includes(ext)) return "binary";
+  return null;
+}
 // v3.9.1: quarantine write attempt.  Failure is reported,
 // never swallowed: the caller holds the raw text in memory
 // and blocks normal saves so the damaged original on the
@@ -8847,18 +9095,20 @@ function geminiErrorKind(status, bodyText) {
 if (typeof module !== "undefined" && module.exports) {
   module.exports = { SAMPLE_DECK, parseDeck, cardId, sm2Update, isDue,
                      fsrsUpdate, scheduleUpdate, fsrsInterval,
+                     nextReviewLabel, previewInterval,
                      fsrsRetrievability, cleanSchedulerAlgorithm,
                      cleanRetention, parseOcclusions,
-                     stripOcclusions, occlusionHtml, occlusionSyntax,
-                     fsrsOptimize, cleanFsrsScale, textToCards,
+                     stripOcclusions, extractOcclusions, withOcclusions,
+                     occlusionHtml, occlusionSyntax,
+                     fsrsOptimize, cleanFsrsScale, textToCards, splitPreviewState, SPLIT_MAX_CARDS,
                      searchCards, filterCards, formatDeck, streakDays, hintFor,
                      visibleTags, tagLeaksAnswer, contentBands, parseGeminiCards, geminiErrorKind, THEMES,
                      speechText, detectSpeechLanguage, makeMultipleChoice,
                      mcBuildableCards,
-                     examReport, makeBackup, parseBackup, mergeBackupData, suspendedCards, THEME_IDS, cleanTheme, formatClockTenths, clozeSpans,
+                     examReport, makeBackup, parseBackup, mergeBackupData, suspendedCards, THEME_IDS, cleanTheme, cleanThemeSide, cleanThemeMemory, toggleThemeChoice, formatClockTenths, clozeSpans,
                      deckSummary, deckMetaKind, classifyCardGesture, swipeThreshold,
-                     swipeDragOffset, gestureVelocity, cardTextTier, isLeech, cleanDailyGoal,
-                     dailyGoalProgress, heatmapData, statsSummary, dueForecast, normalizeQuestion,
+                     swipeDragOffset, gestureVelocity, cardTextTier, isLeech, cleanDailyGoal, goalInputProblem,
+                     dailyGoalProgress, heatmapData, statsSummary, statsChartState, updateCheckDue, UPDATE_CHECK_MS, dueForecast, normalizeQuestion,
                      duplicateQuestions, removeCardOccurrences,
                      cardAccuracy, sortCards,
                      parseImportText, exportCardsCsv, exportCardsAnki, decodeTextBytes,
@@ -8883,8 +9133,9 @@ if (typeof module !== "undefined" && module.exports) {
                      createBlocksGame, TEST_KINDS, BLOCKS_LIVES,
                      MASTERY_BUCKETS, masteryBucket, masterySummary,
                      filterByMastery, cleanFolders, createFolder,
-                     renameFolder, deleteFolder, setFolderDecks,
-                     renameDeck, deleteDeck, safeFileName,
+                     renameFolder, deleteFolder, setFolderDecks, folderNameProblem,
+                     renameDeck, deleteDeck, createDeck, isFirstRunSample,
+                     safeFileName,
                      toggleDeckInFolder, folderCards, folderSummary,
                      folderSummaries, decodeSeparator,
                      parseQuizletText, quizletPreview,
@@ -8939,6 +9190,7 @@ if (typeof module !== "undefined" && module.exports) {
                      aggregateCounts,
                      examProgress, importProgress,
                      summarizeImportWarnings, importErrorKind,
+                     importUnsupportedKind,
                      recoveryNoticeKind, attemptQuarantine,
                      SLOT_SWAP_LOCK_MS, slotInputLocked,
                      transformTranslateY,
@@ -8953,7 +9205,7 @@ if (typeof module !== "undefined" && module.exports) {
                      recoveryEntryVisible, storageSyncPendingActions,
                      mergePendingProgress, removeOneCard,
                      pickRemoteAssessmentLock,
-                     gameEntryBlockedKind, speakableText,
+                     gameEntryBlockedKind, speakableText, ttsErrorKind,
                      makeAssessmentLockRecord,
                      parseAssessmentLockRecord, radioGroupTarget,
                      planBackupDeckMerge, backupSummary,
@@ -8973,7 +9225,7 @@ if (typeof document !== "undefined") {
   const $ = (id) => document.getElementById(id);
   const STR = {
     zh: { due: "今天要複習", total: "總卡數", acc: "正確率", streak: "連續學習",
-      days: "天", all: "全部", dueM: "今天要複習", missed: "錯題", fav: "收藏",
+      days: "天", all: "全部", dueM: "今天要複習", missed: "錯多於對", fav: "收藏",
       shuffle: "洗牌", search: "搜尋題目 / 答案 / #標籤", noResult: "找不到符合的卡片",
       haptics: "觸感回饋", hapticsHint: "答對／答錯時手機輕震一下；不支援震動的手機（例如 iPhone 瀏覽器）開了也沒效果。",
       emptyDeckTitle: "這個牌組還沒有卡片",
@@ -8986,22 +9238,22 @@ if (typeof document !== "undefined") {
       statsEmptyNoCardsHint: "先新增一張卡、匯入牌組，或拍照做卡，複習後這裡就會有紀錄。",
       emptyDueTitle: "今天要複習的都清完了 🎉",
       emptyDueHint: "可以換「全部」學新卡，或今天先休息，明天再來。",
-      emptyMissedTitle: "沒有錯題，很好 🎉",
-      emptyMissedHint: "答錯的卡會出現在這裡；先換「全部」繼續練習。",
+      emptyMissedTitle: "沒有答錯比較多的卡，很好 🎉",
+      emptyMissedHint: "這裡放歷來答錯次數不少於答對的卡；先換「全部」繼續練習，答對多了就會離開這裡。",
       emptyLeechesTitle: "沒有常答錯的卡 🎉",
       emptyLeechesHint: "一直答錯的卡會出現在這裡；先換「全部」繼續練習。",
       emptyFavoritesHint: "練習時點星星收藏，收藏的卡就能在這裡專練。",
-      emptyMistakesHint: "先換「全部」練習，答錯的卡會自動收集到這裡。",
+      emptyMistakesHint: "先換「全部」練習，答錯的卡會自動收集到這裡；之後連續答對兩次，就會離開錯題本。",
       searchMore: "還有 {n} 筆 — 輸入更精確的關鍵字縮小範圍",
       browserMore: "僅顯示前 {shown} 筆（共 {total} 筆）— 搜尋縮小範圍",
       reveal: "顯示答案", grades: ["1 不會", "2 有點難", "3 記得", "4 很熟"],
       question: "題目", answer: "答案", progress: "第 {i} / {n} 張",
       import: "匯入 .md", export: "匯出 .md", add: "新增卡", photo: "拍照",
       save: "儲存", cancel: "取消", qPh: "題目（必填）", aPh: "答案（必填）",
-      tagsPh: "標籤（空格分隔）", added: "✓ 已加入卡片",
+      tagsPh: "標籤（可留空，空格分隔；之後搜 #標籤 找卡）", added: "✓ 已加入卡片",
       imported: "✓ 已匯入 {n} 張卡",
       importedDeck: "✓ 已匯入 {n} 張卡到「{name}」",
-      importNoCards: "⚠ 「{name}」沒有解析到卡片。支援格式：Q:/A:、題目：/答案：、## 題目＋內容、--- 分隔正反面、- 條列問答",
+      importNoCards: "⚠ 「{name}」沒有解析到卡片。最簡單的寫法：一行「Q: 題目」下一行「A: 答案」。也支援題目：/答案：、## 題目＋內容、--- 分隔正反面、- 條列問答；如果是表格，請改用「匯入 CSV／Anki」。",
       importFailed: "⚠ 「{name}」匯入失敗：{e}",
       photoBad: "⚠ 圖片讀取失敗，請換一張試試",
       photoTooLarge: "⚠ 照片太大了（上限 {mb} MB），請換一張", empty: "沒有符合條件的卡片，換個模式試試。",
@@ -9016,7 +9268,9 @@ if (typeof document !== "undefined") {
       imageTitle: "圖片", moreGroupAdd: "新增卡片", moreGroupDeck: "牌組",
       moreGroupIo: "匯入匯出", moreGroupOther: "設定與外觀",
       speakQ: "朗讀題目", speakA: "朗讀答案",
-      ttsNo: "這台裝置不支援語音朗讀", ttsEmpty: "沒有可朗讀的文字",
+      ttsNo: "這台裝置沒有語音朗讀功能。換一台裝置，或自己唸出聲練習也可以。",
+      ttsEmpty: "這一面沒有文字可以唸（可能是照片卡）。翻面或換一張試試。",
+      ttsFailed: "剛才唸不出來。先確認音量沒關，再按一次；還是不行，可能是這台裝置沒有裝這個語言的語音。",
       mcMode: "選擇題", examMode: "計時考試",
       learnMode: "學習模式", matchMode: "配對遊戲",
       learnModeSub: "翻卡自己評：不會／有點難／記得／很熟",
@@ -9127,19 +9381,21 @@ if (typeof document !== "undefined") {
       backupExported: "✓ 備份已匯出",
       leeches: "常答錯", leechBadge: "⚠ 常答錯",
       dailyGoal: "每日目標", dailyGoalTitle: "每日目標（張）",
+      dailyGoalHint: "每天想複習幾張就填幾張（1–500）。達到了只會輕輕提示一次，不會催你。",
+      dailyGoalBad: "每日目標還沒填好 — 請填 1 到 500 的整數，原本的目標沒有改。",
       schedulerTitle: "複習排程（決定下次何時複習）",
       schedulerHint: "SM-2 是經典排程，不用調；FSRS 會依你的記憶調整間隔，下面的「想記住多少」和間隔調整只在選 FSRS 時有用。",
       retentionTitle: "想記住多少（%）— 越高複習越勤",
       schedulerSaved: "✓ 排程已設為 {algorithm}",
       fsrsOptimize: "依我的紀錄調整複習間隔",
-      occHint: "在照片上拖曳框住答案，測驗時會先蓋住，翻面才看得到。", drawCard: "繪製字卡", autoCard: "Gemini 自動做卡（需 Key）", geminiKey: "Gemini 的鑰匙（API Key，拍照自動做卡，只存這台裝置）", geminiKeyPh: "貼上你的 Gemini API Key", geminiNeedKey: "還沒貼 Gemini Key — 貼上才能自動做卡；不想用 Key 就回上一頁按「本機做卡」", geminiWorking: "Gemini 辨識中…", geminiQuota: "Gemini 額度用完了，已停止，不會自動付費。換一支 Key，或改用下方「本機做卡」", geminiFail: "Gemini 沒做成卡，照片還在。可以再試一次，或改用下方「本機做卡」自己做", geminiOffline: "現在沒有網路，Gemini 用不了。改用本機做卡（不用網路），或連上網路再試。", geminiAuth: "Gemini Key 不能用（打錯或沒權限），已停止。檢查 Key，或改用下方「本機做卡」", autoDone: "✓ 已自動做成 {n} 張卡，開始測驗", autoNone: "這張照片找不到可以切成卡的內容。換一張清楚一點的，或改用「本機做卡」自己遮", photoCardTitle: "照片卡", photoFront: "照片放題目面", photoBack: "照片放答案面", photoSideHintFront: "測驗時會先看到這張照片，再想答案。", photoSideHintBack: "測驗時先看題目，翻面才會看到這張照片。", localCard: "本機做卡（不用 Key、不用網路）", localCardHint: "自己遮擋、繪製、裁切、標註；意思可以自己補，也可以先留空。", geminiCardHint: "需要 Gemini Key，自動填好題目與意思。", toolOcc: "遮擋", toolDraw: "繪製", toolCrop: "裁切", cropApply: "套用裁切", undoDraw: "復原一筆", clearDraw: "清除繪製", drawHint: "在照片上直接畫（圈重點、寫字都可以），儲存後會跟照片一起存。", cropHint: "拖曳框出要保留的部分，再按「套用裁切」；框外會被切掉。", cropNone: "還沒框選範圍 — 先在照片上拖曳框出要保留的部分，再按套用裁切", drawNone: "還沒畫任何東西",
-      occAdded: "✓ 已加入遮蓋，儲存後生效",
+      occHint: "在照片上拖曳框住答案，測驗時會先蓋住，翻面才看得到。", drawCard: "繪製字卡", autoCard: "Gemini 自動做卡（需 Key）", geminiKey: "Gemini 的鑰匙（API Key，拍照自動做卡，只存這台裝置）", geminiKeyPh: "貼上你的 Gemini API Key", geminiNeedKey: "還沒貼 Gemini Key — 貼上才能自動做卡；不想用 Key 就回上一頁按「本機做卡」", geminiWorking: "Gemini 辨識中…", geminiQuota: "Gemini 額度用完了，已停止，不會自動付費。換一支 Key，或改用下方「本機做卡」", geminiFail: "Gemini 沒做成卡，照片還在。可以再試一次，或改用下方「本機做卡」自己做", geminiOffline: "現在沒有網路，Gemini 用不了。改用本機做卡（不用網路），或連上網路再試。", geminiAuth: "Gemini Key 不能用（打錯或沒權限），已停止。檢查 Key，或改用下方「本機做卡」", autoDone: "✓ 已自動做成 {n} 張卡，開始測驗", autoNone: "這張照片找不到可以切成卡的內容。換一張清楚一點的，或改用「本機做卡」自己遮", photoCardTitle: "照片卡", photoFront: "照片放題目面", photoBack: "照片放答案面", photoSideHintFront: "測驗時會先看到這張照片，再想答案。", photoSideHintBack: "測驗時先看題目，翻面才會看到這張照片。", localCard: "本機做卡（不用 Key、不用網路）", localCardHint: "自己遮擋、繪製、裁切、標註；意思可以自己補，也可以先留空。", geminiCardHint: "需要 Gemini Key，自動填好題目與意思。", toolOcc: "遮擋", toolDraw: "繪製", toolCrop: "裁切", cropApply: "套用裁切", undoDraw: "復原一筆", clearDraw: "清除繪製", drawHint: "在照片上直接畫（圈重點、寫字都可以），儲存後會跟照片一起存。", cropHint: "拖曳框出要保留的部分，再按「套用裁切」；框外會被切掉。", cropNone: "還沒框選範圍 — 先在照片上拖曳框出要保留的部分，再按套用裁切", drawNone: "還沒畫任何東西", drawColorRed: "紅色筆", drawColorBlack: "黑色筆", drawColorBlue: "藍色筆",
+      occAdded: "✓ 已加入遮蓋，儲存後生效", occClear: "清除遮蓋", occNone: "還沒有遮蓋 — 在照片上拖曳框住答案", occCleared: "✓ 遮蓋已清除，儲存後生效", occCount: "已有 {n} 個遮蓋，測驗時會先蓋住、翻面才看得到", occTooSmall: "框太小了 — 在照片上拖大一點，框住要蓋住的答案", cropTooSmall: "框太小了 — 在照片上拖大一點，框出要保留的部分",
       fsrsOptimizeNeed: "需要至少 50 筆複習紀錄（目前 {samples} 筆），先複習一陣子再來。",
-      fsrsOptimizeDone: "✓ 已依 {samples} 筆紀錄優化：間隔倍率 {scale}（目前 {current}）",
+      fsrsOptimizeDone: "✓ 已依 {samples} 筆紀錄調整：之後複習間隔會{dir}一點，不用再設定。",
       fsrsOptimizeKeep: "已檢查 {samples} 筆紀錄，預設參數已適合你，維持不變。",
       goalProgress: "今日目標 {today}/{goal}",
       goalReached: "今日目標達成！{today}/{goal}",
-      goalSaved: "✓ 每日目標已設為 {goal} 張", heatmap: "近 12 週",
+      goalSaved: "✓ 每日目標已設為 {goal} 張", heatmap: "近 12 週每天複習多少",
       statsPage: "統計", statsBack: "返回", statsToday: "今天",
       statsDate: "{month} 月 {day} 日", statsWeekday: "星期{weekday}",
       weekdays: "一二三四五六日",
@@ -9147,19 +9403,29 @@ if (typeof document !== "undefined") {
       statsGoalRemaining: "還差 {count} 張達標",
       statsStreak: "連續學習", statsTotalReviewed: "總複習數",
       heatmapLegend: "顏色越深 = 當天複習越多（0 / 1–4 / 5–9 / 10–19 / 20+ 張），黑框是今天",
-      heatLess: "少", heatMore: "多", statsWeek: "近 7 天",
-      statsForecast: "未來 14 天要複習", forecastDayTitle: "{date} 要複習 {n} 張",
+      heatLess: "少", heatMore: "多", statsWeek: "近 7 天每天複習幾張",
+      statsWeekHint: "柱子越高，那天複習越多；數字是那天複習的張數，最右邊是今天。",
+      statsWeekEmpty: "近 7 天還沒有複習紀錄 — 今天複習幾張，這裡就會出現柱子。",
+      statsForecast: "未來 14 天要複習幾張", forecastDayTitle: "{date} 要複習 {n} 張",
+      statsForecastHint: "柱子是那天要複習的張數；最左邊是今天，之前沒複習完的也算在今天。",
+      statsForecastEmpty: "未來 14 天沒有排定的複習 — 學新卡或複習之後，這裡會顯示之後要複習的日子。",
       deckTitle: "選擇牌組", deckCurrent: "目前牌組",
       browser: "瀏覽器", browserTitle: "卡片瀏覽器",
       editCard: "編輯卡", deleteCard: "刪除卡",
       renameDeck: "改名牌組", deleteDeck: "刪除牌組",
+      newDeck: "新增牌組", newDeckTitle: "新增自己的牌組",
+      deckCreated: "✓ 已建立「{name}」，點下方「新增卡」或拍照做卡",
+      firstRunTitle: "第一次使用？先這樣開始",
+      firstRunBody: "這副是範例牌組，可以先練看看。想做自己的：先新增一副自己的牌組，再新增卡或拍照做卡，自己的卡就不會混進範例裡。",
+      firstRunCreate: "新增自己的牌組",
+      firstRunPractice: "先練範例",
       renameDeckTitle: "牌組改名", deckNamePh: "牌組名稱",
       deckRenamed: "✓ 已改名為「{name}」",
       deckNameDuplicate: "⚠ 已有同名牌組，換一個名稱",
       deckNameEmpty: "⚠ 名稱不能空白",
       deleteDeckConfirm: "刪除牌組「{name}」（{n} 張卡）？牌組會移除，學習進度紀錄保留，重新匯入相同卡片可恢復排程。建議先匯出備份。",
       deckDeleted: "✓ 牌組已刪除（進度紀錄保留）",
-      deleteDeckLast: "⚠ 只剩一副牌組，不能刪除",
+      deleteDeckLast: "⚠ 只剩一副牌組，不能刪除 — 先到「更多」新增一副自己的牌組，再刪這副",
       exportCsv: "匯出 CSV", csvExported: "✓ CSV 已匯出", deckExported: "✓ 牌組已匯出（Markdown）", exportEmptyDeck: "這副牌組還沒有卡，先新增或匯入卡片再匯出",
       exportAnki: "匯出 Anki", ankiExported: "✓ Anki 已匯出",
       deleteConfirm: "確定刪除這張卡？卡片會離開牌組且無法復原；學習進度紀錄會保留，重新加入同一張卡可恢復排程。",
@@ -9167,13 +9433,14 @@ if (typeof document !== "undefined") {
       deleteManyConfirm: "確定刪除選取的 {n} 張卡？卡片會離開牌組且無法復原；學習進度紀錄會保留，重新加入同一張卡可恢復排程。",
       cardSaved: "✓ 卡片已更新", cardDeleted: "✓ 卡片已刪除",
       cardsDeleted: "✓ 已刪除 {n} 張卡",
-      importCsv: "匯入 CSV", printExport: "列印 HTML",
-      importNone: "⚠ 沒有可匯入的卡片：請確認 CSV/TSV 有題目與答案兩欄（重複或空白列已跳過）",
+      importCsv: "匯入 CSV／Anki", printExport: "列印／存成 PDF", printExported: "✓ 已下載列印檔 — 用瀏覽器開啟它，按列印就能印出來，或選另存為 PDF",
+      importNone: "⚠ 沒有可匯入的卡片：每一列要有題目和答案兩欄，例如「apple,蘋果」（重複或空白列已跳過）。Anki 請匯出純文字 .txt 再匯入。",
+      importApkgMobile: "⚠ 手機還不能直接匯入 .apkg：在 Anki 匯出純文字（.txt）再從這裡匯入，或用桌面版 CardMark 匯入 .apkg。原本的牌組沒有被改動。", importSheetFile: "⚠ 這是試算表檔案，不能直接匯入：先另存為 CSV，再從這裡匯入。原本的牌組沒有被改動。", importBinaryFile: "⚠ 這個檔案不是字卡文字檔：請匯入 .md、CSV/TSV，或 Anki 匯出的純文字 .txt。原本的牌組沒有被改動。",
       sortDue: "排序：先複習的在前", sortAccuracy: "排序：最弱的在前",
       sortAdded: "排序：最新加入在前", sortQuestion: "排序：題目 A→Z",
       bulkFavorite: "批量收藏", bulkDelete: "批量刪除",
-      bulkTag: "加標籤", bulkTagHint: "標籤（空格分隔）",
-      bulkDone: "✓ 已處理 {n} 張卡", selectFirst: "先勾選卡片", tagFirst: "先輸入標籤", hintPh: "提示 Hint（可留空）",
+      bulkTag: "加標籤", bulkTagHint: "標籤（空格分隔，之後搜 #標籤）",
+      bulkDone: "✓ 已處理 {n} 張卡", bulkFavDone: "★ 已收藏 {n} 張 — 選「收藏」範圍就只練這些", bulkTagDone: "✓ 已幫 {n} 張加上標籤 — 搜尋 #標籤 就找得到", selectFirst: "先勾選卡片，再按收藏或加標籤", tagFirst: "先輸入標籤，再按加標籤", hintPh: "提示 Hint（可留空）",
       folders: "資料夾", foldersTitle: "資料夾",
       folderNew: "新增資料夾", folderNamePh: "資料夾名稱",
       folderPractice: "用整個資料夾練習", folderEdit: "編輯",
@@ -9187,6 +9454,8 @@ if (typeof document !== "undefined") {
       folderDeleteConfirm: "刪除資料夾「{name}」？牌組與學習進度會保留。",
       folderLimit: "⚠ 資料夾已達上限（{n} 個），先刪除一個再新增",
       folderDeckLimit: "⚠ 一個資料夾最多放 {n} 個牌組",
+      folderNameEmpty: "⚠ 先幫資料夾取個名字",
+      folderNameDuplicate: "⚠ 已有同名資料夾，換一個名稱",
       importRenamed: "同名牌組已保留，匯入的改名為「{names}」",
       storageSynced: "✓ 已同步其他分頁的更新",
       storageExamEnded: "⚠ 其他分頁更新了牌組，進行中的考試／評量已結束，請重新開始",
@@ -9260,8 +9529,11 @@ if (typeof document !== "undefined") {
       importQuizlet: "匯入 Quizlet", importSplit: "貼上文字切卡",
       splitTitle: "貼上文字自動切卡",
       splitHint: "貼上筆記：每行「詞彙 - 定義」、Q:/A: 區塊，或 **粗體** 變填空卡。本地解析，不連網。",
-      splitPreview: "可切出 {n} 張卡（跳過 {s} 行）",
-      splitNone: "切不出卡片，試試「詞彙 - 定義」格式",
+      splitPreview: "可切出 {n} 張卡（跳過 {s} 行，可能是重複或看不懂的行）",
+      splitEmpty: "先貼上筆記，這裡會先給你看切出來的卡。例如一行寫「apple - 蘋果」，或 Q: 題目／A: 答案。",
+      splitNone: "切不出卡片。試試一行一張：「apple - 蘋果」，或 Q: 題目／A: 答案；原本的牌組沒有被改動。",
+      splitSample: "先看幾張：{samples}",
+      splitTruncated: "太多了，儲存時只會存前面 {n} 張；想全部留下就分幾次貼。",
       splitDone: "✓ 已切出 {n} 張卡到「{name}」",
       splitNamePh: "新牌組名稱", splitTextPh: "貼上筆記…",
       quizletTitle: "匯入 Quizlet 格式",
@@ -9280,14 +9552,14 @@ if (typeof document !== "undefined") {
       modesScopeHint: "目前範圍會套用到所有模式；選「收藏」就只練收藏卡。「洗牌」開了，每次練習順序都打亂；關了就照牌組順序。",
       starredPractice: "收藏專練",
       starredCount: "只練收藏卡 · {n} 張",
-      starredEmpty: "還沒有收藏卡，先收藏幾張再來專練。",
+      starredEmpty: "還沒有收藏卡。練習時點星星收藏幾張，再回來只練這些。",
       starredStarted: "★ 收藏專練 · {n} 張（所有模式都只出收藏卡）",
       scopeEmpty: "這個範圍沒有卡片，換個範圍試試。",
       mistakes: "錯題本",
       mistakesPractice: "錯題本專練",
       mistakesCount: "答錯自動收集 · {n} 張（連對兩次畢業）",
       mistakesEmpty: "錯題本是空的，答錯的卡會自動收集到這裡。",
-      mistakesStarted: "\u2717 錯題本 · {n} 張（最弱的先練，所有模式都只出錯題）",
+      mistakesStarted: "\u2717 錯題本 · {n} 張（最弱的先練，連續答對兩次就離開錯題本）",
       badgesTitle: "成就徽章",
       badgesCount: "已解鎖 {unlocked} / {total}",
       badgeProgress: "{current} / {target}",
@@ -9304,7 +9576,7 @@ if (typeof document !== "undefined") {
       planTarget: "目標日期（可留空）",
       planDailyNew: "每日新卡（張）",
       planDailyReview: "每日複習（張）",
-      planReminder: "本地提醒（開啟 App 時提示）",
+      planReminder: "提醒（開啟 App 時提示，一天最多一次）",
       planNotify: "開啟 App 時通知提醒",
       planNotifyOn: "✓ 開啟 App 時會通知提醒",
       planNotifyOff: "通知未授權或不支援，改用 App 內提醒",
@@ -9314,13 +9586,13 @@ if (typeof document !== "undefined") {
       planToday: "今日計畫 {done}/{target} 張 · 新卡 {new} · 複習 {review}",
       planNone: "尚未設定學習計畫 — 點這裡設定目標日期與每日配額",
       planStatusAhead: "超前進度", planStatusOnTrack: "進度正常",
-      planStatusBehind: "落後進度，建議提高每日配額",
+      planStatusBehind: "比原計畫慢一點，照自己的步調就好",
       planStatusDone: "計畫完成",
       planStatusPast: "目標日期已過，重新設定一個吧",
       planForecast: "目標 {target}（剩 {days} 天）· 預計 {finish} 完成 · 還沒學 {unseen} · 今天要複習 {due}",
       planForecastNoTarget: "還沒學 {unseen} · 今天要複習 {due} · 預計 {finish} 完成",
-      reminderStreakRisk: "連續學習 {streak} 天 — 今天還沒開始，今日計畫還差 {remaining} 張，別讓連續紀錄中斷！",
-      reminderBehind: "學習計畫落後了 — 今日還差 {remaining} 張，目標剩 {days} 天。",
+      reminderStreakRisk: "已連續學習 {streak} 天。今天有空的話，複習幾張就好（今日計畫還差 {remaining} 張）。",
+      reminderBehind: "照自己的步調來就好 — 今日計畫還差 {remaining} 張，目標剩 {days} 天。",
       reminderDueToday: "今天有 {due} 張要複習，今日計畫還差 {remaining} 張。",
       reminderTodayDone: "今日計畫完成！連續學習 {streak} 天。",
       reminderPlanDone: "學習計畫全部完成，太強了！",
@@ -9379,10 +9651,10 @@ if (typeof document !== "undefined") {
       shortcut_today: "今日推薦一鍵開始",
       ariaSprint: "打字競速答案",
       shortcutsTitle: "鍵盤快捷鍵",
-      shortcutsHint: "打字輸入時單鍵快捷鍵不會觸發；Ctrl 組合與 Esc 仍可用。",
+      shortcutsHint: "不用背，忘了就按 ? 回來看。打字輸入時單鍵快捷鍵不會觸發；Ctrl 組合與 Esc 仍可用。",
       shortcut_shortcuts: "開啟快捷鍵一覽",
       shortcut_reveal: "顯示答案（只有此按鈕／空白鍵）",
-      shortcut_grade: "評分：再來一次／困難／良好／簡單",
+      shortcut_grade: "評分：不會／有點難／記得／很熟",
       shortcut_option: "選擇題選項 A–D",
       shortcut_next: "下一題（不評分）",
       shortcut_hint: "提示",
@@ -9404,13 +9676,13 @@ if (typeof document !== "undefined") {
       shortcut_language: "切換繁中／English",
       shortcut_undo: "復原上一次評分",
       shortcut_new_card: "新增卡片",
-      shortcut_palette: "開啟命令面板",
+      shortcut_palette: "開啟快速搜尋",
       examExit: "結束考試", examExited: "已結束考試，未作答不計分",
-      dropHint: "放開以匯入", dropUnknown: "不支援的檔案格式",
+      dropHint: "放開以匯入", dropUnknown: "不支援的檔案格式：請拖入 .md、CSV/TSV、Anki 純文字 .txt、備份或分享包",
       shortcut_close: "關閉彈窗／返回",
-      paletteTitle: "命令面板",
+      paletteTitle: "快速搜尋",
       palettePh: "搜尋牌組、模式或功能…",
-      paletteEmpty: "沒有符合的項目",
+      paletteEmpty: "沒有符合的 — 換個關鍵字，或清掉搜尋看全部",
       paletteDeckHint: "牌組 · {n} 張",
       paletteModeHint: "練習模式",
       paletteFeatureHint: "功能",
@@ -9424,16 +9696,18 @@ if (typeof document !== "undefined") {
       ariaCardSheet: "卡片",
       ariaTermSepCustom: "自訂詞彙／定義分隔符",
       ariaCardSepCustom: "自訂卡片分隔符",
-      gradeAnnounce: "已評分：{grade} · 第 {i} / {n} 張",
+      gradeAnnounce: "已評分：{grade} · 下次複習 {when} · 第 {i} / {n} 張",
+      gradeWhen: "下次複習 {when}",
       searchResultsAnnounce: "找到 {n} 張卡片",
       ariaBadges: "成就徽章列表", badgeUnlocked: "已解鎖",
       badgeLocked: "未解鎖",
-      offlineReady: "✓ 已可離線使用",
-      offlineNow: "目前離線 — 已快取的內容照常可用",
-      onlineBack: "✓ 已回到線上",
-      updateReady: "有新版本可用，重新開啟 App 就會更新" },
+      offlineReady: "✓ 沒網路也能練了",
+      offlineNow: "現在沒網路 — 牌組和練習照常可用；只有 Gemini 自動做卡需要網路，可以先用本機做卡",
+      onlineBack: "✓ 網路回來了",
+      updateReady: "有新版本 — 練完這一張，點「現在更新」就會換新版，牌組和進度不會不見",
+      updateNow: "現在更新" },
     en: { due: "Due today", total: "Total", acc: "Accuracy", streak: "Streak",
-      days: "days", all: "All", dueM: "Due", missed: "Missed", fav: "Starred",
+      days: "days", all: "All", dueM: "Due", missed: "More misses", fav: "Starred",
       shuffle: "Shuffle", search: "Search cards / #tag",
       haptics: "Haptic feedback", hapticsHint: "A light buzz on right/wrong answers; on phones without vibration (e.g. iPhone browsers) this does nothing.",
       emptyDeckTitle: "This deck has no cards yet",
@@ -9446,12 +9720,12 @@ if (typeof document !== "undefined") {
       statsEmptyNoCardsHint: "Add a card, import a deck, or make one from a photo first — records appear after you review.",
       emptyDueTitle: "All caught up for today",
       emptyDueHint: "Switch to \u201cAll\u201d to learn new cards, or rest and come back tomorrow.",
-      emptyMissedTitle: "No missed cards",
-      emptyMissedHint: "Cards you miss show up here; switch to \u201cAll\u201d to keep practising.",
+      emptyMissedTitle: "No cards missed more than answered right",
+      emptyMissedHint: "Cards missed at least as often as answered right live here; practise under \u201cAll\u201d and more right answers move them out.",
       emptyLeechesTitle: "No often-missed cards",
       emptyLeechesHint: "Cards you keep missing show up here; switch to \u201cAll\u201d to keep practising.",
       emptyFavoritesHint: "Tap the star while practising; starred cards can be drilled here.",
-      emptyMistakesHint: "Practise under \u201cAll\u201d first — missed cards collect here automatically.",
+      emptyMistakesHint: "Practise under \u201cAll\u201d first — missed cards collect here automatically, and two correct in a row moves a card out.",
       searchMore: "{n} more \u2014 type a more specific keyword to narrow it down",
       browserMore: "Showing first {shown} of {total} \u2014 search to narrow it down",
       noResult: "No cards match", reveal: "Show answer",
@@ -9460,10 +9734,10 @@ if (typeof document !== "undefined") {
       import: "Import .md", export: "Export .md", add: "New card",
       photo: "Camera", save: "Save", cancel: "Cancel",
       qPh: "Question (required)", aPh: "Answer (required)",
-      tagsPh: "Tags (space-separated)", added: "✓ Card added",
+      tagsPh: "Tags (optional, space-separated; search #tag later)", added: "✓ Card added",
       imported: "✓ Imported {n} cards",
       importedDeck: "✓ Imported {n} cards into \u201c{name}\u201d",
-      importNoCards: "⚠ No cards parsed from \u201c{name}\u201d. Supported: Q:/A:, Question:/Answer:, ## heading + content, --- front/back, - bullet Q&A",
+      importNoCards: "⚠ No cards parsed from \u201c{name}\u201d. Simplest form: one line \u201cQ: question\u201d, next line \u201cA: answer\u201d. Also supported: Question:/Answer:, ## heading + content, --- front/back, - bullet Q&A. For a table, use Import CSV / Anki instead.",
       importFailed: "⚠ Import failed for \u201c{name}\u201d: {e}",
       photoBad: "⚠ Could not read that image — try another one",
       photoTooLarge: "⚠ That photo is too large (limit {mb} MB) — try another one",
@@ -9481,8 +9755,9 @@ if (typeof document !== "undefined") {
       imageTitle: "Image", moreGroupAdd: "Add cards", moreGroupDeck: "Deck",
       moreGroupIo: "Import & export", moreGroupOther: "Settings & appearance",
       speakQ: "Read question", speakA: "Read answer",
-      ttsNo: "Speech is not supported on this device",
-      ttsEmpty: "Nothing to read aloud",
+      ttsNo: "This device has no read-aloud voice. Try another device, or say it out loud yourself.",
+      ttsEmpty: "No words to read on this side (it may be a photo card). Flip the card or try the next one.",
+      ttsFailed: "It could not read just now. Check the volume is on and tap again; if it still fails, this device may not have a voice for this language.",
       mcMode: "Multiple choice", examMode: "Timed exam",
       learnMode: "Learn", matchMode: "Match",
       learnModeSub: "Flip & self-grade",
@@ -9598,20 +9873,22 @@ if (typeof document !== "undefined") {
       backupExported: "✓ Backup exported",
       leeches: "Often missed", leechBadge: "⚠ Leech",
       dailyGoal: "Daily goal", dailyGoalTitle: "Daily goal (cards)",
+      dailyGoalHint: "How many cards a day feels right (1-500). Reaching it gets one gentle note, never nagging.",
+      dailyGoalBad: "Daily goal not saved — enter a whole number from 1 to 500. Your current goal is unchanged.",
       schedulerTitle: "Review schedule (when cards come back)",
       schedulerHint: "SM-2 is the classic schedule, nothing to tune; FSRS adapts spacing to your memory, and the two settings below only apply with FSRS.",
       retentionTitle: "How much you want to remember (%) — higher means reviewing more often",
       schedulerSaved: "✓ Scheduler set to {algorithm}",
       fsrsOptimize: "Tune review spacing from my history",
-      occHint: "Drag on the photo to box the answer; it stays covered until you flip the card.", drawCard: "Draw a card", autoCard: "Gemini auto-make cards (key needed)", geminiKey: "Gemini API Key (photo auto-cards, this device only)", geminiKeyPh: "Paste your Gemini API Key", geminiNeedKey: "No Gemini key yet — paste one for auto cards, or go back and tap Make on this device", geminiWorking: "Gemini is reading the photo…", geminiQuota: "Gemini quota is used up — stopped, no auto payment. Use another key, or make the card on this device below", geminiFail: "Gemini made no cards; your photo is still here. Retry, or make it on this device below", geminiOffline: "No network right now, so Gemini cannot run. Make the card on this device instead, or reconnect and retry.", geminiAuth: "That Gemini key does not work (typo or no permission) — stopped. Check the key, or make the card on this device below", autoDone: "✓ Made {n} cards — quiz starts now", autoNone: "Nothing in this photo could be split into cards. Try a clearer photo, or cover it yourself on this device", photoCardTitle: "Photo card", photoFront: "Photo on question side", photoBack: "Photo on answer side", photoSideHintFront: "You see this photo first, then recall the answer.", photoSideHintBack: "You see the question first; the photo appears on reveal.", localCard: "Make on this device (no key, no network)", localCardHint: "Cover, draw, crop and annotate yourself; add the meaning or leave it blank.", geminiCardHint: "Needs a Gemini key; fills in question and meaning for you.", toolOcc: "Cover", toolDraw: "Draw", toolCrop: "Crop", cropApply: "Apply crop", undoDraw: "Undo stroke", clearDraw: "Clear drawing", drawHint: "Draw right on the photo (circle, underline, write); it saves with the photo.", cropHint: "Drag to box the part to keep, then tap Apply crop; the rest is cut away.", cropNone: "Nothing boxed yet — drag on the photo to box the part to keep, then Apply crop", drawNone: "Nothing drawn yet",
-      occAdded: "✓ Cover added; applies after saving",
+      occHint: "Drag on the photo to box the answer; it stays covered until you flip the card.", drawCard: "Draw a card", autoCard: "Gemini auto-make cards (key needed)", geminiKey: "Gemini API Key (photo auto-cards, this device only)", geminiKeyPh: "Paste your Gemini API Key", geminiNeedKey: "No Gemini key yet — paste one for auto cards, or go back and tap Make on this device", geminiWorking: "Gemini is reading the photo…", geminiQuota: "Gemini quota is used up — stopped, no auto payment. Use another key, or make the card on this device below", geminiFail: "Gemini made no cards; your photo is still here. Retry, or make it on this device below", geminiOffline: "No network right now, so Gemini cannot run. Make the card on this device instead, or reconnect and retry.", geminiAuth: "That Gemini key does not work (typo or no permission) — stopped. Check the key, or make the card on this device below", autoDone: "✓ Made {n} cards — quiz starts now", autoNone: "Nothing in this photo could be split into cards. Try a clearer photo, or cover it yourself on this device", photoCardTitle: "Photo card", photoFront: "Photo on question side", photoBack: "Photo on answer side", photoSideHintFront: "You see this photo first, then recall the answer.", photoSideHintBack: "You see the question first; the photo appears on reveal.", localCard: "Make on this device (no key, no network)", localCardHint: "Cover, draw, crop and annotate yourself; add the meaning or leave it blank.", geminiCardHint: "Needs a Gemini key; fills in question and meaning for you.", toolOcc: "Cover", toolDraw: "Draw", toolCrop: "Crop", cropApply: "Apply crop", undoDraw: "Undo stroke", clearDraw: "Clear drawing", drawHint: "Draw right on the photo (circle, underline, write); it saves with the photo.", cropHint: "Drag to box the part to keep, then tap Apply crop; the rest is cut away.", cropNone: "Nothing boxed yet — drag on the photo to box the part to keep, then Apply crop", drawNone: "Nothing drawn yet", drawColorRed: "Red pen", drawColorBlack: "Black pen", drawColorBlue: "Blue pen",
+      occAdded: "✓ Cover added; applies after saving", occClear: "Clear covers", occNone: "No covers yet — drag on the photo to box the answer", occCleared: "✓ Covers cleared; applies after saving", occCount: "You have {n} cover(s); hidden until you flip the card", occTooSmall: "That box is too small — drag a bigger box over the answer", cropTooSmall: "That box is too small — drag a bigger box over the part to keep",
       fsrsOptimizeNeed: "Needs at least 50 logged FSRS reviews (have {samples}); review with FSRS for a while first.",
-      fsrsOptimizeDone: "✓ Optimized from {samples} reviews: interval scale {scale} (was {current})",
+      fsrsOptimizeDone: "✓ Adjusted from {samples} reviews: gaps between reviews will get a bit {dir}. Nothing else to set.",
       fsrsOptimizeKeep: "Checked {samples} reviews; defaults already fit you, unchanged.",
       goalProgress: "Today {today}/{goal}",
       goalReached: "Daily goal reached! {today}/{goal}",
       goalSaved: "✓ Daily goal set to {goal} cards",
-      heatmap: "Last 12 weeks",
+      heatmap: "Reviews per day, last 12 weeks",
       statsPage: "Statistics", statsBack: "Back", statsToday: "Today",
       statsDate: "{month}/{day}", statsWeekday: "{weekday}",
       weekdays: "Mon Tue Wed Thu Fri Sat Sun",
@@ -9619,19 +9896,29 @@ if (typeof document !== "undefined") {
       statsGoalRemaining: "{count} more to reach the goal",
       statsStreak: "Study streak", statsTotalReviewed: "Total reviews",
       heatmapLegend: "Darker = more reviews that day (0 / 1-4 / 5-9 / 10-19 / 20+), outlined cell is today",
-      heatLess: "Less", heatMore: "More", statsWeek: "Last 7 days",
-      statsForecast: "Due in the next 14 days", forecastDayTitle: "{n} due on {date}",
+      heatLess: "Less", heatMore: "More", statsWeek: "Reviews per day, last 7 days",
+      statsWeekHint: "Taller bar = more reviews that day; the number is how many cards, and the rightmost bar is today.",
+      statsWeekEmpty: "No reviews in the last 7 days yet — review a few cards today and bars will appear here.",
+      statsForecast: "Cards to review, next 14 days", forecastDayTitle: "{n} due on {date}",
+      statsForecastHint: "Each bar is how many cards come back that day; the leftmost bar is today, including anything left over from before.",
+      statsForecastEmpty: "Nothing scheduled in the next 14 days — after you learn or review cards, upcoming review days will show here.",
       deckTitle: "Choose deck", deckCurrent: "Current deck",
       browser: "Browser", browserTitle: "Card browser",
       editCard: "Edit card", deleteCard: "Delete card",
       renameDeck: "Rename deck", deleteDeck: "Delete deck",
+      newDeck: "New deck", newDeckTitle: "Create your own deck",
+      deckCreated: "\u2713 Created \u201c{name}\u201d — tap New card below, or make one from a photo",
+      firstRunTitle: "First time here? Start like this",
+      firstRunBody: "This is the sample deck — try practising with it. For your own cards, create your own deck first, then add cards or make them from photos, so they do not mix into the sample.",
+      firstRunCreate: "Create my deck",
+      firstRunPractice: "Practise the sample",
       renameDeckTitle: "Rename deck", deckNamePh: "Deck name",
       deckRenamed: "\u2713 Renamed to \u201c{name}\u201d",
       deckNameDuplicate: "\u26a0 A deck with that name exists",
       deckNameEmpty: "\u26a0 Name cannot be empty",
       deleteDeckConfirm: "Delete deck \u201c{name}\u201d ({n} cards)? The deck is removed; progress records are kept, so re-importing the same cards restores the schedule. Export a backup first if unsure.",
       deckDeleted: "\u2713 Deck deleted (progress kept)",
-      deleteDeckLast: "\u26a0 The last deck cannot be deleted",
+      deleteDeckLast: "\u26a0 The last deck cannot be deleted — create your own deck under More first, then delete this one",
       exportCsv: "Export CSV", csvExported: "\u2713 CSV exported", deckExported: "\u2713 Deck exported (Markdown)", exportEmptyDeck: "This deck has no cards yet — add or import cards before exporting",
       exportAnki: "Export Anki", ankiExported: "\u2713 Anki exported",
       deleteConfirm: "Delete this card? It leaves the deck and cannot be undone; its learning-progress record is kept, so re-adding the same card restores its schedule.",
@@ -9642,13 +9929,14 @@ if (typeof document !== "undefined") {
         "the same card restores its schedule.",
       cardSaved: "✓ Card updated", cardDeleted: "✓ Card deleted",
       cardsDeleted: "✓ {n} cards deleted",
-      importCsv: "Import CSV", printExport: "Print HTML",
-      importNone: "⚠ No importable cards: check the CSV/TSV has question and answer columns (duplicates/blanks skipped)",
+      importCsv: "Import CSV / Anki", printExport: "Print / save as PDF", printExported: "\u2713 Print file downloaded — open it in your browser, then Print, or Save as PDF",
+      importNone: "⚠ No importable cards: each row needs a question and an answer, like \u201capple,\u82f9\u679c\u201d (duplicates/blanks skipped). From Anki, export plain text (.txt) and import that.",
+      importApkgMobile: "⚠ This phone cannot import .apkg directly yet: in Anki export plain text (.txt) and import it here, or use desktop CardMark for .apkg. Your decks were not changed.", importSheetFile: "⚠ That is a spreadsheet file: save it as CSV first, then import it here. Your decks were not changed.", importBinaryFile: "⚠ That file is not a card text file: import .md, CSV/TSV, or an Anki plain-text .txt export. Your decks were not changed.",
       sortDue: "Sort: review first", sortAccuracy: "Sort: weakest first",
       sortAdded: "Sort: newest first", sortQuestion: "Sort: question A-Z",
       bulkFavorite: "Star selected", bulkDelete: "Delete selected",
-      bulkTag: "Add tags", bulkTagHint: "Tags (space-separated)",
-      bulkDone: "✓ {n} cards updated", selectFirst: "Select cards first", tagFirst: "Enter a tag first", hintPh: "Hint (optional)",
+      bulkTag: "Add tags", bulkTagHint: "Tags (space-separated; search #tag later)",
+      bulkDone: "✓ {n} cards updated", bulkFavDone: "★ Starred {n} cards — pick the Starred scope to practise only these", bulkTagDone: "✓ Tags added to {n} cards — search #tag to find them", selectFirst: "Select cards first, then star or tag them", tagFirst: "Type a tag first, then tap Add tags", hintPh: "Hint (optional)",
       folders: "Folders", foldersTitle: "Folders",
       folderNew: "New folder", folderNamePh: "Folder name",
       folderPractice: "Practice whole folder", folderEdit: "Edit",
@@ -9662,6 +9950,8 @@ if (typeof document !== "undefined") {
       folderDeleteConfirm: "Delete folder \u201c{name}\u201d? Decks and progress are kept.",
       folderLimit: "⚠ Folder limit reached ({n}); delete one first",
       folderDeckLimit: "⚠ A folder holds at most {n} decks",
+      folderNameEmpty: "⚠ Give the folder a name first",
+      folderNameDuplicate: "⚠ A folder with that name exists",
       importRenamed: "Existing deck kept; import renamed to \u201c{names}\u201d",
       storageSynced: "✓ Synced changes from another tab",
       storageExamEnded: "⚠ Another tab changed the deck — the exam/assessment in progress has ended; please start again",
@@ -9736,8 +10026,11 @@ if (typeof document !== "undefined") {
       importQuizlet: "Import Quizlet", importSplit: "Paste text to cards",
       splitTitle: "Paste text, auto-split cards",
       splitHint: "Paste notes: one \"term - definition\" per line, Q:/A: blocks, or **bold** for cloze. Parsed locally, no network.",
-      splitPreview: "{n} card(s) found ({s} line(s) skipped)",
-      splitNone: "No cards found — try \"term - definition\" lines",
+      splitPreview: "{n} card(s) found ({s} line(s) skipped — duplicates or lines we could not read)",
+      splitEmpty: "Paste your notes first — you will see the cards here before saving. Try one per line, like \"apple - 蘋果\", or Q: question / A: answer.",
+      splitNone: "No cards found. Try one per line, like \"apple - 蘋果\", or Q: question / A: answer. Your decks were not changed.",
+      splitSample: "First few: {samples}",
+      splitTruncated: "That is a lot — only the first {n} cards will be saved. Paste in parts to keep them all.",
       splitDone: "✓ Split {n} card(s) into \"{name}\"",
       splitNamePh: "New deck name", splitTextPh: "Paste your notes…",
       quizletTitle: "Import Quizlet format",
@@ -9765,7 +10058,7 @@ if (typeof document !== "undefined") {
       mistakesPractice: "Mistake book",
       mistakesCount: "Auto-collected misses \u00b7 {n} cards (two correct in a row graduates)",
       mistakesEmpty: "The mistake book is empty \u2014 missed cards collect here automatically.",
-      mistakesStarted: "\u2717 Mistake book \u00b7 {n} cards (weakest first, every mode uses them)",
+      mistakesStarted: "\u2717 Mistake book \u00b7 {n} cards (weakest first; two correct in a row moves a card out)",
       badgesTitle: "Achievements",
       badgesCount: "{unlocked} of {total} unlocked",
       badgeProgress: "{current} / {target}",
@@ -9782,7 +10075,7 @@ if (typeof document !== "undefined") {
       planTarget: "Target date (optional)",
       planDailyNew: "New cards per day",
       planDailyReview: "Reviews per day",
-      planReminder: "Local reminder (on app open)",
+      planReminder: "Reminder (on app open, at most once a day)",
       planNotify: "Notify when opening the app",
       planNotifyOn: "✓ Will notify when you open the app",
       planNotifyOff: "Notifications not granted or unsupported; in-app reminder instead",
@@ -9792,13 +10085,13 @@ if (typeof document !== "undefined") {
       planToday: "Today's plan {done}/{target} · new {new} · review {review}",
       planNone: "No study plan yet — tap to set a target date and daily quotas",
       planStatusAhead: "Ahead of schedule", planStatusOnTrack: "On track",
-      planStatusBehind: "Behind — consider raising the daily quota",
+      planStatusBehind: "A little slower than planned — your own pace is fine",
       planStatusDone: "Plan complete",
       planStatusPast: "Target date passed — set a new one",
       planForecast: "Target {target} ({days} days left) · projected finish {finish} · not started {unseen} · to review today {due}",
       planForecastNoTarget: "Not started {unseen} · to review today {due} · projected finish {finish}",
-      reminderStreakRisk: "{streak}-day streak — not started today, {remaining} cards left in today's plan. Keep it alive!",
-      reminderBehind: "The study plan is behind — {remaining} cards left today, {days} days to the target.",
+      reminderStreakRisk: "{streak} days in a row. If you have a moment today, a few cards is plenty ({remaining} left in today's plan).",
+      reminderBehind: "At your own pace — {remaining} cards left in today's plan, {days} days to the target.",
       reminderDueToday: "{due} cards to review today, {remaining} left in today's plan.",
       reminderTodayDone: "Today's plan complete! {streak}-day streak.",
       reminderPlanDone: "Study plan fully complete. Amazing!",
@@ -9857,10 +10150,10 @@ if (typeof document !== "undefined") {
       shortcut_today: "Start today's picks",
       ariaSprint: "Typing sprint answer",
       shortcutsTitle: "Keyboard shortcuts",
-      shortcutsHint: "Single-key shortcuts pause while you type; Ctrl combos and Esc still work.",
+      shortcutsHint: "No need to memorise — press ? any time to check. Single-key shortcuts pause while you type; Ctrl combos and Esc still work.",
       shortcut_shortcuts: "Open this shortcut sheet",
       shortcut_reveal: "Show answer (button / Space only)",
-      shortcut_grade: "Grade Again / Hard / Good / Easy",
+      shortcut_grade: "Grade Forgot / Shaky / Got it / Easy",
       shortcut_option: "Pick multiple-choice option A–D",
       shortcut_next: "Next card (no grade)",
       shortcut_hint: "Hint",
@@ -9885,15 +10178,15 @@ if (typeof document !== "undefined") {
       shortcut_language: "Toggle 繁中 / English",
       shortcut_undo: "Undo last grade",
       shortcut_new_card: "New card",
-      shortcut_palette: "Open command palette",
+      shortcut_palette: "Open quick search",
       examExit: "End exam",
       examExited: "Exam ended; unanswered cards not scored",
       dropHint: "Release to import",
-      dropUnknown: "Unsupported file type",
+      dropUnknown: "Unsupported file type: drop .md, CSV/TSV, an Anki plain-text .txt, a backup or a share pack",
       shortcut_close: "Close sheet / go back",
-      paletteTitle: "Command palette",
-      palettePh: "Search decks or modes…",
-      paletteEmpty: "No matching items",
+      paletteTitle: "Quick search",
+      palettePh: "Search decks, modes or features…",
+      paletteEmpty: "No match — try another word, or clear the search to see everything",
       paletteDeckHint: "Deck · {n} cards",
       paletteModeHint: "Practice mode",
       paletteFeatureHint: "Feature",
@@ -9909,14 +10202,16 @@ if (typeof document !== "undefined") {
       ariaCardSheet: "Card",
       ariaTermSepCustom: "Custom term/definition separator",
       ariaCardSepCustom: "Custom card separator",
-      gradeAnnounce: "Graded {grade} \u00b7 card {i} of {n}",
+      gradeAnnounce: "Graded {grade} \u00b7 next review {when} \u00b7 card {i} of {n}",
+      gradeWhen: "Next review {when}",
       searchResultsAnnounce: "{n} cards found",
       ariaBadges: "Achievement badges",
       badgeUnlocked: "unlocked", badgeLocked: "locked",
-      offlineReady: "\u2713 Ready to use offline",
-      offlineNow: "You are offline \u2014 cached content still works",
-      onlineBack: "\u2713 Back online",
-      updateReady: "A new version is ready \u2014 reopen the app to update" },
+      offlineReady: "\u2713 You can practise with no network now",
+      offlineNow: "No network right now \u2014 your decks and practice still work; only Gemini auto cards need the network, so use on-device cards for now",
+      onlineBack: "\u2713 Network is back",
+      updateReady: "A new version is ready \u2014 finish this card, then tap Update now; your decks and progress stay",
+      updateNow: "Update now" },
   };
   function ensureDeckIds(st) {
     const used = new Set();
@@ -10033,6 +10328,7 @@ if (typeof document !== "undefined") {
   let pendingPhoto = null;
   let photoSide = "front", photoMode = "occ", editingPhoto = null;
   let drawStrokes = [], drawColor = "#e03131", cropRect = null;
+  let pendingOcc = [];  // v3.10.411 occlusion syntax kept aside
   let editingCard = null;
   let dupWarned = null;  // v3.10.390 duplicate-save guard
   let editingBase = null;  // v3.10.16 stale-form snapshot
@@ -10529,6 +10825,7 @@ if (typeof document !== "undefined") {
     a.download = "cardmark-damaged-data.txt";
     a.click();
     URL.revokeObjectURL(a.href);
+    toast(t("printExported"));
   });
   $("recovery-reset").addEventListener("click", () => {
     if (!corruptHeld.size) return;
@@ -10703,8 +11000,12 @@ if (typeof document !== "undefined") {
     return practiceScopeCards(state.cards, state.stats, state.mode);
   }
   function scopeEmptyToast() {
-    toast(t(emptyStateSpec(
-      emptyKindForScope(state.mode, state.cards.length)).titleKey));
+    // v3.10.409: title alone ("no missed cards") gave no next
+    // step; the empty-state hint says how cards get in/out.
+    const spec = emptyStateSpec(
+      emptyKindForScope(state.mode, state.cards.length));
+    toast(t(spec.titleKey) +
+      (spec.hintKey ? " " + t(spec.hintKey) : ""));
   }
   function resetAgain() {
     // finish*() installs a mode-specific "again" handler; leaving
@@ -11618,7 +11919,7 @@ if (typeof document !== "undefined") {
   const ASSESSMENT_LOCKED_ROWS = ["add", "browser", "edit-card",
     "export", "export-csv", "export-anki",
     "backup-export", "share-open",
-    "print-export", "quizlet-open", "rename-deck",
+    "print-export", "quizlet-open", "new-deck", "rename-deck",
     "delete-deck", "split-open", "folders-open",
     "sample"];
   const ASSESSMENT_KEY = "cardmark.assessment.v1";
@@ -12109,6 +12410,18 @@ if (typeof document !== "undefined") {
       refreshModeSheet(chrome, agg);
     });
   }
+  // v3.10.401: first-run guide (sample deck only, no
+  // records yet); dismissing it is remembered on this
+  // device, outside the synced state/backup.
+  let firstRunDismissed = false;
+  try {
+    firstRunDismissed =
+      localStorage.getItem("cardmark.firstRun.v1") === "done";
+  } catch (e) { /* blocked storage: guide may reappear */ }
+  function renderFirstRun() {
+    setHidden($("first-run"),
+      firstRunDismissed || !isFirstRunSample(state));
+  }
   function render(opts) {
     // chromeOnly: language/theme switch.  Counts, deck list,
     // card HTML and the save serialisation are memoised on
@@ -12116,6 +12429,7 @@ if (typeof document !== "undefined") {
     const chromeOnly = !!(opts && opts.chromeOnly);
     scheduleAggregateRefresh(chromeOnly);
     refreshRecoveryNotice();
+    renderFirstRun();
     I18N_NODES.forEach((el) => {
       // Scope chips carry count labels owned by
       // refreshModeSheet; resetting them here shrank and
@@ -12294,7 +12608,23 @@ if (typeof document !== "undefined") {
               renderRich(answerText)}</div>` : "");
       }
       GRADE_NODES.forEach((b, i) => {
-        setText(b, t("grades")[i]);
+        // v3.10.412: say when the card comes back for each
+        // grade, before picking — no guessing what 記得 does.
+        // Normal practice only: Learn schedules at mastery and
+        // exams should not coach the answer.
+        if (revealed && practiceKind === "normal" && !exam) {
+          const when = nextReviewLabel(previewInterval(
+            rec, i + 1, state.schedulerAlgorithm,
+            state.fsrsRetention, state.fsrsScale), state.lang);
+          const html = esc(t("grades")[i]) +
+            `<span class="grade-when">${esc(when)}</span>`;
+          if (b.innerHTML !== html) b.innerHTML = html;
+          setAttr(b, "aria-label",
+            t("grades")[i] + "，" + t("gradeWhen", { when }));
+        } else {
+          setText(b, t("grades")[i]);
+          b.removeAttribute("aria-label");
+        }
         b.disabled = !revealed;
       });
     }
@@ -12528,6 +12858,7 @@ if (typeof document !== "undefined") {
     if (practiceKind === "normal" || practiceKind === "exam") {
       announce(t("gradeAnnounce", {
         grade: t("grades")[g - 1],
+        when: nextReviewLabel(rec.interval, state.lang),
         i: Math.min(index + 1, queue.length),
         n: queue.length }));
     }
@@ -12652,6 +12983,13 @@ if (typeof document !== "undefined") {
     // render while stats was open (theme/lang toggles too).
     // Their inputs are all in this key; text/ring above stay
     // live, the heavy DOM only rebuilds when data changes.
+    // v3.10.413: all-zero week/forecast charts explain
+    // themselves; today is labelled in words below, not
+    // only by colour and a hover tooltip.
+    const chartState = statsChartState(data.week, data.forecast);
+    setHidden($("stats-week-empty"), !chartState.weekEmpty);
+    setHidden($("stats-forecast-empty"),
+              !chartState.forecastEmpty);
     const badges = achievementBadges(state.cards, state.stats,
       state.daily, matchBestSeconds(), new Date(),
       { cardAnswers: data.right + data.wrong,
@@ -12695,7 +13033,8 @@ if (typeof document !== "undefined") {
         `<div class="week-bar-track"><div class="week-bar" ` +
         `style="--bar-scale:${Math.max(day.reviewed ? 8 : 3, pct) / 100};` +
         `--bar-delay:${weekIndex++ * 30}ms"></div></div>` +
-        `<span class="week-day">${esc(weekdays[day.weekday] || "")}</span>`;
+        `<span class="week-day">${esc(day.isToday
+          ? t("statsToday") : weekdays[day.weekday] || "")}</span>`;
       weekFrag.appendChild(col);
     }
     weekEl.appendChild(weekFrag);
@@ -12716,7 +13055,8 @@ if (typeof document !== "undefined") {
           `<div class="week-bar-track"><div class="week-bar forecast-bar" ` +
           `style="--bar-scale:${Math.max(day.due ? 8 : 3, pct) / 100};` +
           `--bar-delay:${fcIndex++ * 25}ms"></div></div>` +
-          `<span class="week-day">${esc(weekdays[day.weekday] || "")}</span>`;
+          `<span class="week-day">${esc(day.isToday
+            ? t("statsToday") : weekdays[day.weekday] || "")}</span>`;
         fcFrag.appendChild(col);
       }
       fcEl.appendChild(fcFrag);
@@ -13305,7 +13645,9 @@ if (typeof document !== "undefined") {
         ? !!learnQuestion.reverse : false,
       learnPrompt: practiceKind === "learn" && learnQuestion
         ? learnQuestion.prompt : null });
-    if (!text) return;
+    // v3.10.403: a photo-only side has nothing to read; the
+    // speaker used to do nothing at all (looked broken).
+    if (!text) { toast(t("ttsEmpty")); return; }
     speakRaw(text, rate);
   }
   function speakRaw(text, rate = 1, noTtsKey = "ttsNo") {
@@ -13316,16 +13658,30 @@ if (typeof document !== "undefined") {
       toast(t(noTtsKey));
       return false;
     }
-    const utter = new SpeechSynthesisUtterance(text);
-    utter.rate = cleanSpeechRate(rate);
-    utter.lang = detectSpeechLanguage(text);
-    const voice = speechSynthesis.getVoices()
-      .find((v) => v.lang === utter.lang) ||
-      speechSynthesis.getVoices()
-        .find((v) => v.lang && v.lang.startsWith(utter.lang.slice(0, 2)));
-    if (voice) utter.voice = voice;
-    speechSynthesis.cancel();
-    speechSynthesis.speak(utter);
+    try {
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.rate = cleanSpeechRate(rate);
+      utter.lang = detectSpeechLanguage(text);
+      const voice = speechSynthesis.getVoices()
+        .find((v) => v.lang === utter.lang) ||
+        speechSynthesis.getVoices()
+          .find((v) => v.lang &&
+            v.lang.startsWith(utter.lang.slice(0, 2)));
+      if (voice) utter.voice = voice;
+      // v3.10.403: a failing voice engine used to fail in
+      // silence; say what to try next (our own cancel of
+      // the previous reading stays silent).
+      utter.onerror = (event) => {
+        if (ttsErrorKind(event) === "failed") {
+          toast(t("ttsFailed"));
+        }
+      };
+      speechSynthesis.cancel();
+      speechSynthesis.speak(utter);
+    } catch (e) {
+      toast(t("ttsFailed"));
+      return false;
+    }
     return true;
   }
   function speakDictation(rate = DICTATION_NORMAL_RATE) {
@@ -14963,10 +15319,21 @@ if (typeof document !== "undefined") {
   function renderThemePicker() {
     const grid = $("theme-grid");
     if (!grid) return;
+    // v3.10.396: rebuilding the grid used to drop keyboard
+    // focus to <body> on every pick (the focused swatch was
+    // removed), so keyboard / screen-reader users lost their
+    // place in the 24-theme menu.  Remember which swatch had
+    // focus and restore it on the rebuilt one; opening the
+    // sheet (focus elsewhere) never steals focus.
+    const focused = document.activeElement;
+    const focusTheme = focused && grid.contains(focused)
+      ? focused.dataset.theme : null;
     grid.innerHTML = "";
+    const en = state.lang === "en";
     for (const th of THEMES) {
       const b = document.createElement("button");
       b.type = "button";
+      b.dataset.theme = th.id;
       b.className = "theme-swatch" + (state.theme === th.id ? " on" : "");
       b.setAttribute("aria-pressed", String(state.theme === th.id));
       const fg = th.dark ? "#f5f5f7" : "#23211f";
@@ -14974,25 +15341,34 @@ if (typeof document !== "undefined") {
       b.innerHTML =
         '<span class="theme-preview" style="background:' + th.bg + '">' +
         '<span class="tp-card" style="background:' + th.panel +
-        ';color:' + fg + '">Aa 字卡</span>' +
+        ';color:' + fg + '">' + (en ? "Aa Card" : "Aa 字卡") + '</span>' +
         '<span class="tp-btn" style="background:' + th.accent +
-        ';color:' + accFg + '">開始</span></span>' +
+        ';color:' + accFg + '">' + (en ? "Start" : "開始") + '</span></span>' +
         '<span class="theme-name"><span>' +
-        th[state.lang === "en" ? "en" : "zh"] + '</span>' +
+        th[en ? "en" : "zh"] + '</span>' +
         (state.theme === th.id
           ? '<span class="theme-check" aria-hidden="true">✓</span>'
           : '') + '</span>';
       b.addEventListener("click", () => {
+        if (state.theme === th.id) return;
+        beginThemeSwitch();
         state.theme = th.id;
+        if (th.dark) state.themeDark = th.id;
+        else state.themeLight = th.id;
         applyTheme();
         refreshAfterLangTheme();
         renderThemePicker();
       });
       grid.appendChild(b);
     }
+    if (focusTheme) {
+      const back = grid.querySelector(
+        '[data-theme="' + focusTheme + '"]');
+      if (back) back.focus({ preventScroll: true });
+    }
   }
   let themeSwitchTimer = 0;
-  $("theme").addEventListener("click", () => {
+  function beginThemeSwitch() {
     // v3.10.384: crossfade every surface together.  Only
     // body/pills transitioned before; card/dashboard/sheet
     // snapped, so mid-toggle was grey body + dark cards +
@@ -15009,7 +15385,13 @@ if (typeof document !== "undefined") {
       themeSwitchTimer = setTimeout(() =>
         root.classList.remove("theme-switching"), 380);
     }
-    state.theme = themeInfo(state.theme).dark ? "light" : "night";  // main button: light/night only; colour themes live in More
+  }
+  $("theme").addEventListener("click", () => {
+    beginThemeSwitch();
+    // Main button flips light/night only (colour themes live
+    // in More), but flipping back returns to the remembered
+    // pick for that side instead of plain light/night.
+    Object.assign(state, toggleThemeChoice(state));
     applyTheme();  // render() saves state (theme persists)
     refreshAfterLangTheme();
   });
@@ -15757,7 +16139,13 @@ if (typeof document !== "undefined") {
     if (folderCreateBusy) return;
     folderCreateBusy = true;
     setTimeout(() => { folderCreateBusy = false; }, 600);
-    const name = $("folder-name").value.trim() || t("folders");
+    const name = $("folder-name").value.trim();
+    const problem = folderNameProblem(state.folders, name);
+    if (problem) {
+      toast(t(problem === "duplicate"
+        ? "folderNameDuplicate" : "folderNameEmpty"));
+      return;
+    }
     // v3.7.2 QA (M10): MAX_FOLDERS checked at creation + toast.
     if (cleanFolders(state.folders).length >= MAX_FOLDERS) {
       toast(t("folderLimit", { n: MAX_FOLDERS }));
@@ -15798,6 +16186,13 @@ if (typeof document !== "undefined") {
     const typedName = $("folder-edit-name").value
       .replace(/\s+/g, " ").trim();
     if (typedName !== base.name) {
+      const problem = folderNameProblem(
+        state.folders, typedName, editingFolderId);
+      if (problem) {
+        toast(t(problem === "duplicate"
+          ? "folderNameDuplicate" : "folderNameEmpty"));
+        return;
+      }
       state.folders = renameFolder(state.folders,
         editingFolderId, typedName);
     }
@@ -15827,10 +16222,23 @@ if (typeof document !== "undefined") {
   });
   $("quizlet-open").addEventListener("click", openQuizletImport);
   const refreshSplitPreview = () => {
-    const { cards, skipped } = textToCards($("split-text").value);
-    $("split-preview").textContent = cards.length
-      ? t("splitPreview", { n: cards.length, s: skipped })
-      : t("splitNone");
+    const state = splitPreviewState($("split-text").value);
+    if (state.kind === "empty") {
+      $("split-preview").textContent = t("splitEmpty");
+      return;
+    }
+    if (state.kind === "none") {
+      $("split-preview").textContent = t("splitNone");
+      return;
+    }
+    const clip = (v) => v.length > 40 ? v.slice(0, 40) + "…" : v;
+    const lines = [t("splitPreview",
+      { n: state.total, s: state.skipped }),
+      t("splitSample", { samples: state.samples.map(
+        (c) => clip(c.q) + " → " + clip(c.a)).join("；") })];
+    if (state.truncated) lines.push(t("splitTruncated",
+      { n: SPLIT_MAX_CARDS }));
+    $("split-preview").textContent = lines.join("\n");
   };
   $("split-open").addEventListener("click", () => {
     if (assessmentBlocked()) return;
@@ -15855,7 +16263,9 @@ if (typeof document !== "undefined") {
   $("split-confirm").addEventListener("click", () => {
     debouncedSplit.cancel();
     if (assessmentBlocked()) return;
-    const { cards } = capImport(textToCards($("split-text").value).cards, []);
+    const preview = splitPreviewState($("split-text").value);
+    if (preview.kind === "empty") { toast(t("splitEmpty")); return; }
+    const { cards } = capImport(preview.cards, []);
     if (!cards.length) { toast(t("splitNone")); return; }
     const name = uniqueDeckName(
       $("split-name").value.trim() || t("splitTitle"),
@@ -15866,7 +16276,9 @@ if (typeof document !== "undefined") {
     hideSheet("split-sheet");
     switchDeck(state.decks.length - 1);
     if (!flushSaveChecked()) { rollbackState(snapshot); return; }
-    toast(t("splitDone", { n: cards.length, name }));
+    toast(t("splitDone", { n: cards.length, name }) +
+      (preview.truncated
+        ? " " + t("splitTruncated", { n: SPLIT_MAX_CARDS }) : ""));
   });
   $("quizlet-cancel").addEventListener("click",
     closeQuizletImport);
@@ -16263,6 +16675,13 @@ if (typeof document !== "undefined") {
           mb: Math.round(IMPORT_TEXT_MAX_BYTES / 1048576) }));
         continue;
       }
+      const unsupported = importUnsupportedKind(file.name);
+      if (unsupported) {
+        failures.push(t(unsupported === "apkg"
+          ? "importApkgMobile" : unsupported === "sheet"
+          ? "importSheetFile" : "importBinaryFile"));
+        continue;
+      }
       try {
         const text = await readImportFileText(file);
         encodingWarningToast();
@@ -16436,8 +16855,19 @@ if (typeof document !== "undefined") {
     if (settings.fsrs_scale != null) {
       state.fsrsScale = cleanFsrsScale(settings.fsrs_scale);
     }
+    if (THEME_IDS.includes(settings.theme_light)) {
+      state.themeLight = settings.theme_light;
+    }
+    if (THEME_IDS.includes(settings.theme_dark)) {
+      state.themeDark = settings.theme_dark;
+    }
     if (THEME_IDS.includes(settings.theme)) {
       state.theme = settings.theme;
+      if (themeInfo(state.theme).dark) {
+        state.themeDark = state.theme;
+      } else {
+        state.themeLight = state.theme;
+      }
       applyTheme();
     }
     if (typeof settings.haptics === "boolean") {
@@ -16612,7 +17042,9 @@ if (typeof document !== "undefined") {
     showSheet("sheet");
     $("photo-wrap").hidden = !pendingPhoto;
     photoSide = "front"; drawStrokes = []; cropRect = null;
+    pendingOcc = [];
     setPhotoMode(photoMode === "draw" && photo ? "draw" : "occ");
+    renderOccCovers();
     $("photo-side").textContent = t("photoFront");
     if (pendingPhoto) {
       const img = $("photo-preview");
@@ -16630,6 +17062,7 @@ if (typeof document !== "undefined") {
   }
   function closeSheet() {
     hideSheet("sheet"); pendingPhoto = null; editingCard = null;
+    pendingOcc = [];
     dupWarned = null;
     editingPhoto = null;
     editingBase = null; addDeckId = null;
@@ -16645,10 +17078,15 @@ if (typeof document !== "undefined") {
   // normalised coordinates so undo/clear/crop stay exact.
   function setPhotoMode(mode) {
     photoMode = mode;
-    document.querySelectorAll("[data-photo-mode]").forEach((b) =>
-      b.classList.toggle("on", b.dataset.photoMode === mode));
+    // v3.10.397: selected tool was colour-only; expose it.
+    document.querySelectorAll("[data-photo-mode]").forEach((b) => {
+      const on = b.dataset.photoMode === mode;
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-pressed", String(on));
+    });
     $("draw-tools").hidden = mode !== "draw";
     $("crop-tools").hidden = mode !== "crop";
+    if ($("occ-tools")) $("occ-tools").hidden = mode !== "occ";
     $("photo-hint").textContent = t(
       mode === "draw" ? "drawHint" :
       mode === "crop" ? "cropHint" : "occHint");
@@ -16685,9 +17123,39 @@ if (typeof document !== "undefined") {
   document.querySelectorAll(".draw-color").forEach((b) =>
     b.addEventListener("click", () => {
       drawColor = b.dataset.color;
-      document.querySelectorAll(".draw-color").forEach((x) =>
-        x.classList.toggle("on", x === b));
+      document.querySelectorAll(".draw-color").forEach((x) => {
+        x.classList.toggle("on", x === b);
+        x.setAttribute("aria-pressed", String(x === b));
+      });
     }));
+  // v3.10.411: existing covers are visible in the editor
+  // (they used to be invisible raw syntax in the question
+  // box), with a plain count and a way to clear them.
+  function renderOccCovers() {
+    const stage = $("photo-stage");
+    if (!stage) return;
+    stage.querySelectorAll(".occ-saved").forEach((el) => el.remove());
+    for (const o of parseOcclusions(pendingOcc.join(" "))) {
+      const cover = document.createElement("span");
+      cover.className = "occ-cover occ-saved";
+      cover.setAttribute("aria-hidden", "true");
+      cover.style.left = o.x + "%"; cover.style.top = o.y + "%";
+      cover.style.width = o.w + "%"; cover.style.height = o.h + "%";
+      stage.appendChild(cover);
+    }
+    const count = $("occ-count");
+    if (count) {
+      count.textContent = pendingOcc.length
+        ? t("occCount", { n: pendingOcc.length }) : "";
+    }
+    const tools = $("occ-tools");
+    if (tools) tools.hidden = photoMode !== "occ";
+  }
+  $("occ-clear").addEventListener("click", () => {
+    if (!pendingOcc.length) { toast(t("occNone")); return; }
+    pendingOcc = []; renderOccCovers();
+    toast(t("occCleared"));
+  });
   $("draw-undo").addEventListener("click", () => {
     if (!drawStrokes.length) { toast(t("drawNone")); return; }
     drawStrokes.pop(); redrawStrokes();
@@ -16761,6 +17229,20 @@ if (typeof document !== "undefined") {
           Math.min(w, 100) + Math.min(0, x),
           Math.min(h, 100) + Math.min(0, y), label || "");
       }).trim();
+    // v3.10.411: covers kept aside remap the same way.
+    pendingOcc = pendingOcc.map((syntax) => syntax.replace(
+      /\{\{occ:([\d.]+),([\d.]+),([\d.]+),([\d.]+)(?::([^}]*))?\}\}/g,
+      (m, ox, oy, ow, oh, label) => {
+        const x = (Number(ox) - cropRect.x) / cropRect.w * 100;
+        const y = (Number(oy) - cropRect.y) / cropRect.h * 100;
+        const w = Number(ow) / cropRect.w * 100;
+        const h = Number(oh) / cropRect.h * 100;
+        if (x + w < 0 || y + h < 0 || x > 100 || y > 100) return "";
+        return occlusionSyntax(Math.max(0, x), Math.max(0, y),
+          Math.min(w, 100) + Math.min(0, x),
+          Math.min(h, 100) + Math.min(0, y), label || "");
+      })).filter(Boolean);
+    renderOccCovers();
     cropRect = null;
     pendingPhoto = c.toDataURL("image/jpeg", 0.85);
     img.onload = () => {
@@ -16987,11 +17469,17 @@ if (typeof document !== "undefined") {
       const w = Math.abs(now.x - start.x), h = Math.abs(now.y - start.y);
       start = null; stroke = null;
       if (box) { box.remove(); box = null; }
-      if (photoMode === "draw" || w < 3 || h < 3) return;
+      if (photoMode === "draw") return;
+      if (w < 3 || h < 3) {
+        // v3.10.411: a too-small drag used to vanish silently.
+        toast(t(photoMode === "crop"
+          ? "cropTooSmall" : "occTooSmall"));
+        return;
+      }
       if (photoMode === "crop") { cropRect = { x, y, w, h }; return; }
-      const q = $("f-q");
-      q.value = (q.value.trim() + " " +
-        occlusionSyntax(x, y, w, h, $("f-a").value)).trim();
+      pendingOcc.push(
+        occlusionSyntax(x, y, w, h, $("f-a").value));
+      renderOccCovers();
       toast(t("occAdded"));
     });
   })();
@@ -17015,7 +17503,8 @@ if (typeof document !== "undefined") {
     // v3.10.390: name the empty field and focus it. A photo
     // on that side, or an occlusion box (answer is the
     // covered text), counts as filled.
-    const hasOcc = /\{\{occ:/.test(rawQ);
+    const hasOcc = pendingOcc.length > 0 ||
+      /\{\{occ:/.test(rawQ);
     const qEmpty = !q && !frontPhoto && !editFront;
     const aEmpty = !a && !backPhoto && !editBack && !hasOcc;
     if (qEmpty || aEmpty) {
@@ -17023,6 +17512,9 @@ if (typeof document !== "undefined") {
       $(qEmpty ? "f-q" : "f-a").focus();
       return;
     }
+    // v3.10.411: covers kept aside go back into the stored
+    // question; the box itself only ever showed plain text.
+    q = withOcclusions(q, pendingOcc);
     const tags = $("f-tags").value.split(/[,\s]+/)
       .map((x) => x.replace(/^#/, "").toLowerCase()).filter(Boolean);
     const hint = $("f-hint").value.trim();
@@ -17206,6 +17698,7 @@ if (typeof document !== "undefined") {
     drawStrokes = []; cropRect = null;
     showSheet("sheet");
     $("photo-wrap").hidden = !pendingPhoto;
+    setPhotoMode("occ");
     if (pendingPhoto) {
       $("photo-side").textContent =
         t(photoSide === "front" ? "photoFront" : "photoBack");
@@ -17217,7 +17710,13 @@ if (typeof document !== "undefined") {
       };
       img.src = pendingPhoto;
     }
-    $("f-q").value = card.q.replace(imgRe, "").trim();
+    // v3.10.411: raw {{occ:...}} syntax no longer sits in
+    // the question box; covers show on the photo instead.
+    const extracted = extractOcclusions(
+      card.q.replace(imgRe, "").trim());
+    pendingOcc = extracted.syntax;
+    $("f-q").value = extracted.text;
+    renderOccCovers();
     $("f-a").value = card.a.replace(imgRe, "").trim();
     $("f-hint").value = card.hint || "";
     $("f-tags").value = (card.tags || []).join(" ");
@@ -17285,11 +17784,33 @@ if (typeof document !== "undefined") {
   });
   // v3.10.250/251: rename / delete the active deck.
   let renameDeckId = null, renameDeckBase = "";
+  let deckSheetCreate = false;  // v3.10.401 create vs rename
+  function openCreateDeck() {
+    if (assessmentBlocked()) return;
+    if (folderPractice) { toast(t("folderReadonly")); return; }
+    deckSheetCreate = true;
+    renameDeckId = null; renameDeckBase = "";
+    $("deck-rename-title").textContent = t("newDeckTitle");
+    $("deck-rename-input").value = "";
+    setPlaceholder($("deck-rename-input"), t("deckNamePh"));
+    showSheet("deck-rename-sheet");
+  }
+  $("new-deck").addEventListener("click", openCreateDeck);
+  $("first-run-create").addEventListener("click", openCreateDeck);
+  $("first-run-practice").addEventListener("click", () => {
+    firstRunDismissed = true;
+    try {
+      localStorage.setItem("cardmark.firstRun.v1", "done");
+    } catch (e) { /* session-only dismissal */ }
+    renderFirstRun();
+  });
   $("rename-deck").addEventListener("click", () => {
     if (assessmentBlocked()) return;
     if (folderPractice) { toast(t("folderReadonly")); return; }
     const deck = state.decks[state.activeDeck];
     if (!deck) return;
+    deckSheetCreate = false;
+    $("deck-rename-title").textContent = t("renameDeckTitle");
     renameDeckId = deck.id; renameDeckBase = deck.name;
     $("deck-rename-input").value = deck.name;
     setPlaceholder($("deck-rename-input"), t("deckNamePh"));
@@ -17308,6 +17829,26 @@ if (typeof document !== "undefined") {
     const typed = $("deck-rename-input").value
       .replace(/\s+/g, " ").trim();
     if (!typed) { toast(t("deckNameEmpty")); return; }
+    if (deckSheetCreate) {
+      const made = createDeck(state.decks, typed);
+      if (!made.created) {
+        toast(t(made.duplicate
+          ? "deckNameDuplicate" : "deckNameEmpty"));
+        return;
+      }
+      state.decks = made.decks;
+      hideSheet("deck-rename-sheet");
+      firstRunDismissed = true;
+      try {
+        localStorage.setItem("cardmark.firstRun.v1", "done");
+      } catch (e) { /* guide hides via isFirstRunSample */ }
+      switchDeck(made.index);
+      if (flushOrWarn()) {
+        toast(t("deckCreated", { name: made.name }));
+      }
+      renderDecks(true); render();
+      return;
+    }
     const deck = state.decks.find((d) => d.id === renameDeckId);
     if (!deck) {
       hideSheet("deck-rename-sheet");
@@ -17391,8 +17932,10 @@ if (typeof document !== "undefined") {
       state.fsrsScale = result.scale;
       if (flushOrWarn()) {
         status.textContent = t("fsrsOptimizeDone",
-          { samples: result.samples, scale: result.scale,
-            current });
+          { samples: result.samples,
+            dir: result.scale >= current
+              ? (state.lang === "en" ? "longer" : "拉長")
+              : (state.lang === "en" ? "shorter" : "縮短") });
       }
     } else {
       status.textContent = t("fsrsOptimizeKeep",
@@ -17403,6 +17946,13 @@ if (typeof document !== "undefined") {
     hideSheet("goal-sheet");
   });
   $("goal-save").addEventListener("click", () => {
+    // v3.10.404: empty/typo goal used to silently become
+    // 20 (or clamp) and close; keep the sheet open instead.
+    if (goalInputProblem($("goal-input").value)) {
+      toast(t("dailyGoalBad"));
+      $("goal-input").focus();
+      return;
+    }
     // v3.10.16: untouched form must not revert a goal the
     // other tab changed while this sheet was open.
     if (goalBase !== null &&
@@ -17428,6 +17978,13 @@ if (typeof document !== "undefined") {
     e.target.value = "";
     if (!file || assessmentBlocked() || importFileRejected(file,
         IMPORT_TEXT_MAX_BYTES)) return;
+    const unsupportedKind = importUnsupportedKind(file.name);
+    if (unsupportedKind) {
+      toast(t(unsupportedKind === "apkg"
+        ? "importApkgMobile" : unsupportedKind === "sheet"
+        ? "importSheetFile" : "importBinaryFile"));
+      return;
+    }
     toast(t("importReadingOne", { name: file.name }));
     try {
       const ext = (file.name.split(".").pop() || "").toLowerCase();
@@ -17464,6 +18021,9 @@ if (typeof document !== "undefined") {
   });
   $("print-export").addEventListener("click", () => {
     if (assessmentBlocked()) return;
+    if (!state.cards.length) {
+      toast(t("exportEmptyDeck")); return;
+    }
     const blob = new Blob(
       [printableHtml(state.cards, exportDisplayName(),
                      state.lang)],
@@ -17474,6 +18034,7 @@ if (typeof document !== "undefined") {
       "cardmark-print") + ".html";
     a.click();
     URL.revokeObjectURL(a.href);
+    toast(t("printExported"));
   });
   // Card browser: search + sort + multi-select bulk actions.
   let browserSort = "added", browserCards = [];
@@ -17508,10 +18069,19 @@ if (typeof document !== "undefined") {
       list.appendChild(row);
       return;
     }
-    const searched = searchCards(
-      state.cards, $("browser-search").value);
-    const filtered = filterByMastery(
-      searched, state.stats, browserMastery || null);
+    // v3.10.398: opening the browser on a 20,000-card deck
+    // copied the whole deck twice before sorting (empty
+    // search slice + no-mastery-filter slice).  Neither
+    // filterByMastery nor sortCards mutates its input, so
+    // the no-op stages pass the list through; a real query
+    // or mastery filter behaves exactly as before.
+    const browserQuery = $("browser-search").value;
+    const searched = browserQuery.trim()
+      ? searchCards(state.cards, browserQuery)
+      : state.cards;
+    const filtered = browserMastery
+      ? filterByMastery(searched, state.stats, browserMastery)
+      : searched;
     // v3.7.9: cap the rendered rows (a 5000-card deck built
     // 5000 checkbox rows per keystroke); bulk actions work on
     // the visible selection, the note says how to narrow down.
@@ -17647,7 +18217,7 @@ if (typeof document !== "undefined") {
       (state.stats[id] || (state.stats[id] = {})).favorite = true;
     }
     if (cards.length && flushOrWarn()) {
-      toast(t("bulkDone", { n: cards.length }));
+      toast(t("bulkFavDone", { n: cards.length }));
     }
     renderBrowser();
     scheduleAggregateRefresh(false);
@@ -17665,7 +18235,7 @@ if (typeof document !== "undefined") {
     }
     $("browser-tag").value = "";
     if (flushOrWarn()) {
-      toast(t("bulkDone", { n: cards.length }));
+      toast(t("bulkTagDone", { n: cards.length }));
     }
     renderBrowser();
   });
@@ -17755,6 +18325,8 @@ if (typeof document !== "undefined") {
         ["split", t("importSplit"),
           () => $("split-open").click()],
         ["share", t("share"), () => $("share-open").click()],
+        ["new-deck", t("newDeck"),
+          () => $("new-deck").click()],
         ["rename-deck", t("renameDeck"),
           () => $("rename-deck").click()],
         ["export-csv", t("exportCsv"),
@@ -18803,16 +19375,28 @@ if (typeof document !== "undefined") {
   if ("serviceWorker" in navigator &&
       location.protocol.startsWith("http")) {
     let hadController = !!navigator.serviceWorker.controller;
+    // v3.10.415: waiting + installed + controllerchange can
+    // all fire for one update — say it once, with a button
+    // that actually reloads (reopening a resumed PWA often
+    // just brings the old page back).  Reloading is the
+    // user's tap, never forced mid-card.
+    let updateTold = false;
+    const tellUpdate = () => {
+      if (updateTold) return;
+      updateTold = true;
+      toast(t("updateReady"), t("updateNow"),
+            () => location.reload());
+    };
     navigator.serviceWorker.addEventListener(
       "controllerchange", () => {
         // First install also fires this; only a takeover of an
         // existing controller means a new version is ready.
-        if (hadController) toast(t("updateReady"));
+        if (hadController) tellUpdate();
         hadController = true;
       });
     navigator.serviceWorker.register("sw.js").then((reg) => {
       if (reg.waiting && navigator.serviceWorker.controller) {
-        toast(t("updateReady"));
+        tellUpdate();
       }
       reg.addEventListener("updatefound", () => {
         const worker = reg.installing;
@@ -18820,13 +19404,32 @@ if (typeof document !== "undefined") {
         worker.addEventListener("statechange", () => {
           if (worker.state === "installed" &&
               navigator.serviceWorker.controller) {
-            toast(t("updateReady"));
+            tellUpdate();
           } else if (worker.state === "activated" &&
-                     !navigator.serviceWorker.controller) {
+                     !hadController) {
+            // First install: clients.claim() may already have
+            // set a controller, so gate on hadController (the
+            // state at register time), not the live value —
+            // the old check could never fire.
             toast(t("offlineReady"));
           }
         });
       });
+      // v3.10.415: check for a new version when the app
+      // returns to the front or the network returns
+      // (throttled by updateCheckDue), so a PWA resumed
+      // from memory for days still learns about updates.
+      let lastCheck = Date.now();
+      const maybeCheck = () => {
+        if (!updateCheckDue(lastCheck, Date.now(),
+                            navigator.onLine)) return;
+        lastCheck = Date.now();
+        reg.update().catch(() => {});
+      };
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "visible") maybeCheck();
+      });
+      window.addEventListener("online", maybeCheck);
     }).catch(() => {});
   }
   try {

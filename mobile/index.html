@@ -85,6 +85,15 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
   </div>
 </header>
 
+<section id="first-run" class="first-run" hidden>
+  <strong data-i18n="firstRunTitle">第一次使用？先這樣開始</strong>
+  <p data-i18n="firstRunBody">這副是範例牌組，可以先練看看。想做自己的：先新增一副自己的牌組，再新增卡或拍照做卡，自己的卡就不會混進範例裡。</p>
+  <div class="first-run-actions">
+    <button id="first-run-create" class="pill black" data-i18n="firstRunCreate">新增自己的牌組</button>
+    <button id="first-run-practice" class="pill ghost" data-i18n="firstRunPractice">先練範例</button>
+  </div>
+</section>
+
 <section class="dashboard" data-i18n-aria="ariaDashboard">
   <div><strong id="m-due">–</strong><span data-i18n="due">今天要複習</span></div>
   <div><strong id="m-total">–</strong><span data-i18n="total">總卡數</span></div>
@@ -165,7 +174,7 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
 <nav class="modes" data-i18n-aria="ariaScope">
   <button class="mode scope on" data-mode="all" aria-pressed="true" data-i18n="all">全部</button>
   <button class="mode scope" data-mode="due" aria-pressed="false" data-i18n="dueM">今天要複習</button>
-  <button class="mode scope" data-mode="missed" aria-pressed="false" data-i18n="missed">錯題</button>
+  <button class="mode scope" data-mode="missed" aria-pressed="false" data-i18n="missed">錯多於對</button>
   <button class="mode scope" data-mode="favorites" aria-pressed="false" ><span aria-hidden="true"><svg class="svg-icon btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3.6l2.6 5.4 5.9.8-4.3 4.1 1 5.8L12 17l-5.2 2.7 1-5.8L3.5 9.8l5.9-.8z"/></svg></span> <span data-i18n="fav">收藏</span></button>
   <button class="mode scope" data-mode="leeches" aria-pressed="false" data-i18n="leeches">常答錯</button>
   <button class="mode scope" data-mode="mistakes" aria-pressed="false" data-i18n="mistakes">錯題本</button>
@@ -306,6 +315,7 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
       <button id="browser" class="more-row" data-icon="list" data-i18n="browser">瀏覽器</button>
       <button id="edit-card" class="more-row" data-icon="pencil" data-i18n="editCard">編輯卡</button>
       <button id="delete-card" class="more-row more-danger" data-icon="trash" data-i18n="deleteCard">刪除卡</button>
+      <button id="new-deck" class="more-row" data-icon="newdeck" data-i18n="newDeck">新增牌組</button>
       <button id="rename-deck" class="more-row" data-icon="tag" data-i18n="renameDeck">改名牌組</button>
       <button id="delete-deck" class="more-row more-danger" data-icon="decktrash" data-i18n="deleteDeck">刪除牌組</button>
       <p id="more-no-card" class="more-no-card" hidden data-i18n="moreNoCard">目前沒有可編輯或刪除的卡片 — 先新增卡或匯入牌組，再回來操作。</p>
@@ -314,7 +324,7 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
     </div>
     <p class="more-group-title" data-i18n="moreGroupIo">匯入匯出</p>
     <div class="more-group" style="--i:2">
-      <label class="more-row" tabindex="0" role="button" for="import-csv-file" data-icon="table" data-i18n="importCsv">匯入 CSV</label>
+      <label class="more-row" tabindex="0" role="button" for="import-csv-file" data-icon="table" data-i18n="importCsv">匯入 CSV／Anki</label>
       <input id="import-csv-file" type="file" accept=".csv,.tsv,.txt,text/csv" hidden>
       <button id="quizlet-open" class="more-row" data-icon="cards" data-i18n="importQuizlet">匯入 Quizlet</button>
       <button id="split-open" class="more-row" data-icon="scissors" data-i18n="importSplit">貼上文字切卡</button>
@@ -325,15 +335,15 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
       <label class="more-row" tabindex="0" role="button" for="backup-file" data-icon="restore" data-i18n="backupImport">匯入備份</label>
       <input id="backup-file" type="file" accept=".json,application/json" hidden>
       <button id="share-open" class="more-row" data-icon="link" data-i18n="share">分享包</button>
-      <button id="print-export" class="more-row" data-icon="printer" data-i18n="printExport">列印 HTML</button>
+      <button id="print-export" class="more-row" data-icon="printer" data-i18n="printExport">列印／存成 PDF</button>
     </div>
     <p class="more-group-title" data-i18n="moreGroupOther">設定與外觀</p>
     <div class="more-group" style="--i:3">
       <button id="haptics-toggle" class="more-row" data-icon="vibrate" role="switch" aria-checked="true">觸感回饋 <svg class="svg-icon btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 12.5l5 5L20 6.5"/></svg></button>
       <p class="folder-hint" data-i18n="hapticsHint">答對／答錯時手機輕震一下；不支援震動的手機開了也沒效果。</p>
-      <p class="more-group-title" data-i18n="themePick">主題（點選即時預覽）</p><div id="theme-grid" class="theme-grid" role="group" aria-label="theme"></div>
+      <p class="more-group-title" data-i18n="themePick">主題（點選即時預覽）</p><div id="theme-grid" class="theme-grid" role="group" data-i18n-aria="themePick"></div>
       <label class="gemini-key-row" for="gemini-key" data-i18n="geminiKey">Gemini API Key（拍照自動做卡，只存這台裝置）</label><input id="gemini-key" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-i18n-aria="geminiKey">
-      <button id="palette-open" class="more-row" data-icon="palette" data-i18n="paletteTitle">命令面板</button>
+      <button id="palette-open" class="more-row" data-icon="palette" data-i18n="paletteTitle">快速搜尋</button>
       <button id="sample" class="more-row" data-icon="bulb" data-i18n="sample">範例</button>
       <button id="recovery-open" class="more-row" data-icon="recovery" data-i18n="recoveryOpen" hidden>損壞資料救援</button>
     </div>
@@ -352,19 +362,23 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
       <p class="folder-hint" data-i18n="localCardHint">自己遮擋、繪製、裁切、標註；意思可以自己補，也可以先留空。</p>
     </div>
     <div class="photo-tools" role="group">
-      <button type="button" class="pill ghost on" data-photo-mode="occ" data-i18n="toolOcc">遮擋</button>
-      <button type="button" class="pill ghost" data-photo-mode="draw" data-i18n="toolDraw">繪製</button>
-      <button type="button" class="pill ghost" data-photo-mode="crop" data-i18n="toolCrop">裁切</button>
+      <button type="button" class="pill ghost on" data-photo-mode="occ" aria-pressed="true" data-i18n="toolOcc">遮擋</button>
+      <button type="button" class="pill ghost" data-photo-mode="draw" aria-pressed="false" data-i18n="toolDraw">繪製</button>
+      <button type="button" class="pill ghost" data-photo-mode="crop" aria-pressed="false" data-i18n="toolCrop">裁切</button>
       <button type="button" id="photo-side" class="pill ghost" data-i18n="photoFront">照片放題目面</button>
     </div>
     <p class="folder-hint" id="photo-side-hint" data-i18n="photoSideHintFront">測驗時會先看到這張照片，再想答案。</p>
     <div id="photo-stage"><img id="photo-preview" alt=""><canvas id="photo-canvas"></canvas></div>
     <div class="photo-tools" id="draw-tools" hidden>
-      <button type="button" class="draw-color on" data-color="#e03131" style="--c:#e03131" aria-label="red"></button>
-      <button type="button" class="draw-color" data-color="#1c1c1e" style="--c:#1c1c1e" aria-label="black"></button>
-      <button type="button" class="draw-color" data-color="#1971c2" style="--c:#1971c2" aria-label="blue"></button>
+      <button type="button" class="draw-color on" data-color="#e03131" style="--c:#e03131" aria-pressed="true" data-i18n-aria="drawColorRed"></button>
+      <button type="button" class="draw-color" data-color="#1c1c1e" style="--c:#1c1c1e" aria-pressed="false" data-i18n-aria="drawColorBlack"></button>
+      <button type="button" class="draw-color" data-color="#1971c2" style="--c:#1971c2" aria-pressed="false" data-i18n-aria="drawColorBlue"></button>
       <button type="button" id="draw-undo" class="pill ghost" data-i18n="undoDraw">復原一筆</button>
       <button type="button" id="draw-clear" class="pill ghost" data-i18n="clearDraw">清除繪製</button>
+    </div>
+    <div class="photo-tools" id="occ-tools">
+      <button type="button" id="occ-clear" class="pill ghost" data-i18n="occClear">清除遮蓋</button>
+      <span class="folder-hint" id="occ-count"></span>
     </div>
     <div class="photo-tools" id="crop-tools" hidden>
       <button type="button" id="crop-apply" class="pill black" data-i18n="cropApply">套用裁切</button>
@@ -439,6 +453,7 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
     <div class="sheet-grabber" aria-hidden="true"></div>
     <h2 id="goal-title" data-i18n="dailyGoalTitle">每日目標（張）</h2>
     <input id="goal-input" type="number" min="1" max="500" value="20" data-i18n-aria="dailyGoalTitle">
+    <p class="folder-hint" data-i18n="dailyGoalHint">每天想複習幾張就填幾張（1–500）。達到了只會輕輕提示一次，不會催你。</p>
     <label data-i18n="schedulerTitle">複習排程（決定下次何時複習）</label>
     <div class="test-kind-grid" role="group" data-i18n-aria="schedulerTitle">
       <button id="scheduler-sm2" class="test-kind" aria-pressed="true">SM-2</button>
@@ -557,7 +572,7 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
     <div id="badges-grid" class="badges-grid" role="list" data-i18n-aria="ariaBadges"></div>
   </div>
   <div class="stats-panel">
-    <div class="heat-label" data-i18n="heatmap">近 12 週</div>
+    <div class="heat-label" data-i18n="heatmap">近 12 週每天複習多少</div>
     <p class="heat-legend" data-i18n="heatmapLegend">顏色越深 = 當天複習越多（0 / 1–4 / 5–9 / 10–19 / 20+ 張），黑框是今天</p>
     <div id="heatmap" class="heatmap" role="img" data-i18n-aria="ariaHeatmap"><span class="skeleton-line w85" aria-hidden="true"></span></div>
     <div class="heat-scale" aria-hidden="true">
@@ -567,11 +582,15 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
     </div>
   </div>
   <div class="stats-panel">
-    <div class="heat-label" data-i18n="statsWeek">近 7 天</div>
+    <div class="heat-label" data-i18n="statsWeek">近 7 天每天複習幾張</div>
+    <p class="heat-legend" data-i18n="statsWeekHint">柱子越高，那天複習越多；數字是那天複習的張數，最右邊是今天。</p>
+    <p class="heat-legend" id="stats-week-empty" data-i18n="statsWeekEmpty" hidden>近 7 天還沒有複習紀錄 — 今天複習幾張，這裡就會出現柱子。</p>
     <div id="stats-week" class="stats-week"><span class="skeleton-line w65" aria-hidden="true"></span></div>
   </div>
   <div class="stats-panel">
-    <div class="heat-label" data-i18n="statsForecast">未來 14 天要複習</div>
+    <div class="heat-label" data-i18n="statsForecast">未來 14 天要複習幾張</div>
+    <p class="heat-legend" data-i18n="statsForecastHint">柱子是那天要複習的張數；最左邊是今天，之前沒複習完的也算在今天。</p>
+    <p class="heat-legend" id="stats-forecast-empty" data-i18n="statsForecastEmpty" hidden>未來 14 天沒有排定的複習 — 學新卡或複習之後，這裡會顯示之後要複習的日子。</p>
     <div id="stats-forecast" class="stats-week stats-forecast"><span class="skeleton-line w65" aria-hidden="true"></span></div>
   </div>
 </section>

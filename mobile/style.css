@@ -219,7 +219,7 @@ main{margin-top:14px}
 .browser-item{display:flex;gap:10px;align-items:flex-start;background:var(--card);
   border:1px solid var(--hair);border-radius:18px;padding:12px 14px;
   font-size:14px;line-height:1.45}
-.browser-item input{margin-top:3px;width:18px;height:18px;flex:0 0 auto}
+.browser-item input{margin-top:2px;width:22px;height:22px;flex:0 0 auto;accent-color:var(--accent)}
 .browser-sort{display:flex;gap:8px;flex-wrap:wrap}
 .browser-sort .pill{padding:8px 13px;font-size:12px}
 .browser-sort .pill.on{background:var(--accent);color:var(--accent-fg)}
@@ -427,7 +427,8 @@ main{margin-top:16px}
 .hint-next{gap:12px;margin-top:12px}
 .hint-next .pill{min-height:50px}
 #grades{margin-top:14px;gap:10px}
-.grade{min-height:48px;font-size:13.5px;padding:0 4px}
+.grade{min-height:48px;font-size:13.5px;padding:0 4px;flex-direction:column;gap:0}
+.grade-when{font-size:11px;font-weight:400;opacity:.75;line-height:1.3}
 .bar{margin-top:22px}
 .meta{margin-top:10px;font-size:12.5px;line-height:1.6}
 .hint,.storage{font-size:12px;line-height:1.65;margin-top:6px}
@@ -757,7 +758,7 @@ button:focus-visible,input:focus-visible{
   border-color:var(--accent)}
 .sep-row input{flex:1 1 140px;min-width:0}
 .quizlet-preview-label{margin:0;font-size:15px;font-weight:700;
-  line-height:1.6}
+  line-height:1.6;white-space:pre-line;overflow-wrap:break-word}
 .quizlet-preview{display:flex;flex-direction:column;gap:8px;
   max-height:30vh;overflow-y:auto;padding:2px}
 .quizlet-preview-item{border-radius:20px;padding:12px 16px;
@@ -1229,7 +1230,7 @@ input[type=range]:active::-webkit-slider-thumb{transform:scale(1.18)}
 .more-row[data-icon="recovery"]{--chip:#0e7490;--glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27white%27%20stroke-width%3D%271.9%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Cpath%20d%3D%27M12%203.5l7%202.5v5.5c0%204.5-3%207.6-7%209-4-1.4-7-4.5-7-9V6z%27%2F%3E%3Cpath%20d%3D%27M9%2011.8l2.2%202.2L15.5%209.7%27%2F%3E%3C%2Fsvg%3E")}
 .more-row[data-icon="tag"]{--chip:#a15c00;--glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27white%27%20stroke-width%3D%271.9%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Cpath%20d%3D%27M3.5%2012.5v-9h9L21%2012l-8.5%208.5z%27%2F%3E%3Ccircle%20cx%3D%278%27%20cy%3D%278%27%20r%3D%271.4%27%2F%3E%3C%2Fsvg%3E")}
 .more-row[data-icon="decktrash"]{--chip:#d70015;--glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27white%27%20stroke-width%3D%271.9%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Crect%20x%3D%277.5%27%20y%3D%274%27%20width%3D%2712.5%27%20height%3D%2715.5%27%20rx%3D%272.5%27%2F%3E%3Cpath%20d%3D%27M4%207v10.5A2.5%202.5%200%200%200%206.5%2020H17%27%2F%3E%3Cpath%20d%3D%27M10.5%209.5l5%205M15.5%209.5l-5%205%27%2F%3E%3C%2Fsvg%3E")}
-.more-row[data-icon="sheet"]{--chip:#1d7a3a;--glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27white%27%20stroke-width%3D%271.9%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Crect%20x%3D%273.5%27%20y%3D%274.5%27%20width%3D%2717%27%20height%3D%2715%27%20rx%3D%272%27%2F%3E%3Cpath%20d%3D%27M3.5%209.5h17M9.2%204.5v15%27%2F%3E%3Cpath%20d%3D%27M12%2017.5v-5M9.8%2014.8L12%2012.6l2.2%202.2%27%2F%3E%3C%2Fsvg%3E")}
+.more-row[data-icon="sheet"]{--chip:#14713a;--glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27white%27%20stroke-width%3D%271.9%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Crect%20x%3D%273.5%27%20y%3D%274.5%27%20width%3D%2717%27%20height%3D%2715%27%20rx%3D%272%27%2F%3E%3Cpath%20d%3D%27M3.5%209.5h17M9.2%204.5v15%27%2F%3E%3Cpath%20d%3D%27M12%2017.5v-5M9.8%2014.8L12%2012.6l2.2%202.2%27%2F%3E%3C%2Fsvg%3E")}
 .more-row[data-icon="anki"]{--chip:#b0006d;--glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27white%27%20stroke-width%3D%271.9%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Crect%20x%3D%273.5%27%20y%3D%275%27%20width%3D%2717%27%20height%3D%2714%27%20rx%3D%272.5%27%2F%3E%3Cpath%20d%3D%27M3.5%2012h17M12%205v14%27%2F%3E%3C%2Fsvg%3E")}
 
 /* v3.7.5 audit fixes: one sheet layer system, inert closing
@@ -4184,12 +4185,13 @@ body{font-optical-sizing:auto}
 .photo-methods .pill{width:100%;padding:14px}
 .photo-tools{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}
 .photo-tools .pill.on{background:var(--ink,#1c1c1e);color:var(--bg,#fff)}
-.draw-color{width:32px;height:32px;border-radius:50%;background:var(--c);border:2px solid transparent}
+/* v3.10.397: 32px was under the 44px touch floor */
+.draw-color{width:44px;height:44px;flex:none;border-radius:50%;background:var(--c);border:2px solid transparent}
 .draw-color.on{border-color:var(--accent,#1971c2);transform:scale(1.08)}
 
 .more-row[data-icon="draw"]{--chip:#0a7ea4;--glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27white%27%20stroke-width%3D%271.9%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Cpath%20d%3D%27M4%2020l1-4L16.5%204.5a2.1%202.1%200%200%201%203%203L8%2019l-4%201z%27%2F%3E%3Cpath%20d%3D%27M14.5%206.5l3%203%27%2F%3E%3C%2Fsvg%3E")}
 
-.toast-action{margin-left:10px;font-weight:700;text-decoration:underline;background:none;border:0;color:inherit;cursor:pointer}
+.toast-action{margin-left:10px;font-weight:700;text-decoration:underline;background:none;border:0;color:inherit;cursor:pointer;min-height:44px;padding:10px 6px}
 
 .gemini-key-row{display:block;padding:10px 2px 4px;font-size:13px;color:var(--muted)}
 #gemini-key{width:100%;border:1px solid var(--hair);border-radius:14px;padding:11px 14px;background:var(--panel);color:var(--fg);margin-bottom:8px}
@@ -4244,3 +4246,81 @@ body{font-optical-sizing:auto}
 .deck-item-meta{margin-top:3px;line-height:1.55}
 .deck-item-meta:empty,.deck-check:empty{display:none}
 .deck-item-main .mastery-bar{margin-top:var(--space-2)}
+
+/* v3.10.396 theme menu: selected state reads at a glance
+   (filled check badge in the theme accent, not a bare glyph
+   in body colour), long English names wrap instead of
+   squeezing the badge, and narrow phones step padding/gap
+   down so two columns stay roomy, never cramped. */
+.theme-check{flex:none;width:24px;height:24px;border-radius:50%;
+  display:grid;place-items:center;font-size:14px;line-height:1;
+  background:var(--accent);color:var(--accent-fg)}
+.theme-swatch.on{outline-width:2px;
+  box-shadow:0 0 0 4px color-mix(in srgb,var(--accent) 18%,transparent)}
+.theme-name{gap:8px}
+.theme-name>span:first-child{min-width:0;overflow-wrap:anywhere;
+  line-height:1.35}
+@media (max-width:380px){
+  .theme-grid{gap:var(--space-3)}
+  .theme-swatch{padding:var(--space-3);min-height:120px}
+  .theme-preview{padding:var(--space-3)}}
+
+/* v3.10.401 first-run guide: one calm card, roomy actions */
+.first-run{margin-top:var(--space-4);background:var(--panel);
+  border:1px solid var(--hair);border-radius:26px;
+  padding:var(--space-5);box-shadow:0 10px 24px var(--shadow)}
+.first-run strong{font-size:17px}
+.first-run p{margin:var(--space-2) 0 0;color:var(--muted);
+  font-size:14px;line-height:1.6}
+.first-run-actions{display:flex;flex-wrap:wrap;
+  gap:var(--space-3);margin-top:var(--space-4)}
+.first-run-actions .pill{min-height:44px}
+.more-row[data-icon="newdeck"]{--chip:#1d7a3a;--glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27white%27%20stroke-width%3D%271.9%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Crect%20x%3D%273.5%27%20y%3D%275%27%20width%3D%2713%27%20height%3D%2715%27%20rx%3D%272.5%27%2F%3E%3Cpath%20d%3D%27M19.5%2015.5v6M16.5%2018.5h6%27%2F%3E%3C%2Fsvg%3E")}
+
+/* v3.10.416 landscape / tablet / small-screen audit.
+   Three real squeezes from recent additions, measured
+   geometrically (local headless, real-device unverified):
+   1) Grade preview (v412): "in about 2 months" at 11px
+      is ~85px, but a grade pill is ~60px at 280px,
+      ~65px at 320px, ~82px at 390px, and .grade was
+      nowrap -- the when-line spilled past the pill on
+      most phones in English. It now wraps centred
+      inside the pill (two short lines fit the 56px
+      control height); the grade label stays one line.
+   2) Photo editor: the preview was width:100% with no
+      height cap, so a portrait photo in the widened
+      short-landscape sheet (760px) stood ~950px tall
+      in a 390px viewport and the tools/actions sat
+      screens below. The stage now shrink-wraps the
+      image (normalised cover/draw coordinates are
+      percentages of the stage, so they stay exact)
+      and the image caps at 56% of viewport height,
+      aspect preserved.
+   3) Forecast chart (v413 today label): 14 columns
+      with 8px gaps leave ~15px per column at 390px
+      and ~8px at 280px, so "Today"/"今天" overlapped
+      the neighbouring weekday labels. Narrow screens
+      tighten the gap and, at foldable widths, keep
+      only the Today label (bars, counts and per-day
+      titles unchanged).
+   4) Theme menu at foldable width: two columns left
+      ~58px for the name beside the check badge at
+      280px; very narrow screens use one roomy column
+      instead of squeezing. Tablet portrait keeps the
+      deliberate 560px cap; short landscape keeps the
+      widened sheet and four-column grids. */
+.grade{white-space:normal}
+.grade-when{white-space:normal;text-align:center;
+  max-width:100%;overflow-wrap:anywhere}
+#photo-stage{width:fit-content;max-width:100%;
+  margin-inline:auto}
+#photo-wrap #photo-preview{width:auto;max-width:100%;
+  max-height:56vh;max-height:min(56dvh,540px)}
+@media (max-width:430px){
+  .stats-forecast{gap:3px}}
+@media (max-width:360px){
+  .stats-forecast .week-col:not(.today) .week-day{
+    visibility:hidden}}
+@media (max-width:300px){
+  .theme-grid{grid-template-columns:1fr}
+  .theme-swatch{min-height:0}}

@@ -1,12 +1,12 @@
 {
   "name": "CardMark",
   "short_name": "CardMark",
-  "description": "Markdown flashcards with SM-2 spaced repetition",
+  "description": "Flashcards in plain words: practise offline, photo cards with Gemini or on-device, 24 soft themes",
   "lang": "zh-Hant",
   "start_url": ".",
   "scope": ".",
   "display": "standalone",
-  "orientation": "portrait",
+  "orientation": "any",
   "background_color": "#ffffff",
   "theme_color": "#ffffff",
   "icons": [
