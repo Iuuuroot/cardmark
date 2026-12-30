@@ -3506,8 +3506,9 @@ const KEYBOARD_SHORTCUTS = [
   ["scope_next", "]"], ["mistakes", "K"], ["starred", "*"],
   ["learn", "L"], ["choice", "C"],
   ["exam", "X"], ["match", "G"], ["today", "Y"],
-  ["stats", "I"], ["search", "/"], ["theme", "Shift+T"],
-  ["language", "Shift+L"], ["undo", "Ctrl+Z"],
+  ["stats", "I"], ["search", "/ / Ctrl+F"],
+  ["theme", "Shift+T"], ["language", "Shift+L"],
+  ["undo", "Ctrl+Z / U"], ["paste_photo", "Ctrl+V"],
   ["new_card", "Ctrl+N"], ["palette", "Ctrl+K"],
   ["close", "Esc"],
 ];
@@ -3528,13 +3529,14 @@ function shortcutAction(key, opts = {}) {
     (c) => c === "\u3000" ? " "
       : String.fromCharCode(c.charCodeAt(0) - 0xfee0));
   const lowered = raw.toLowerCase();
-  if ((ctrl || meta) && typing && lowered === "z") return null;
+  if ((ctrl || meta) && typing &&
+      (lowered === "z" || lowered === "v")) return null;
   if (ctrl || meta) {
     // Ctrl+Shift+Z/N/F belong to the browser, not to undo /
     // new-card / search; Ctrl+Shift+/ is still the ? sheet.
     if (shift && lowered !== "/") return null;
     return { z: "undo", f: "search", n: "new_card",
-             k: "palette",
+             k: "palette", v: "paste_photo",
              "/": "shortcuts" }[lowered] || null;
   }
   if (lowered === "escape" || lowered === "esc") return "close";
@@ -3564,7 +3566,7 @@ function shortcutAction(key, opts = {}) {
            "[": "scope_prev", "]": "scope_next",
            k: "mistakes", "*": "starred", l: "learn",
            c: "choice", x: "exam", g: "match",
-           y: "today", i: "stats",
+           y: "today", u: "undo", i: "stats",
            "/": "search" }[lowered] ||
     null;
 }
@@ -4166,7 +4168,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.445",
+    app_version: "3.10.459",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -4838,6 +4840,34 @@ function gestureVelocity(samples, now, endPos) {
   if (dt < 8) return 0;
   return (end - Number(first.pos)) / dt;
 }
+// v3.10.454: only the primary contact starts a gesture —
+// touch, pen tip or left mouse button.  The surfaces used
+// to disagree: the card only excluded right/middle mouse
+// (a pen barrel/eraser swipe could grade), the sheet never
+// checked isPrimary (a second finger alone could drag it
+// while the first was busy elsewhere), and the photo
+// canvas checked nothing (right-click drew).  Chorded
+// buttons (buttons beyond the primary bit) never start,
+// and a move that no longer reports exactly the primary
+// button held means the release was missed or a chord
+// landed — cancel instead of grading/closing/drawing.
+function primaryGesturePointer(e) {
+  if (!e || e.isPrimary === false) return false;
+  const button = Number(e.button);
+  if (Number.isFinite(button) && button !== 0) return false;
+  const buttons = Number(e.buttons);
+  if (Number.isFinite(buttons) && buttons !== 0 &&
+      buttons !== 1) return false;
+  return true;
+}
+function gesturePointerHeld(e) {
+  if (!e) return false;
+  const buttons = Number(e.buttons);
+  // Older engines may omit buttons on move; the pointerId
+  // match already happened, so only a reported mask that
+  // is not exactly the primary button cancels.
+  return !Number.isFinite(buttons) || buttons === 1;
+}
 
 /* ---- v3.8.2: adaptive card typography ----
    Long questions/answers step down through len-md/lg/xl
@@ -5343,6 +5373,42 @@ function folderCards(folder, decks) {
     }
   }
   return merged;
+}
+// v3.10.448: an empty folder practice has two causes with
+// different next steps — no member decks at all (add decks)
+// vs member decks that hold no cards yet (add cards).  The
+// old toast always said "no decks", sending users to edit
+// membership when the decks were already there.
+function folderEmptyKind(folder, decks) {
+  const keys = new Set((decks || [])
+    .filter((d) => d && d.key != null)
+    .map((d) => String(d.key)));
+  const members = (Array.isArray(folder && folder.decks)
+    ? folder.decks : []).filter((k) => keys.has(String(k)));
+  if (!members.length) return "noDecks";
+  return folderCards(folder, decks).length ? null : "noCards";
+}
+// v3.10.448: today's picks empty on an empty deck is not a
+// rest day — there is nothing to rest from; the next step
+// is adding cards.  With cards present it really is rest.
+function todayEmptyKind(cardCount, recTotal) {
+  if (recTotal) return null;
+  return cardCount ? "rest" : "deck";
+}
+// v3.10.449: a toast with a button (Undo delete, Update
+// now) must not be erased by the next plain toast -- the
+// plain one waits until the button toast expires or is
+// tapped.  A newer button toast still wins (the latest
+// undo is the one that matters).
+function toastShouldQueue(showingAction, newAction) {
+  return Boolean(showingAction && !newAction);
+}
+// Reading time grows with length (plain guidance can be
+// long); an explicit hold (Undo: 8s) always wins.
+function toastHoldMs(msg, holdMs) {
+  if (holdMs) return holdMs;
+  return Math.min(10000,
+    2600 + String(msg == null ? "" : msg).length * 70);
 }
 function folderSummary(folder, decks, stats, deckIndex) {
   const keys = (Array.isArray(folder && folder.decks)
@@ -7141,13 +7207,30 @@ const SHARE_IMAGE_NOTE =
   "placed next to the deck. / 圖片檔案未內嵌於分享包；卡片文字" +
   "保留 Markdown 圖片引用（見 images 清單），照片卡在圖片檔案" +
   "放到牌組旁邊之前會顯示預留位置。";
+// v3.10.458: pack/deck names ride inside line-structured
+// share text; a name with newlines could inject a fake
+// "分享碼：" line ahead of the real one (desktop _single_line
+// already collapsed them, the phone kept them).
+function shareSingleLine(v) {
+  return displaySafe(shareScalar(v)).replace(/\s+/g, " ").trim();
+}
+function shareSliceField(text) {
+  // Cap by code point like desktop, never splitting a
+  // surrogate pair (an emoji field used to end in a lone
+  // surrogate at the UTF-16 unit cap).
+  return text.length <= SHARE_MAX_FIELD ? text
+    : [...text].slice(0, SHARE_MAX_FIELD).join("");
+}
 function shareCardFieldsChecked(card) {
   const fields = shareCardFields(card);
   const src = card || {};
   const raw = [src.question ?? src.q ?? "", src.answer ?? src.a ?? "",
                src.hint || ""];
-  const truncated = raw.some((v) =>
-    displaySafe(String(v || "")).length > SHARE_MAX_FIELD) ||
+  const truncated = raw.some((v) => {
+    const text = displaySafe(shareScalar(v));
+    return text.length > SHARE_MAX_FIELD &&
+      [...text].length > SHARE_MAX_FIELD;
+  }) ||
     (Array.isArray(src.tags) && (src.tags.length > 32 ||
       src.tags.some((t) => [...String(t)].length > 64)));
   return [fields, truncated];
@@ -7172,13 +7255,12 @@ function shareCardFields(card) {
   return {
     // v3.10.12: share packs are untrusted input — clean
     // bidi/control like every other import path.
-    question: displaySafe(shareScalar(question))
-      .slice(0, SHARE_MAX_FIELD),
-    answer: displaySafe(shareScalar(answer))
-      .slice(0, SHARE_MAX_FIELD),
+    question: shareSliceField(
+      displaySafe(shareScalar(question))),
+    answer: shareSliceField(
+      displaySafe(shareScalar(answer))),
     tags: tags.slice(0, 32),
-    hint: displaySafe(shareScalar(src.hint))
-      .slice(0, SHARE_MAX_FIELD),
+    hint: shareSliceField(displaySafe(shareScalar(src.hint))),
     cloze: cleanBool(src.cloze),
   };
 }
@@ -7214,10 +7296,11 @@ function makeSharePack(cards, name = "", exportedAt = null) {
       }
     }
   }
+  const cleanName = shareSingleLine(name);
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.445",
-    name: [...displaySafe(String(name || "")).trim()].slice(0, 120).join("") ||
+    share_version: SHARE_VERSION, app_version: "3.10.459",
+    name: [...cleanName].slice(0, 120).join("") ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
     card_count: entries.length, cards: entries,
@@ -7225,7 +7308,8 @@ function makeSharePack(cards, name = "", exportedAt = null) {
     original_card_count: totalCards,
     dropped_cards: Math.max(0, totalCards - entries.length),
     truncated: truncatedCards > 0 ||
-      totalCards > entries.length,
+      totalCards > entries.length ||
+      [...cleanName].length > 120,
     truncated_cards: truncatedCards,
     images, image_note: SHARE_IMAGE_NOTE,
   };
@@ -7277,6 +7361,10 @@ function parseSharePack(data) {
   }
   let images = [];
   for (const entry of data.images || []) {
+    // v3.10.458: cap like desktop — a hostile pack listed
+    // 50,000 image references and the preview repeated the
+    // inflated count (and held them all in memory).
+    if (images.length >= 2 * SHARE_MAX_CARDS) break;
     if (entry && typeof entry === "object" &&
         typeof entry.reference === "string" && entry.reference) {
       images.push({
@@ -7292,6 +7380,11 @@ function parseSharePack(data) {
       for (const [side, text] of
            [["question", card.q], ["answer", card.a]]) {
         for (const img of extractImageRefs(text)) {
+          // Embedded photo cards travel inside the card text;
+          // counting them as missing files made the preview
+          // warn about a placeholder that never appears.
+          if (/^data:/i.test(img.reference)) continue;
+          if (images.length >= 2 * SHARE_MAX_CARDS) break;
           images.push({ card_index: index, side,
                         alt: img.alt,
                         reference: img.reference });
@@ -7300,8 +7393,8 @@ function parseSharePack(data) {
     });
   }
   return {
-    name: [...displaySafe(String(data.name || "CardMark deck"))
-      .trim()].slice(0, 120).join("") || "CardMark deck",
+    name: [...shareSingleLine(data.name)]
+      .slice(0, 120).join("") || "CardMark deck",
     cards, images, cardCount: cards.length,
     droppedCards: Math.max(0, data.cards.length - cards.length) +
       Math.max(safeNum(data.dropped_cards),
@@ -7350,8 +7443,34 @@ function base64UrlToUtf8(token) {
   }
   return new TextDecoder().decode(bytes);
 }
+function sharePackTextFloor(pack) {
+  // Lower bound on the pack JSON size in bytes (each field
+  // code unit is at least one UTF-8 byte once escaped), so
+  // callers can refuse a copy-sized code without first
+  // stringifying + base64-encoding a whole photo deck just
+  // to throw the result away.
+  let floor = 0;
+  for (const card of (pack && pack.cards) || []) {
+    floor += String(card.question ?? card.q ?? "").length +
+      String(card.answer ?? card.a ?? "").length +
+      String(card.hint || "").length;
+    if (floor > SHARE_CODE_MAX_CHARS) break;
+  }
+  return floor;
+}
 function encodeShareCode(pack) {
-  return SHARE_CODE_PREFIX + utf8ToBase64Url(JSON.stringify(pack));
+  // v3.10.458: symmetric with decode like desktop — this
+  // used to happily produce a 240k code decodeShareCode
+  // then rejects as too large.
+  const json = JSON.stringify(pack);
+  if (json.length > SHARE_CODE_MAX_CHARS * 3 / 4) {
+    throw new Error("share code is too large");
+  }
+  const token = utf8ToBase64Url(json);
+  if (token.length > SHARE_CODE_MAX_CHARS) {
+    throw new Error("share code is too large");
+  }
+  return SHARE_CODE_PREFIX + token;
 }
 function decodeShareCode(text) {
   // v3.10.424: try every CM1. candidate like desktop — a
@@ -7382,12 +7501,19 @@ function decodeShareCode(text) {
   throw lastError || new Error("share code is damaged");
 }
 function shareText(pack, language = "zh", includeCode = true) {
-  const name = String(pack.name || "CardMark deck");
-  const count = safeNum(pack.card_count) ||
-    (pack.cards || []).length;
+  const name = shareSingleLine(pack.name) || "CardMark deck";
+  // The actual card list outranks a hand-written card_count
+  // (desktop parity): a lying count printed "999 cards".
+  const count = Array.isArray(pack.cards)
+    ? pack.cards.length
+    : Math.max(0, safeNum(pack.card_count));
   const imageCount = (pack.images || []).length;
-  let code = includeCode ? encodeShareCode(pack) : "";
-  if (code.length > 8000) code = "";
+  let code = "";
+  if (includeCode && sharePackTextFloor(pack) <= 6000) {
+    try { code = encodeShareCode(pack); }
+    catch (e) { code = ""; }  // too large: file instead
+    if (code.length > 8000) code = "";
+  }
   const lines = language === "en" ? [
     `📚 CardMark deck: ${name} (${count} cards)`,
     "Import: open CardMark → Share pack → Import, then pick " +
@@ -7409,11 +7535,26 @@ function shareText(pack, language = "zh", includeCode = true) {
   // v3.10.424: same truncation disclosure + code label as
   // desktop share_text (mobile silently omitted both).
   const dropped = Math.max(0, safeNum(pack.dropped_cards));
-  if (pack.truncated || dropped > 0) {
+  const shortened = Math.max(0, safeNum(pack.truncated_cards));
+  if (pack.truncated || dropped > 0 || shortened > 0) {
+    // Say which limit bit: "0 cards left out" when only a
+    // long card was shortened reads as a contradiction.
+    const detail = dropped > 0 && shortened > 0
+      ? (language === "en"
+        ? `${dropped} card(s) left out, ${shortened} shortened`
+        : `${dropped} 張卡未包含，${shortened} 張被截短`)
+      : dropped > 0
+        ? (language === "en" ? `${dropped} card(s) left out`
+                             : `${dropped} 張卡未包含`)
+        : shortened > 0
+          ? (language === "en"
+            ? `${shortened} long card(s) shortened`
+            : `${shortened} 張太長的卡被截短`)
+          : (language === "en" ? "some content was cut"
+                               : "部分內容被截短");
     lines.push(language === "en"
-      ? "Note: this pack was truncated at the share " +
-        `limits (${dropped} card(s) left out).`
-      : `注意：此分享包已達上限截斷（${dropped} 張卡未包含）。`);
+      ? `Note: this pack was truncated at the share limits (${detail}).`
+      : `注意：此分享包已達上限截斷（${detail}）。`);
   }
   if (code) {
     lines.push(language === "en" ? "Share code:" : "分享碼：");
@@ -8202,6 +8343,22 @@ function sheetMorphPlan(plan) {
       Math.abs(toW - fromW) > 1) return null;
   return { from: Math.round(from), to: Math.round(to) };
 }
+// v3.10.453: the same layout-morph budget for the study
+// card reveal and the MC feedback line.  Both animated
+// height with no cap, so a photo/long answer (or a long
+// correct answer in the feedback) laid out the whole
+// column every frame for 300-340ms — the exact jank the
+// sheet morph already refuses past 180px.  Small morphs
+// still glide; huge ones snap and the answer/feedback
+// rise (transform/opacity) carries the motion instead.
+function heightMorphPlan(fromHeight, toHeight, reducedMotion) {
+  if (reducedMotion) return null;
+  const from = Number(fromHeight), to = Number(toHeight);
+  if (!Number.isFinite(from) || !Number.isFinite(to)) return null;
+  if (from < 0 || to <= 0 || Math.abs(to - from) <= 2) return null;
+  if (Math.abs(to - from) > 180) return null;
+  return { from: Math.round(from), to: Math.round(to) };
+}
 /* ---- v3.8.3: sheet drag physics ----
    Pure decisions first (Node-pinned); the DOM layer only
    paints transform + scrim.  Dragging down tracks 1:1,
@@ -8713,6 +8870,14 @@ function createDebouncer(fn, wait, timers) {
 function imeOwnsKey(e, compositionEndedAgoMs) {
   if (!e) return false;
   if (e.isComposing || e.keyCode === 229) return true;
+  // v3.10.455: a held Enter repeats keydown; every field
+  // handler treats this guard as "not a submit", so one
+  // press acts once.  Before, holding Enter in the typed
+  // answer submitted card after card (empty/wrong), and
+  // holding it on a confirm field clicked save repeatedly;
+  // only the global shortcuts had a repeat guard.  A fresh
+  // deliberate press has repeat=false and is unaffected.
+  if (e.key === "Enter" && e.repeat) return true;
   return e.key === "Enter" &&
     typeof compositionEndedAgoMs === "number" &&
     compositionEndedAgoMs >= 0 && compositionEndedAgoMs < 50;
@@ -9097,6 +9262,30 @@ function importFileTooLarge(size, maxBytes) {
 // until dismissed by hand.
 function recoveryAutoDismissMs(kind) {
   return kind === "runtime" ? 12000 : 0;
+}
+// v3.10.457: one banner, several problems — the most
+// important one keeps it.  A stray runtime error used to
+// replace the "damaged data is not backed up yet, saves
+// paused" banner (or the storage-full one) and then
+// auto-dismiss, so the warning that still needed action
+// vanished; a storage warning likewise replaced the
+// held-data banner and took its export/reset buttons
+// with it.  Lower notices now wait behind a higher one
+// (important ones queue and show next; a runtime hiccup
+// does not pop up stale afterwards).
+function recoveryNoticePriority(kind) {
+  return { "corrupt-held": 4, corrupt: 3,
+           storage: 2, runtime: 1 }[kind] || 0;
+}
+function recoveryNoticeWins(current, next) {
+  return recoveryNoticePriority(next) > 0 &&
+    recoveryNoticePriority(next) >=
+      recoveryNoticePriority(current);
+}
+function recoveryNoticeQueued(current, next) {
+  return next !== "runtime" &&
+    recoveryNoticePriority(next) > 0 &&
+    !recoveryNoticeWins(current, next);
 }
 // v3.9.6 (D, truly): the feedback pause after answering
 // must not commit underneath a non-game overlay (mode
@@ -9655,7 +9844,9 @@ if (typeof module !== "undefined" && module.exports) {
                      mcBuildableCards,
                      examReport, examElapsedLabel, makeBackup, parseBackup, mergeBackupData, suspendedCards, THEME_IDS, cleanTheme, cleanThemeSide, cleanThemeMemory, toggleThemeChoice, formatClockTenths, clozeSpans,
                      deckSummary, deckMetaKind, classifyCardGesture, swipeThreshold,
-                     swipeDragOffset, gestureVelocity, cardTextTier, numberTier, isLeech, cleanDailyGoal, goalInputProblem,
+                     swipeDragOffset, gestureVelocity,
+                     primaryGesturePointer, gesturePointerHeld,
+                     cardTextTier, numberTier, isLeech, cleanDailyGoal, goalInputProblem,
                      dailyGoalProgress, heatmapData, statsSummary, statsChartState, updateCheckDue, UPDATE_CHECK_MS, dueForecast, normalizeQuestion,
                      duplicateQuestions, removeCardOccurrences,
                      cardAccuracy, sortCards,
@@ -9701,7 +9892,7 @@ if (typeof module !== "undefined" && module.exports) {
                      studyPlanForecast, SHARE_KIND,
                      makeSharePack, parseSharePack,
                      sharePackPreview, encodeShareCode,
-                     decodeShareCode, shareText,
+                     decodeShareCode, shareText, sharePackTextFloor,
                      cleanSprintSeconds, sprintPool,
                      createSprintGame, checkTypedForCard,
                      DECK_COVER_COLORS, DECK_COVER_ICONS,
@@ -9722,6 +9913,7 @@ if (typeof module !== "undefined" && module.exports) {
                      clampSessionCounts, queueBelongsToCards,
                      PRACTICE_MODE_ORDER, modeSlideDirection,
                      modeSlideKeyframes, sheetMorphPlan,
+                     heightMorphPlan,
                      SHEET_DRAG_FLICK_VELOCITY, sheetDragOffset,
                      sheetScrimFactor, sheetDragRelease,
                      sheetDragIntent, sheetSpringStep,
@@ -9734,6 +9926,8 @@ if (typeof module !== "undefined" && module.exports) {
                      createDebouncer, searchKeyAction, imeOwnsKey,
                      resultNavIndex, EMPTY_STATE_SPECS,
                      emptyStateSpec, emptyKindForScope, browserEmptyKind,
+                     folderEmptyKind, todayEmptyKind,
+                     toastShouldQueue, toastHoldMs,
                      statsInsight, accuracyPercent, scopeCounts, saveRetryDue,
                      aggregateCounts,
                      examProgress, importProgress,
@@ -9747,6 +9941,9 @@ if (typeof module !== "undefined" && module.exports) {
                      IMPORT_BACKUP_MAX_BYTES, importFileTooLarge,
                      PHOTO_MAX_BYTES, PHOTO_MAX_PIXELS, photoDecodePlan,
                      recoveryAutoDismissMs,
+                     recoveryNoticePriority,
+                     recoveryNoticeWins,
+                     recoveryNoticeQueued,
                      afterFeedbackPause, anySheetOpenFrom,
                      MC_FEEDBACK_OK_MS, MC_FEEDBACK_WRONG_MS,
                      CARD_ADVANCE_EXIT_MS, CARD_ADVANCE_ENTER_MS,
@@ -9914,7 +10111,7 @@ if (typeof document !== "undefined") {
       examStart: "開始考試", examBar: "⏱ 剩 {time} · 第 {i}/{n} 題",
       examDone: "考試成績單：{score} 分（滿分 100）· 答對 {c}/{n} 題（{acc}）· 用了 {time}",
       examTimeUp: "時間到，自動交卷。", examMissed: "答錯或沒作答 {n} 張", examMissedMore: "…還有 {n} 張（重練會全部練到）",
-      examLocked: "評量進行中，搜尋、瀏覽、編輯與匯出已鎖定，結束後自動解鎖",
+      examLocked: "考試進行中，先不能搜尋、瀏覽、編輯或匯出；考完就會恢復",
       sessionRestored: "✓ 已恢復上次進度（第 {i} / {n} 張）",
       retryMissed: "重練答錯和沒答的",
       deckMeta: "{cards} 張 · 今天要複習 {due} 張", deckMetaNone: "{cards} 張 · 今天不用複習", deckMetaEmpty: "還沒有卡，先新增或匯入", sampleDeck: "範例牌組",
@@ -9936,16 +10133,17 @@ if (typeof document !== "undefined") {
       dailyGoalHint: "每天想複習幾張就填幾張（1–500）。達到了只會輕輕提示一次，不會催你。",
       dailyGoalBad: "每日目標還沒填好 — 請填 1 到 500 的整數，原本的目標沒有改。",
       schedulerTitle: "複習排程（決定下次何時複習）",
-      schedulerHint: "SM-2 是經典排程，不用調；FSRS 會依你的記憶調整間隔，下面的「想記住多少」和間隔調整只在選 FSRS 時有用。",
+      schedulerClassic: "經典排程 SM-2", schedulerMemory: "依記憶調整 FSRS",
+      schedulerHint: "經典排程（SM-2）不用調；依記憶調整（FSRS）會看你記得多少來決定下次複習，下面的設定只在選 FSRS 時有用。不確定就用經典排程。",
       retentionTitle: "想記住多少（80–97%，90 是一般建議）— 越高複習越勤",
       retentionBad: "「想記住多少」還沒填好 — 請填 80 到 97 的整數（90 是一般建議），原本的設定沒有改。",
       schedulerSaved: "✓ 排程已設為 {algorithm}",
       fsrsOptimize: "依我的紀錄調整複習間隔",
-      occHint: "在照片上拖曳框住答案，測驗時會先蓋住，翻面才看得到。", drawCard: "繪製字卡", autoCard: "Gemini 自動做卡（需 Key）", geminiKey: "Gemini 的鑰匙（API Key，拍照自動做卡，只存這台裝置）", geminiKeyPh: "貼上你的 Gemini API Key", geminiNeedKey: "還沒貼 Gemini Key — 貼上才能自動做卡；不想用 Key 就回上一頁按「本機做卡」", geminiWorking: "Gemini 辨識中…", geminiKeySaveFail: "⚠ Key 沒存下來 — 這台裝置空間不足。先匯出備份、刪掉不用的牌組或照片卡清出空間，再貼一次 Key；不想清也可以改用「本機做卡」", geminiQuota: "Gemini 額度用完了，已停止，不會自動付費。換一支 Key，或改用下方「本機做卡」", geminiFail: "Gemini 沒做成卡，照片還在。可以再試一次，或改用下方「本機做卡」自己做", geminiBusy: "Gemini 現在忙不過來（不是你的照片或 Key 的問題），照片還在。等一下再試，或改用下方「本機做卡」", geminiTimeout: "等 Gemini 等太久了，照片還在。可以再試一次，或改用下方「本機做卡」自己做", geminiOffline: "現在沒有網路，Gemini 用不了。改用本機做卡（不用網路），或連上網路再試。", geminiAuth: "Gemini Key 不能用（打錯或沒權限），已停止。檢查 Key，或改用下方「本機做卡」", autoDone: "✓ 已自動做成 {n} 張卡，開始測驗", autoNone: "這張照片找不到可以切成卡的內容。換一張清楚一點的，或改用「本機做卡」自己遮", photoCardTitle: "照片卡", photoFront: "照片放題目面", photoBack: "照片放答案面", photoSideHintFront: "測驗時會先看到這張照片，再想答案。", photoSideHintBack: "測驗時先看題目，翻面才會看到這張照片。", localCard: "本機做卡（不用 Key、不用網路）", localCardHint: "照片不會傳出去。自己遮擋、繪製、裁切、標註；意思可以自己補，也可以先留空。", geminiCardHint: "照片會上傳給 Gemini（需要網路和 Key），自動填好題目與意思；不想上傳就用本機做卡。", toolOcc: "遮擋", toolDraw: "繪製", toolCrop: "裁切", cropApply: "套用裁切", undoDraw: "復原一筆", clearDraw: "清除繪製", drawHint: "在照片上直接畫（圈重點、寫字都可以），儲存後會跟照片一起存。", cropHint: "拖曳框出要保留的部分，再按「套用裁切」；框外會被切掉。", cropNone: "還沒框選範圍 — 先在照片上拖曳框出要保留的部分，再按套用裁切", drawNone: "還沒畫任何東西", drawColorRed: "紅色筆", drawColorBlack: "黑色筆", drawColorBlue: "藍色筆",
+      occHint: "在照片上拖曳框住答案，測驗時會先蓋住，翻面才看得到。", drawCard: "繪製字卡", autoCard: "Gemini 自動做卡（需 Key）", geminiKey: "Gemini 的鑰匙（API Key，拍照自動做卡，只存這台裝置）", geminiKeyPh: "貼上你的 Gemini API Key", geminiEditCard: "這張卡已經做好了，Gemini 自動做卡是給新照片用的 — 這張直接改題目與意思就好；想自動做新卡，先取消編輯，再拍照新增", geminiNeedKey: "還沒貼 Gemini Key — 貼上才能自動做卡；不想用 Key 就回上一頁按「本機做卡」", geminiWorking: "Gemini 辨識中…", geminiKeySaveFail: "⚠ Key 沒存下來 — 這台裝置空間不足。先匯出備份、刪掉不用的牌組或照片卡清出空間，再貼一次 Key；不想清也可以改用「本機做卡」", geminiQuota: "Gemini 額度用完了，已停止，不會自動付費。換一支 Key，或改用下方「本機做卡」", geminiFail: "Gemini 沒做成卡，照片還在。可以再試一次，或改用下方「本機做卡」自己做", geminiBusy: "Gemini 現在忙不過來（不是你的照片或 Key 的問題），照片還在。等一下再試，或改用下方「本機做卡」", geminiTimeout: "等 Gemini 等太久了，照片還在。可以再試一次，或改用下方「本機做卡」自己做", geminiOffline: "現在沒有網路，Gemini 用不了。改用本機做卡（不用網路），或連上網路再試。", geminiAuth: "Gemini Key 不能用（打錯或沒權限），已停止。檢查 Key，或改用下方「本機做卡」", autoDone: "✓ 已自動做成 {n} 張卡，開始測驗", autoNone: "這張照片找不到可以切成卡的內容。換一張清楚一點的，或改用「本機做卡」自己遮", photoCardTitle: "照片卡", photoFront: "照片放題目面", photoBack: "照片放答案面", photoSideHintFront: "測驗時會先看到這張照片，再想答案。", photoSideHintBack: "測驗時先看題目，翻面才會看到這張照片。", localCard: "本機做卡（不用 Key、不用網路）", localCardHint: "照片不會傳出去。自己遮擋、繪製、裁切、標註；意思可以自己補，也可以先留空。", geminiCardHint: "照片會上傳給 Gemini（需要網路和 Key），自動填好題目與意思；不想上傳就用本機做卡。", toolOcc: "遮擋", toolDraw: "繪製", toolCrop: "裁切", cropApply: "套用裁切", undoDraw: "復原一筆", clearDraw: "清除繪製", drawHint: "在照片上直接畫（圈重點、寫字都可以），儲存後會跟照片一起存。", cropHint: "拖曳框出要保留的部分，再按「套用裁切」；框外會被切掉。", cropNone: "還沒框選範圍 — 先在照片上拖曳框出要保留的部分，再按套用裁切", drawNone: "還沒畫任何東西", drawColorRed: "紅色筆", drawColorBlack: "黑色筆", drawColorBlue: "藍色筆",
       occAdded: "✓ 已加入遮蓋，儲存後生效", occClear: "清除遮蓋", occNone: "還沒有遮蓋 — 在照片上拖曳框住答案", occCleared: "✓ 遮蓋已清除，儲存後生效", occCount: "已有 {n} 個遮蓋，測驗時會先蓋住、翻面才看得到", occTooSmall: "框太小了 — 在照片上拖大一點，框住要蓋住的答案", cropTooSmall: "框太小了 — 在照片上拖大一點，框出要保留的部分",
       fsrsOptimizeNeed: "需要至少 50 筆複習紀錄（目前 {samples} 筆），先複習一陣子再來。",
       fsrsOptimizeDone: "✓ 已依 {samples} 筆紀錄調整：之後複習間隔會{dir}一點，不用再設定。",
-      fsrsOptimizeKeep: "已檢查 {samples} 筆紀錄，預設參數已適合你，維持不變。",
+      fsrsOptimizeKeep: "已檢查 {samples} 筆紀錄，現在的複習間隔已經適合你，不用改。",
       goalProgress: "今日目標 {today}/{goal}",
       goalReached: "今日目標達成！{today}/{goal}",
       goalSaved: "✓ 每日目標已設為 {goal} 張", heatmap: "近 12 週每天複習多少",
@@ -9978,14 +10176,14 @@ if (typeof document !== "undefined") {
       deckRenamed: "✓ 已改名為「{name}」",
       deckNameDuplicate: "⚠ 已有同名牌組，換一個名稱",
       deckNameEmpty: "⚠ 名稱不能空白",
-      deleteDeckConfirm: "刪除牌組「{name}」（{n} 張卡）？卡片會一起刪掉、不能復原（照片卡的照片也一樣）；學習進度紀錄保留，重新匯入相同卡片可恢復排程。想救回卡片，先匯出備份再刪。",
+      deleteDeckConfirm: "刪除牌組「{name}」（{n} 張卡）？卡片會一起刪掉、不能復原（照片卡的照片也一樣）；學習進度紀錄保留，重新匯入相同卡片，複習時間會接著算。想救回卡片，先匯出備份再刪。",
       deckDeleted: "✓ 牌組已刪除（進度紀錄保留）",
       deleteDeckLast: "⚠ 只剩一副牌組，不能刪除 — 先到「更多」新增一副自己的牌組，再刪這副",
       exportCsv: "匯出 CSV", csvExported: "✓ CSV 已匯出", deckExported: "✓ 牌組已匯出（Markdown）", exportEmptyDeck: "這副牌組還沒有卡，先新增或匯入卡片再匯出",
       exportAnki: "匯出 Anki", ankiExported: "✓ Anki 已匯出",
-      deleteConfirm: "確定刪除這張卡？刪掉後馬上可以按「復原」救回；過了就不能復原。學習進度紀錄會保留，重新加入同一張卡可恢復排程。",
+      deleteConfirm: "確定刪除這張卡？刪掉後馬上可以按「復原」救回；過了就不能復原。學習進度紀錄會保留，重新加入同一張卡，複習時間會接著算。",
       deleteAction: "刪除",
-      deleteManyConfirm: "確定刪除選取的 {n} 張卡？刪掉後馬上可以按「復原」全部救回；過了就不能復原。學習進度紀錄會保留，重新加入同一張卡可恢復排程。",
+      deleteManyConfirm: "確定刪除選取的 {n} 張卡？刪掉後馬上可以按「復原」全部救回；過了就不能復原。學習進度紀錄會保留，重新加入同一張卡，複習時間會接著算。",
       cardSaved: "✓ 卡片已更新", cardDeleted: "✓ 卡片已刪除",
       cardsDeleted: "✓ 已刪除 {n} 張卡", undoDelete: "復原",
       cardRestored: "✓ 已復原這張卡", cardsRestored: "✓ 已復原 {n} 張卡",
@@ -10004,7 +10202,7 @@ if (typeof document !== "undefined") {
       folderSave: "儲存資料夾",
       folderMeta: "{decks} 個牌組 · {cards} 張 · 今天要複習 {due} 張", folderMetaNone: "{decks} 個牌組 · {cards} 張 · 今天不用複習", folderMetaEmpty: "{decks} 個牌組 · 還沒有卡，先加入有卡的牌組",
       folderEmpty: "還沒有資料夾。建立一個，把多個牌組歸在一起，一鍵合併練習。",
-      folderNoDecks: "這個資料夾還沒有牌組，先編輯加入牌組。",
+      folderNoDecks: "這個資料夾還沒有牌組，先編輯加入牌組。", folderNoCards: "這個資料夾裡的牌組還沒有卡 — 先在牌組裡新增或匯入卡片，再回來合併練習。",
       folderSaved: "✓ 資料夾已儲存",
       folderDeleted: "✓ 資料夾已刪除（牌組與進度保留）",
       folderDeleteConfirm: "刪除資料夾「{name}」？裡面 {n} 副牌組只是不再歸在一起，牌組與學習進度會保留；資料夾本身刪掉不能復原（之後可重新建立）。",
@@ -10015,7 +10213,7 @@ if (typeof document !== "undefined") {
       folderNameTooLong: "⚠ 資料夾名稱太長 — 最多 60 個字，縮短一點再存，原本沒有改",
       importRenamed: "同名牌組已保留，匯入的改名為「{names}」",
       storageSynced: "✓ 已同步其他分頁的更新",
-      storageExamEnded: "⚠ 其他分頁更新了牌組，進行中的考試／評量已結束，請重新開始",
+      storageExamEnded: "⚠ 其他分頁更新了牌組，進行中的考試已結束，請重新開始",
       moreNoCard: "目前沒有可編輯或刪除的卡片 — 先新增卡或匯入牌組，再回來操作。",
       shuffleOn: "洗牌已開啟，順序已重新打亂",
       shuffleOff: "洗牌已關閉，依牌組順序練習",
@@ -10026,20 +10224,20 @@ if (typeof document !== "undefined") {
       continueMix: "第 {i} / {n} 張 · 已複習 {reviewed} 張，點這裡接著練",
       ariaContinue: "繼續上次進度",
       ariaTodayStart: "一鍵開始今日推薦",
-      stateRecovered: "⚠ 本機資料損壞，已隔離備份並重置（範例牌組）",
+      stateRecovered: "⚠ 這台裝置的資料損壞，已另外存好並重新開始（先用範例牌組）",
       recoveryCorruptTitle: "本機資料已損壞，已安全重置",
-      recoveryCorruptBody: "損壞的原始資料已隔離保留、沒有被覆寫；目前先用範例牌組開啟，不會白屏。若你有備份檔，可從「更多 → 匯入備份」還原牌組與進度。",
+      recoveryCorruptBody: "損壞的原本資料已另外存好、沒有被蓋掉；目前先用範例牌組開啟，不會白屏。若你有備份檔，可從「更多 → 匯入備份」還原牌組與進度。",
       recoveryStorageTitle: "儲存空間不足",
       recoveryStorageBody: "這次變更可能沒有存下來。先從「更多」匯出備份，再刪掉不用的牌組或照片卡，釋出空間後繼續練習。",
       recoveryRuntimeTitle: "出了點小問題，資料還在",
       recoveryRuntimeBody: "畫面沒有消失，你的牌組與進度仍在本機。可以先繼續使用；若某個按鈕沒反應，重新整理一次通常就好。",
       recoveryDismiss: "知道了", recoveryReload: "重新整理",
       recoveryHeldTitle: "損壞資料還沒備份好，先不要覆寫",
-      recoveryHeldBody: "儲存空間不足，損壞的原始資料沒能隔離備份，所以目前先封鎖存檔、不覆寫原文。請先匯出損壞資料留底，確認後再重置，之後就能正常存檔。",
-      recoveryExport: "匯出損壞資料", recoveryReset: "重置並開始存檔",
+      recoveryHeldBody: "儲存空間不足，損壞的原本資料還沒另外存好，所以先暫停存檔、不蓋掉它。請先匯出損壞資料留底，確認後再重置，之後就能正常存檔。",
+      recoveryExport: "匯出損壞資料", recoveryExported: "✓ 損壞資料已下載 — 留著這份檔案，之後重置也不會弄丟原本的資料", recoveryReset: "重置並開始存檔",
       recoveryResetConfirm: "確定要重置嗎？損壞的原始資料將被目前畫面取代。建議先匯出留底。",
       recoveryOpen: "損壞資料救援",
-      recoveryResolved: "✓ 損壞資料已安全隔離，可以正常存檔了",
+      recoveryResolved: "✓ 損壞資料已另外存好，可以正常存檔了",
       statsInsightWeek: "近 7 天共複習 {total} 張 · 活躍 {days} 天 · 單日最佳 {best} 張",
       statsInsightEmpty: "完成第一張卡後，這裡會整理近 7 天的節奏與最佳一天。",
       statsInsightGoal: "今日目標已達成 🎉 近 7 天共 {total} 張，繼續保持這個節奏。",
@@ -10065,8 +10263,8 @@ if (typeof document !== "undefined") {
       examCritical: "最後 10 秒",
       importReading: "正在匯入 {done}/{total}（{percent}%）：{name}",
       importReadingOne: "正在讀取「{name}」…",
-      encodingAmbiguous: "⚠ 檔案編碼不確定（Big5/GB18030），已用 Big5 讀取；若出現亂碼請改存 UTF-8 再匯入",
-      encodingGbk: "⚠ 檔案以 GB18030 編碼讀取；若出現亂碼請改存 UTF-8 再匯入",
+      encodingAmbiguous: "⚠ 這個檔案的文字格式不確定，已先用繁體中文常見格式讀取；若預覽出現亂碼，請把檔案另存為 UTF-8 再匯入",
+      encodingGbk: "⚠ 這個檔案已用簡體中文常見格式讀取；若預覽出現亂碼，請把檔案另存為 UTF-8 再匯入",
       importSummaryDecks: "✓ 已匯入 {decks} 個牌組、共 {n} 張卡到「{name}」",
       importSummaryFailed: "{failed} 個檔案沒有匯入",
       importSkippedDetail: "跳過 {n} 列（重複 {duplicates} · 空白 {blanks} · 其他 {other}）",
@@ -10087,7 +10285,7 @@ if (typeof document !== "undefined") {
       masteryLine: "還沒學 {unseen} · 學習中 {learning} · 已學會 {mastered} · 熟練度 {percent}%",
       importQuizlet: "匯入 Quizlet", importSplit: "貼上文字切卡",
       splitTitle: "貼上文字自動切卡",
-      splitHint: "貼上筆記：每行「詞彙 - 定義」、Q:/A: 區塊，或 **粗體** 變填空卡。本地解析，不連網。",
+      splitHint: "貼上筆記：每行「詞彙 - 定義」、Q:/A: 區塊，或 **粗體** 變填空卡。在這台裝置上切卡，不連網。",
       splitPreview: "可切出 {n} 張卡（跳過 {s} 行，可能是重複或看不懂的行）",
       splitEmpty: "先貼上筆記，這裡會先給你看切出來的卡。例如一行寫「apple - 蘋果」，或 Q: 題目／A: 答案。",
       splitNone: "切不出卡片。試試一行一張：「apple - 蘋果」，或 Q: 題目／A: 答案；原本的牌組沒有被改動。",
@@ -10131,7 +10329,7 @@ if (typeof document !== "undefined") {
       badge_streak_30: "三十日連續", badge_mastered_10: "掌握十張",
       badge_mastered_50: "掌握五十張", badge_mastered_100: "掌握百張",
       badge_match_60: "配對一分鐘", badge_match_30: "配對三十秒",
-      plan: "學習計畫", planTitle: "學習計畫排程",
+      plan: "學習計畫", planTitle: "學習計畫（每天學幾張）",
       planHint: "設定目標日期（如考試日）與每天想學的新卡／複習量，CardMark 會自動算今天要做多少、預計何時完成。",
       planTarget: "目標日期（可留空）",
       planDailyNew: "每日新卡（張，0–500）",
@@ -10142,10 +10340,10 @@ if (typeof document !== "undefined") {
       planNotifyOff: "通知未授權或不支援，改用 App 內提醒",
       planSave: "儲存計畫", planClear: "清除計畫",
       planSaved: "✓ 學習計畫已儲存", planCleared: "學習計畫已清除",
-      planBadDate: "日期格式不對，請選一個日期或留空只用每日配額。",
+      planBadDate: "日期格式不對，請選一個日期，或留空只設定每天學幾張。",
       planQuotaBad: "每日張數還沒填好 — 新卡請填 0 到 500、複習請填 0 到 1000 的整數，原本的計畫沒有改。",
       planToday: "今日計畫 {done}/{target} 張 · 新卡 {new} · 複習 {review}",
-      planNone: "尚未設定學習計畫 — 點這裡設定目標日期與每日配額",
+      planNone: "尚未設定學習計畫 — 點這裡設定目標日期與每天學幾張",
       planStatusAhead: "超前進度", planStatusOnTrack: "進度正常",
       planStatusBehind: "比原計畫慢一點，照自己的步調就好",
       planStatusDone: "計畫完成",
@@ -10172,7 +10370,7 @@ if (typeof document !== "undefined") {
       shareDropped: "⚠ 另有 {n} 張卡超過上限或損壞，未包含在分享包中",
       shareTruncated: "⚠ 有 {n} 張卡太長，內容被截短了",
       sharePreviewNote: "確認後會新增一副牌組，不會蓋掉你現在的牌組；同名會自動改成「名稱 (2)」。",
-      healDropped: "⚠ 本機資料有 {n} 筆損壞已略過，原文已隔離備份",
+      healDropped: "⚠ 這台裝置的資料有 {n} 筆損壞已略過，原本的資料已另外存好",
       shareCopiedText: "✓ 分享文字已複製，貼給朋友即可",
       shareCopiedCode: "✓ 分享碼已複製",
       shareCopyFailed: "複製失敗，請長按選取文字手動複製",
@@ -10204,9 +10402,9 @@ if (typeof document !== "undefined") {
       todayStart: "▶ 一鍵開始 {count} 張",
       todayEmpty: "今天沒有要複習的，也沒有錯題和新卡，休息一下 🎉",
       todayStarted: "今日推薦 {count} 張 · 錯題 {mistakes} · 要複習 {due} · 新卡 {new}",
-      todayNone: "今日推薦是空的 — 沒有要複習的、錯題或新卡",
+      todayNone: "今日推薦是空的 — 沒有要複習的、錯題或新卡。換「全部」學新卡，或今天先休息。", todayNoCards: "這個牌組還沒有卡 — 先新增卡、匯入牌組，或拍照做卡，今日推薦就會出現。",
       coverTitle: "牌組封面",
-      coverHint: "為「{name}」選封面色與圖示（只存在本機，不改牌組檔）。",
+      coverHint: "為「{name}」選封面色與圖示（只記在這台裝置，不會改牌組內容）。",
       coverColor: "封面色", coverIcon: "圖示",
       coverReset: "恢復預設", coverDone: "完成",
       coverSaved: "✓ 封面已更新",
@@ -10215,11 +10413,11 @@ if (typeof document !== "undefined") {
       shortcut_today: "今日推薦一鍵開始",
       ariaSprint: "打字競速答案",
       shortcutsTitle: "鍵盤快捷鍵",
-      shortcutsHint: "不用背，忘了就按 ? 回來看。打字輸入時單鍵快捷鍵不會觸發；Ctrl 組合與 Esc 仍可用。",
+      shortcutsHint: "不用背，忘了就按 ? 回來看。打字輸入時單鍵快捷鍵不會觸發，Ctrl+Z 是復原文字；其他 Ctrl 組合與 Esc 仍可用。",
       shortcut_shortcuts: "開啟快捷鍵一覽",
       shortcut_reveal: "顯示答案（只有此按鈕／空白鍵）",
       shortcut_grade: "評分：不會／有點難／記得／很熟",
-      shortcut_option: "選擇題選項 A–D",
+      shortcut_option: "選擇題選項 A–D（或 1–4）",
       shortcut_next: "下一題（不評分）",
       shortcut_hint: "提示",
       shortcut_favorite: "收藏或取消收藏",
@@ -10239,6 +10437,7 @@ if (typeof document !== "undefined") {
       shortcut_theme: "切換淺色／夜晚",
       shortcut_language: "切換繁中／English",
       shortcut_undo: "復原上一次評分",
+      shortcut_paste_photo: "貼上複製好的圖片做卡（輸入欄外）",
       shortcut_new_card: "新增卡片",
       shortcut_palette: "開啟快速搜尋",
       examExit: "結束考試", examExited: "已結束考試：答過的照算，沒答的不計分",
@@ -10437,21 +10636,22 @@ if (typeof document !== "undefined") {
       backupMerge: "Merge restore", backupOverwrite: "Overwrite restore",
       backupDone: "✓ Progress restored", backupBad: "Could not restore: {e}",
       backupExported: "✓ Backup exported",
-      leeches: "Often missed", leechBadge: "⚠ Leech",
+      leeches: "Often missed", leechBadge: "⚠ Often missed",
       dailyGoal: "Daily goal", dailyGoalTitle: "Daily goal (cards)",
       dailyGoalHint: "How many cards a day feels right (1-500). Reaching it gets one gentle note, never nagging.",
       dailyGoalBad: "Daily goal not saved — enter a whole number from 1 to 500. Your current goal is unchanged.",
       schedulerTitle: "Review schedule (when cards come back)",
-      schedulerHint: "SM-2 is the classic schedule, nothing to tune; FSRS adapts spacing to your memory, and the two settings below only apply with FSRS.",
+      schedulerClassic: "Classic SM-2", schedulerMemory: "Memory-based FSRS",
+      schedulerHint: "Classic schedule (SM-2) needs no tuning; memory-based spacing (FSRS) decides the next review from how well you remember, and the settings below only apply with FSRS. Not sure? Stay with Classic.",
       retentionTitle: "How much you want to remember (80-97%, 90 is a good default) — higher means reviewing more often",
       retentionBad: "How much to remember is not saved — enter a whole number from 80 to 97 (90 is a good default). Your current setting is unchanged.",
       schedulerSaved: "✓ Scheduler set to {algorithm}",
       fsrsOptimize: "Tune review spacing from my history",
-      occHint: "Drag on the photo to box the answer; it stays covered until you flip the card.", drawCard: "Draw a card", autoCard: "Gemini auto-make cards (key needed)", geminiKey: "Gemini API Key (photo auto-cards, this device only)", geminiKeyPh: "Paste your Gemini API Key", geminiNeedKey: "No Gemini key yet — paste one for auto cards, or go back and tap Make on this device", geminiWorking: "Gemini is reading the photo…", geminiKeySaveFail: "⚠ The key was not saved — this device is out of storage. Export a backup and remove unused decks or photo cards to free space, then paste the key again; or use Make on this device instead", geminiQuota: "Gemini quota is used up — stopped, no auto payment. Use another key, or make the card on this device below", geminiFail: "Gemini made no cards; your photo is still here. Retry, or make it on this device below", geminiBusy: "Gemini is busy right now (not your photo or key); your photo is still here. Wait and retry, or make it on this device below", geminiTimeout: "Gemini took too long; your photo is still here. Retry, or make it on this device below", geminiOffline: "No network right now, so Gemini cannot run. Make the card on this device instead, or reconnect and retry.", geminiAuth: "That Gemini key does not work (typo or no permission) — stopped. Check the key, or make the card on this device below", autoDone: "✓ Made {n} cards — quiz starts now", autoNone: "Nothing in this photo could be split into cards. Try a clearer photo, or cover it yourself on this device", photoCardTitle: "Photo card", photoFront: "Photo on question side", photoBack: "Photo on answer side", photoSideHintFront: "You see this photo first, then recall the answer.", photoSideHintBack: "You see the question first; the photo appears on reveal.", localCard: "Make on this device (no key, no network)", localCardHint: "The photo never leaves this device. Cover, draw, crop and annotate yourself; add the meaning or leave it blank.", geminiCardHint: "The photo is uploaded to Gemini (network and key needed); it fills in question and meaning. Use on-device making if you do not want to upload.", toolOcc: "Cover", toolDraw: "Draw", toolCrop: "Crop", cropApply: "Apply crop", undoDraw: "Undo stroke", clearDraw: "Clear drawing", drawHint: "Draw right on the photo (circle, underline, write); it saves with the photo.", cropHint: "Drag to box the part to keep, then tap Apply crop; the rest is cut away.", cropNone: "Nothing boxed yet — drag on the photo to box the part to keep, then Apply crop", drawNone: "Nothing drawn yet", drawColorRed: "Red pen", drawColorBlack: "Black pen", drawColorBlue: "Blue pen",
+      occHint: "Drag on the photo to box the answer; it stays covered until you flip the card.", drawCard: "Draw a card", autoCard: "Gemini auto-make cards (key needed)", geminiKey: "Gemini API Key (photo auto-cards, this device only)", geminiKeyPh: "Paste your Gemini API Key", geminiEditCard: "This card is already made — Gemini auto-make is for a new photo. Edit the question and meaning here, or cancel and add a new photo card to auto-make more", geminiNeedKey: "No Gemini key yet — paste one for auto cards, or go back and tap Make on this device", geminiWorking: "Gemini is reading the photo…", geminiKeySaveFail: "⚠ The key was not saved — this device is out of storage. Export a backup and remove unused decks or photo cards to free space, then paste the key again; or use Make on this device instead", geminiQuota: "Gemini quota is used up — stopped, no auto payment. Use another key, or make the card on this device below", geminiFail: "Gemini made no cards; your photo is still here. Retry, or make it on this device below", geminiBusy: "Gemini is busy right now (not your photo or key); your photo is still here. Wait and retry, or make it on this device below", geminiTimeout: "Gemini took too long; your photo is still here. Retry, or make it on this device below", geminiOffline: "No network right now, so Gemini cannot run. Make the card on this device instead, or reconnect and retry.", geminiAuth: "That Gemini key does not work (typo or no permission) — stopped. Check the key, or make the card on this device below", autoDone: "✓ Made {n} cards — quiz starts now", autoNone: "Nothing in this photo could be split into cards. Try a clearer photo, or cover it yourself on this device", photoCardTitle: "Photo card", photoFront: "Photo on question side", photoBack: "Photo on answer side", photoSideHintFront: "You see this photo first, then recall the answer.", photoSideHintBack: "You see the question first; the photo appears on reveal.", localCard: "Make on this device (no key, no network)", localCardHint: "The photo never leaves this device. Cover, draw, crop and annotate yourself; add the meaning or leave it blank.", geminiCardHint: "The photo is uploaded to Gemini (network and key needed); it fills in question and meaning. Use on-device making if you do not want to upload.", toolOcc: "Cover", toolDraw: "Draw", toolCrop: "Crop", cropApply: "Apply crop", undoDraw: "Undo stroke", clearDraw: "Clear drawing", drawHint: "Draw right on the photo (circle, underline, write); it saves with the photo.", cropHint: "Drag to box the part to keep, then tap Apply crop; the rest is cut away.", cropNone: "Nothing boxed yet — drag on the photo to box the part to keep, then Apply crop", drawNone: "Nothing drawn yet", drawColorRed: "Red pen", drawColorBlack: "Black pen", drawColorBlue: "Blue pen",
       occAdded: "✓ Cover added; applies after saving", occClear: "Clear covers", occNone: "No covers yet — drag on the photo to box the answer", occCleared: "✓ Covers cleared; applies after saving", occCount: "You have {n} cover(s); hidden until you flip the card", occTooSmall: "That box is too small — drag a bigger box over the answer", cropTooSmall: "That box is too small — drag a bigger box over the part to keep",
-      fsrsOptimizeNeed: "Needs at least 50 logged FSRS reviews (have {samples}); review with FSRS for a while first.",
+      fsrsOptimizeNeed: "Needs at least 50 review records first (have {samples}); review for a while, then come back.",
       fsrsOptimizeDone: "✓ Adjusted from {samples} reviews: gaps between reviews will get a bit {dir}. Nothing else to set.",
-      fsrsOptimizeKeep: "Checked {samples} reviews; defaults already fit you, unchanged.",
+      fsrsOptimizeKeep: "Checked {samples} reviews; your current review spacing already fits you, so nothing changed.",
       goalProgress: "Today {today}/{goal}",
       goalReached: "Daily goal reached! {today}/{goal}",
       goalSaved: "✓ Daily goal set to {goal} cards",
@@ -10515,7 +10715,7 @@ if (typeof document !== "undefined") {
       folderSave: "Save folder",
       folderMeta: "{decks} decks · {cards} cards · {due} to review today", folderMetaNone: "{decks} decks · {cards} cards · nothing to review today", folderMetaEmpty: "{decks} decks · no cards yet — add a deck with cards",
       folderEmpty: "No folders yet. Create one to group decks and practise them together in one tap.",
-      folderNoDecks: "This folder has no decks yet — edit it to add some.",
+      folderNoDecks: "This folder has no decks yet — edit it to add some.", folderNoCards: "The decks in this folder have no cards yet — add or import cards in a deck first, then come back to practise them together.",
       folderSaved: "✓ Folder saved",
       folderDeleted: "✓ Folder deleted (decks and progress kept)",
       folderDeleteConfirm: "Delete folder \u201c{name}\u201d? Its {n} decks just stop being grouped together — decks and progress are kept. The folder itself cannot be undone (you can create it again later).",
@@ -10537,21 +10737,22 @@ if (typeof document !== "undefined") {
       continueMix: "Card {i} / {n} · {reviewed} reviewed — tap to pick up where you left off",
       ariaContinue: "Continue where you left off",
       ariaTodayStart: "Start today's picks in one tap",
-      stateRecovered: "⚠ Saved data was damaged; it was quarantined and reset",
+      stateRecovered: "⚠ Saved data was damaged; it was set aside safely and reset",
       recoveryCorruptTitle: "Saved data was damaged and safely reset",
-      recoveryCorruptBody: "The damaged original was quarantined, not overwritten. CardMark opened with the sample deck instead of a blank screen. If you have a backup file, restore decks and progress from More → Import backup.",
+      recoveryCorruptBody: "The damaged original was set aside safely, not overwritten. CardMark opened with the sample deck instead of a blank screen. If you have a backup file, restore decks and progress from More → Import backup.",
       recoveryStorageTitle: "Storage is full",
       recoveryStorageBody: "This change may not have been saved. Export a backup from More first, then remove unused decks or photo cards to free space.",
       recoveryRuntimeTitle: "Something hiccuped — your data is still here",
       recoveryRuntimeBody: "The screen did not disappear and your decks and progress are still on this device. Keep going, or reload once if a button stops responding.",
       recoveryDismiss: "Got it", recoveryReload: "Reload",
       recoveryHeldTitle: "Damaged data is not backed up yet — saves paused",
-      recoveryHeldBody: "Storage is full, so the damaged original could not be quarantined. Saving is paused instead of overwriting it. Export the damaged data first, then reset to resume saving.",
+      recoveryHeldBody: "Storage is full, so the damaged original could not be set aside yet. Saving is paused instead of overwriting it. Export the damaged data first, then reset to resume saving.",
       recoveryExport: "Export damaged data",
+      recoveryExported: "\u2713 Damaged data downloaded — keep this file; resetting later will not lose the original",
       recoveryReset: "Reset and resume saving",
       recoveryResetConfirm: "Reset now? The damaged original will be replaced by what is on screen. Exporting it first is recommended.",
       recoveryOpen: "Damaged-data recovery",
-      recoveryResolved: "✓ Damaged data quarantined — saving works again",
+      recoveryResolved: "✓ Damaged data set aside safely — saving works again",
       statsInsightWeek: "{total} reviews in the last 7 days · {days} active days · best day {best}",
       statsInsightEmpty: "Finish your first card and this will summarise your last 7 days and best day.",
       statsInsightGoal: "Today's goal reached 🎉 {total} reviews in the last 7 days — keep the rhythm.",
@@ -10686,7 +10887,7 @@ if (typeof document !== "undefined") {
       shareDropped: "⚠ {n} more cards were over the limit or damaged and are not in this pack",
       shareTruncated: "⚠ {n} card(s) were too long and got shortened",
       sharePreviewNote: "Importing adds a new deck and never replaces yours; a same-name deck becomes \u201cname (2)\u201d.",
-      healDropped: "⚠ {n} damaged entries in saved data were skipped; the original was quarantined",
+      healDropped: "⚠ {n} damaged entries in saved data were skipped; the original was set aside safely",
       shareCopiedText: "✓ Share text copied — paste it to a friend",
       shareCopiedCode: "✓ Share code copied",
       shareCopyFailed: "Copy failed — long-press to copy manually",
@@ -10718,9 +10919,9 @@ if (typeof document !== "undefined") {
       todayStart: "▶ Start {count} cards",
       todayEmpty: "Nothing to review, no mistakes or new cards today — rest day 🎉",
       todayStarted: "Today's picks: {count} cards · mistakes {mistakes} · to review {due} · new {new}",
-      todayNone: "Today's picks are empty — nothing to review, no mistakes or new cards",
+      todayNone: "Today's picks are empty — nothing to review, no mistakes or new cards. Switch to All to learn new cards, or rest today.", todayNoCards: "This deck has no cards yet — add a card, import a deck, or make one from a photo and today's picks will appear.",
       coverTitle: "Deck cover",
-      coverHint: "Pick a cover colour and icon for \u201c{name}\u201d (stored locally; the deck file is untouched).",
+      coverHint: "Pick a cover colour and icon for \u201c{name}\u201d (remembered on this device only; your cards do not change).",
       coverColor: "Colour", coverIcon: "Icon",
       coverReset: "Reset to default", coverDone: "Done",
       coverSaved: "\u2713 Cover updated",
@@ -10729,11 +10930,11 @@ if (typeof document !== "undefined") {
       shortcut_today: "Start today's picks",
       ariaSprint: "Typing sprint answer",
       shortcutsTitle: "Keyboard shortcuts",
-      shortcutsHint: "No need to memorise — press ? any time to check. Single-key shortcuts pause while you type; Ctrl combos and Esc still work.",
+      shortcutsHint: "No need to memorise — press ? any time to check. Single-key shortcuts pause while you type and Ctrl+Z undoes text there; other Ctrl combos and Esc still work.",
       shortcut_shortcuts: "Open this shortcut sheet",
       shortcut_reveal: "Show answer (button / Space only)",
       shortcut_grade: "Grade Forgot / Shaky / Got it / Easy",
-      shortcut_option: "Pick multiple-choice option A–D",
+      shortcut_option: "Pick multiple-choice option A–D (or 1–4)",
       shortcut_next: "Next card (no grade)",
       shortcut_hint: "Hint",
       shortcut_favorite: "Star / unstar card",
@@ -10756,6 +10957,7 @@ if (typeof document !== "undefined") {
       shortcut_theme: "Toggle light / night",
       shortcut_language: "Toggle 繁中 / English",
       shortcut_undo: "Undo last grade",
+      shortcut_paste_photo: "Paste a copied picture as a card (outside text fields)",
       shortcut_new_card: "New card",
       shortcut_palette: "Open quick search",
       examExit: "End exam",
@@ -10962,6 +11164,7 @@ if (typeof document !== "undefined") {
   let saveToastShown = false;  // storage-full toast: once only
   let saveFailed = false;  // v3.10.422: retry on return/online
   let recoveryKindShown = null;  // v3.8.1 recovery banner
+  let recoveryPendingKind = null;  // v3.10.457 queued notice
   let recoveryAutoTimer = null;  // v3.9.4 auto-dismiss
   const recoveryDismissed = new Set();
   let chromeSaveTimer = null;
@@ -11153,6 +11356,12 @@ if (typeof document !== "undefined") {
           recoveryKindShown = null;
           $("recovery-banner").hidden = true;
           toast(t("recoveryResolved"));
+          // A queued storage warning waits for this very
+          // write: success clears it below, failure shows
+          // it then — never flash it stale here.
+          if (recoveryPendingKind !== "storage") {
+            showPendingRecoveryNotice();
+          }
         }
         syncRecoveryEntry();
       } else {
@@ -11187,6 +11396,10 @@ if (typeof document !== "undefined") {
         saveFailed = false;
         saveToastShown = false;  // recovered: may warn again later
         recoveryDismissed.delete("storage");
+        // v3.10.457: a queued storage warning is stale now.
+        if (recoveryPendingKind === "storage") {
+          recoveryPendingKind = null;
+        }
       } catch (e) {
         saveFailed = true;
         // Warn once per failure episode instead of toasting
@@ -11265,8 +11478,23 @@ if (typeof document !== "undefined") {
     if (saveRetryDue(saveFailed, document.hidden)) save();
   });
   let toastTimer = null;
+  let toastHasAction = false;
+  let toastPending = null;
   function toast(msg, actionLabel, actionFn, holdMs) {
+    // v3.10.449: never let a plain toast erase a button
+    // toast (Undo / Update now) before it can be tapped;
+    // the plain message shows right after it instead.
+    if (toastShouldQueue(toastHasAction,
+        Boolean(actionLabel && actionFn)) &&
+        $("toast").classList.contains("show")) {
+      toastPending = msg;
+      return;
+    }
+    showToastNow(msg, actionLabel, actionFn, holdMs);
+  }
+  function showToastNow(msg, actionLabel, actionFn, holdMs) {
     const el = $("toast");
+    toastHasAction = Boolean(actionLabel && actionFn);
     // v3.10.384: morph width/height when the message changes
     // while visible (import progress re-toasts repeatedly);
     // width:max-content snapped the pill and its centred
@@ -11282,7 +11510,20 @@ if (typeof document !== "undefined") {
       btn.className = "toast-action";
       btn.textContent = actionLabel;
       btn.addEventListener("click", () => {
-        el.classList.remove("show"); actionFn();
+        el.classList.remove("show");
+        toastHasAction = false;
+        clearTimeout(toastTimer);
+        actionFn();
+        // A message queued behind this button toast shows
+        // now, unless the action already toasted its own.
+        if (toastPending != null &&
+            !el.classList.contains("show")) {
+          const next = toastPending;
+          toastPending = null;
+          showToastNow(next);
+        } else {
+          toastPending = null;
+        }
       });
       el.appendChild(btn);
     }
@@ -11300,8 +11541,15 @@ if (typeof document !== "undefined") {
       }
     }
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => $("toast").classList.remove("show"),
-      holdMs || Math.min(8000, 2600 + String(msg).length * 70));
+    toastTimer = setTimeout(() => {
+      $("toast").classList.remove("show");
+      toastHasAction = false;
+      if (toastPending != null) {
+        const next = toastPending;
+        toastPending = null;
+        showToastNow(next);
+      }
+    }, toastHoldMs(msg, holdMs));
   }
   // Screen-reader-only announcements for results that have
   // no visual toast (grading, search counts).  Clearing first
@@ -11352,6 +11600,28 @@ if (typeof document !== "undefined") {
                    runtime: ["recoveryRuntimeTitle",
                              "recoveryRuntimeBody"] }[kind];
     if (!keys) return false;
+    // v3.10.457: never let a lesser problem take the
+    // banner from one that still needs action (above).
+    if (recoveryKindShown && !banner.hidden &&
+        recoveryKindShown !== kind) {
+      if (!recoveryNoticeWins(recoveryKindShown, kind)) {
+        if (recoveryNoticeQueued(recoveryKindShown, kind) &&
+            recoveryNoticePriority(kind) >
+              recoveryNoticePriority(recoveryPendingKind)) {
+          recoveryPendingKind = kind;
+        }
+        return false;
+      }
+      // The displaced important notice waits its turn.
+      if (recoveryKindShown !== "runtime" &&
+          recoveryNoticePriority(recoveryKindShown) >
+            recoveryNoticePriority(recoveryPendingKind)) {
+        recoveryPendingKind = recoveryKindShown;
+      }
+    }
+    if (recoveryPendingKind === kind) {
+      recoveryPendingKind = null;
+    }
     recoveryKindShown = kind;
     setText($("recovery-title"), t(keys[0]));
     setText($("recovery-body"), t(keys[1]));
@@ -11376,10 +11646,18 @@ if (typeof document !== "undefined") {
           recoveryDismissed.add(kind);
           recoveryKindShown = null;
           banner.hidden = true;
+          showPendingRecoveryNotice();
         }
       }, autoMs);
     }
     return true;
+  }
+  function showPendingRecoveryNotice() {
+    const next = recoveryPendingKind;
+    recoveryPendingKind = null;
+    if (next && !recoveryDismissed.has(next)) {
+      showRecoveryNotice(next);
+    }
   }
   function refreshRecoveryNotice() {
     // Language switch while the banner is up: re-translate it.
@@ -11406,6 +11684,7 @@ if (typeof document !== "undefined") {
     recoveryKindShown = null;
     $("recovery-banner").hidden = true;
     syncRecoveryEntry();
+    showPendingRecoveryNotice();
   });
   $("recovery-reload").addEventListener("click", () => {
     try { location.reload(); } catch (e) { /* stay put */ }
@@ -11423,7 +11702,8 @@ if (typeof document !== "undefined") {
     a.download = "cardmark-damaged-data.txt";
     a.click();
     URL.revokeObjectURL(a.href);
-    toast(t("printExported"));
+    // v3.10.457: this said the print-file message.
+    toast(t("recoveryExported"));
   });
   $("recovery-reset").addEventListener("click", () => {
     if (!corruptHeld.size) return;
@@ -11433,6 +11713,7 @@ if (typeof document !== "undefined") {
       $("recovery-banner").hidden = true;
       syncRecoveryEntry();
       save();
+      showPendingRecoveryNotice();
     }, t("recoveryReset"));
   });
   // Last-resort net: an unexpected throw after boot surfaces
@@ -12328,9 +12609,13 @@ if (typeof document !== "undefined") {
     syncSegIndicator();
   }
   function start(jumpTo, keepKind, cardsOverride) {
-    pendingExamAnswer = null;  // v3.10.14: never carry across sessions
-    pendingMcAnswer = null;  // v3.10.393
-    pendingLearnAnswer = null;  // v3.10.427
+    // v3.10.459: switching scope/mode/deck inside the
+    // feedback pause used to drop the just-answered card
+    // ungraded (start() cleared every pending answer; only
+    // the exit buttons settled).  Settle first, like desktop
+    // _flush_mc_pending on every session-ending entry.
+    settlePendingModeAnswers();
+    if (!keepKind) collectLearnMissed();
     bumpSession();  // v3.7.2: undo/pending MC die with session
     resetAgain();
     // Suspend feature removed (v3.10.384): clear legacy
@@ -12835,14 +13120,31 @@ if (typeof document !== "undefined") {
         typeof MAIN_NODE.animate !== "function" ||
         prefersReducedMotion()) return;
     let currentX = null, currentOpacity = 1;
-    if (modeSlideAnim) {
+    if (modeSlideAnim || cardAdvanceAnim) {
       const style = getComputedStyle(MAIN_NODE);
       const matrix = style.transform && style.transform !== "none"
         ? new DOMMatrixReadOnly(style.transform) : null;
       currentX = matrix ? matrix.m41 : 0;
       currentOpacity = parseFloat(style.opacity);
-      modeSlideAnim.cancel();
-      modeSlideAnim = null;
+      if (modeSlideAnim) {
+        modeSlideAnim.cancel();
+        modeSlideAnim = null;
+      }
+      // v3.10.453: main has one animation owner.  A mode
+      // switch during the 420ms card entrance (or 200ms
+      // exit) used to stack a second WAAPI animation on
+      // the same transform/opacity: the older one kept
+      // running underneath, its done cleared will-change
+      // mid-slide, and the two springs fought.  Cancelling
+      // the advance settles it through its own oncancel
+      // (an exit commit still runs its token/kind guards,
+      // so a grade switched away from never lands); loop
+      // because that commit can start an entrance.
+      while (cardAdvanceAnim) {
+        const advance = cardAdvanceAnim;
+        advance.cancel();
+        if (cardAdvanceAnim === advance) cardAdvanceAnim = null;
+      }
     }
     const frames = modeSlideKeyframes(
       direction, currentX, currentOpacity);
@@ -12877,6 +13179,13 @@ if (typeof document !== "undefined") {
     const plan = cardAdvancePlan(prefersReducedMotion());
     if (!plan.enterMs || !MAIN_NODE ||
         typeof MAIN_NODE.animate !== "function") return;
+    // v3.10.453: one owner for main (see slideForModeChange)
+    // — grading inside a mode slide cancels the slide
+    // instead of stacking the entrance on top of it.
+    if (modeSlideAnim) {
+      modeSlideAnim.cancel();
+      modeSlideAnim = null;
+    }
     if (cardAdvanceAnim) cardAdvanceAnim.cancel();
     // v3.10.384: direction -1 enters from the left (undo
     // travels back the way the grade went); default +1.
@@ -12903,6 +13212,10 @@ if (typeof document !== "undefined") {
     if (!plan.exitMs || !MAIN_NODE ||
         typeof MAIN_NODE.animate !== "function") {
       commit(); return;
+    }
+    if (modeSlideAnim) {
+      modeSlideAnim.cancel();
+      modeSlideAnim = null;
     }
     if (cardAdvanceAnim) cardAdvanceAnim.cancel();
     MAIN_NODE.style.willChange = "transform, opacity";
@@ -14110,7 +14423,7 @@ if (typeof document !== "undefined") {
     // keyed by card id, so grading writes progress back to every
     // deck containing the card; deck card lists are not touched.
     const merged = folderCards(folder, deckEntries());
-    if (!merged.length) { toast(t("folderNoDecks")); return; }
+    if (!merged.length) { toast(t(folderEmptyKind(folder, deckEntries()) === "noCards" ? "folderNoCards" : "folderNoDecks")); return; }
     folderPractice = folder;
     state.cards = merged;
     state.mode = "all";
@@ -14494,14 +14807,18 @@ if (typeof document !== "undefined") {
     // v3.10.384: grow the feedback line in instead of
     // pushing everything below it down in one frame; the
     // feedback-rise keyframe only moved the text itself.
-    if (!prefersReducedMotion() &&
-        typeof fb.animate === "function") {
-      const toH = fb.offsetHeight;
-      if (toH > 2) {
+    if (typeof fb.animate === "function") {
+      // v3.10.453: same 180px layout budget — a feedback
+      // line carrying a very long correct answer snaps in
+      // (feedback-rise still animates) instead of growing
+      // through hundreds of px of layout per frame.
+      const morph = heightMorphPlan(
+        0, fb.offsetHeight, prefersReducedMotion());
+      if (morph) {
         fb.style.overflow = "hidden";
         const anim = fb.animate([
           { height: "0px", opacity: 0 },
-          { height: toH + "px", opacity: 1 },
+          { height: morph.to + "px", opacity: 1 },
         ], { duration: 300,
              easing: "cubic-bezier(.32,.72,0,1)" });
         const done = () => { fb.style.overflow = ""; };
@@ -14598,17 +14915,24 @@ if (typeof document !== "undefined") {
   }
   function startLearn() {
     if (remoteAssessmentBlocked()) return;
-    resetAgain();
     const learnCards = practiceCards();
     if (!learnCards.length) { scopeEmptyToast(); return; }
     const round = learnQueue(learnCards, state.stats);
     const session = createLearnSession(round, state.cards);
-    learnQuestion = session.question();
-    if (!round.length || !learnQuestion) {
-      learn = null; learnQuestion = null;
+    const question = session.question();
+    if (!round.length || !question) {
       toast(t("learnNo"));
       return;
     }
+    // v3.10.459: entering Learn from MC/exam/a Learn round
+    // inside the feedback pause settles the answered card
+    // (and collects Learn misses) instead of dropping it.
+    // After eligibility, so a failed entry leaves the
+    // pending callback to settle normally.
+    settlePendingModeAnswers();
+    collectLearnMissed();
+    resetAgain();
+    learnQuestion = question;
     learn = session;
     bumpSession();
     typed = null; setHidden($("typed-bar"), true);
@@ -14690,7 +15014,13 @@ if (typeof document !== "undefined") {
       btn.appendChild(tileText);
       btn.dataset.tileId = tile.tileId;
       btn.setAttribute("aria-pressed", "false");
-      btn.style.animationDelay = (i * 35) + "ms";
+      // v3.10.453: cap the cascade — 12 tiles at 35ms
+      // steps left the last tile invisible (backwards fill)
+      // yet tappable for 385ms and unsettled until ~845ms.
+      // Capped, the board is readable by ~600ms like the
+      // deck list's capped stagger.
+      btn.style.animationDelay =
+        Math.min(i * 35, 140) + "ms";
       btn.setAttribute("aria-label", tile.text);
       btn.addEventListener("click", () => pickMatchTile(btn, tile));
       matchFrag.appendChild(btn);
@@ -15504,6 +15834,10 @@ if (typeof document !== "undefined") {
       images: pack.images.length }) +
       (pack.dropped_cards
         ? "\n" + t("shareDropped", { n: pack.dropped_cards })
+        : "") +
+      (pack.truncated_cards
+        ? "\n" + t("shareTruncated",
+                    { n: pack.truncated_cards })
         : "");
     $("share-paste").value = "";
     showSheet("share-sheet");
@@ -15708,7 +16042,6 @@ if (typeof document !== "undefined") {
     }
     let cards = practiceCards();
     if (!cards.length) { scopeEmptyToast(); return; }
-    pendingExamAnswer = null;
     // v3.10.14: de-dupe identical cards — results key by
     // cardId, so duplicates made a perfect score impossible.
     const seenIds = new Set();
@@ -15725,6 +16058,9 @@ if (typeof document !== "undefined") {
     cards = mcBuildableCards(cards, state.cards);
     if (!cards.length) { toast(t("mcNo")); return; }
     const examSkipped = examPool - cards.length;
+    // v3.10.459: settle/collect like startLearn above.
+    settlePendingModeAnswers();
+    collectLearnMissed();
     bumpSession();
     resetAgain();
     for (let i = cards.length - 1; i > 0; i--) {
@@ -15791,6 +16127,57 @@ if (typeof document !== "undefined") {
             ? " · ⚠ " + t("examWarning") : "");
     }
     if (remaining <= 0) finishExam(true);
+  }
+  // v3.10.459: one settle path for every way out of a mode
+  // (exit buttons already settled; switching scope/mode/deck
+  // inside the 900/1200ms feedback pause dropped the answer).
+  // Desktop flushes pending MC on every session-ending entry;
+  // the phone now matches for Learn/MC/exam.  Match has no
+  // pending answer (tiles settle on tap, best time on finish).
+  function settlePendingModeAnswers() {
+    const pendingExam = pendingExamAnswer;
+    const pendingMc = pendingMcAnswer;
+    const pendingLearn = pendingLearnAnswer;
+    if (!pendingExam && !pendingMc && !pendingLearn) return;
+    pendingExamAnswer = null;
+    pendingMcAnswer = null;
+    pendingLearnAnswer = null;
+    // A remote lock that arrived during the pause cancels
+    // the scoring (v3.10.25); the scheduled callback stays
+    // live to reset the answered flags, so do not bump.
+    if (remoteAssessmentBlocked()) return;
+    // Invalidate the scheduled feedback callback first, or
+    // it would grade the same answer a second time.
+    const tokenBefore = sessionToken;
+    bumpSession();
+    if (pendingLearn && pendingLearn.token === tokenBefore &&
+        pendingLearn.learn === learn &&
+        current() === pendingLearn.card) {
+      commitLearn(pendingLearn.ok);
+    }
+    if (pendingExam && pendingExam.exam === exam &&
+        queue.includes(pendingExam.card) &&
+        !(cardId(pendingExam.card) in exam.results)) {
+      exam.results[cardId(pendingExam.card)] = pendingExam.ok;
+      recordMastered(pendingExam.card, pendingExam.ok ? 3 : 1);
+      reviewed++; if (pendingExam.ok) correct++;
+    }
+    if (pendingMc && pendingMc.token === tokenBefore &&
+        current() === pendingMc.card) {
+      slotSwapLockUntil = 0;
+      revealed = true;
+      grade(pendingMc.ok ? 3 : 1,
+            { silentHaptic: true, committed: true });
+    }
+  }
+  // v3.10.459: leaving a Learn round early by switching
+  // (not just the exit button) collects wrong answers into
+  // the mistake book once, like exitLearn (v3.10.392).
+  function collectLearnMissed() {
+    if (practiceKind !== "learn" || !learn || learn.done) return 0;
+    const missed = learn.report().missedCards || [];
+    for (const card of missed) recordMastered(card, 1);
+    return missed.length;
   }
   function exitExam() {
     // v3.10.53: an exam can always be left — stop the
@@ -16146,12 +16533,17 @@ if (typeof document !== "undefined") {
     const cardNode = $("card");
     const fromH = cardNode ? cardNode.offsetHeight : 0;
     render();
-    if (cardNode && fromH && !prefersReducedMotion() &&
+    if (cardNode && fromH &&
         typeof cardNode.animate === "function") {
-      const toH = cardNode.offsetHeight;
-      if (Math.abs(toH - fromH) > 2) {
+      // v3.10.453: capped like the sheet morph — a photo or
+      // long answer snaps instead of laying out the column
+      // every frame; the answer rise below still glides.
+      const morph = heightMorphPlan(
+        fromH, cardNode.offsetHeight, prefersReducedMotion());
+      if (morph) {
         revealAnims.push(cardNode.animate([
-          { height: fromH + "px" }, { height: toH + "px" },
+          { height: morph.from + "px" },
+          { height: morph.to + "px" },
         ], { duration: 340,
              easing: "cubic-bezier(.32,.72,0,1)" }));
       }
@@ -16282,6 +16674,10 @@ if (typeof document !== "undefined") {
     const mcCards = mcBuildableCards(mcPool, state.cards);
     if (!mcCards.length) { toast(t("mcNo")); return; }
     const mcSkipped = mcPool.length - mcCards.length;
+    // v3.10.459: settle/collect before learn/exam are
+    // cleared below (start() would find nothing left).
+    settlePendingModeAnswers();
+    collectLearnMissed();
     learn = null; learnQuestion = null;
     typed = null; setHidden($("typed-bar"), true);
     test = null; testBusy = false; setHidden($("test-bar"), true);
@@ -16506,7 +16902,8 @@ if (typeof document !== "undefined") {
     const mix = rec.total
       ? t("todayMix", { mistakes: rec.mistakes, due: rec.due,
                         new: rec.new })
-      : t("todayEmpty");
+      : t(todayEmptyKind(state.cards.length, rec.total)
+            === "deck" ? "todayNoCards" : "todayEmpty");
     const title = resume
       ? t("continueTitle") + (deck.name ? " · " + deck.name : "")
       : t("todayTitle") + (deck.name ? " · " + deck.name : "");
@@ -16534,7 +16931,7 @@ if (typeof document !== "undefined") {
   function startToday() {
     if (remoteAssessmentBlocked()) return;
     const rec = todayInfo();
-    if (!rec.total) { toast(t("todayNone")); return; }
+    if (!rec.total) { toast(t(state.cards.length ? "todayNone" : "todayNoCards")); return; }
     closeModeSheet();
     start(null, false, rec.cards);
     toast(t("todayStarted", { count: rec.total,
@@ -16804,7 +17201,13 @@ if (typeof document !== "undefined") {
     if (assessmentBlocked()) return;
     const pack = currentSharePack();
     if (!pack.card_count) { toast(t("shareEmpty")); return; }
-    const code = encodeShareCode(pack);
+    if (sharePackTextFloor(pack) > 6000) {
+      toast(t("shareCodeTooBig"));
+      return;
+    }
+    let code = "";
+    try { code = encodeShareCode(pack); }
+    catch (e) { toast(t("shareCodeTooBig")); return; }
     if (code.length > 8000) {
       toast(t("shareCodeTooBig"));
       return;
@@ -17158,8 +17561,7 @@ if (typeof document !== "undefined") {
       clearSwipeVisual(true);
       return;
     }
-    if (!e.isPrimary) return;
-    if (e.pointerType === "mouse" && e.button !== 0) return;
+    if (!primaryGesturePointer(e)) return;
     if (e.target.closest &&
         e.target.closest("a,button,input,textarea,select,pre")) {
       return;
@@ -17175,6 +17577,11 @@ if (typeof document !== "undefined") {
   });
   cardEl.addEventListener("pointermove", (e) => {
     if (!press || e.pointerId !== press.id) return;
+    if (!gesturePointerHeld(e)) {
+      press = null;  // chord / missed release: never grade
+      clearSwipeVisual(true);
+      return;
+    }
     const now = performance.now();
     press.samples.push({ x: e.clientX, at: now });
     press.samples = press.samples.filter(
@@ -17955,7 +18362,7 @@ if (typeof document !== "undefined") {
                               : "photoSideHintBack");
   });
   $("crop-apply").addEventListener("click", () => {
-    if (!pendingPhoto) return;
+    if (!pendingPhoto) { toast(t("cropNone")); return; }
     if (!cropRect) { toast(t("cropNone")); return; }
     const img = $("photo-preview"), c = document.createElement("canvas");
     const sx = cropRect.x / 100 * img.naturalWidth;
@@ -18035,7 +18442,12 @@ if (typeof document !== "undefined") {
     toast(t("localCardHint"));
   });
   $("photo-auto").addEventListener("click", async () => {
-    if (!pendingPhoto || assessmentBlocked() || editingCard) return;
+    // v3.10.450: editing an existing photo card shows this
+    // button too, but the handler silently returned — a
+    // hollow button.  Say plainly it is for a new photo.
+    if (assessmentBlocked()) return;
+    if (editingCard) { toast(t("geminiEditCard")); return; }
+    if (!pendingPhoto) { toast(t("photoBad")); return; }
     if (folderPractice) { toast(t("folderReadonly")); return; }
     const autoDeckId = addDeckId, autoPhoto = pendingPhoto;
     const img = $("photo-preview");
@@ -18210,9 +18622,15 @@ if (typeof document !== "undefined") {
         cancelPhotoGesture();  // second finger: drop the mark
         return;
       }
+      // v3.10.454: right/middle mouse, pen barrel/eraser and
+      // a non-primary finger alone never start a mark (the
+      // pointer stays tracked, so a chorded second contact
+      // still cancels instead of drawing).
+      if (!primaryGesturePointer(e)) return;
       activePointer = e.pointerId;
       e.preventDefault();
-      canvas.setPointerCapture(e.pointerId);
+      try { canvas.setPointerCapture(e.pointerId); }
+      catch (err) { /* capture is best-effort, like drags */ }
       start = pos(e);
       if (photoMode === "draw") {
         stroke = { color: drawColor, points: [[start.x, start.y]] };
@@ -18225,6 +18643,10 @@ if (typeof document !== "undefined") {
     });
     canvas.addEventListener("pointermove", (e) => {
       if (!start || e.pointerId !== activePointer) return;
+      if (!gesturePointerHeld(e)) {
+        cancelPhotoGesture();  // chord / missed release
+        return;
+      }
       const now = pos(e);
       if (photoMode === "draw" && stroke) {
         stroke.points.push([now.x, now.y]);
@@ -18249,10 +18671,25 @@ if (typeof document !== "undefined") {
       if (e.pointerId !== activePointer) return;
       cancelPhotoGesture();
     });
+    // v3.10.454: capture lost mid-mark (browser takeover
+    // without a cancel) drops the half mark like a cancel;
+    // after a normal pointerup activePointer is already
+    // null, so this no-ops.  Window blur does the same —
+    // the lift may never reach the canvas.
+    canvas.addEventListener("lostpointercapture", (e) => {
+      if (e.pointerId !== activePointer) return;
+      downPointers.delete(e.pointerId);
+      cancelPhotoGesture();
+    });
+    window.addEventListener("blur", () => {
+      downPointers.clear();
+      cancelPhotoGesture();
+    });
     canvas.addEventListener("pointerup", (e) => {
       downPointers.delete(e.pointerId);
-      if (!start || e.pointerId !== activePointer) return;
+      if (e.pointerId !== activePointer) return;
       activePointer = null;
+      if (!start) return;
       const now = pos(e);
       const x = Math.min(start.x, now.x), y = Math.min(start.y, now.y);
       const w = Math.abs(now.x - start.x), h = Math.abs(now.y - start.y);
@@ -18425,12 +18862,15 @@ if (typeof document !== "undefined") {
   // downscaled to max 1024px JPEG so localStorage survives.
   const onPhotoFile = (e) => {
     const file = e.target.files[0];
+    e.target.value = "";
+    handlePhotoFile(file);
+  };
+  const handlePhotoFile = (file) => {
     if (!file || assessmentBlocked()) return;
     // v3.9.4 G: reject over 25 MB before decoding.
     if (importFileTooLarge(file.size, PHOTO_MAX_BYTES)) {
       toast(t("photoTooLarge",
         { mb: Math.round(PHOTO_MAX_BYTES / 1048576) }));
-      e.target.value = "";
       return;
     }
     const img = new Image();
@@ -18461,10 +18901,27 @@ if (typeof document !== "undefined") {
       URL.revokeObjectURL(img.src);
     };
     img.src = URL.createObjectURL(file);
-    e.target.value = "";
   };
   $("camera-file").addEventListener("change", onPhotoFile);
   $("album-file").addEventListener("change", onPhotoFile);
+  // v3.10.446: Ctrl+V pastes a copied picture as a photo
+  // card, matching desktop (the ? sheet lists it now).
+  // Text paste inside fields wins; a sheet/exam owns the
+  // keyboard, so nothing stacks over it.
+  document.addEventListener("paste", (e) => {
+    const el = e.target;
+    if (el && (el.tagName === "INPUT" ||
+        el.tagName === "TEXTAREA" || el.isContentEditable)) {
+      return;
+    }
+    if (anySheetOpen() || assessmentBlocked()) return;
+    const item = [...(e.clipboardData?.items || [])]
+      .find((it) => it.type && it.type.startsWith("image/"));
+    const file = item && item.getAsFile();
+    if (!file) return;
+    e.preventDefault();
+    handlePhotoFile(file);
+  });
   // ---- v3.5: edit/delete, browser, import, print, goal ----
   function openEditSheet(card) {
     if (!card || assessmentBlocked()) return;
@@ -18649,6 +19106,12 @@ if (typeof document !== "undefined") {
   enterConfirms("scheduler-retention", "goal-save");
   enterConfirms("exam-count", "exam-start");
   enterConfirms("exam-minutes", "exam-start");
+  // v3.10.455: the plan and test-count fields were the last
+  // single-line fields where Enter did nothing.
+  enterConfirms("plan-target", "plan-save");
+  enterConfirms("plan-daily-new", "plan-save");
+  enterConfirms("plan-daily-review", "plan-save");
+  enterConfirms("test-count", "test-start");
   $("deck-rename-input").addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !imeKey(e)) {
       e.preventDefault();
@@ -19505,6 +19968,9 @@ if (typeof document !== "undefined") {
       return true;
     }
     if (action === "shortcuts") { openShortcuts(); return true; }
+    // v3.10.446: Ctrl+V pastes a photo via the paste event
+    // below; swallowing the keydown would stop that event.
+    if (action === "paste_photo") return false;
     if (action === "palette") {
       if (!$("palette-sheet").hidden) { closePalette(); return true; }
       if (anySheetOpen()) return false;
@@ -19690,7 +20156,7 @@ if (typeof document !== "undefined") {
       const card = sheet.querySelector(".sheet-card");
       if (!card) return;
       sheet.addEventListener("pointerdown", (e) => {
-        if (e.button > 0 || sheet.hidden ||
+        if (sheet.hidden ||
             sheet.classList.contains("closing") || card.inert) {
           return;
         }
@@ -19707,15 +20173,21 @@ if (typeof document !== "undefined") {
           // before, lifting the first finger could dismiss
           // the sheet mid-pinch.  Same rule as card swipe.
           if (sheetDragState.sheet === sheet &&
-              e.pointerId !== sheetDragState.pointerId &&
               (sheetDragState.phase === "pending" ||
-               sheetDragState.phase === "dragging")) {
+               sheetDragState.phase === "dragging") &&
+              (e.pointerId !== sheetDragState.pointerId ||
+               !primaryGesturePointer(e))) {
+            // Second finger, or a chorded button on the same
+            // pointer: cancel home, never close (v3.10.454).
             const st = sheetDragState;
             if (st.phase === "dragging" || st.baseOffset) {
               springSheetDrag(st, false, 0, true);
             } else sheetDragState = null;
             return;
           }
+          // v3.10.454: a non-primary finger / right button
+          // alone never starts or re-grabs the sheet.
+          if (!primaryGesturePointer(e)) return;
           if (sheetDragState.sheet !== sheet ||
               sheetDragState.phase !== "settling") return;
           baseOffset = sheetDragState.x;
@@ -19724,6 +20196,7 @@ if (typeof document !== "undefined") {
           }
           sheetDragState = null;
         }
+        if (!primaryGesturePointer(e)) return;
         if (e.target === sheet) return;  // backdrop tap closes
         if (e.target.closest(
               "button,input,textarea,select,a[href],label," +
@@ -19753,6 +20226,15 @@ if (typeof document !== "undefined") {
         const state = sheetDragState;
         if (!state || state.sheet !== sheet ||
             e.pointerId !== state.pointerId) return;
+        if ((state.phase === "pending" ||
+             state.phase === "dragging") &&
+            !gesturePointerHeld(e)) {
+          // Chord / missed release: spring home, never close.
+          if (state.phase === "dragging" || state.baseOffset) {
+            springSheetDrag(state, false, 0, true);
+          } else sheetDragState = null;
+          return;
+        }
         if (state.phase === "pending") {
           const intent = sheetDragIntent({
             dx: e.clientX - state.startX,
@@ -19826,6 +20308,20 @@ if (typeof document !== "undefined") {
         (e) => endDrag(e, false));
       sheet.addEventListener("pointercancel",
         (e) => endDrag(e, true));
+      // v3.10.454: capture lost without a cancel strands
+      // the sheet mid-travel; treat it as a cancel (after
+      // a normal pointerup the phase is settling/closing
+      // and endDrag no-ops).
+      sheet.addEventListener("lostpointercapture",
+        (e) => endDrag(e, true));
+    });
+    window.addEventListener("blur", () => {
+      const state = sheetDragState;
+      if (!state || (state.phase !== "pending" &&
+                     state.phase !== "dragging")) return;
+      if (state.phase === "dragging" || state.baseOffset) {
+        springSheetDrag(state, false, 0, false);
+      } else sheetDragState = null;
     });
     // The click trailing a captured drag lands on the sheet
     // itself and would read as a backdrop tap (closing a
@@ -19872,7 +20368,10 @@ if (typeof document !== "undefined") {
         // and a page already animating closed cannot be
         // re-grabbed into a double close.
         if (edgeDragState && edgeDragState.page === page &&
-            e.pointerId !== edgeDragState.pointerId) {
+            (e.pointerId !== edgeDragState.pointerId ||
+             !primaryGesturePointer(e))) {
+          // Second finger, or a chorded button on the same
+          // pointer: spring home, never pop (v3.10.454).
           const st = edgeDragState;
           edgeDragState = null;
           if (st.phase === "dragging") {
@@ -19884,9 +20383,9 @@ if (typeof document !== "undefined") {
         }
         // Edge zone is the page's own left edge (the column
         // is centred on tablets, so viewport x is wrong).
-        if (edgeDragState || page.hidden || !e.isPrimary ||
+        if (edgeDragState || page.hidden ||
+            !primaryGesturePointer(e) ||
             page.dataset.edgeClosing ||
-            e.button > 0 ||
             e.clientX - page.getBoundingClientRect().left >
               EDGE_BACK_ZONE_PX) {
           return;
@@ -19915,6 +20414,18 @@ if (typeof document !== "undefined") {
         const state = edgeDragState;
         if (!state || state.page !== page ||
             e.pointerId !== state.pointerId) return;
+        if (!gesturePointerHeld(e)) {
+          // Chord / missed release: spring home, never pop.
+          edgeDragState = null;
+          if (state.phase === "dragging") {
+            edgeClickSwallow = { id, until: Date.now() + 400 };
+            page.classList.remove("edge-dragging");
+            springEdgeBack(page, state.x);
+          } else if (state.base) {
+            springEdgeBack(page, state.base);
+          }
+          return;
+        }
         const dx = e.clientX - state.startX;
         const dy = e.clientY - state.startY;
         if (state.phase === "pending") {
@@ -19997,7 +20508,23 @@ if (typeof document !== "undefined") {
         (e) => endEdge(e, false));
       page.addEventListener("pointercancel",
         (e) => endEdge(e, true));
+      // v3.10.454: capture lost without a cancel strands
+      // the page mid-travel; treat it as a cancel (after
+      // a normal pointerup the state is already null).
+      page.addEventListener("lostpointercapture",
+        (e) => endEdge(e, true));
     }
+    window.addEventListener("blur", () => {
+      const state = edgeDragState;
+      if (!state) return;
+      edgeDragState = null;
+      if (state.phase === "dragging") {
+        state.page.classList.remove("edge-dragging");
+        springEdgeBack(state.page, state.x);
+      } else if (state.base) {
+        springEdgeBack(state.page, state.base);
+      }
+    });
     document.addEventListener("click", (e) => {
       const swallow = edgeClickSwallow;
       if (!swallow) return;

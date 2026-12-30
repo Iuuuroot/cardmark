@@ -1608,8 +1608,11 @@ main{margin-top:var(--space-4)}
     var(--mode) 50%,var(--track) 60%);
   background-size:200% 100%;
   animation:skeleton-sweep 1.4s ease-in-out infinite}
-@keyframes skeleton-sweep{
-  from{background-position:180% 0}to{background-position:-80% 0}}
+/* v3.10.453: the background-position skeleton-sweep that
+   lived here was dead — the later transform definition
+   overrides it by name — but it kept a repaint-per-frame
+   keyframe in the sheet.  Removed; the ::after transform
+   sweep below is the only one. */
 #results[aria-busy="true"],#browser-list[aria-busy="true"]{
   opacity:.75}
 .more-row[data-icon="vibrate"]{--chip:#5e5ce6;
@@ -2653,7 +2656,9 @@ body{padding-top:calc(var(--space-5) + env(safe-area-inset-top));
 /* v3.10.48 Animate-UI switch rebound + React-Bits-style
    restrained title entrance (principles only). */
 .plan-switch::after{transition:transform .34s var(--ease-spring)}
-@keyframes title-in{from{opacity:0;transform:translateY(6px);letter-spacing:.02em}to{opacity:1;transform:none}}
+/* v3.10.453: transform/opacity only — letter-spacing in
+   the keyframe laid the masthead out every frame. */
+@keyframes title-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 .masthead h1{animation:title-in .6s var(--ease-out) both}
 .masthead .kicker{animation:title-in .6s var(--ease-out) .06s both}
 @media (prefers-reduced-motion:reduce){.masthead h1,.masthead .kicker{animation:none}.plan-switch::after{transition:none}}
@@ -4276,7 +4281,7 @@ body{font-optical-sizing:auto}
 .first-run-actions{display:flex;flex-wrap:wrap;
   gap:var(--space-3);margin-top:var(--space-4)}
 .first-run-actions .pill{min-height:44px}
-.more-row[data-icon="newdeck"]{--chip:#1d7a3a;--glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27white%27%20stroke-width%3D%271.9%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Crect%20x%3D%273.5%27%20y%3D%275%27%20width%3D%2713%27%20height%3D%2715%27%20rx%3D%272.5%27%2F%3E%3Cpath%20d%3D%27M19.5%2015.5v6M16.5%2018.5h6%27%2F%3E%3C%2Fsvg%3E")}
+.more-row[data-icon="newdeck"]{--chip:#1d7a3a;--glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27white%27%20stroke-width%3D%271.9%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Crect%20x%3D%273.5%27%20y%3D%275%27%20width%3D%2713%27%20height%3D%2715%27%20rx%3D%272.5%27%2F%3E%3Cpath%20d%3D%27M19%2015.5v5M16.5%2018h5%27%2F%3E%3C%2Fsvg%3E")}
 
 /* v3.10.416 landscape / tablet / small-screen audit.
    Three real squeezes from recent additions, measured
@@ -4428,3 +4433,81 @@ body{line-break:strict}
 .folder-deck-row.on .deck-item-meta,
 .mode-tile.on .mode-tile-sub{opacity:1}
 .toast-action{min-width:44px}
+
+/* v3.10.447 landscape / tablet check (not clipped,
+   not cramped), measured geometrically (local
+   headless, real-device unverified):
+   1) Multiple choice / exam kept the portrait
+      one-column options even when the screen is
+      wide: four 58px options + gaps = ~268px,
+      most of a 390px-tall landscape viewport, so
+      the last options sat far below the card.
+      Wide screens use two columns (each option
+      ~390px at 844px wide, ~254px in the tablet
+      560px column -- still roomier than a phone),
+      halving the options block; long options wrap
+      inside minmax(0,1fr), never widen the page.
+   2) The 24-theme menu kept two columns in the
+      widened 760px short-landscape sheet: 12 rows
+      of large cards to scroll in a ~343px window.
+      Three columns there are ~226px each -- wider
+      than the two-column phone card (~165px at
+      390px) -- so the menu stays roomy in 8 rows.
+      Portrait and foldable (one column) unchanged.
+   3) The deck list likewise stayed one column in
+      the 760px sheet; two columns are ~350px per
+      deck (name column still ~164px beside cover,
+      star and check), halving the scroll.  Folder
+      and browser lists keep one column: their
+      action rows would squeeze.
+   4) The study card kept its 284px portrait
+      minimum in a 390px-tall landscape viewport,
+      pushing Show answer / grades well below the
+      fold; short landscape steps it to 200px with
+      tighter padding (content still grows it). */
+@media (orientation:landscape) and (max-height:500px)
+  and (min-width:600px){
+  #card{min-height:200px;padding:24px 28px}
+  #mc-options{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .theme-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+  #deck-list{display:grid;
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    align-items:start}}
+@media (min-width:700px) and (min-height:600px){
+  #mc-options{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* v3.10.449 toast check (plain words, never covers the
+   buttons): the toast pill is pointer-events:none so it
+   cannot block the controls under it -- but that also
+   made its own button (Undo delete, Update now)
+   untappable, a hollow button.  Only the button takes
+   taps, and only while the toast is showing.  A hidden
+   toast is visibility:hidden so its leftover button is
+   not an invisible keyboard / screen-reader stop; the
+   visibility flip waits for the fade-out. */
+#toast{visibility:hidden;
+  transition:transform .3s var(--fluid),opacity .3s,
+    visibility 0s linear .3s}
+#toast.show{visibility:visible;transition-delay:0s}
+#toast.show .toast-action{pointer-events:auto}
+@media (prefers-reduced-motion:reduce){
+  #toast,#toast.show{transition:none}}
+html.theme-switching #toast{transition:none}
+
+/* v3.10.456 typography re-check (nothing overflows):
+   feedback and confirm lines carry the user's own text --
+   the correct answer in MC/typed feedback, the deck or
+   folder name in a delete confirm -- but only had the
+   default wrap, so one unbroken word or URL (a long
+   answer, a 60-char deck name with no spaces) widened
+   past the card/sheet instead of wrapping inside it,
+   unlike the card text itself which wraps anywhere.
+   The same guard now covers every prose surface that
+   can carry user text or a long fixed sentence. */
+.mc-feedback,.confirm-text,.typed-feedback,
+.blocks-feedback,.backup-text,.done-text,.exam-bar,
+.offline-bar,.test-hint,.folder-hint,.drop-hint,
+.empty-title,.empty-hint,.first-run p,.sheet-card h2,
+.mode-tile-title,.mode-tile-sub,.match-status,
+.match-done,.note{min-width:0;max-width:100%;
+  overflow-wrap:anywhere}

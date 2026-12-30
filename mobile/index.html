@@ -260,7 +260,7 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
     <button id="hint" class="pill ghost icon-btn" data-i18n-aria="hint" aria-label="提示"><svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3.8a6 6 0 0 1 3.4 10.9c-.8.7-1.4 1.4-1.4 2.3H10c0-.9-.6-1.6-1.4-2.3A6 6 0 0 1 12 3.8z"/><path d="M9.8 19.5h4.4M10.6 21.8h2.8"/></svg></button>
     <button id="speak-q" class="pill ghost icon-btn" data-i18n-aria="speakQ" aria-label="朗讀題目"><svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path d="M15 9.5a4 4 0 0 1 0 5M17.5 7a7.5 7.5 0 0 1 0 10"/></svg></button>
     <button id="speak-a" class="pill ghost icon-btn" data-i18n-aria="speakA" aria-label="朗讀答案"><svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path d="M15 9.5a4 4 0 0 1 0 5"/></svg></button>
-    <button id="undo-grade" class="pill ghost icon-btn" data-i18n-aria="undoGrade" aria-label="復原評分"><svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M8 5L4 9l4 4"/><path d="M4 9h9a7 7 0 0 1 0 14h-3"/></svg></button>
+    <button id="undo-grade" class="pill ghost icon-btn" data-i18n-aria="undoGrade" aria-label="復原評分"><svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7.5 4.5L3.8 8.2l3.7 3.7"/><path d="M3.8 8.2h8.7a6.2 6.2 0 0 1 0 12.4H10"/></svg></button>
     <button id="next" class="pill ghost icon-btn" data-i18n-aria="next" aria-label="下一題"><svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 12h15M13.5 5.5L20 12l-6.5 6.5"/></svg></button>
   </div>
   <div id="grades" role="group" data-i18n-aria="ariaGrades">
@@ -456,10 +456,10 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
     <p class="folder-hint" data-i18n="dailyGoalHint">每天想複習幾張就填幾張（1–500）。達到了只會輕輕提示一次，不會催你。</p>
     <label data-i18n="schedulerTitle">複習排程（決定下次何時複習）</label>
     <div class="test-kind-grid" role="group" data-i18n-aria="schedulerTitle">
-      <button id="scheduler-sm2" class="test-kind" aria-pressed="true">SM-2</button>
-      <button id="scheduler-fsrs" class="test-kind" aria-pressed="false">FSRS</button>
+      <button id="scheduler-sm2" class="test-kind" aria-pressed="true" data-i18n="schedulerClassic">經典排程 SM-2</button>
+      <button id="scheduler-fsrs" class="test-kind" aria-pressed="false" data-i18n="schedulerMemory">依記憶調整 FSRS</button>
     </div>
-    <p class="folder-hint" data-i18n="schedulerHint">SM-2 是經典排程，不用調；FSRS 會依你的記憶調整間隔，下面的設定只在選 FSRS 時有用。</p>
+    <p class="folder-hint" data-i18n="schedulerHint">經典排程（SM-2）不用調；依記憶調整（FSRS）會看你記得多少來決定下次複習，下面的設定只在選 FSRS 時有用。不確定就用經典排程。</p>
     <label for="scheduler-retention" data-i18n="retentionTitle">想記住多少（80–97%，90 是一般建議）— 越高複習越勤</label>
     <input id="scheduler-retention" type="number" min="80" max="97" step="1" value="90" data-i18n-aria="retentionTitle" enterkeyhint="done">
     <button id="fsrs-optimize" class="pill ghost" data-i18n="fsrsOptimize">依我的紀錄調整複習間隔</button>
@@ -656,7 +656,7 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
   <div class="sheet-card quizlet-card" role="dialog" aria-modal="true" data-i18n-aria="splitTitle">
     <div class="sheet-grabber" aria-hidden="true"></div>
     <h2 data-i18n="splitTitle">貼上文字自動切卡</h2>
-    <p class="folder-hint" data-i18n="splitHint">貼上筆記：每行「詞彙 - 定義」、Q:/A: 區塊，或 **粗體** 變填空卡。本地解析，不連網。</p>
+    <p class="folder-hint" data-i18n="splitHint">貼上筆記：每行「詞彙 - 定義」、Q:/A: 區塊，或 **粗體** 變填空卡。在這台裝置上切卡，不連網。</p>
     <input id="split-name" type="text" autocomplete="off" data-i18n-aria="splitNamePh">
     <textarea id="split-text" rows="8" autocomplete="off"
               autocapitalize="off" autocorrect="off" spellcheck="false"
@@ -722,7 +722,7 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
 <div id="plan-sheet" hidden>
   <div class="sheet-card plan-card-sheet" role="dialog" aria-modal="true" data-i18n-aria="planTitle">
     <div class="sheet-grabber" aria-hidden="true"></div>
-    <h2 data-i18n="planTitle">學習計畫排程</h2>
+    <h2 data-i18n="planTitle">學習計畫（每天學幾張）</h2>
     <p class="folder-hint" data-i18n="planHint"></p>
     <label for="plan-target" data-i18n="planTarget">目標日期（可留空）</label>
     <input id="plan-target" type="text" inputmode="numeric" autocomplete="off" placeholder="YYYY-MM-DD">
