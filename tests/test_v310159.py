@@ -1,4 +1,4 @@
-"""v3.10.165: numeric healing shapes match desktop int().
+"""v3.10.249: numeric healing shapes match desktop int().
 
 JS Number() accepted "1e3"/"0x10"/[5] as real counts while
 desktop int() heals them to 0 — a junk backup count could
@@ -17,9 +17,9 @@ class HealingShapeTests(unittest.TestCase):
         self.assertEqual(f._clean_stats([{"right": 3}]), {})
     def test_mobile_mirrors(self):
         js = (ROOT / "mobile/app.js").read_text(encoding="utf-8")
-        self.assertIn(r"/^[+-]?\d+$/", js)
+        self.assertIn(r"/^[+-]?\d[\d_]*$/", js)
         self.assertIn("Array.isArray(raw)", js)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.165")
+        self.assertEqual(f.__version__, "3.10.249")
 if __name__ == "__main__":
     unittest.main()
