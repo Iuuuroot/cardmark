@@ -1,4 +1,4 @@
-"""v3.10.249: import previews debounce keystrokes.
+"""v3.10.255: import previews debounce keystrokes.
 
 Split/Quizlet preview reparsed the whole textarea on every
 keystroke (~100-134ms at 20,000 lines, measured) — typing
@@ -16,6 +16,6 @@ class PreviewDebounceTests(unittest.TestCase):
         self.assertIn("debouncedQuizlet.schedule()", js)
         self.assertNotIn('$("split-text").addEventListener("input", refreshSplitPreview)', js)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.249")
+        self.assertEqual(f.__version__, "3.10.255")
 if __name__ == "__main__":
     unittest.main()

@@ -1,4 +1,4 @@
-"""v3.10.249: MC buildable check is linear, not quadratic.
+"""v3.10.255: MC buildable check is linear, not quadratic.
 
 mcBuildableCards used to call makeMultipleChoice per card,
 rescanning the whole pool each time: measured 92ms at 500
@@ -24,6 +24,6 @@ class McBuildableLinearTests(unittest.TestCase):
         self.assertNotIn("makeMultipleChoice(", body)
         self.assertIn("byPair", body)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.249")
+        self.assertEqual(f.__version__, "3.10.255")
 if __name__ == "__main__":
     unittest.main()

@@ -1,4 +1,4 @@
-"""v3.10.249: stats panels reveal on scroll (GSAP principle).
+"""v3.10.255: stats panels reveal on scroll (GSAP principle).
 
 Learned from @halfxai's design-resources post (GSAP Skills:
 scroll choreography), native zero-dependency: stats panels
@@ -18,6 +18,6 @@ class ScrollRevealTests(unittest.TestCase):
         self.assertIn(".stats-panel.scroll-reveal.in", css)
         self.assertIn("prefers-reduced-motion:reduce", css)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.249")
+        self.assertEqual(f.__version__, "3.10.255")
 if __name__ == "__main__":
     unittest.main()

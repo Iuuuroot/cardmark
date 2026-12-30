@@ -1,4 +1,4 @@
-"""v3.10.249: casefold completeness (search + answers).
+"""v3.10.255: casefold completeness (search + answers).
 
 JS toLowerCase lacks Python casefold() expansions: mobile
 search missed µ-law for μ-law, and normalizeChoice never
@@ -20,6 +20,6 @@ class CasefoldTests(unittest.TestCase):
         for pair in ("µ", "ſ", "ϕ", "և"):
             self.assertIn(pair, js)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.249")
+        self.assertEqual(f.__version__, "3.10.255")
 if __name__ == "__main__":
     unittest.main()

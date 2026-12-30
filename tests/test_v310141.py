@@ -1,4 +1,4 @@
-"""v3.10.249: deck inline-tag parity (Unicode + numeric).
+"""v3.10.255: deck inline-tag parity (Unicode + numeric).
 
 Desktop _extract_tags harvests Unicode tags (#生物) and
 leaves purely numeric #123 as question text. Mobile
@@ -22,6 +22,6 @@ class DeckTagParityTests(unittest.TestCase):
         self.assertIn(r"(?<!\S)#([\p{L}\p{N}][\p{L}\p{N}_\-/]*)", js)
         self.assertNotIn("#([A-Za-z0-9]", js)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.249")
+        self.assertEqual(f.__version__, "3.10.255")
 if __name__ == "__main__":
     unittest.main()

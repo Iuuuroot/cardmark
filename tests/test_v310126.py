@@ -1,4 +1,4 @@
-"""v3.10.249: stored-boolean / ease healing parity.
+"""v3.10.255: stored-boolean / ease healing parity.
 
 Desktop _clean_bool: the string "false" is not true (only
 true/1/yes/y/on strings, nonzero finite numbers and True
@@ -29,6 +29,6 @@ class BoolHealingTests(unittest.TestCase):
         self.assertIn("cleanBool(out.suspended)", js)
         self.assertIn("cleanBool(rec.suspended)", js)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.249")
+        self.assertEqual(f.__version__, "3.10.255")
 if __name__ == "__main__":
     unittest.main()
