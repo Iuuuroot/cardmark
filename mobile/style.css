@@ -1231,7 +1231,7 @@ input[type=range]:active::-webkit-slider-thumb{transform:scale(1.18)}
 #share-sheet,#palette-sheet,#split-sheet{--sheet-z:20;z-index:var(--sheet-z)}
 #confirm-sheet,#shortcuts-sheet,#cover-sheet,#folder-edit-sheet,
 #share-preview-sheet,#goal-sheet,#deck-rename-sheet{--sheet-z:30;z-index:var(--sheet-z)}
-/* v3.10.368: generic sheet overlay so a new sheet can never
+/* v3.10.383: generic sheet overlay so a new sheet can never
    miss positioning (deck-rename shipped without it). */
 [id$="-sheet"]{position:fixed;inset:0;background:var(--scrim);
   display:flex;align-items:flex-end;justify-content:center}
@@ -3904,7 +3904,7 @@ body.kb-open #deck-sheet.show .sheet-card,
   #browser-list .empty-state,#results .empty-state,
   .palette-empty,#results:not([hidden]){animation:none}}
 
-/* v3.10.368 theme/stats/drop rhythm (measured v112):
+/* v3.10.383 theme/stats/drop rhythm (measured v112):
    theme toggle crossfaded body/pills (250-300ms) while
    card/dashboard/today/sheet/toast snapped instantly —
    mid-frame grey body, dark cards, light pills.  A
@@ -3921,7 +3921,7 @@ body.kb-open #deck-sheet.show .sheet-card,
    vs match 320ms.  Transform/opacity (toast width morph is
    the one layout exception, single centred pill);
    reduced motion instant. */
-/* v3.10.368: colours only.  box-shadow on every element
+/* v3.10.383: colours only.  box-shadow on every element
    was a full-DOM paint storm, and the !important transform
    hijacked in-flight springs (sheet rise, seg capsule,
    press rebound) into a .34s press curve mid-toggle. */
@@ -3966,7 +3966,7 @@ html.theme-switching button:active:not(:disabled){
   animation:list-rise .46s var(--spring-ios) 40ms backwards}
 #stats-page .stats-metrics{
   animation:list-rise .46s var(--spring-ios) 80ms backwards}
-/* v3.10.368: panels reveal on scroll (IO adds .in), not on
+/* v3.10.383: panels reveal on scroll (IO adds .in), not on
    page open where below-fold panels animated unseen. */
 #stats-page .stats-panel.scroll-reveal{
   opacity:0;transform:translate3d(0,14px,0)}
@@ -4010,7 +4010,7 @@ html.theme-switching button:active:not(:disabled){
   #drop-overlay:not([hidden]),.drop-card{animation:none}
   #toast,#toast.show{transition:none}}
 
-/* v3.10.368 gesture follow (measured v113, 390x844):
+/* v3.10.383 gesture follow (measured v113, 390x844):
    swipe card jumped 0 -> 8px when the drag locked and
    8 -> 0 -> -8 back through centre; sheet jumped ~7px at
    drag intent; hold-then-flick never graded (350ms total
@@ -4039,7 +4039,7 @@ input,textarea,select,[contenteditable="true"]{
   -webkit-touch-callout:default}
 img{-webkit-user-drag:none}
 
-/* v3.10.368 scroll/edge (measured v114): sheet grabber +
+/* v3.10.383 scroll/edge (measured v114): sheet grabber +
    title and the stats back header scrolled away inside
    their scrollers (more-sheet 1631px content: grabber at
    y=-474 after scrolling 600, so drag-dismiss and title
@@ -4082,13 +4082,13 @@ img{-webkit-user-drag:none}
   .sheet-card>.deck-sheet-head::before,
   .sheet-card>h2::before,.stats-head::before,
   .match-head::before{transition:none}}
-/* v3.10.368 mode bars: Learn/MC end buttons share the exam
+/* v3.10.383 mode bars: Learn/MC end buttons share the exam
    bar layout (status text + end pill, 44px touch floor). */
 .mode-bar{display:flex;align-items:center;gap:var(--space-3);
   justify-content:space-between;text-align:left}
 .mode-bar[hidden]{display:none}
 .mode-exit{flex:0 0 auto;min-height:44px;white-space:nowrap}
-/* v3.10.368: hover feedback only where hover exists (Emil
+/* v3.10.383: hover feedback only where hover exists (Emil
    design-engineering principle, native).  Desktop/PWA with
    a fine pointer gets a whisper tint; touch never sticks
    a hover state after tap.  Answered MC options and
@@ -4105,7 +4105,7 @@ img{-webkit-user-drag:none}
   .grade:not(:disabled):hover{
     background:color-mix(in srgb,var(--fg) 6%,var(--panel))}
 }
-/* v3.10.368: Taste typography pass (native).  Headings
+/* v3.10.383: Taste typography pass (native).  Headings
    balance instead of orphaning a last word/character;
    insight/empty/panel prose wraps pretty.  Card Q/A already
    did this; the chrome around it did not. */
@@ -4115,7 +4115,7 @@ img{-webkit-user-drag:none}
 .stats-insight p,.empty-state p,.stats-panel p,.hint-text,
 .more-row small,.deck-item-main small{
   text-wrap:pretty}
-/* v3.10.368: Paper Shaders principle, restrained native:
+/* v3.10.383: Paper Shaders principle, restrained native:
    one soft light sweep across the stats hero as it rises,
    transform-only, no WebGL/canvas, no loop.  Replays when
    the page is shown again (display toggle restarts it). */
@@ -4133,7 +4133,7 @@ img{-webkit-user-drag:none}
   .stats-hero::after{animation:none;opacity:0}}
 @media (forced-colors:active){
   .stats-hero::after{display:none}}
-/* v3.10.368: selected match tile ring without layout shift.
+/* v3.10.383: selected match tile ring without layout shift.
    border-width 1px->2px shrank the content box on select
    (text reflow inside a scaling tile); an inset shadow
    ring reads the same and moves nothing. */
@@ -4143,7 +4143,7 @@ img{-webkit-user-drag:none}
 @media (forced-colors:active){
   .match-tile.selected{border:2px solid Highlight;
     box-shadow:none}}
-/* v3.10.368: current deck ring without layout shift, same
+/* v3.10.383: current deck ring without layout shift, same
    fix as the match tile: border-width 2px shrank the row's
    content box and nudged every label 1px on switch. */
 .deck-item.current{border-width:1px;
@@ -4151,12 +4151,12 @@ img{-webkit-user-drag:none}
 @media (forced-colors:active){
   .deck-item.current{border:2px solid Highlight;
     box-shadow:none}}
-/* v3.10.368: single-layer sheet blur (container only);
+/* v3.10.383: single-layer sheet blur (container only);
    dashboard numbers clamp so five digits fit narrow cells. */
 .sheet-card{backdrop-filter:none;-webkit-backdrop-filter:none}
 .dashboard strong{font-size:clamp(24px,8vw,34px)}
 .stats-metrics strong{font-size:clamp(26px,9vw,40px)}
-/* v3.10.368: iOS landscape text inflation off (pinch zoom
+/* v3.10.383: iOS landscape text inflation off (pinch zoom
    stays — no maximum-scale), selection tint follows the
    accent instead of the browser default blue, and optical
    sizing lets the system face tighten at display sizes.
@@ -4181,3 +4181,19 @@ body{font-optical-sizing:auto}
 
 .gemini-key-row{display:block;padding:10px 2px 4px;font-size:13px;color:var(--muted)}
 #gemini-key{width:100%;border:1px solid var(--hair);border-radius:14px;padding:11px 14px;background:var(--panel);color:var(--fg);margin-bottom:8px}
+
+/* v3.10.383: icon-row touch floor with six buttons.
+   The row gained a sixth button (undo-grade) after the
+   five-button math above: at 360px the six flex:1
+   buttons shared 328px minus 5x12px gaps = 44.7px
+   each, and a classic scrollbar pushed them to 41px,
+   below the 44px floor. Narrow screens step the gap
+   down to --space-2 (360px: 48px each, 44px+ even
+   with a scrollbar); at 340px and under one row can
+   no longer hold six 44px targets, so it wraps 3+3
+   like the foldable rule, capped at the usual 56px. */
+@media (max-width:430px){
+  .hint-next.icon-row{gap:var(--space-2)}}
+@media (max-width:340px){
+  .hint-next.icon-row{flex-wrap:wrap}
+  .hint-next.icon-row .icon-btn{flex:1 1 30%}}

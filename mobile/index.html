@@ -20,12 +20,16 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
   // never JSON.parses the whole (possibly photo-heavy) state
   // just to pick a background colour.  The full-state scan
   // below remains as the one-time pre-upgrade fallback.
+  var bgMap = {light:"#ffffff",night:"#0b0b0f",sakura:"#fff7f9",matcha:"#f6f8f0",apricot:"#fff8f1",lagoon:"#f2f9fb",lavender:"#f8f6fd",butter:"#fffaf0",aurora:"#0a1210",peach:"#fff6f3",mint:"#f2fbf7",lemon:"#fffdf2",blueberry:"#f5f7fe",rose:"#fbf5f2",ocean:"#08131d",coral:"#1d100e",nebula:"#120e1f",caramel:"#fbf6ec"};
+  var darkThemes = {night:1,aurora:1,ocean:1,coral:1,nebula:1};
   try {
     var cached = localStorage.getItem("cardmark.theme.v1");
     if (cached && bgMap[cached]) {
       if (cached !== "light") {
         document.documentElement.dataset.theme = cached;
         document.documentElement.style.background = bgMap[cached];
+        document.documentElement.style.colorScheme =
+          darkThemes[cached] ? "dark" : "light";
         document.querySelector('meta[name="theme-color"]')
           .content = bgMap[cached];
       }
@@ -41,11 +45,17 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
       saved = JSON.parse(raw);
     } catch (e) { continue; }  // blocked/corrupt: try next key
     if (!saved || typeof saved !== "object") continue;
-    if (saved.theme === "night") {
-      document.documentElement.dataset.theme = "night";
+    if (saved.theme && bgMap[saved.theme] &&
+        saved.theme !== "light") {
+      document.documentElement.dataset.theme = saved.theme;
+      if (document.documentElement.style) {
+        document.documentElement.style.background = bgMap[saved.theme];
+        document.documentElement.style.colorScheme =
+          darkThemes[saved.theme] ? "dark" : "light";
+      }
       try {
         document.querySelector('meta[name="theme-color"]')
-          .content = "#0b0b0f";
+          .content = bgMap[saved.theme];
       } catch (e) { /* meta is cosmetic; theme already set */ }
     }
     break;  // first readable state decides, light or night
