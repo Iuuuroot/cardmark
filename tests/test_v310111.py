@@ -27,6 +27,6 @@ class MicroRhythmTests(unittest.TestCase):
         self.assertIn("micro-geometry", audit)
         self.assertIn("MICRO RHYTHM LOST", audit)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.249")
+        self.assertEqual(f.__version__, "3.10.255")
 if __name__ == "__main__":
     unittest.main()
