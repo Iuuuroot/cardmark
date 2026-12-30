@@ -1,4 +1,4 @@
-"""v3.10.276 speech image grammar."""
+"""v3.10.383 speech image grammar."""
 import pathlib, unittest
 import flashdrill as f
 ROOT=pathlib.Path(__file__).resolve().parent.parent
@@ -10,5 +10,5 @@ class T(unittest.TestCase):
     def test_desktop_reference(self):
         self.assertEqual(f.speech_text("![cat](a(1).png) what"),"what")
         self.assertEqual(f.speech_text("![cat](a b.png) what?"),"!cat what?")
-    def test_version(self): self.assertEqual(f.__version__,"3.10.276")
+    def test_version(self): self.assertEqual(f.__version__,"3.10.383")
 if __name__=="__main__": unittest.main()

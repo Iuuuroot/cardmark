@@ -1,4 +1,4 @@
-"""v3.10.276 MC/Learn entry performance."""
+"""v3.10.383 MC/Learn entry performance."""
 import pathlib, unittest
 import flashdrill as f
 ROOT=pathlib.Path(__file__).resolve().parent.parent
@@ -8,5 +8,5 @@ class T(unittest.TestCase):
         self.assertIn("const offer = (list, clean, diff, tie)",JS)
         self.assertIn("negWrong: -safeNum(rec && rec.wrong)",JS)
         self.assertIn("Self-replacing getters",JS)
-    def test_version(self): self.assertEqual(f.__version__,"3.10.276")
+    def test_version(self): self.assertEqual(f.__version__,"3.10.383")
 if __name__=="__main__": unittest.main()

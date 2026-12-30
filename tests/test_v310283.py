@@ -1,0 +1,14 @@
+"""v3.10.383 mobile drop/share/merge."""
+import pathlib, unittest
+import flashdrill as f
+ROOT=pathlib.Path(__file__).resolve().parent.parent
+JS=(ROOT/"mobile/app.js").read_text(encoding="utf-8")
+class T(unittest.TestCase):
+    def test_routes_and_names(self):
+        self.assertIn('endsWith(".cardmark.json")) return "share-file"',JS)
+        self.assertIn('parseImportText(text, "tsv", []).cards',JS)
+        self.assertIn('safeFileName(pack.name, "cardmark")',JS)
+        self.assertIn('[...displaySafe(String(name || "")).trim()]',JS)
+        self.assertIn('["favorite", "suspended"]',JS)
+    def test_version(self): self.assertEqual(f.__version__,"3.10.383")
+if __name__=="__main__": unittest.main()

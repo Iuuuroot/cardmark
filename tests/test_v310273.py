@@ -1,4 +1,4 @@
-"""v3.10.276 mobile Anki export parity."""
+"""v3.10.383 mobile Anki export parity."""
 import pathlib, unittest
 import flashdrill as f
 ROOT=pathlib.Path(__file__).resolve().parent.parent
@@ -13,5 +13,5 @@ class T(unittest.TestCase):
         cards=[f.Card(question="'=formula",answer="Paris",tags=[])]
         self.assertEqual(f.export_cards(cards,"anki"),
                          "&#39;=formula\tParis\t\n")
-    def test_version(self): self.assertEqual(f.__version__,"3.10.276")
+    def test_version(self): self.assertEqual(f.__version__,"3.10.383")
 if __name__=="__main__": unittest.main()
