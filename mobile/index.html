@@ -294,6 +294,8 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
       <button id="browser" class="more-row" data-icon="list" data-i18n="browser">瀏覽器</button>
       <button id="edit-card" class="more-row" data-icon="pencil" data-i18n="editCard">編輯卡</button>
       <button id="delete-card" class="more-row more-danger" data-icon="trash" data-i18n="deleteCard">刪除卡</button>
+      <button id="rename-deck" class="more-row" data-icon="tag" data-i18n="renameDeck">改名牌組</button>
+      <button id="delete-deck" class="more-row more-danger" data-icon="decktrash" data-i18n="deleteDeck">刪除牌組</button>
       <p id="more-no-card" class="more-no-card" hidden data-i18n="moreNoCard">目前沒有可編輯或刪除的卡片 — 先新增卡或匯入牌組，再回來操作。</p>
       <button id="folders-open" class="more-row" data-icon="folder" data-i18n="folders">資料夾</button>
       <button id="plan-open" class="more-row" data-icon="calendar" data-i18n="plan">學習計畫</button>
@@ -305,6 +307,7 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
       <button id="quizlet-open" class="more-row" data-icon="cards" data-i18n="importQuizlet">匯入 Quizlet</button>
       <button id="split-open" class="more-row" data-icon="scissors" data-i18n="importSplit">貼上文字切卡</button>
       <button id="export" class="more-row" data-icon="export" data-i18n="export">匯出 .md</button>
+      <button id="export-csv" class="more-row" data-icon="sheet" data-i18n="exportCsv">匯出 CSV</button>
       <button id="backup-export" class="more-row" data-icon="drive" data-i18n="backupExport">匯出備份</button>
       <label class="more-row" tabindex="0" role="button" for="backup-file" data-icon="restore" data-i18n="backupImport">匯入備份</label>
       <input id="backup-file" type="file" accept=".json,application/json" hidden>
@@ -409,6 +412,17 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
     <div class="sheet-actions">
       <button id="goal-cancel" class="pill ghost" data-i18n="cancel">取消</button>
       <button id="goal-save" class="pill black" data-i18n="save">儲存</button>
+    </div>
+  </div>
+</div>
+<div id="deck-rename-sheet" hidden>
+  <div class="sheet-card" role="dialog" aria-modal="true" aria-labelledby="deck-rename-title">
+    <div class="sheet-grabber" aria-hidden="true"></div>
+    <h2 id="deck-rename-title" data-i18n="renameDeckTitle">牌組改名</h2>
+    <input id="deck-rename-input" type="text" autocomplete="off" maxlength="80" data-i18n-aria="deckNamePh">
+    <div class="sheet-actions">
+      <button id="deck-rename-cancel" class="pill ghost" data-i18n="cancel">取消</button>
+      <button id="deck-rename-save" class="pill black" data-i18n="save">儲存</button>
     </div>
   </div>
 </div>

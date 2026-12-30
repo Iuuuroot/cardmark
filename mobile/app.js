@@ -45,7 +45,7 @@ function stripBom(text) {
   return String(text || "").replace(/^\uFEFF+/, "");
 }
 
-// v3.10.249: deck-line escaping mirrors desktop
+// v3.10.255: deck-line escaping mirrors desktop
 // _escape_deck_line/_escaped_deck_content (v3.7.2 QA there):
 // continuation lines that look like structure (blank, ---,
 // Q:/A:/Hint:/Tags:, headings, fences, list-carried markers)
@@ -101,7 +101,7 @@ function deckFieldLines(marker, text, escapeHash) {
   const lines = String(text || "").split("\n");
   let first = lines[0] || "";
   if (escapeHash) {
-    // v3.10.249: Unicode lookahead — [^\W_] is ASCII-only
+    // v3.10.255: Unicode lookahead — [^\W_] is ASCII-only
     // in JS, so "蘋果 #水果" was written unescaped and
     // desktop re-read it as question 蘋果 + tag 水果.
     first = first.replace(/(?<!\S)#(?=[\p{L}\p{N}])/gu, "\\#");
@@ -134,7 +134,7 @@ function parseDeck(text) {
     "^(?:(?:\\*\\*|__)\\s*(?:tags?|標籤)\\s*[:：]?\\s*(?:\\*\\*|__)" +
     "\\s*[:：]?\\s*|(?:tags?|標籤)\\s*[:：]\\s*)(.*)$", "i");
   const extractTags = (first) => {
-    // v3.10.249: mirror desktop _extract_tags — Unicode tag
+    // v3.10.255: mirror desktop _extract_tags — Unicode tag
     // names (Chinese #生物 harvests) and a purely numeric
     // #123 stays question text.  Mobile was ASCII-only and
     // ate issue numbers as tags, so a deck round-tripping
@@ -242,7 +242,7 @@ function parseDeck(text) {
       }
       continue;
     }
-    // v3.10.249 backslash-escaped content line: content,
+    // v3.10.255 backslash-escaped content line: content,
     // never structure (mirrors desktop parse_text).
     const escaped = raw.startsWith("\\")
       ? escapedDeckContent(raw) : null;
@@ -470,11 +470,11 @@ function safeNum(value) {
   // majority in aggregate scans) skip the heal pipeline.
   if (typeof value === "number" && Number.isInteger(value) &&
       value >= 0 && value <= 1000000000) return value;
-  // v3.10.249: cap at desktop MAX_SAFE_COUNT — a corrupt
+  // v3.10.255: cap at desktop MAX_SAFE_COUNT — a corrupt
   // stored count (right=1e20) healed to 1e9 on desktop but
   // stayed 1e20 on the phone, dominating badge/accuracy/
   // merge-strength math and round-tripping through backup.
-  // v3.10.249: desktop int() rejects "1e3"/"0x10"/[5]; JS
+  // v3.10.255: desktop int() rejects "1e3"/"0x10"/[5]; JS
   // Number() accepted them, so a junk backup count could
   // outrank real progress in a merge on the phone only.
   if (typeof value === "string") {
@@ -491,7 +491,7 @@ function safeNum(value) {
     ? Math.min(1000000000, Math.max(0, Math.floor(n))) : 0;
 }
 function safeEase(value) {
-  // v3.10.249: null/empty/non-numeric heals to the 2.5
+  // v3.10.255: null/empty/non-numeric heals to the 2.5
   // default like desktop; Number(null) is 0, which used
   // to clamp to the hardest ease 1.3 on the phone only.
   if (value == null ||
@@ -501,7 +501,7 @@ function safeEase(value) {
   const n = parsePyNumber(value);
   return Number.isFinite(n) ? Math.min(10, Math.max(1.3, n)) : 2.5;
 }
-// v3.10.249: stored-boolean heal mirroring desktop
+// v3.10.255: stored-boolean heal mirroring desktop
 // _clean_bool — the string "false" is not true.  JS
 // truthiness starred favorite:"false" and suspended
 // (vanished) suspended:"false" cards on the phone only.
@@ -536,7 +536,7 @@ function cleanRecord(rec) {
   for (const field of ["due", "last_reviewed", "last",
                        "last_wrong"]) {
     if (field in out && out[field] != null) {
-      // v3.10.249: junk shapes heal to null like desktop,
+      // v3.10.255: junk shapes heal to null like desktop,
       // never "[object Object]".
       out[field] = typeof out[field] === "string" ||
         typeof out[field] === "number"
@@ -568,7 +568,7 @@ function setOwn(obj, key, value) {
 }
 function cleanStats(raw) {
   const out = {};
-  // v3.10.249: an array is not a stats map (desktop {}).
+  // v3.10.255: an array is not a stats map (desktop {}).
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     return out;
   }
@@ -591,7 +591,7 @@ function cleanDaily(raw) {
     if (!entry || typeof entry !== "object" ||
         Array.isArray(entry)) continue;
     // v3.6.1: junk date keys no longer pollute streak/heatmap.
-    // v3.10.249: normalize the key like desktop _clean_daily
+    // v3.10.255: normalize the key like desktop _clean_daily
     // ("20261227" / a week date used to be dropped here, so
     // the day's counts silently vanished); two spellings of
     // one day keep the stronger counts.
@@ -673,7 +673,7 @@ function cleanDeck(raw, fallbackName) {
              ? raw.id.trim() : null,
            cards: cleanCards(raw.cards) };
 }
-// v3.10.249: a decks array cleanDecks itself produced is
+// v3.10.255: a decks array cleanDecks itself produced is
 // already healed; the backup-restore chain re-cleaned it
 // four more times (parse -> merge -> apply -> plan), each a
 // full card copy.  Identity memo skips the repeats.  The
@@ -886,7 +886,7 @@ function sm2Update(rec, grade, today = new Date()) {
   const legacyInBook = !recentResults(rec).length &&
     mistakeScore(rec) > 0;
   const todayKey = localDayKey(today);
-  // v3.10.249: parsed day, not raw string equality — a
+  // v3.10.255: parsed day, not raw string equality — a
   // last_reviewed stored as "20261230" is still today
   // (desktop _parse_day); string equality inflated the
   // interval on same-day repeats.
@@ -960,7 +960,7 @@ function cleanSchedulerAlgorithm(value) {
     value.trim().toLowerCase() === "fsrs" ? "fsrs" : "sm2";
 }
 function cleanRetention(value) {
-  // v3.10.249: null/blank/array heals to the 0.90 default
+  // v3.10.255: null/blank/array heals to the 0.90 default
   // like desktop; Number(null) is 0, which used to clamp
   // to the 0.80 floor (longest intervals) on the phone.
   if (value == null || Array.isArray(value) ||
@@ -972,7 +972,7 @@ function cleanRetention(value) {
 }
 const fsrsClampD = (d) => Math.min(10, Math.max(1, d));
 const fsrsInitS = (g) => FSRS_WEIGHTS[g - 1];
-// v3.10.249: FSRS-4.5 D0(G) = w4 - (G-3)*w5 (first Good =
+// v3.10.255: FSRS-4.5 D0(G) = w4 - (G-3)*w5 (first Good =
 // w4).  This read (g-1), making every new card 2.46 too easy
 // and stretching intervals ~2.5x by the fifth Good review.
 const fsrsInitD = (g) =>
@@ -1000,7 +1000,7 @@ function fsrsSeed(rec, grade) {
   return [fsrsInitS(grade), fsrsInitD(grade)];
 }
 function cleanFsrsScale(value) {
-  // v3.10.249: same null/blank/array healing as retention
+  // v3.10.255: same null/blank/array healing as retention
   // (desktop default 1.0; Number(null)=0 clamped to the
   // 0.5 floor and halved intervals on the phone).
   if (value == null || Array.isArray(value) ||
@@ -1015,7 +1015,7 @@ function fsrsOptimize(records) {
   for (const rec of Object.values(records || {})) {
     if (!rec || !Array.isArray(rec.fsrs_log)) continue;
     for (const e of rec.fsrs_log) {
-      // v3.10.249: exactly 3 fields and int-truncated
+      // v3.10.255: exactly 3 fields and int-truncated
       // grade like desktop — a fractional grade 1.5 counted
       // as recall here but lapse on desktop, adopting the
       // opposite stability scale (2.0 vs 0.5).
@@ -1058,7 +1058,7 @@ function fsrsUpdate(rec, grade, today = new Date(), retention = 0.9,
   const legacyInBook = !recentResults(rec).length &&
     mistakeScore(rec) > 0;
   const todayKey = localDayKey(today);
-  // v3.10.249: tolerant day parse like desktop — a basic/
+  // v3.10.255: tolerant day parse like desktop — a basic/
   // datetime last day still yields the real elapsed days
   // instead of 0 (stability froze on the phone).
   const lastKey = parseDayValue(rec.last_reviewed) ||
@@ -1082,7 +1082,7 @@ function fsrsUpdate(rec, grade, today = new Date(), retention = 0.9,
       Math.round(stability * 10000) / 10000]);
     rec.fsrs_log = rec.fsrs_log.slice(-200);
   }
-  // Mean reversion targets D0(3) = w4 in FSRS-4.5 (v3.10.249).
+  // Mean reversion targets D0(3) = w4 in FSRS-4.5 (v3.10.255).
   const nextDifficulty = () => fsrsClampD(
     w[7] * fsrsInitD(3) + (1 - w[7]) *
     (difficulty - w[6] * (grade - 3)));
@@ -1151,13 +1151,13 @@ function isDue(rec, today = new Date()) {
   return isDueOn(rec, localDayKey(today));
 }
 
-// v3.10.249: search folding mirrors desktop _search_fold —
+// v3.10.255: search folding mirrors desktop _search_fold —
 // NFC composes decomposed accents, full-width ASCII folds to
 // half-width (IME left in full-width mode found nothing), and
 // the casefold expansions toLowerCase lacks (ß->ss, final
 // sigma, ligatures) match desktop casefold.  Deliberately not
 // NFKC: "1" must not match ①, "m2" must not match ㎡.
-// v3.10.249: the casefold expansions JS toLowerCase lacks
+// v3.10.255: the casefold expansions JS toLowerCase lacks
 // but Python casefold() (desktop) performs. Shared by search
 // and answer normalisation so both fold identically.
 function caseFoldExtra(text) {
@@ -1372,7 +1372,7 @@ function mistakeSummary(cards, stats) {
   let mistakes = 0;
   for (const card of unique.values()) {
     const rec = (stats || {})[cardId(card)];
-    // v3.10.249: suspended mistakes are not in the book
+    // v3.10.255: suspended mistakes are not in the book
     // (scanMistakes/scopeCounts exclude them; this summary
     // gated the button into an empty queue).
     if (rec && cleanBool(rec.suspended)) continue;
@@ -1451,7 +1451,7 @@ function hintFor(card, lang = "zh", reverse = false) {
 }
 
 function formatDeck(cards) {
-  // v3.10.249: field lines escape like the desktop writer,
+  // v3.10.255: field lines escape like the desktop writer,
   // so multiline answers with blank/marker lines round-trip.
   return cards.map((c) => {
     const lines = deckFieldLines("Q:", c.q, true);
@@ -1550,7 +1550,7 @@ function detectSpeechLanguage(text) {
 }
 
 function normalizeChoice(text) {
-  // v3.10.249: caseFoldExtra — straße/strasse are the same
+  // v3.10.255: caseFoldExtra — straße/strasse are the same
   // answer (desktop casefold), so MC never offers both.
   return caseFoldExtra(speechText(text).toLowerCase())
     .replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim();
@@ -1574,7 +1574,7 @@ function cardSpeech(card) {
     qSpeech, aSpeech,
     typedQ: null, typedA: null, questionKey: null,
   };
-  // v3.10.249: qKey/aKey normalisation is lazy — learnQueue
+  // v3.10.255: qKey/aKey normalisation is lazy — learnQueue
   // only needs qSpeech/aSpeech non-empty, but building the
   // cache entry normalised every card's q and a up front
   // (cold Learn entry ~315ms at 20,000 cards).
@@ -1607,7 +1607,7 @@ function cardTypedKeys(card) {
 function cardQuestionKey(card) {
   const entry = cardSpeech(card);
   if (entry.questionKey === null) {
-    // v3.10.249: null-safe — duplicate scan crashed on a
+    // v3.10.255: null-safe — duplicate scan crashed on a
     // junk entry; desktop filters junk cards instead.
     entry.questionKey = normalizeQuestion(card && card.q);
   }
@@ -1681,10 +1681,10 @@ function makeMultipleChoice(card, pool, rng = Math.random,
   return { options: choices,
            correctIndex: choices.indexOf(correct), correct };
 }
-// v3.10.249: cards MC can actually ask (a distractor exists).
+// v3.10.255: cards MC can actually ask (a distractor exists).
 // Entering MC with an unbuildable card used to degrade
 // silently to flip+grade under a "Multiple choice" label.
-// v3.10.249: this used to call makeMultipleChoice per card,
+// v3.10.255: this used to call makeMultipleChoice per card,
 // rescanning the whole pool each time — quadratic, measured
 // 2.9s at 4,000 cards and ~70s at 20,000, freezing the tap
 // that enters MC mode.  makeMultipleChoice returns non-null
@@ -1868,7 +1868,7 @@ function createLearnSession(cards, pool, target = LEARN_TARGET,
         built = makeMultipleChoice(card, session.pool, rng, false);
       }
       if (!built) {
-        // v3.10.249: no distractor exists (single card / every
+        // v3.10.255: no distractor exists (single card / every
         // answer the same) — Learn is flip + self-grade, so a
         // one-option self-check keeps the round answerable
         // instead of question()=null wedging startLearn (the
@@ -1958,7 +1958,7 @@ function matchBoard(cards, pairs = MATCH_PAIRS, rng = Math.random) {
     const aKey = speech.aKey;
     if (!qKey || !aKey || qKey === aKey) continue;
     if (seenQ.has(qKey) || seenA.has(aKey)) continue;
-    // v3.10.249 cross ambiguity (desktop since v3.7.2): this
+    // v3.10.255 cross ambiguity (desktop since v3.7.2): this
     // question equals an earlier card's answer (or vice
     // versa) — two tiles would carry the same text with
     // different partners, and tapping the textually right
@@ -2412,7 +2412,7 @@ function editDistance(a, b, limit = null) {
   // limit + 1 once the distance is known to exceed it (v3.6.1:
   // a huge paste must not freeze Write/Spell).
   if (a === b) return 0;
-  // v3.10.249: mirror desktop — trim common prefix/suffix,
+  // v3.10.255: mirror desktop — trim common prefix/suffix,
   // shorter string across the row, full band without a
   // limit.  The old band=lb cut off the optimal path when
   // a was much longer than b: editDistance("a"*10,"aa")
@@ -3364,7 +3364,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.249",
+    app_version: "3.10.255",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -3633,7 +3633,7 @@ function mergeBackupData(current, backup, mode = "merge") {
     if (!rec || typeof rec !== "object") continue;
     const entry = cleanRecord(rec);
     if (!entry) continue;
-    // v3.10.249: re-key only on a real question+answer pair
+    // v3.10.255: re-key only on a real question+answer pair
     // (desktop `if question and answer`); an empty question
     // used to re-key to an orphan id no card can match. The
     // q/a stay on the entry like desktop, so an orphan record
@@ -3871,7 +3871,7 @@ function classifyCardGesture(dx, dy, durationMs, opts = {}) {
   }
   // Flick: short but fast, and the recent velocity must agree
   // with the travel direction (a drag back toward centre at
-  // release is a change of mind, not a grade).  v3.10.249:
+  // release is a change of mind, not a grade).  v3.10.255:
   // the 350ms cap only bounds the average-velocity fallback;
   // a measured recent velocity grades however long the press
   // was held before the flick (hold, then flick is a flick).
@@ -3892,7 +3892,7 @@ function classifyCardGesture(dx, dy, durationMs, opts = {}) {
 // rubber-band resistance past it, and a hard cap so the card
 // never leaves the column.  Returns null while the movement
 // is still a scroll/tap, so the card does not move at all.
-// v3.10.249 (measured v113): the dead zone is subtracted from
+// v3.10.255 (measured v113): the dead zone is subtracted from
 // the visual offset — the card used to jump 0 -> 8px the frame
 // the drag locked (and 8 -> 0 -> -8 back through centre), so
 // it never truly followed the finger.  Past the bar the old
@@ -3927,7 +3927,7 @@ function swipeDragOffset(dx, dy, cardWidth) {
            armed: Math.abs(x) >= threshold,
            direction: x > 0 ? "right" : "left" };
 }
-// v3.10.249 release velocity from finger samples [{pos, at}]:
+// v3.10.255 release velocity from finger samples [{pos, at}]:
 // the last ~90ms, anchored on the earliest sample at least
 // 40ms old when one exists (a bare 100ms average diluted a
 // fast flick after a slow start; a bare last-two-samples
@@ -4153,7 +4153,7 @@ const ACHIEVEMENT_BADGES = [
 function achievementBadges(cards, stats, daily, matchBestSeconds,
                            today = new Date(), precomputed) {
   stats = stats || {}; daily = daily || {};
-  // v3.10.249: renderStats already scanned every card for
+  // v3.10.255: renderStats already scanned every card for
   // the summary; its right+wrong and mastered count are
   // exactly this scan's inputs.
   let cardAnswers = 0, mastered = 0;
@@ -4274,6 +4274,43 @@ function renameFolder(folders, folderId, name) {
 function deleteFolder(folders, folderId) {
   return cleanFolders(folders).filter((f) => f.id !== folderId);
 }
+// v3.10.250: deck rename/delete (mobile).  Rename keeps the
+// deck id, so folder membership, covers and progress (keyed
+// by card id) all follow; a blank or duplicate name is
+// refused instead of silently merging two decks' identity.
+function renameDeck(decks, deckId, name) {
+  const cleaned = cleanDecks(decks);
+  const next = displaySafe(String(name || ""))
+    .replace(/\s+/g, " ").trim().slice(0, 80);
+  const deck = cleaned.find((d) => d.id === deckId);
+  if (!deck || !next) return { decks: cleaned, renamed: false };
+  if (cleaned.some((d) => d !== deck &&
+      d.name.toLowerCase() === next.toLowerCase())) {
+    return { decks: cleaned, renamed: false, duplicate: true };
+  }
+  deck.name = next;
+  return { decks: cleaned, renamed: true, name: next };
+}
+// v3.10.251: deleting a deck removes it from folders and
+// drops its cover, but learning-progress records stay (keyed
+// by card id) so re-importing the same cards restores the
+// schedule — same promise as deleting one card.  The last
+// deck is never deleted: the app always has a deck.
+function deleteDeck(decks, folders, covers, deckId) {
+  const cleaned = cleanDecks(decks);
+  const at = cleaned.findIndex((d) => d.id === deckId);
+  if (at < 0 || cleaned.length <= 1) {
+    return { decks: cleaned, folders: cleanFolders(folders),
+             covers: cleanDeckCovers(covers), deleted: null };
+  }
+  const [deleted] = cleaned.splice(at, 1);
+  const nextFolders = cleanFolders(folders).map((f) => ({
+    ...f, decks: f.decks.filter((id) => id !== deckId) }));
+  const nextCovers = cleanDeckCovers(covers);
+  delete nextCovers[deckId];
+  return { decks: cleaned, folders: nextFolders,
+           covers: nextCovers, deleted, index: at };
+}
 function setFolderDecks(folders, folderId, deckKeys) {
   const cleaned = cleanFolders(folders);
   for (const folder of cleaned) {
@@ -4393,7 +4430,7 @@ function decodeSeparator(value, kind) {
     .replace(/\\t/g, "\t").replace(/\\n/g, "\n")
     .replace(/\\r/g, "\r").replace(/\u0000/g, "\\");
 }
-// v3.10.249: trailing inline #tags from the question's
+// v3.10.255: trailing inline #tags from the question's
 // first line only (mirrors desktop _import_question):
 // "#tag question" and "apple #fruit red" stay literal,
 // purely numeric #123 stays text, Chinese tags harvest.
@@ -4502,7 +4539,7 @@ function isLeech(rec) {
   return reviews >= 3 && safeEase(rec.ease ?? 2.5) <= LEECH_EASE;
 }
 function cleanDailyGoal(value) {
-  // v3.10.249: bool heals like desktop (True->1, False->1
+  // v3.10.255: bool heals like desktop (True->1, False->1
   // via the floor); parseInt(true) is NaN -> default 20.
   const goal = typeof value === "boolean"
     ? (value ? 1 : 0) : parseInt(value, 10);
@@ -4573,7 +4610,7 @@ function statsSummary(cards, stats, daily, goal, today = new Date()) {
   const todayKey = localDayKey(today);
   let right = 0, wrong = 0, due = 0, totalCards = 0;
   let masteredCards = 0;
-  // v3.10.249: forecast buckets fill in this same pass —
+  // v3.10.255: forecast buckets fill in this same pass —
   // dueForecast() re-scanned all cards (~14ms at 20,000)
   // every stats render, on top of this loop and badges.
   const forecastKeys = [], forecastCounts = new Array(14).fill(0);
@@ -4715,14 +4752,14 @@ function sortCards(cards, stats, sort = "added", limit) {
     ? (c) => cardQuestionKey(c)
     : sort === "accuracy"
       ? (c) => cardAccuracy((stats || {})[cardId(c)])
-      // v3.10.249: parsed day, not the raw spelling — a due
+      // v3.10.255: parsed day, not the raw spelling — a due
       // stored as "20261228" / a datetime sorted by its
       // spelling, not its date (desktop v3.8.4).  New/junk
       // due sorts first, as on desktop.
       : (c) => dueDayKey((stats || {})[cardId(c)]) || "";
   const indexed = list.map((c, i) => [i, c, keyOf(c)]);
   const cmp = sort === "question"
-    // v3.10.249: codepoint order like desktop sort_cards,
+    // v3.10.255: codepoint order like desktop sort_cards,
     // not locale collation — localeCompare filed Ära/éclair
     // under a/e on the phone while desktop puts them after
     // z, so the same deck browsed in different order.
@@ -4792,7 +4829,7 @@ function isFormulaCell(text) {
 }
 function csvEscapeCell(text) {
   text = typeof text === "string" ? text : String(text ?? "");
-  // v3.10.249: any run of leading apostrophes before a
+  // v3.10.255: any run of leading apostrophes before a
   // formula gets one more (desktop _csv_escape_cell);
   // mobile only looked one deep, so "''=SUM(A1)" exported
   // bare here and desktop's export re-imported with an
@@ -4810,6 +4847,16 @@ function csvUnescapeCell(text) {
   }
   return text;
 }
+// v3.10.253: export filenames follow the deck name
+// (path-hostile characters and trailing dots/spaces that
+// Windows rejects become "-"; empty falls back).
+function safeFileName(name, fallback) {
+  const cleaned = displaySafe(String(name || ""))
+    .replace(/[\\/:*?"<>|\u0000-\u001f]/g, "-")
+    .replace(/[. ]+$/, "").trim().slice(0, 80)
+    .replace(/[. ]+$/, "");
+  return cleaned || fallback || "cardmark";
+}
 function exportCardsCsv(cards) {
   const cell = (value) => {
     const escaped = csvEscapeCell(value);
@@ -4822,10 +4869,12 @@ function exportCardsCsv(cards) {
     rows.push([card.q, card.a, (card.tags || []).join(";"),
                card.source || "", card.hint || ""]);
   }
-  return rows.map((row) => row.map(cell).join(","))
+  // v3.10.255: UTF-8 BOM like desktop, so Taiwan Windows
+  // Excel opens the export as UTF-8; our import strips it.
+  return "\ufeff" + rows.map((row) => row.map(cell).join(","))
     .join("\r\n") + "\r\n";
 }
-// v3.10.249: port of desktop _strip_import_html — a bare
+// v3.10.255: port of desktop _strip_import_html — a bare
 // opening tag flanked by alphanumerics with no closing
 // counterpart is math ("a<b>c"), not markup, and stays
 // literal; comments/doctype strip; real Anki markup strips.
@@ -4982,7 +5031,7 @@ function parseImportText(text, fmt, existing) {
     const stripped = line.trim();
     if (headerBlock && stripped.startsWith("#")) {
       const low = stripped.toLowerCase();
-      // v3.10.249: directive / data / comment precedence
+      // v3.10.255: directive / data / comment precedence
       // (mirrors desktop): a real Anki directive is a
       // header, a # line carrying a tab/comma is a
       // #-initial card (was silently dropped), any other
@@ -5044,7 +5093,7 @@ function parseImportText(text, fmt, existing) {
   const cards = [], warnings = [];
   const tagsColumn = columns.indexOf("tags");
   rows.forEach((row, index) => {
-    // v3.10.249: mid-file # comment rows skip silently
+    // v3.10.255: mid-file # comment rows skip silently
     // (desktop); they used to warn empty-answer.
     if (row.length === 1 && row[0].trim().startsWith("#")) return;
     const fields = { q: "", a: "", tags: "", hint: "" };
@@ -5059,7 +5108,7 @@ function parseImportText(text, fmt, existing) {
         (!question ? "question" : "answer") + ")");
       return;
     }
-    // v3.10.249: inline #tags harvest only when no tags
+    // v3.10.255: inline #tags harvest only when no tags
     // column carries them (desktop v3.7.8); with one, the
     // question is literal so "#fruit" round-trips.
     const hasTagsColumn = tagsColumn >= 0 &&
@@ -5326,7 +5375,7 @@ function planInt(value, fallback, cap) {
 }
 function cleanStudyPlan(raw) {
   if (!raw || typeof raw !== "object") return null;
-  // v3.10.249: normalize like desktop clean_study_plan —
+  // v3.10.255: normalize like desktop clean_study_plan —
   // a basic/datetime/week-date target is kept, not dropped.
   let target = parseDayValue(
     raw.target_date || raw.targetDate || "") || "";
@@ -5339,7 +5388,7 @@ function cleanStudyPlan(raw) {
                        PLAN_DEFAULT_NEW, PLAN_MAX_NEW),
     daily_review: planInt(raw.daily_review ?? raw.dailyReview,
                           PLAN_DEFAULT_REVIEW, PLAN_MAX_REVIEW),
-    // v3.10.249: missing defaults on, explicit 0/null/""
+    // v3.10.255: missing defaults on, explicit 0/null/""
     // means off (desktop bool(raw.get("reminder", True)));
     // !== false healed every explicit off back to on.
     reminder: "reminder" in raw ? !!raw.reminder : true,
@@ -5348,7 +5397,7 @@ function cleanStudyPlan(raw) {
 function ceilDiv(total, per) {
   return per > 0 ? Math.ceil(Math.max(0, total) / per) : 0;
 }
-// v3.10.249: last day offset on which review work happens,
+// v3.10.255: last day offset on which review work happens,
 // simulating day by day (mirrors desktop
 // _review_finish_offset): a review cannot be done before
 // its due date, each day clears at most perDay of the
@@ -5412,7 +5461,7 @@ function studyPlanForecast(cards, stats, daily, plan,
   let dueToday = 0, overdue = 0;
   let dueBeforeTarget = 0, beyondTarget = 0;
   const dueBuckets = new Map();
-  // v3.10.249: aggregateCounts already scanned the deck this
+  // v3.10.255: aggregateCounts already scanned the deck this
   // frame; its plan raw inputs are identical to this loop's.
   if (precomputed) {
     ({ total, unseen, learning, mastered, dueToday, overdue,
@@ -5501,7 +5550,7 @@ function studyPlanForecast(cards, stats, daily, plan,
     info.todayPercent =
       Math.round(100 * info.todayDone / info.todayTarget);
   } else { info.todayRatio = 1; info.todayPercent = 100; }
-  // v3.10.249: projected finish at the user's own pace,
+  // v3.10.255: projected finish at the user's own pace,
   // simulated day by day like desktop (v3.7.7 there): new
   // cards are taken in at daily_new per day from today, and
   // existing reviews are cleared at daily_review per day
@@ -5659,7 +5708,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   }
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.249",
+    share_version: SHARE_VERSION, app_version: "3.10.255",
     name: displaySafe(String(name || "")).trim().slice(0, 120) ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -6080,7 +6129,7 @@ function smartShuffle(cards, seed = "", limit) {
   // optional limit keeps only that prefix in a bounded heap
   // (today's picks need <=200 of a 20,000-card shuffle);
   // the prefix is identical to the full shuffle's.
-  // v3.10.249: the today seeds are date-scoped, so the same
+  // v3.10.255: the today seeds are date-scoped, so the same
   // keys were re-hashed on every aggregate frame; cache per
   // card (verified against its current id, like cardId).
   const entries = (cards || []).map((card) => {
@@ -6113,7 +6162,7 @@ function todayRecommendation(cards, stats, daily, plan,
                              today = new Date(), precomputed,
                              pools) {
   stats = stats || {};
-  // v3.10.249: dashboard already computed the forecast for
+  // v3.10.255: dashboard already computed the forecast for
   // the plan card in the same aggregate pass; recomputing
   // it here doubled the scan (~30ms at 20,000 cards).
   const info = precomputed ||
@@ -6642,7 +6691,7 @@ function sheetSpringStep(state, target, dtMs, opts) {
   const done = Math.abs(x - goal) < 0.5 && Math.abs(v) < 14;
   return { x: done ? goal : x, v: done ? 0 : v, done };
 }
-/* ---- v3.10.249: edge-swipe-back for full pages ----
+/* ---- v3.10.255: edge-swipe-back for full pages ----
    Stats/match/blocks/sprint are pushed pages with a back
    pill; iOS pops them with a left-edge drag.  Pure
    decisions first: 24px edge zone, 10px slop subtracted
@@ -6748,7 +6797,7 @@ function blocksDrawRatio(y, reduced) {
    - the persisted state drops the top-level cards alias
      (healState re-derives it from the active deck), halving
      the JSON a photo/20k deck serialises, writes and parses. */
-// v3.10.249: stored-day parser mirroring desktop
+// v3.10.255: stored-day parser mirroring desktop
 // _parse_day.  Desktop accepts the ISO shapes other ends /
 // hand edits produce — "2027-01-09", "20270109", datetimes
 // ("2027-01-09T00:30+08:00", calendar day as written, no
@@ -7131,7 +7180,7 @@ function statsInsight(summary) {
 // same de-dupe starred/mistake summaries use), so the mode
 // sheet can label each chip and dim empty scopes without six
 // filterCards walks per render.  Mirrors filterCards exactly.
-// v3.10.249: dashboard counts + scope counts in ONE pass.
+// v3.10.255: dashboard counts + scope counts in ONE pass.
 // The aggregate refresh ran both loops back to back every
 // grade (~35ms combined at 20,000 cards). Semantics differ
 // per consumer and are preserved exactly: dashboard due
@@ -7141,14 +7190,14 @@ function aggregateCounts(cards, stats, today = new Date(),
                          targetKey = "") {
   const scope = { all: 0, due: 0, missed: 0, favorites: 0,
                   leeches: 0, mistakes: 0 };
-  // v3.10.249: studyPlanForecast's raw inputs ride the same
+  // v3.10.255: studyPlanForecast's raw inputs ride the same
   // pass — the aggregate frame used to scan the whole deck
   // twice per grade (counts, then forecast).
   const plan = { total: 0, unseen: 0, learning: 0,
                  mastered: 0, dueToday: 0, overdue: 0,
                  dueBeforeTarget: 0, beyondTarget: 0,
                  dueBuckets: new Map() };
-  // v3.10.249: todayRecommendation's classification pools
+  // v3.10.255: todayRecommendation's classification pools
   // ride the same pass too — it was a third full scan per
   // aggregate frame (~40ms at 20,000 cards).
   const todayPools = { rankedMistakes: [], mistakeTotal: 0,
@@ -7802,6 +7851,7 @@ if (typeof module !== "undefined" && module.exports) {
                      MASTERY_BUCKETS, masteryBucket, masterySummary,
                      filterByMastery, cleanFolders, createFolder,
                      renameFolder, deleteFolder, setFolderDecks,
+                     renameDeck, deleteDeck, safeFileName,
                      toggleDeckInFolder, folderCards, folderSummary,
                      folderSummaries, decodeSeparator,
                      parseQuizletText, quizletPreview,
@@ -8057,6 +8107,15 @@ if (typeof document !== "undefined") {
       deckTitle: "選擇牌組", deckCurrent: "目前牌組",
       browser: "瀏覽器", browserTitle: "卡片瀏覽器",
       editCard: "編輯卡", deleteCard: "刪除卡",
+      renameDeck: "改名牌組", deleteDeck: "刪除牌組",
+      renameDeckTitle: "牌組改名", deckNamePh: "牌組名稱",
+      deckRenamed: "✓ 已改名為「{name}」",
+      deckNameDuplicate: "⚠ 已有同名牌組，換一個名稱",
+      deckNameEmpty: "⚠ 名稱不能空白",
+      deleteDeckConfirm: "刪除牌組「{name}」（{n} 張卡）？牌組會移除，學習進度紀錄保留，重新匯入相同卡片可恢復排程。建議先匯出備份。",
+      deckDeleted: "✓ 牌組已刪除（進度紀錄保留）",
+      deleteDeckLast: "⚠ 只剩一副牌組，不能刪除",
+      exportCsv: "匯出 CSV", csvExported: "✓ CSV 已匯出",
       deleteConfirm: "確定刪除這張卡？卡片會離開牌組且無法復原；學習進度紀錄會保留，重新加入同一張卡可恢復排程。",
       deleteAction: "刪除",
       deleteManyConfirm: "確定刪除選取的 {n} 張卡？卡片會離開牌組且無法復原；學習進度紀錄會保留，重新加入同一張卡可恢復排程。",
@@ -8504,6 +8563,15 @@ if (typeof document !== "undefined") {
       deckTitle: "Choose deck", deckCurrent: "Current deck",
       browser: "Browser", browserTitle: "Card browser",
       editCard: "Edit card", deleteCard: "Delete card",
+      renameDeck: "Rename deck", deleteDeck: "Delete deck",
+      renameDeckTitle: "Rename deck", deckNamePh: "Deck name",
+      deckRenamed: "\u2713 Renamed to \u201c{name}\u201d",
+      deckNameDuplicate: "\u26a0 A deck with that name exists",
+      deckNameEmpty: "\u26a0 Name cannot be empty",
+      deleteDeckConfirm: "Delete deck \u201c{name}\u201d ({n} cards)? The deck is removed; progress records are kept, so re-importing the same cards restores the schedule. Export a backup first if unsure.",
+      deckDeleted: "\u2713 Deck deleted (progress kept)",
+      deleteDeckLast: "\u26a0 The last deck cannot be deleted",
+      exportCsv: "Export CSV", csvExported: "\u2713 CSV exported",
       deleteConfirm: "Delete this card? It leaves the deck and cannot be undone; its learning-progress record is kept, so re-adding the same card restores its schedule.",
       deleteAction: "Delete",
       deleteManyConfirm: "Delete the {n} selected cards? " +
@@ -8974,7 +9042,7 @@ if (typeof document !== "undefined") {
     if (!el) return;
     const value = String(text);
     if (el.dataset.nfValue === value) return;
-    // v3.10.249: roll from the previous digits (right-aligned)
+    // v3.10.255: roll from the previous digits (right-aligned)
     // so a decreasing count rolls down instead of always
     // spinning up from 0 through every intermediate value.
     const prevDigits = (el.dataset.nfValue || "")
@@ -9226,7 +9294,7 @@ if (typeof document !== "undefined") {
   let toastTimer = null;
   function toast(msg) {
     const el = $("toast");
-    // v3.10.249: morph width/height when the message changes
+    // v3.10.255: morph width/height when the message changes
     // while visible (import progress re-toasts repeatedly);
     // width:max-content snapped the pill and its centred
     // position every update.  Single small pill: the one
@@ -9506,7 +9574,7 @@ if (typeof document !== "undefined") {
       lastDashCounts.day === localDayKey()
       ? lastDashCounts : null;
     if (!counts) {
-      // v3.10.249: shared aggregate pass when available.
+      // v3.10.255: shared aggregate pass when available.
       const dash = agg ? agg.dash
         : aggregateCounts(state.cards, state.stats).dash;
       counts = { cards: state.cards, day: localDayKey(),
@@ -9621,7 +9689,7 @@ if (typeof document !== "undefined") {
     const open = openEls.length > 0;
     document.body.classList.toggle("sheet-open", open);
     if (!open) document.body.classList.remove("stats-open");
-    // v3.10.249: stacked sheets each blur the full screen;
+    // v3.10.255: stacked sheets each blur the full screen;
     // the top sheet's backdrop already blurs everything
     // beneath it, so lower sheets drop their own layer
     // (saturate no longer compounds twice either).
@@ -9740,6 +9808,7 @@ if (typeof document !== "undefined") {
     const hostFocus = {
       "folder-sheet": "more-open",
       "folder-edit-sheet": "more-open",
+      "deck-rename-sheet": "more-open",
       "quizlet-sheet": "more-open", "plan-sheet": "more-open",
       "share-sheet": "more-open",
       "share-preview-sheet": "more-open",
@@ -9882,7 +9951,7 @@ if (typeof document !== "undefined") {
       }
     });
   }
-  // v3.10.249: scroll-choreographed reveal (GSAP principle,
+  // v3.10.255: scroll-choreographed reveal (GSAP principle,
   // native): stats panels below the fold used to play their
   // list-rise on page open, unseen.  IntersectionObserver
   // reveals each panel once as it scrolls into view; no IO
@@ -10023,7 +10092,7 @@ if (typeof document !== "undefined") {
   // cancels and springs back from the reached position.
   // Reduced motion hides instantly, as before.
   const pageExitAnims = new Map();
-  // v3.10.249: an edge-swipe exit already travelled the
+  // v3.10.255: an edge-swipe exit already travelled the
   // page off-screen; its close* cleanup must hide at once
   // instead of replaying the down-fade from rest.
   const pageExitSuppress = new Set();
@@ -10143,7 +10212,7 @@ if (typeof document !== "undefined") {
     // Scope counts cannot change on a language or theme
     // switch: reuse them, only the labels re-translate.
     // Otherwise one aggregate pass (shared with dashboard,
-    // v3.10.249) labels every chip, the starred/mistake
+    // v3.10.255) labels every chip, the starred/mistake
     // banners and the summary line together.
     let counts = chromeOnly && lastScopeCounts &&
       lastScopeCounts.cards === state.cards
@@ -10414,8 +10483,9 @@ if (typeof document !== "undefined") {
      on lock-state change, so starting, finishing, timing
      out, or leaving for another mode locks/unlocks itself. */
   const ASSESSMENT_LOCKED_ROWS = ["add", "browser", "edit-card",
-    "export", "backup-export", "share-open", "print-export",
-    "quizlet-open"];
+    "export", "export-csv", "backup-export", "share-open",
+    "print-export", "quizlet-open", "rename-deck",
+    "delete-deck"];
   const ASSESSMENT_KEY = "cardmark.assessment.v1";
   const tabId = Math.random().toString(36).slice(2) + "-" +
     Date.now().toString(36);
@@ -10745,7 +10815,7 @@ if (typeof document !== "undefined") {
     if (!plan.enterMs || !MAIN_NODE ||
         typeof MAIN_NODE.animate !== "function") return;
     if (cardAdvanceAnim) cardAdvanceAnim.cancel();
-    // v3.10.249: direction -1 enters from the left (undo
+    // v3.10.255: direction -1 enters from the left (undo
     // travels back the way the grade went); default +1.
     const fromX = direction === -1 ? -28 : 28;
     MAIN_NODE.style.willChange = "transform, opacity";
@@ -11259,7 +11329,7 @@ if (typeof document !== "undefined") {
         return;
       }
       gradeAdvanceBusy = true;
-      // v3.10.249: haptic at the tap, like MC — it used to
+      // v3.10.255: haptic at the tap, like MC — it used to
       // fire after the 200ms exit, detached from the press
       // (and Learn self-grade never fired at all).
       if (!opts || !opts.silentHaptic) haptic(gradeHapticKind(g));
@@ -11358,7 +11428,7 @@ if (typeof document !== "undefined") {
       } else exam.results[snap.id] = snap.examResult;
     }
     render();
-    animateNextCardIn(-1);  // v3.10.249: back from the left
+    animateNextCardIn(-1);  // v3.10.255: back from the left
     if (!$("grades").hidden && GRADE_NODES[0] &&
         !GRADE_NODES[0].disabled) {
       GRADE_NODES[0].focus({ preventScroll: true });
@@ -11620,7 +11690,7 @@ if (typeof document !== "undefined") {
       statsRight += safeNum(rec.right) + safeNum(rec.reps) * 7 +
         (cleanBool(rec.favorite) ? 13 : 0);
       statsWrong += safeNum(rec.wrong);
-      // v3.10.249: suspended was missing from the signature —
+      // v3.10.255: suspended was missing from the signature —
       // suspending a card with a record changed no aggregate,
       // so the memo kept a stale due count in the header.
       if (cleanBool(rec.suspended)) statsSuspended++;
@@ -12234,7 +12304,7 @@ if (typeof document !== "undefined") {
     const fb = $("mc-feedback");
     fb.hidden = false;
     fb.textContent = mcFeedback;
-    // v3.10.249: grow the feedback line in instead of
+    // v3.10.255: grow the feedback line in instead of
     // pushing everything below it down in one frame; the
     // feedback-rise keyframe only moved the text itself.
     if (!prefersReducedMotion() &&
@@ -13501,7 +13571,7 @@ if (typeof document !== "undefined") {
     toast(t("examExited"));
     start();
   }
-  // v3.10.249: Learn/MC get the same always-visible end
+  // v3.10.255: Learn/MC get the same always-visible end
   // button the exam has — leaving used to mean reopening
   // the mode sheet and re-tapping the active tile.
   function exitLearn() {
@@ -13679,7 +13749,7 @@ if (typeof document !== "undefined") {
   });
   let themeSwitchTimer = 0;
   $("theme").addEventListener("click", () => {
-    // v3.10.249: crossfade every surface together.  Only
+    // v3.10.255: crossfade every surface together.  Only
     // body/pills transitioned before; card/dashboard/sheet
     // snapped, so mid-toggle was grey body + dark cards +
     // light pills.  The class is temporary (380ms) so the
@@ -13713,7 +13783,7 @@ if (typeof document !== "undefined") {
     slotSwapLockUntil = Date.now() + SLOT_SWAP_LOCK_MS;
     const hadFocus = document.activeElement === $("reveal") ||
       document.activeElement === document.body;
-    // v3.10.249: morph the card height as the answer lands
+    // v3.10.255: morph the card height as the answer lands
     // instead of the whole column jumping in one frame
     // while the answer rises.  #card is overflow:hidden, so
     // the growing answer is revealed by the morph itself.
@@ -13819,7 +13889,7 @@ if (typeof document !== "undefined") {
     if (!current() || practiceKind === "test" ||
         practiceKind === "learn" ||
         TYPED_MODES.includes(practiceKind)) return;
-    // v3.10.249: skip travels like a grade (200ms exit,
+    // v3.10.255: skip travels like a grade (200ms exit,
     // commit, 420ms spring entrance) instead of hard-cutting;
     // guards re-checked at commit like grade().
     const token = sessionToken, skipId = cardId(current());
@@ -13870,7 +13940,7 @@ if (typeof document !== "undefined") {
     if (practiceKind === "mc") { start(); return; }
     const mcPool = practiceCards();
     if (!mcPool.length) { scopeEmptyToast(); return; }
-    // v3.10.249: never enter MC on cards with no possible
+    // v3.10.255: never enter MC on cards with no possible
     // options — that degraded silently to flip+grade under
     // a Multiple-choice label.  Ask only buildable cards
     // and say how many were skipped.
@@ -14551,7 +14621,7 @@ if (typeof document !== "undefined") {
   $("split-cancel").addEventListener("click", () => {
     hideSheet("split-sheet");
   });
-  // v3.10.249: preview reparse is ~100ms on a 20,000-line
+  // v3.10.255: preview reparse is ~100ms on a 20,000-line
   // paste; coalesce keystrokes like search does.  Opening
   // the sheet and separator taps stay immediate.
   const debouncedSplit = createDebouncer(refreshSplitPreview,
@@ -14748,7 +14818,7 @@ if (typeof document !== "undefined") {
       cardEl.classList.add("is-swiping");
     }
     e.preventDefault();
-    // v3.10.249: quantise paint writes — 120Hz pointermove
+    // v3.10.255: quantise paint writes — 120Hz pointermove
     // wrote three custom properties + dataset + class per
     // event; sub-pixel repeats now skip the style write
     // (armed/haptic edge still evaluated every event).
@@ -15127,7 +15197,7 @@ if (typeof document !== "undefined") {
     if (settings.fsrs_retention != null) {
       state.fsrsRetention = cleanRetention(settings.fsrs_retention);
     }
-    // v3.10.249: scale restores on its own — a backup with
+    // v3.10.255: scale restores on its own — a backup with
     // only fsrs_scale (no retention) used to drop it.
     if (settings.fsrs_scale != null) {
       state.fsrsScale = cleanFsrsScale(settings.fsrs_scale);
@@ -15194,7 +15264,7 @@ if (typeof document !== "undefined") {
       state.blocksBest = Math.max(state.blocksBest || 0,
                                   settings.blocks_best);
     }
-    // v3.10.249: desktop writes flat match_best_<pairs> keys,
+    // v3.10.255: desktop writes flat match_best_<pairs> keys,
     // phone writes a match_best object — accept both shapes.
     const matchBests = [];
     if (settings.match_best &&
@@ -15240,15 +15310,33 @@ if (typeof document !== "undefined") {
     pendingBackup = null;
     hideSheet("backup-sheet");
   });
+  const deckNameForExport = () => {
+    const deck = state.decks[state.activeDeck];
+    return deck ? deck.name : "cardmark";
+  };
   $("export").addEventListener("click", () => {
     if (assessmentBlocked()) return;
     const blob = new Blob([formatDeck(state.cards)],
       { type: "text/markdown;charset=utf-8" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = "cardmark-deck.md";
+    a.download = safeFileName(deckNameForExport(),
+      "cardmark-deck") + ".md";
     a.click();
     URL.revokeObjectURL(a.href);
+  });
+  $("export-csv").addEventListener("click", () => {
+    if (assessmentBlocked()) return;
+    const deck = state.decks[state.activeDeck];
+    const blob = new Blob([exportCardsCsv(state.cards)],
+      { type: "text/csv;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = safeFileName(deck && deck.name,
+      "cardmark") + ".csv";
+    a.click();
+    URL.revokeObjectURL(a.href);
+    toast(t("csvExported"));
   });
   $("sample").addEventListener("click", () => {
     if (remoteAssessmentBlocked()) return;
@@ -15545,6 +15633,75 @@ if (typeof document !== "undefined") {
       start();
     });
   });
+  // v3.10.250/251: rename / delete the active deck.
+  let renameDeckId = null, renameDeckBase = "";
+  $("rename-deck").addEventListener("click", () => {
+    if (assessmentBlocked()) return;
+    if (folderPractice) { toast(t("folderReadonly")); return; }
+    const deck = state.decks[state.activeDeck];
+    if (!deck) return;
+    renameDeckId = deck.id; renameDeckBase = deck.name;
+    $("deck-rename-input").value = deck.name;
+    setPlaceholder($("deck-rename-input"), t("deckNamePh"));
+    showSheet("deck-rename-sheet");
+  });
+  $("deck-rename-input").addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.isComposing) {
+      e.preventDefault();
+      $("deck-rename-save").click();
+    }
+  });
+  $("deck-rename-cancel").addEventListener("click", () => {
+    hideSheet("deck-rename-sheet");
+  });
+  $("deck-rename-save").addEventListener("click", () => {
+    const typed = $("deck-rename-input").value
+      .replace(/\s+/g, " ").trim();
+    if (!typed) { toast(t("deckNameEmpty")); return; }
+    const deck = state.decks.find((d) => d.id === renameDeckId);
+    if (!deck) {
+      hideSheet("deck-rename-sheet");
+      toast(t("changedElsewhere")); return;
+    }
+    if (typed !== renameDeckBase || deck.name === renameDeckBase) {
+      const result = renameDeck(state.decks, renameDeckId, typed);
+      if (!result.renamed) {
+        toast(t(result.duplicate
+          ? "deckNameDuplicate" : "deckNameEmpty"));
+        return;
+      }
+      state.decks = result.decks;
+      state.cards = state.decks[state.activeDeck].cards;
+    }
+    hideSheet("deck-rename-sheet");
+    if (flushOrWarn()) toast(t("deckRenamed", { name: deck.name }));
+    renderDecks(true); render();
+  });
+  $("delete-deck").addEventListener("click", () => {
+    if (assessmentBlocked()) return;
+    if (folderPractice) { toast(t("folderReadonly")); return; }
+    const deck = state.decks[state.activeDeck];
+    if (!deck) return;
+    if (state.decks.length <= 1) {
+      toast(t("deleteDeckLast")); return;
+    }
+    const deleteId = deck.id;
+    askConfirm(t("deleteDeckConfirm",
+                 { name: deck.name, n: deck.cards.length }), () => {
+      const result = deleteDeck(state.decks, state.folders,
+                                state.deckCovers, deleteId);
+      if (!result.deleted) { toast(t("changedElsewhere")); return; }
+      state.decks = result.decks;
+      state.folders = result.folders;
+      state.deckCovers = result.covers;
+      state.activeDeck = clampActiveDeck(
+        Math.min(state.activeDeck, state.decks.length - 1),
+        state.decks.length);
+      state.cards = state.decks[state.activeDeck].cards;
+      if (flushOrWarn()) toast(t("deckDeleted"));
+      renderDecks(true); start();
+    });
+  });
   let schedulerDraft = "sm2";
   const paintScheduler = () => {
     for (const [id, value] of [["scheduler-sm2", "sm2"],
@@ -15663,7 +15820,8 @@ if (typeof document !== "undefined") {
       { type: "text/html;charset=utf-8" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = "cardmark-print.html";
+    a.download = safeFileName(deck && deck.name,
+      "cardmark-print") + ".html";
     a.click();
     URL.revokeObjectURL(a.href);
   });
@@ -15942,6 +16100,10 @@ if (typeof document !== "undefined") {
         ["split", t("importSplit"),
           () => $("split-open").click()],
         ["share", t("share"), () => $("share-open").click()],
+        ["rename-deck", t("renameDeck"),
+          () => $("rename-deck").click()],
+        ["export-csv", t("exportCsv"),
+          () => $("export-csv").click()],
         ["theme", t("shortcut_theme"),
           () => $("theme").click()],
         ["lang", t("shortcut_language"),
@@ -16102,6 +16264,8 @@ if (typeof document !== "undefined") {
           ["share-preview-sheet", closeSharePreview],
           ["cover-sheet", closeCoverSheet],
           ["folder-edit-sheet", closeFolderEdit],
+          ["deck-rename-sheet",
+          () => hideSheet("deck-rename-sheet")],
           ["test-report-sheet",
           () => hideSheet("test-report-sheet")],
           ["goal-sheet", () => { hideSheet("goal-sheet"); }],
@@ -16140,6 +16304,8 @@ if (typeof document !== "undefined") {
           ["share-preview-sheet", closeSharePreview],
           ["cover-sheet", closeCoverSheet],
           ["folder-edit-sheet", closeFolderEdit],
+          ["deck-rename-sheet",
+          () => hideSheet("deck-rename-sheet")],
           ["test-report-sheet",
           () => hideSheet("test-report-sheet")],
           ["goal-sheet", () => { hideSheet("goal-sheet"); }],
@@ -16269,7 +16435,7 @@ if (typeof document !== "undefined") {
     return Number.isFinite(value) && value > 0 ? value : 0;
   }
   function paintSheetDrag(state) {
-    // v3.10.249: half-pixel quantised like the card swipe —
+    // v3.10.255: half-pixel quantised like the card swipe —
     // 120Hz pointermove / spring frames wrote the transform
     // even for sub-pixel repeats the compositor cannot show,
     // and each write re-rasters the sheet over its blurred
@@ -16429,7 +16595,7 @@ if (typeof document !== "undefined") {
             return;
           }
           state.phase = "dragging";
-          // v3.10.249: anchor at the intent point.  Painting
+          // v3.10.255: anchor at the intent point.  Painting
           // baseOffset + total dy jumped the sheet ~7px the
           // frame the drag locked (the 6px intent slop landed
           // at once); anchored, it follows from where it is
@@ -16504,7 +16670,7 @@ if (typeof document !== "undefined") {
     }, true);
   }
   installSheetDrag();
-  /* v3.10.249 edge-swipe-back + sticky-head scroll state.
+  /* v3.10.255 edge-swipe-back + sticky-head scroll state.
      Full pages follow a left-edge drag (shadow + rounded
      leading corners while travelling), release decides
      close vs spring-back from distance/velocity, and the
@@ -16764,7 +16930,7 @@ if (typeof document !== "undefined") {
       !!chromeSaveTimer ||
       (lastSavedJson !== null &&
        serializeState(state) !== lastSavedJson);
-    // v3.10.249: the three-way merge base (parse+heal of the
+    // v3.10.255: the three-way merge base (parse+heal of the
     // whole saved state) is only needed with a pending local
     // write; the common sync path paid it every time.
     let base = null;
@@ -16825,7 +16991,7 @@ if (typeof document !== "undefined") {
       coverEditing = null;
       if (!$("cover-sheet").hidden) hideSheet("cover-sheet");
     }
-    // v3.10.249: no pending write — the adopted state is
+    // v3.10.255: no pending write — the adopted state is
     // exactly what the other tab saved, so its JSON is the
     // already-saved mark; re-serialising 20,000 cards to
     // rediscover that was pure sync cost.  (If healing
