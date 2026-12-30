@@ -28,6 +28,6 @@ class FourModesTests(unittest.TestCase):
                      "btn_test","btn_blocks","btn_sprint"):
             self.assertNotIn(gone, app)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.249")
+        self.assertEqual(f.__version__, "3.10.383")
 if __name__ == "__main__":
     unittest.main()

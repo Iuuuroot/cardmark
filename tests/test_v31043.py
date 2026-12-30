@@ -34,7 +34,7 @@ class ApkgTests(unittest.TestCase):
         cards, warnings = f.parse_apkg(apkg)
         self.assertEqual(len(cards), 2)
         self.assertEqual(cards[0].tags, ["fruit", "food"])
-        self.assertIn("{{Taipei}}", cards[1].question)
+        self.assertIn("[...]", cards[1].question)
         self.assertTrue(cards[1].cloze)
         self.assertTrue(any("media" in w for w in warnings))
 
@@ -44,7 +44,7 @@ class ApkgTests(unittest.TestCase):
         self.assertTrue(warnings)
 
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.276")
+        self.assertEqual(f.__version__, "3.10.383")
 
 
 if __name__ == "__main__":
