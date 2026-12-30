@@ -1,4 +1,4 @@
-"""v3.10.276: occlusion drag quantised."""
+"""v3.10.383: occlusion drag quantised."""
 import pathlib, unittest
 import flashdrill as f
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -7,6 +7,6 @@ class OcclusionDragTests(unittest.TestCase):
         js = (ROOT / "mobile/app.js").read_text(encoding="utf-8")
         self.assertIn("_occKey", js)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.276")
+        self.assertEqual(f.__version__, "3.10.383")
 if __name__ == "__main__":
     unittest.main()

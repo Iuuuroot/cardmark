@@ -1,4 +1,4 @@
-"""v3.10.276: haptics row aria guarded."""
+"""v3.10.383: haptics row aria guarded."""
 import pathlib, unittest
 import flashdrill as f
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -8,6 +8,6 @@ class HapticsRowTests(unittest.TestCase):
         seg = js[js.index("function refreshHapticsRow"):js.index("function makeEmptyState")]
         self.assertIn('setAttr(row, "aria-checked"', seg)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.276")
+        self.assertEqual(f.__version__, "3.10.383")
 if __name__ == "__main__":
     unittest.main()

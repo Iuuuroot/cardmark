@@ -1,4 +1,4 @@
-"""v3.10.276: stats empty hidden guarded."""
+"""v3.10.383: stats empty hidden guarded."""
 import pathlib, unittest
 import flashdrill as f
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -7,6 +7,6 @@ class StatsEmptyTests(unittest.TestCase):
         js = (ROOT / "mobile/app.js").read_text(encoding="utf-8")
         self.assertIn("setHidden(statsEmpty", js)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.276")
+        self.assertEqual(f.__version__, "3.10.383")
 if __name__ == "__main__":
     unittest.main()

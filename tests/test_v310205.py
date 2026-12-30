@@ -1,4 +1,4 @@
-"""v3.10.276: quizlet/test sheet writes guarded."""
+"""v3.10.383: quizlet/test sheet writes guarded."""
 import pathlib, unittest
 import flashdrill as f
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -8,6 +8,6 @@ class SheetWriteTests(unittest.TestCase):
         self.assertIn('setAttr(btn, "aria-pressed"', js)
         self.assertIn('setText($("test-start")', js)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.276")
+        self.assertEqual(f.__version__, "3.10.383")
 if __name__ == "__main__":
     unittest.main()

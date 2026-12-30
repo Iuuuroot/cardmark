@@ -1,4 +1,4 @@
-"""v3.10.276: MC panel hidden guarded."""
+"""v3.10.383: MC panel hidden guarded."""
 import pathlib, unittest
 import flashdrill as f
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -9,6 +9,6 @@ class McHiddenTests(unittest.TestCase):
         self.assertIn("setHidden(box", seg)
         self.assertNotIn("box.hidden", seg)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.276")
+        self.assertEqual(f.__version__, "3.10.383")
 if __name__ == "__main__":
     unittest.main()

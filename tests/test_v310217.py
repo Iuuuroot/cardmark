@@ -1,4 +1,4 @@
-"""v3.10.276: session bar hides guarded."""
+"""v3.10.383: session bar hides guarded."""
 import pathlib, unittest
 import flashdrill as f
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -8,6 +8,6 @@ class SessionBarHideTests(unittest.TestCase):
         self.assertIn('setHidden($("learn-bar"), true)', js)
         self.assertNotIn('$("learn-bar").hidden = true', js)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.276")
+        self.assertEqual(f.__version__, "3.10.383")
 if __name__ == "__main__":
     unittest.main()

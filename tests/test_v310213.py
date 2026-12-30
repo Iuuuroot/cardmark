@@ -1,4 +1,4 @@
-"""v3.10.276: more/lock/offline writes guarded."""
+"""v3.10.383: more/lock/offline writes guarded."""
 import pathlib, unittest
 import flashdrill as f
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -8,6 +8,6 @@ class MoreLockTests(unittest.TestCase):
         self.assertIn('setText(bar, t("offlineNow"))', js)
         self.assertIn("setDisabled(el, locked || empty)", js)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.276")
+        self.assertEqual(f.__version__, "3.10.383")
 if __name__ == "__main__":
     unittest.main()
