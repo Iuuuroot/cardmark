@@ -271,7 +271,7 @@ class MobilePolishTests(unittest.TestCase):
         self.assertIn("function serializeState(", js)
         self.assertIn("lastSavedJson", js)
         self.assertIn("json !== lastSavedJson", js)
-        # dashboard(): single pass (v3.10.249: the pass lives
+        # dashboard(): single pass (v3.10.383: the pass lives
         # in aggregateCounts, shared with scope counts).
         dash = js.split("function dashboard(", 1)[1] \
                  .split("function practiceCards", 1)[0]
@@ -301,14 +301,14 @@ class MobilePolishTests(unittest.TestCase):
 
 class VersionTests(unittest.TestCase):
     def test_version_everywhere(self):
-        self.assertEqual(flashdrill.__version__, "3.10.249")
-        self.assertEqual(app.__version__, "3.10.249")
-        self.assertIn('version = "3.10.249"', read("pyproject.toml"))
+        self.assertEqual(flashdrill.__version__, "3.10.383")
+        self.assertEqual(app.__version__, "3.10.383")
+        self.assertIn('version = "3.10.383"', read("pyproject.toml"))
         package = json.loads(read("package.json"))
-        self.assertEqual(package["version"], "3.10.249")
-        self.assertIn('const CACHE = "cardmark-v3.10.249"',
+        self.assertEqual(package["version"], "3.10.383")
+        self.assertIn('const CACHE = "cardmark-v3.10.383"',
                       read("mobile", "sw.js"))
-        self.assertIn('app_version: "3.10.249"',
+        self.assertIn('app_version: "3.10.383"',
                       read("mobile", "app.js"))
         changelog = read("CHANGELOG.md")
         self.assertIn("## [3.6.1]", changelog)

@@ -141,7 +141,7 @@ class PhotoPathTests(unittest.TestCase):
             self.assertEqual(
                 flashdrill.resolve_image_path(
                     "decks/deck.md", reference),
-                Path("decks") / reference, reference)
+                Path("decks").resolve() / reference, reference)
         # Ordinary references stay in the plain form.
         self.assertIn("![photo](assets/cat.jpg)",
                       flashdrill.format_photo_card(
@@ -164,16 +164,16 @@ class PhotoPathTests(unittest.TestCase):
             flashdrill.resolve_image_path(
                 "decks/deck.md",
                 "assets/my%20photo%20%281%29.jpg"),
-            Path("decks/assets/my photo (1).jpg"))
+            Path("decks/assets/my photo (1).jpg").resolve())
         self.assertEqual(
             flashdrill.resolve_image_path(
                 "deck.md", "<assets/my photo.jpg>"),
-            Path("assets/my photo.jpg"))
+            Path("assets/my photo.jpg").resolve())
         # A literal percent sign is not an escape.
         self.assertEqual(
             flashdrill.resolve_image_path(
                 "deck.md", "assets/100%.jpg"),
-            Path("assets/100%.jpg"))
+            Path("assets/100%.jpg").resolve())
 
     def test_resolve_blocks_every_scheme(self):
         for reference in ("file:///etc/passwd", "file:assets/x.jpg",

@@ -171,7 +171,7 @@ class SourceTokenTests(unittest.TestCase):
         self.assertIn("filedialog", SRC)  # file dialogs stay
 
     def test_layout_tokens(self):
-        self.assertIn("self.minsize(760, 720)", SRC)
+        self.assertIn("winfo_screenwidth", SRC)
         self.assertIn("_dashboard_target_height", SRC)
         self.assertIn("_place_adjust", SRC)
         self.assertIn("max_row = 46 if win_h < 800", SRC)
