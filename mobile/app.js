@@ -195,6 +195,21 @@ const _DECK_HINT_RE = new RegExp(
 const _DECK_TAGS_RE = new RegExp(
   "^(?:(?:\\*\\*|__)\\s*(?:tags?|標籤)\\s*[:：]?\\s*(?:\\*\\*|__)" +
   "\\s*[:：]?\\s*|(?:tags?|標籤)\\s*[:：]\\s*)(.*)$", "i");
+/* v3.10.443: mirror of core parse_tag_input — full-width
+   separators (數學，英文) split like spaces, and sentence
+   punctuation after a tag (#數學。) is trimmed; inner
+   dots/pluses (node.js, c++) stay.  Before, the glued
+   tag matched no tag filter. */
+function parseTagInput(text) {
+  const edge = /^[#＃\[\(（【「『"']+|[\]\)）】」』"'.。．!！?？:：]+$/g;
+  const tags = new Set();
+  for (const part of String(text ?? "").split(/[,;|\s，、；｜]+/)) {
+    let tag = part.trim().replace(edge, "").toLowerCase();
+    tag = tag.replace(edge, "");
+    if (tag) tags.add(tag);
+  }
+  return [...tags].sort();
+}
 function isSpecialDeckLine(line) {
   const stripped = String(line || "").trim();
   if (!stripped) return false;
@@ -523,8 +538,7 @@ function parseDeck(text) {
       continue;
     }
     if ((m = markerText.match(TAGS_MARKER)) && q !== null) {
-      tags.push(...m[1].split(/[,\s]+/)
-        .map((t) => t.replace(/^#/, "").toLowerCase()).filter(Boolean));
+      tags.push(...parseTagInput(m[1]));
       // A Tags: line is metadata, not a content boundary:
       // following lines keep their previous home (heading
       // answer / question continuation), mirroring desktop.
@@ -4152,7 +4166,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.438",
+    app_version: "3.10.445",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -5228,7 +5242,7 @@ function createDeck(decks, name) {
 // its original cards, and no study records yet.  Anything
 // else (own deck, edited sample, any progress) is not a
 // first run, so the guide never nags an existing user.
-let sampleQuestionsCache = null;
+let sampleCardsCache = null;
 function isFirstRunSample(state) {
   if (!state || !Array.isArray(state.decks) ||
       state.decks.length !== 1) return false;
@@ -5241,13 +5255,23 @@ function isFirstRunSample(state) {
   if (state.daily && Object.keys(state.daily).length) {
     return false;
   }
-  if (!sampleQuestionsCache) {
-    sampleQuestionsCache =
-      parseDeck(SAMPLE_DECK).map((c) => c.q);
+  if (!sampleCardsCache) {
+    sampleCardsCache = parseDeck(SAMPLE_DECK);
   }
   const cards = Array.isArray(deck.cards) ? deck.cards : [];
-  return cards.length === sampleQuestionsCache.length &&
-    cards.every((c, i) => c && c.q === sampleQuestionsCache[i]);
+  // v3.10.445: compare the whole card, not just the
+  // question — editing only an answer/hint/tag used to
+  // keep the guide nagging an already-engaged user.
+  return cards.length === sampleCardsCache.length &&
+    cards.every((c, i) => {
+      const want = sampleCardsCache[i];
+      if (!c || c.q !== want.q || c.a !== want.a ||
+          (c.hint || "") !== (want.hint || "") ||
+          !!c.cloze !== !!want.cloze) return false;
+      const tags = Array.isArray(c.tags) ? c.tags : [];
+      return tags.length === want.tags.length &&
+        tags.every((tag, j) => tag === want.tags[j]);
+    });
 }
 // v3.10.251: deleting a deck removes it from folders and
 // drops its cover, but learning-progress records stay (keyed
@@ -6296,8 +6320,7 @@ function parseImportText(text, fmt, existing) {
       [question, inlineTags] = importQuestion(question);
     }
     const tags = [...new Set([...inlineTags, ...globalTags,
-      ...csvUnescapeCell(fields.tags.trim()).split(/[;,\s]+/)
-        .map((t) => t.replace(/^#/, "").toLowerCase()).filter(Boolean)])]
+      ...parseTagInput(csvUnescapeCell(fields.tags.trim()))])]
       .sort();
     const key = normalizeQuestion(question);
     if (key && seen.has(key)) {
@@ -6666,28 +6689,84 @@ function markdownToHtml(text) {
   if (inFence) out.push("</code></pre>");
   return out.join("").replace(/(<br>)+$/, "");
 }
+function printText(text) {
+  // v3.10.442: mirror of desktop _print_text — cloze
+  // syntax printed verbatim ({{c1::Paris::city}}) and an
+  // occlusion's label vanished with its syntax.  The
+  // sheet shows Q and A side by side, so a cloze prints
+  // its answer word (hint in plain words) and a cover
+  // prints what it hid.
+  let raw = String(text ?? "");
+  if (!raw.includes("{{")) return raw;
+  raw = raw.replace(OCCLUSION_RE, (m, x, y, w, h, label) => {
+    const name = String(label || "").trim();
+    return name ? `（遮住的是：${name} / covered: ${name}）`
+                : "（照片遮蓋 / photo cover）";
+  });
+  const spans = clozeSpans(raw);
+  if (!spans.length) return raw;
+  let out = "", pos = 0;
+  for (const span of spans) {
+    out += raw.slice(pos, span.start);
+    let content = span.content.trim();
+    if (/^occ:/i.test(content)) {
+      out += "（照片遮蓋 / photo cover）";
+    } else {
+      content = content.replace(/^c\d+\s*::/i, "");
+      const cut = content.indexOf("::");
+      const answer = (cut < 0 ? content
+        : content.slice(0, cut)).trim() || "[...]";
+      const hint = cut < 0 ? ""
+        : content.slice(cut + 2).replace(/::/g, " ").trim();
+      out += hint ? `${answer}（提示 / hint: ${hint}）` : answer;
+    }
+    pos = span.end;
+  }
+  return out + raw.slice(pos);
+}
 function printableHtml(cards, title = "CardMark", lang = "zh") {
-  const list = cards || [];
+  // v3.10.442: junk entries / a non-list used to crash the
+  // export, a multi-line or bidi title rode into <title>
+  // raw, "zh-Hant" read as English, list items printed a
+  // double marker (browser bullet + the • prefix) and a
+  // fenced code block's <pre> blew the page wide — the
+  // desktop sheet had all of these fixed, the phone copy
+  // had drifted.  Empty deck is blocked by the caller.
+  const list = Array.isArray(cards)
+    ? cards.filter((c) => c && typeof c === "object") : [];
+  const cleanTitle = displaySafe(String(title ?? ""))
+    .replace(/\s+/g, " ").trim().slice(0, 200) || "CardMark";
+  const zh = String(lang || "").trim().toLowerCase()
+    .replace(/_/g, "-").split("-")[0] === "zh";
   const rows = list.length ? list.map((c, i) => {
-    const tags = (c.tags || []).filter(Boolean)
-      .map((t) => "#" + t).join(" ");
+    const tags = (Array.isArray(c.tags) ? c.tags : [])
+      .map((t) => displaySafe(String(t ?? ""))
+        .replace(/\s+/g, " ").trim())
+      .filter(Boolean).map((t) => "#" + t).join(" ");
     return `<tr><th scope="row" class="num" ` +
       `aria-label="第 ${i + 1} 張 / Card ${i + 1}">${i + 1}</th>` +
-      `<td dir="auto">${markdownToHtml(c.q)}` +
+      `<td dir="auto">${markdownToHtml(printText(c.q))}` +
       (c.hint ? `<div class="hint">提示 / Hint: ` +
-        `${markdownToHtml(c.hint)}</div>` : "") +
+        `${markdownToHtml(printText(c.hint))}</div>` : "") +
       (tags ? `<div class="tags"><span class="sr-only">` +
         `標籤 / Tags: </span>${escapeHtml(tags)}</div>` : "") +
-      `</td><td dir="auto">${markdownToHtml(c.a)}</td></tr>`;
+      `</td><td dir="auto">${markdownToHtml(printText(c.a))}</td></tr>`;
   }).join("") :
     `<tr><td colspan="3">尚無字卡 / No flashcards yet.</td></tr>`;
-  return `<!DOCTYPE html>\n<html lang="${lang === "zh" ? "zh-Hant" : "en"}">` +
-    `<head><meta charset="utf-8"><title>${escapeHtml(title)} — ` +
+  return `<!DOCTYPE html>\n<html lang="${zh ? "zh-Hant" : "en"}" dir="ltr">` +
+    `<head><meta charset="utf-8">` +
+    `<meta name="viewport" content="width=device-width, initial-scale=1">` +
+    `<meta name="color-scheme" content="light">` +
+    `<meta name="description" content="CardMark 字卡列印版 / Printable flashcards">` +
+    `<title>${escapeHtml(cleanTitle)} — ` +
     `CardMark 字卡 / Flashcards</title><style>` +
-    `body{font-family:sans-serif;margin:32px;color:#111}` +
+    `:root{color-scheme:light}` +
+    `body{font-family:"jf open huninn","PingFang TC","Microsoft JhengHei",sans-serif;` +
+    `margin:32px;color:#111111;background:#ffffff}` +
+    `h1{font-family:Georgia,serif;letter-spacing:.04em;break-after:avoid}` +
     `table{border-collapse:collapse;width:100%;table-layout:fixed}` +
-    `.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;` +
-    `clip:rect(0 0 0 0);white-space:nowrap}` +
+    `.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;` +
+    `overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}` +
     `th,td{border:1px solid #ddd;padding:10px 12px;vertical-align:top;` +
     `text-align:left;line-height:1.5;overflow-wrap:anywhere}` +
     `th{background:#f7f7f8}thead{display:table-header-group}` +
@@ -6695,11 +6774,24 @@ function printableHtml(cards, title = "CardMark", lang = "zh") {
     `font-weight:400}` +
     `.tags{color:#595959;font-size:12px;margin-top:6px}` +
     `.hint{color:#444444;font-size:13px;margin-top:6px}` +
-    `code{background:#f0f0f2;padding:1px 5px;border-radius:5px}` +
-    `img{max-width:100%;max-height:240px;border-radius:12px}` +
+    `ul{list-style:none;margin:4px 0;padding-left:2px}` +
+    `li{margin:2px 0;overflow-wrap:anywhere}` +
+    `code{background:#f0f0f2;padding:1px 5px;border-radius:5px;` +
+    `overflow-wrap:anywhere}` +
+    `pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0}` +
+    `a{color:#0645ad;overflow-wrap:anywhere}` +
+    `a:visited{color:#5a3696}` +
+    `a:focus-visible{outline:3px solid #0645ad;outline-offset:2px}` +
+    `img{max-width:100%;max-height:240px;border-radius:12px;` +
+    `break-inside:avoid}` +
+    `@media (prefers-reduced-motion:reduce){*,*::before,*::after{` +
+    `animation:none!important;transition:none!important;` +
+    `scroll-behavior:auto!important}}` +
+    `@media (forced-colors:active){th,td{border-color:CanvasText}` +
+    `a:focus-visible{outline-color:Highlight}}` +
     `@media print{@page{margin:12mm}body{margin:0}` +
     `tr{break-inside:avoid}}` +
-    `</style></head><body><h1>CARDMARK · ${escapeHtml(title)}</h1>` +
+    `</style></head><body><main><h1>CARDMARK · ${escapeHtml(cleanTitle)}</h1>` +
     `<p>字卡列印版 / Printable flashcards · ${list.length} ` +
     `張 / cards</p><table><caption class="sr-only">字卡清單：題目與答案 / ` +
     `Flashcard list: questions and answers</caption>` +
@@ -6707,7 +6799,7 @@ function printableHtml(cards, title = "CardMark", lang = "zh") {
     `<thead><tr><th scope="col" aria-label="編號 / Number">#</th>` +
     `<th scope="col">題目 / Question</th>` +
     `<th scope="col">答案 / Answer</th></tr></thead>` +
-    `<tbody>${rows}</tbody></table></body></html>\n`;
+    `<tbody>${rows}</tbody></table></main></body></html>\n`;
 }
 
 
@@ -6818,10 +6910,18 @@ function studyReminder(info) {
       code = "today_done";
     } else if (info.streak > 0 && info.todayDone === 0) {
       code = "streak_risk";
-    } else if (info.status === "behind" ||
-               info.status === "past") code = "behind";
-    else if (info.dueToday) code = "due_today";
-    else if (info.unseen) code = "start_new";
+    } else if (info.status === "past") code = "past";
+    // v3.10.440: mirror of _study_reminder — a passed target
+    // gets its own gentle line (not the daily toast), behind
+    // with nothing left today says nothing, and switched-off
+    // quotas (0) are not nagged about due/new cards.
+    else if (info.status === "behind" &&
+             info.todayRemaining > 0) code = "behind";
+    else if (info.dueToday && info.dailyReview > 0) {
+      code = "due_today";
+    } else if (info.unseen && info.dailyNew > 0) {
+      code = "start_new";
+    }
   } else if (info.streak > 0 && info.todayDone === 0) {
     code = "streak_risk";
   } else if (info.dueToday) code = "due_today";
@@ -7116,7 +7216,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   }
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.438",
+    share_version: SHARE_VERSION, app_version: "3.10.445",
     name: [...displaySafe(String(name || "")).trim()].slice(0, 120).join("") ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -7989,6 +8089,37 @@ function ttsErrorKind(error) {
        ? error.error : "");
   return name === "canceled" || name === "cancelled" ||
     name === "interrupted" ? "cancelled" : "failed";
+}
+// v3.10.441: pick a voice that can actually read this
+// language.  getVoices() is empty until the engine loads
+// (first tap used to fall back to the default voice), and
+// when the list is loaded but has no voice for the card's
+// language, speaking anyway reads it with the wrong
+// language's voice — garbled, with no explanation.  States:
+// "match" (exact, else same primary language), "loading"
+// (list not ready yet), "missing" (loaded, none fits).
+function ttsVoicePick(voices, lang) {
+  const list = (Array.isArray(voices) ? voices : [])
+    .filter((v) => v && typeof v.lang === "string" && v.lang);
+  if (!list.length) return { voice: null, state: "loading" };
+  const want = String(lang || "").toLowerCase().replace("_", "-");
+  const primary = want.split("-")[0];
+  const norm = (v) => v.lang.toLowerCase().replace("_", "-");
+  const voice = list.find((v) => norm(v) === want) ||
+    list.find((v) => norm(v).split("-")[0] === primary) || null;
+  return voice ? { voice, state: "match" }
+    : { voice: null, state: "missing" };
+}
+// Plain name of the card's language for the no-voice note,
+// in the UI language (never a BCP-47 code).
+function ttsLanguageName(lang, uiLang) {
+  const primary = String(lang || "").toLowerCase()
+    .replace("_", "-").split("-")[0];
+  const names = { zh: ["中文", "Chinese"], en: ["英文", "English"],
+    ja: ["日文", "Japanese"], ko: ["韓文", "Korean"] };
+  const pair = names[primary];
+  if (!pair) return uiLang === "en" ? "this language" : "這個語言";
+  return uiLang === "en" ? pair[1] : pair[0];
 }
 // Session counters can never exceed the queue they describe:
 // reviewed clamps to the queue length, correct to reviewed.
@@ -8890,13 +9021,25 @@ function importUnsupportedKind(name) {
 // never swallowed: the caller holds the raw text in memory
 // and blocks normal saves so the damaged original on the
 // main key is not overwritten before the user can export it.
-function attemptQuarantine(store, storageKey, raw) {
+function attemptQuarantine(store, storageKey, raw,
+                           suffix = ".corrupt") {
   try {
-    store.setItem(storageKey + ".corrupt", raw);
+    store.setItem(storageKey + suffix, raw);
     return { ok: true, held: null };
   } catch (e) {
     return { ok: false, held: { key: storageKey, raw } };
   }
+}
+// v3.10.439: partial damage keeps the usable data, but the
+// original still has to survive somewhere before the next
+// save overwrites it.  The boot path swallowed a failed
+// ".partial" write (quota) and the cross-tab path never
+// quarantined at all, yet both told the user the original
+// was quarantined — the dropped entries were then lost for
+// good on the next save.  Callers hold the raw text and
+// pause saves (the corrupt-held flow) when this fails.
+function attemptPartialQuarantine(store, storageKey, raw) {
+  return attemptQuarantine(store, storageKey, raw, ".partial");
 }
 // v3.9.1: reveal/grade share one slot; a fast double-tap must
 // not grade the card it just revealed (or reveal the next
@@ -9520,7 +9663,7 @@ if (typeof module !== "undefined" && module.exports) {
                      exportTags,
                      isFormulaCell, csvEscapeCell,
                      csvUnescapeCell, escapeHtml, markdownToHtml,
-                     printableHtml, masteryLevel, learnQueue,
+                     printableHtml, printText, parseTagInput, masteryLevel, learnQueue,
                      createLearnSession, matchBoard, createMatchGame,
                      LEARN_TARGET, LEARN_ROUND_SIZE, MATCH_PAIRS,
                      stripBom, normalizeTypedAnswer, editDistance,
@@ -9597,6 +9740,7 @@ if (typeof module !== "undefined" && module.exports) {
                      summarizeImportWarnings, importErrorKind,
                      importUnsupportedKind,
                      recoveryNoticeKind, attemptQuarantine,
+                     attemptPartialQuarantine,
                      SLOT_SWAP_LOCK_MS, slotInputLocked,
                      transformTranslateY,
                      IMPORT_TEXT_MAX_BYTES,
@@ -9611,6 +9755,7 @@ if (typeof module !== "undefined" && module.exports) {
                      mergePendingProgress, removeOneCard, restoreRemovedCards,
                      pickRemoteAssessmentLock,
                      gameEntryBlockedKind, speakableText, ttsErrorKind,
+                     ttsVoicePick, ttsLanguageName,
                      makeAssessmentLockRecord,
                      parseAssessmentLockRecord, radioGroupTarget,
                      planBackupDeckMerge, backupSummary,
@@ -9648,14 +9793,14 @@ if (typeof document !== "undefined") {
       emptyLeechesTitle: "沒有常答錯的卡 🎉",
       emptyLeechesHint: "一直答錯的卡會出現在這裡；先換「全部」繼續練習。",
       emptyFavoritesHint: "練習時點星星收藏，收藏的卡就能在這裡專練。",
-      emptyMistakesHint: "先換「全部」練習，答錯的卡會自動收集到這裡；之後連續答對兩次，就會離開錯題本。",
+      emptyMistakesHint: "先換「全部」練習，答錯的卡會自動收集到這裡；之後連續答對兩次，就會離開錯題本。配對配錯、考試沒作答不會進來。",
       searchMore: "還有 {n} 筆 — 輸入更精確的關鍵字縮小範圍",
       browserMore: "僅顯示前 {shown} 筆（共 {total} 筆）— 搜尋縮小範圍",
       reveal: "顯示答案", grades: ["1 不會", "2 有點難", "3 記得", "4 很熟"],
       question: "題目", answer: "答案", progress: "第 {i} / {n} 張",
       import: "匯入 .md", export: "匯出 .md", add: "新增卡", photo: "拍照",
       save: "儲存", cancel: "取消", qPh: "題目（必填）", aPh: "答案（必填）",
-      tagsPh: "標籤（可留空，空格分隔；之後搜 #標籤 找卡）", added: "✓ 已加入卡片",
+      tagsPh: "標籤（可留空，空格或逗號分隔；之後搜 #標籤 找卡）", added: "✓ 已加入卡片",
       imported: "✓ 已匯入 {n} 張卡",
       importedDeck: "✓ 已匯入 {n} 張卡到「{name}」",
       importNoCards: "⚠ 「{name}」沒有解析到卡片。最簡單的寫法：一行「Q: 題目」下一行「A: 答案」。也支援題目：/答案：、## 題目＋內容、--- 分隔正反面、- 條列問答；如果是表格，請改用「匯入 CSV／Anki」。",
@@ -9676,6 +9821,7 @@ if (typeof document !== "undefined") {
       ttsNo: "這台裝置沒有語音朗讀功能。換一台裝置，或自己唸出聲練習也可以。",
       ttsEmpty: "這一面沒有文字可以唸（可能是照片卡）。翻面或換一張試試。",
       ttsFailed: "剛才唸不出來。先確認音量沒關，再按一次；還是不行，可能是這台裝置沒有裝這個語言的語音。",
+      ttsNoVoice: "這台裝置沒有{lang}語音，硬唸會唸錯，所以先不唸。到裝置的語音設定加裝{lang}語音，或自己唸出聲練習也可以。",
       mcMode: "選擇題", examMode: "計時考試",
       learnMode: "學習模式", matchMode: "配對遊戲",
       learnModeSub: "翻卡自己評：不會／有點難／記得／很熟",
@@ -9807,7 +9953,7 @@ if (typeof document !== "undefined") {
       statsDate: "{month} 月 {day} 日", statsWeekday: "星期{weekday}",
       weekdays: "一二三四五六日",
       statsGoalDone: "今日完成 {today} / {goal} 張",
-      statsGoalRemaining: "還差 {count} 張達標",
+      statsGoalRemaining: "還差 {count} 張就到今天的目標，不用急",
       statsStreak: "連續學習", statsTotalReviewed: "總複習數",
       heatmapLegend: "顏色越深 = 當天複習越多（0 / 1–4 / 5–9 / 10–19 / 20+ 張），黑框是今天",
       heatLess: "少", heatMore: "多", statsWeek: "近 7 天每天複習幾張",
@@ -9823,7 +9969,7 @@ if (typeof document !== "undefined") {
       newDeck: "新增牌組", newDeckTitle: "新增自己的牌組",
       deckCreated: "✓ 已建立「{name}」，點下方「新增卡」或拍照做卡",
       firstRunTitle: "第一次使用？先這樣開始",
-      firstRunBody: "這副是範例牌組，可以先練看看。想做自己的：先新增一副自己的牌組，再新增卡或拍照做卡，自己的卡就不會混進範例裡。",
+      firstRunBody: "這副是範例牌組，可以先練看看。想做自己的：先新增一副自己的牌組，再新增卡、拍照做卡，或匯入現成的檔案，自己的卡就不會混進範例裡。",
       firstRunCreate: "新增自己的牌組",
       firstRunPractice: "先練範例",
       renameDeckTitle: "牌組改名", deckNamePh: "牌組名稱",
@@ -9849,8 +9995,8 @@ if (typeof document !== "undefined") {
       sortDue: "排序：先複習的在前", sortAccuracy: "排序：最弱的在前",
       sortAdded: "排序：最新加入在前", sortQuestion: "排序：題目 A→Z",
       bulkFavorite: "批量收藏", bulkDelete: "批量刪除",
-      bulkTag: "加標籤", bulkTagHint: "標籤（空格分隔，之後搜 #標籤）",
-      bulkDone: "✓ 已處理 {n} 張卡", bulkFavDone: "★ 已收藏 {n} 張 — 選「收藏」範圍就只練這些", bulkTagDone: "✓ 已幫 {n} 張加上標籤 — 搜尋 #標籤 就找得到", selectFirst: "先勾選卡片，再按收藏或加標籤", tagFirst: "先輸入標籤，再按加標籤", hintPh: "提示 Hint（可留空）",
+      bulkTag: "加標籤", bulkTagHint: "標籤（空格或逗號分隔，之後搜 #標籤）",
+      bulkDone: "✓ 已處理 {n} 張卡", bulkFavDone: "★ 已收藏 {n} 張 — 選「收藏」範圍就只練這些", bulkTagDone: "✓ 已幫 {n} 張加上標籤 — 搜尋 #標籤 就找得到", bulkFavAlready: "★ 選的卡都已經收藏了，不用再按", bulkTagAlready: "✓ 選的卡都已經有這些標籤了", selectFirst: "先勾選卡片，再按收藏或加標籤", tagFirst: "先輸入標籤，再按加標籤", hintPh: "提示 Hint（可留空）",
       folders: "資料夾", foldersTitle: "資料夾",
       folderNew: "新增資料夾", folderNamePh: "資料夾名稱",
       folderPractice: "用整個資料夾練習", folderEdit: "編輯",
@@ -9970,9 +10116,10 @@ if (typeof document !== "undefined") {
       scopeEmpty: "這個範圍沒有卡片，換個範圍試試。",
       mistakes: "錯題本",
       mistakesPractice: "錯題本專練",
-      mistakesCount: "答錯自動收集 · {n} 張（連對兩次畢業）",
+      mistakesCount: "答錯自動收集 · {n} 張（答對一次還在，連續答對兩次離開）",
       mistakesEmpty: "錯題本是空的，答錯的卡會自動收集到這裡。",
       mistakesStarted: "\u2717 錯題本 · {n} 張（最弱的先練，連續答對兩次就離開錯題本）",
+      mistakesStartedShuffled: "\u2717 錯題本 · {n} 張（洗牌開啟，順序已打亂；連續答對兩次就離開錯題本）",
       badgesTitle: "成就徽章",
       badgesCount: "已解鎖 {unlocked} / {total}",
       badgeProgress: "{current} / {target}",
@@ -10005,13 +10152,14 @@ if (typeof document !== "undefined") {
       planStatusPast: "目標日期已過，重新設定一個吧",
       planForecast: "目標 {target}（剩 {days} 天）· 預計 {finish} 完成 · 還沒學 {unseen} · 今天要複習 {due}",
       planForecastNoTarget: "還沒學 {unseen} · 今天要複習 {due} · 預計 {finish} 完成",
-      reminderStreakRisk: "已連續學習 {streak} 天。今天有空的話，複習幾張就好（今日計畫還差 {remaining} 張）。",
-      reminderBehind: "照自己的步調來就好 — 今日計畫還差 {remaining} 張，目標剩 {days} 天。",
-      reminderDueToday: "今天有 {due} 張要複習，今日計畫還差 {remaining} 張。",
+      reminderStreakRisk: "已連續學習 {streak} 天。今天有空的話，複習幾張就好。",
+      reminderBehind: "照自己的步調來就好 — 今日計畫還差 {remaining} 張，不用一次做完。",
+      reminderPast: "目標日期過了也沒關係 — 有空再慢慢來，或重新設一個日期。",
+      reminderDueToday: "今天有 {due} 張要複習，有空再慢慢來就好。",
       reminderTodayDone: "今日計畫完成！連續學習 {streak} 天。",
       reminderPlanDone: "學習計畫全部完成，太強了！",
-      reminderStartNew: "今天來學新卡吧，今日計畫還差 {remaining} 張。",
-      reminderRest: "今天沒有要複習的，可以休息或先學新卡。",
+      reminderStartNew: "今天有新卡可以學，有空再開始就好（今日計畫還差 {remaining} 張）。",
+      reminderRest: "今天照自己的步調來就好。",
       share: "分享包", shareTitle: "分享包",
       shareHint: "把目前牌組傳給朋友：小牌組複製分享碼貼給對方就好；大牌組匯出分享包檔案再傳。照片檔案不會跟著走。匯入時會先預覽，確認後才加入，不會蓋掉你現在的牌組。",
       shareCurrent: "目前牌組：{name} · {count} 張卡 · {images} 個圖片引用",
@@ -10141,7 +10289,7 @@ if (typeof document !== "undefined") {
       emptyLeechesTitle: "No often-missed cards",
       emptyLeechesHint: "Cards you keep missing show up here; switch to \u201cAll\u201d to keep practising.",
       emptyFavoritesHint: "Tap the star while practising; starred cards can be drilled here.",
-      emptyMistakesHint: "Practise under \u201cAll\u201d first — missed cards collect here automatically, and two correct in a row moves a card out.",
+      emptyMistakesHint: "Practise under \u201cAll\u201d first — missed cards collect here automatically, and two correct in a row moves a card out. Match misses and unanswered exam cards do not enter.",
       searchMore: "{n} more \u2014 type a more specific keyword to narrow it down",
       browserMore: "Showing first {shown} of {total} \u2014 search to narrow it down",
       noResult: "No cards match", reveal: "Show answer",
@@ -10150,7 +10298,7 @@ if (typeof document !== "undefined") {
       import: "Import .md", export: "Export .md", add: "New card",
       photo: "Camera", save: "Save", cancel: "Cancel",
       qPh: "Question (required)", aPh: "Answer (required)",
-      tagsPh: "Tags (optional, space-separated; search #tag later)", added: "✓ Card added",
+      tagsPh: "Tags (optional, space- or comma-separated; search #tag later)", added: "✓ Card added",
       imported: "✓ Imported {n} cards",
       importedDeck: "✓ Imported {n} cards into \u201c{name}\u201d",
       importNoCards: "⚠ No cards parsed from \u201c{name}\u201d. Simplest form: one line \u201cQ: question\u201d, next line \u201cA: answer\u201d. Also supported: Question:/Answer:, ## heading + content, --- front/back, - bullet Q&A. For a table, use Import CSV / Anki instead.",
@@ -10174,6 +10322,7 @@ if (typeof document !== "undefined") {
       ttsNo: "This device has no read-aloud voice. Try another device, or say it out loud yourself.",
       ttsEmpty: "No words to read on this side (it may be a photo card). Flip the card or try the next one.",
       ttsFailed: "It could not read just now. Check the volume is on and tap again; if it still fails, this device may not have a voice for this language.",
+      ttsNoVoice: "This device has no {lang} voice, so it would read it wrong — nothing was read. Add a {lang} voice in the device speech settings, or say it out loud yourself.",
       mcMode: "Multiple choice", examMode: "Timed exam",
       learnMode: "Learn", matchMode: "Match",
       learnModeSub: "Flip & self-grade",
@@ -10311,7 +10460,7 @@ if (typeof document !== "undefined") {
       statsDate: "{month}/{day}", statsWeekday: "{weekday}",
       weekdays: "Mon Tue Wed Thu Fri Sat Sun",
       statsGoalDone: "{today} / {goal} cards today",
-      statsGoalRemaining: "{count} more to reach the goal",
+      statsGoalRemaining: "{count} more to today's goal — no rush",
       statsStreak: "Study streak", statsTotalReviewed: "Total reviews",
       heatmapLegend: "Darker = more reviews that day (0 / 1-4 / 5-9 / 10-19 / 20+), outlined cell is today",
       heatLess: "Less", heatMore: "More", statsWeek: "Reviews per day, last 7 days",
@@ -10327,7 +10476,7 @@ if (typeof document !== "undefined") {
       newDeck: "New deck", newDeckTitle: "Create your own deck",
       deckCreated: "\u2713 Created \u201c{name}\u201d — tap New card below, or make one from a photo",
       firstRunTitle: "First time here? Start like this",
-      firstRunBody: "This is the sample deck — try practising with it. For your own cards, create your own deck first, then add cards or make them from photos, so they do not mix into the sample.",
+      firstRunBody: "This is the sample deck — try practising with it. For your own cards, create your own deck first, then add cards, make them from photos, or import a file you already have, so they do not mix into the sample.",
       firstRunCreate: "Create my deck",
       firstRunPractice: "Practise the sample",
       renameDeckTitle: "Rename deck", deckNamePh: "Deck name",
@@ -10357,8 +10506,8 @@ if (typeof document !== "undefined") {
       sortDue: "Sort: review first", sortAccuracy: "Sort: weakest first",
       sortAdded: "Sort: newest first", sortQuestion: "Sort: question A-Z",
       bulkFavorite: "Star selected", bulkDelete: "Delete selected",
-      bulkTag: "Add tags", bulkTagHint: "Tags (space-separated; search #tag later)",
-      bulkDone: "✓ {n} cards updated", bulkFavDone: "★ Starred {n} cards — pick the Starred scope to practise only these", bulkTagDone: "✓ Tags added to {n} cards — search #tag to find them", selectFirst: "Select cards first, then star or tag them", tagFirst: "Type a tag first, then tap Add tags", hintPh: "Hint (optional)",
+      bulkTag: "Add tags", bulkTagHint: "Tags (space- or comma-separated; search #tag later)",
+      bulkDone: "✓ {n} cards updated", bulkFavDone: "★ Starred {n} cards — pick the Starred scope to practise only these", bulkTagDone: "✓ Tags added to {n} cards — search #tag to find them", bulkFavAlready: "★ Those cards are already starred", bulkTagAlready: "✓ Those cards already have those tags", selectFirst: "Select cards first, then star or tag them", tagFirst: "Type a tag first, then tap Add tags", hintPh: "Hint (optional)",
       folders: "Folders", foldersTitle: "Folders",
       folderNew: "New folder", folderNamePh: "Folder name",
       folderPractice: "Practice whole folder", folderEdit: "Edit",
@@ -10481,9 +10630,10 @@ if (typeof document !== "undefined") {
       scopeEmpty: "No cards in this scope \u2014 try another scope.",
       mistakes: "Mistakes",
       mistakesPractice: "Mistake book",
-      mistakesCount: "Auto-collected misses \u00b7 {n} cards (two correct in a row graduates)",
+      mistakesCount: "Auto-collected misses \u00b7 {n} cards (one correct keeps it in; two in a row moves it out)",
       mistakesEmpty: "The mistake book is empty \u2014 missed cards collect here automatically.",
       mistakesStarted: "\u2717 Mistake book \u00b7 {n} cards (weakest first; two correct in a row moves a card out)",
+      mistakesStartedShuffled: "\u2717 Mistake book \u00b7 {n} cards (Shuffle is on, so the order is shuffled; two correct in a row moves a card out)",
       badgesTitle: "Achievements",
       badgesCount: "{unlocked} of {total} unlocked",
       badgeProgress: "{current} / {target}",
@@ -10516,13 +10666,14 @@ if (typeof document !== "undefined") {
       planStatusPast: "Target date passed — set a new one",
       planForecast: "Target {target} ({days} days left) · projected finish {finish} · not started {unseen} · to review today {due}",
       planForecastNoTarget: "Not started {unseen} · to review today {due} · projected finish {finish}",
-      reminderStreakRisk: "{streak} days in a row. If you have a moment today, a few cards is plenty ({remaining} left in today's plan).",
-      reminderBehind: "At your own pace — {remaining} cards left in today's plan, {days} days to the target.",
-      reminderDueToday: "{due} cards to review today, {remaining} left in today's plan.",
+      reminderStreakRisk: "{streak} days in a row. If you have a moment today, a few cards is plenty.",
+      reminderBehind: "At your own pace — {remaining} cards left in today's plan, no need to finish them all at once.",
+      reminderPast: "The target date has passed, and that is fine — carry on when you have time, or set a new date.",
+      reminderDueToday: "{due} cards to review today — whenever you have a moment.",
       reminderTodayDone: "Today's plan complete! {streak}-day streak.",
       reminderPlanDone: "Study plan fully complete. Amazing!",
-      reminderStartNew: "Learn some new cards today — {remaining} left in today's plan.",
-      reminderRest: "Nothing to review today. Rest, or learn new cards.",
+      reminderStartNew: "New cards are ready when you are ({remaining} left in today's plan).",
+      reminderRest: "Take today at your own pace.",
       share: "Share pack", shareTitle: "Share pack",
       shareHint: "Send this deck to a friend: copy a share code for a small deck, or export the pack file for a big one. Photo files do not travel with it. Imports preview first and never replace your current decks.",
       shareCurrent: "Current deck: {name} · {count} cards · {images} image reference(s)",
@@ -10689,9 +10840,16 @@ if (typeof document !== "undefined") {
           // original, disclose at boot — never silently
           // overwrite the only copy on the next save.
           partialHealDropped = healed.healDropped;
-          try {
-            localStorage.setItem(storageKey + ".partial", raw);
-          } catch (e) { /* disclosure still happens */ }
+          // v3.10.439: a failed quarantine (quota) holds the
+          // original and pauses saves like total damage —
+          // disclosure alone let the next save overwrite the
+          // only copy of the dropped entries.
+          const attempt = attemptPartialQuarantine(
+            localStorage, storageKey, raw);
+          if (!attempt.ok) {
+            corruptHeld.set(attempt.held.key, attempt.held);
+            stateRecovered = true;
+          }
         }
         return healed;
       }
@@ -10736,11 +10894,13 @@ if (typeof document !== "undefined") {
   // MC timeout or Ctrl+Z can never grade into a later session
   // that happens to show the same card again.
   let sessionToken = 0;
+  let ttsSpeakToken = 0;  // v3.10.441 pending voice-load retry
   function bumpSession() {
     sessionToken++;
     lastGradeUndo = null;
     // A long answer must not keep reading into the next
     // card/mode (cancel was only before the next speak).
+    ttsSpeakToken++;  // a pending voice-load retry dies too
     try {
       if ("speechSynthesis" in window) speechSynthesis.cancel();
     } catch (e) { /* no TTS */ }
@@ -14133,7 +14293,8 @@ if (typeof document !== "undefined") {
     if (!text) { toast(t("ttsEmpty")); return; }
     speakRaw(text, rate);
   }
-  function speakRaw(text, rate = 1, noTtsKey = "ttsNo") {
+  function speakRaw(text, rate = 1, noTtsKey = "ttsNo",
+                    retried = false) {
     if (!text) { toast(t("ttsEmpty")); return false; }
     if (!("speechSynthesis" in window) ||
         typeof SpeechSynthesisUtterance === "undefined") {
@@ -14141,16 +14302,40 @@ if (typeof document !== "undefined") {
       toast(t(noTtsKey));
       return false;
     }
+    const token = ++ttsSpeakToken;
     try {
       const utter = new SpeechSynthesisUtterance(text);
       utter.rate = cleanSpeechRate(rate);
       utter.lang = detectSpeechLanguage(text);
-      const voice = speechSynthesis.getVoices()
-        .find((v) => v.lang === utter.lang) ||
-        speechSynthesis.getVoices()
-          .find((v) => v.lang &&
-            v.lang.startsWith(utter.lang.slice(0, 2)));
-      if (voice) utter.voice = voice;
+      // v3.10.441: no voice for this language used to read
+      // it garbled with the default voice and no note; an
+      // empty voice list (engine still loading) did the
+      // same on the first tap.  Wait once for the list,
+      // and say plainly when no fitting voice exists.
+      const pick = ttsVoicePick(
+        speechSynthesis.getVoices(), utter.lang);
+      if (pick.state === "missing") {
+        toast(t("ttsNoVoice", { lang: ttsLanguageName(
+          utter.lang, state.lang) }));
+        return false;
+      }
+      if (pick.state === "loading" && !retried &&
+          typeof speechSynthesis.addEventListener ===
+            "function") {
+        let done = false;
+        const retry = () => {
+          if (done) return;
+          done = true;
+          if (token === ttsSpeakToken) {
+            speakRaw(text, rate, noTtsKey, true);
+          }
+        };
+        speechSynthesis.addEventListener(
+          "voiceschanged", retry, { once: true });
+        setTimeout(retry, 700);
+        return true;
+      }
+      if (pick.voice) utter.voice = pick.voice;
       // v3.10.403: a failing voice engine used to fail in
       // silence; say what to try next (our own cancel of
       // the previous reading stays silent).
@@ -14160,6 +14345,9 @@ if (typeof document !== "undefined") {
         }
       };
       speechSynthesis.cancel();
+      // A paused engine queues the utterance and stays
+      // silent (known Chrome state after cancel).
+      try { speechSynthesis.resume(); } catch (e) { /* ok */ }
       speechSynthesis.speak(utter);
     } catch (e) {
       toast(t("ttsFailed"));
@@ -15169,7 +15357,8 @@ if (typeof document !== "undefined") {
   function reminderText(info) {
     const r = info.reminder || {};
     const key = { streak_risk: "reminderStreakRisk",
-      behind: "reminderBehind", due_today: "reminderDueToday",
+      behind: "reminderBehind", past: "reminderPast",
+      due_today: "reminderDueToday",
       today_done: "reminderTodayDone",
       plan_done: "reminderPlanDone",
       start_new: "reminderStartNew",
@@ -15823,7 +16012,10 @@ if (typeof document !== "undefined") {
     state.mode = "mistakes";
     closeModeSheet();
     start();
-    toast(t("mistakesStarted", { n: summary.mistakes }));
+    // v3.10.444: Shuffle reshuffles the queue in start(),
+    // so the start toast must not still claim weakest-first.
+    toast(t(state.shuffle ? "mistakesStartedShuffled"
+            : "mistakesStarted", { n: summary.mistakes }));
   });
   $("shuffle").addEventListener("click", () => {
     if (remoteAssessmentBlocked()) return;
@@ -18118,8 +18310,7 @@ if (typeof document !== "undefined") {
     // v3.10.411: covers kept aside go back into the stored
     // question; the box itself only ever showed plain text.
     q = withOcclusions(q, pendingOcc);
-    const tags = $("f-tags").value.split(/[,\s]+/)
-      .map((x) => x.replace(/^#/, "").toLowerCase()).filter(Boolean);
+    const tags = parseTagInput($("f-tags").value);
     const hint = $("f-hint").value.trim();
     if (editingCard && editingPhoto) {
       const edited = bakePhoto();
@@ -18420,11 +18611,24 @@ if (typeof document !== "undefined") {
   $("new-deck").addEventListener("click", openCreateDeck);
   $("first-run-create").addEventListener("click", openCreateDeck);
   $("first-run-practice").addEventListener("click", () => {
+    // v3.10.445: "Practise the sample" only dismissed the
+    // guide and started nothing — a hollow button for the
+    // newest user.  Dismiss, then really start on the
+    // sample deck and bring the card into view.
+    if (remoteAssessmentBlocked()) return;
     firstRunDismissed = true;
     try {
       localStorage.setItem("cardmark.firstRun.v1", "done");
     } catch (e) { /* session-only dismissal */ }
-    renderFirstRun();
+    state.mode = "all";
+    start();
+    $("card-wrap").scrollIntoView({
+      behavior: reducedMotionScrollBehavior(
+        prefersReducedMotion()), block: "center" });
+    const reveal = $("reveal");
+    if (reveal && !reveal.hidden) {
+      reveal.focus({ preventScroll: true });
+    }
   });
   $("rename-deck").addEventListener("click", () => {
     if (assessmentBlocked()) return;
@@ -18852,12 +19056,20 @@ if (typeof document !== "undefined") {
     if (assessmentBlocked()) return;
     const cards = browserSelected();
     if (!cards.length) { toast(t("selectFirst")); return; }
+    // v3.10.443: count only newly starred.
+    let newly = 0;
+    const seenIds = new Set();
     for (const card of cards) {
       const id = cardId(card);
-      (state.stats[id] || (state.stats[id] = {})).favorite = true;
+      if (seenIds.has(id)) continue;
+      seenIds.add(id);
+      const rec = state.stats[id] || (state.stats[id] = {});
+      if (!cleanBool(rec.favorite)) newly++;
+      rec.favorite = true;
     }
     if (cards.length && flushOrWarn()) {
-      toast(t("bulkFavDone", { n: cards.length }));
+      toast(newly ? t("bulkFavDone", { n: newly })
+                  : t("bulkFavAlready"));
     }
     renderBrowser();
     scheduleAggregateRefresh(false);
@@ -18866,16 +19078,20 @@ if (typeof document !== "undefined") {
     if (assessmentBlocked()) return;
     if (folderPractice) { toast(t("folderReadonly")); return; }
     const cards = browserSelected();
-    const tags = $("browser-tag").value.split(/[,\s]+/)
-      .map((x) => x.replace(/^#/, "").toLowerCase()).filter(Boolean);
+    const tags = parseTagInput($("browser-tag").value);
     if (!cards.length) { toast(t("selectFirst")); return; }
     if (!tags.length) { toast(t("tagFirst")); return; }
+    let changed = 0;
     for (const card of cards) {
+      const before = new Set((card.tags || [])
+        .map((x) => String(x).toLowerCase()));
+      if (tags.some((x) => !before.has(x))) changed++;
       card.tags = [...new Set([...(card.tags || []), ...tags])].sort();
     }
     $("browser-tag").value = "";
     if (flushOrWarn()) {
-      toast(t("bulkTagDone", { n: cards.length }));
+      toast(changed ? t("bulkTagDone", { n: changed })
+                    : t("bulkTagAlready"));
     }
     renderBrowser();
   });
@@ -19890,7 +20106,20 @@ if (typeof document !== "undefined") {
     catch (err) { return; }  // damaged write: keep local state
     if (!healed) return;
     if (healed.healDropped > 0) {
-      toast(t("healDropped", { n: healed.healDropped }));
+      // v3.10.439: quarantine the synced original before
+      // adopting it — this path never did, so the next save
+      // overwrote the only copy of the dropped entries
+      // while the toast claimed it was quarantined.  A
+      // failed quarantine holds the text and pauses saves.
+      const attempt = attemptPartialQuarantine(
+        localStorage, KEY, e.newValue);
+      if (attempt.ok) {
+        toast(t("healDropped", { n: healed.healDropped }));
+      } else {
+        corruptHeld.set(attempt.held.key, attempt.held);
+        syncRecoveryEntry();
+        showRecoveryNotice("corrupt-held");
+      }
     }
     const wasAssessment = currentAssessmentLock().locked;
     const wasFolderPractice = !!folderPractice;
