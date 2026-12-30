@@ -16,7 +16,7 @@ class UiAuditTests(unittest.TestCase):
         self.assertIn("CHROME_BIN", harness)
 
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.134")
+        self.assertEqual(f.__version__, "3.10.165")
 
 
 if __name__ == "__main__":
