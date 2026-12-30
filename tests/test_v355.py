@@ -62,7 +62,7 @@ class LearnQueueTests(unittest.TestCase):
         self.assertEqual([c.question for c in queue],
                          ["q3", "q1", "q2", "q0"])
 
-    def test_limit_dedupe_and_photo_only_sits_out(self):
+    def test_limit_dedupe_and_photo_cards_learn(self):
         cards = deck(30)
         cards.append(cards[0])  # duplicate id
         cards.append(Card("![cat](assets/cat.jpg)", "貓"))

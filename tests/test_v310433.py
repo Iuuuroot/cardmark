@@ -42,18 +42,25 @@ class V310433DeckManagement(unittest.TestCase):
 
     def test_mobile_normalizes_folder_names(self):
         js = read("mobile", "app.js")
-        # clean/create/rename all collapse whitespace.
+        # clean/create/rename all collapse whitespace and
+        # clip to 60 characters (code points, v3.10.485 —
+        # UTF-16 slice cut emoji names short / mid-emoji).
         self.assertGreaterEqual(
-            js.count('.replace(/\\s+/g, " ").trim().slice(0, 60)'),
+            js.count('.replace(/\\s+/g, " ").trim()]'
+                     '.slice(0, 60).join("")'),
             3)
-        self.assertIn('if (next.length > 60) return "too_long";',
-                      js)
+        self.assertIn(
+            'if ([...next].length > 60) return "too_long";',
+            js)
         self.assertIn('"folderNameTooLong"', js)
+        # v3.10.485: no maxlength — it silently cut pasted
+        # names (emoji at 30) instead of explaining.
         html = read("mobile", "index.html")
         self.assertIn('id="folder-name" type="text" '
-                      'autocomplete="off" maxlength="60"', html)
+                      'autocomplete="off"', html)
         self.assertIn('id="folder-edit-name" rows="2" '
-                      'autocomplete="off" maxlength="60"', html)
+                      'autocomplete="off"', html)
+        self.assertNotIn('maxlength="60"', html)
 
     def test_plain_confirmations_both_platforms(self):
         js = read("mobile", "app.js")

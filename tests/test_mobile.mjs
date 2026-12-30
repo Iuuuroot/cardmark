@@ -1256,6 +1256,48 @@ console.log("mobile v3.7.0 plan/share/sprint tests OK");
     ok: { color: "mint", icon: "book" },
     bad: { color: "junk", icon: "book" } }),
     { ok: { color: "mint", icon: "book" } });
+  // v3.10.486: glyph ink readable on every cover colour
+  // (white was 2.0-2.8:1 on amber/mint/teal/coral), the
+  // newest cover sticks at the cap, look-alike stored
+  // spellings heal, repeats do not eat cap slots.
+  for (const [name, hex] of m.DECK_COVER_COLORS) {
+    const fg = m.deckCoverGlyphColor(name);
+    assert.ok(m.contrastRatio(fg, hex) >= 4.4,
+              `${name} ${fg} on ${hex}`);
+    assert.equal(m.cleanDeckCover(
+      { color: name, icon: "star" }, "d").glyphColor, fg);
+  }
+  assert.equal(m.deckCoverGlyphColor("ink"), "#ffffff");
+  assert.equal(m.deckCoverGlyphColor("amber"), "#111111");
+  const full = {};
+  for (let i = 0; i < 200; i++) {
+    full["d" + i] = { color: "sky", icon: "star" };
+  }
+  const newest = m.setDeckCover(full, "new", "rose", "moon");
+  assert.equal(Object.keys(newest).length, 200);
+  assert.deepEqual(newest.new, { color: "rose", icon: "moon" });
+  assert.equal(newest.d0, undefined);  // oldest makes room
+  assert.deepEqual(m.cleanDeckCovers(newest).new,
+                   { color: "rose", icon: "moon" });
+  assert.deepEqual(m.cleanDeckCovers({
+    " deck ": { color: " Sky ", icon: "ＳＴＡＲ" } }),
+    { deck: { color: "sky", icon: "star" } });
+  assert.equal(m.deckCoverFor(
+    { deck: { color: "sky", icon: "star" } },
+    " deck ").custom, true);
+  const repeats = {};
+  for (let i = 0; i < 200; i++) {
+    repeats[" ".repeat(i + 1) + "deck"] =
+      { color: "sky", icon: "star" };
+  }
+  repeats.other = { color: "rose", icon: "moon" };
+  assert.deepEqual(m.cleanDeckCovers(repeats), {
+    deck: { color: "sky", icon: "star" },
+    other: { color: "rose", icon: "moon" } });
+  const emojiKey = Object.keys(m.cleanDeckCovers({
+    ["\u{1F4DA}".repeat(300)]:
+      { color: "sky", icon: "star" } }))[0];
+  assert.equal([...emojiKey].length, 300);
   // Backup carries covers (additive); junk settings heal.
   const backup = m.makeBackup({ decks: [], cards: [], stats: {},
     daily: {}, lang: "zh", theme: "light", mode: "all",
@@ -3354,6 +3396,24 @@ console.log("mobile v3.8.1 polish tests OK");
      { pos: 20, at: 240 }], 260, 36) > 0.45);
   assert.equal(m.gestureVelocity(null, 1, 2), 0);
   assert.equal(m.gestureVelocity([{ pos: 0, at: 100 }], 105, 5), 0);
+  // v3.10.479: a measured zero velocity (flick, pause,
+  // release) is a measurement, not "unmeasured" — the
+  // whole-press average must not resurrect the flick.
+  assert.equal(m.classifyCardGesture(40, 2, 80,
+    { width: 360, velocityX: 0 }), null);
+  assert.equal(m.classifyCardGesture(40, 2, 80,
+    { width: 360 }), "swipe-right");  // unmeasured: average
+  assert.equal(m.classifyCardGesture(40, 2, 80,
+    { width: 360, velocityX: null }), "swipe-right");
+  // Diagonal drag: armed stamp and release agree (1.2).
+  assert.equal(m.swipeDragOffset(80, 60, 360).armed, true);
+  assert.equal(m.classifyCardGesture(80, 60, 2000,
+    { width: 360 }), "swipe-right");
+  assert.equal(m.classifyCardGesture(-80, 60, 2000,
+    { width: 360 }), "swipe-left");
+  assert.equal(m.swipeDragOffset(80, 80, 360), null);
+  assert.equal(m.classifyCardGesture(80, 80, 2000,
+    { width: 360 }), null);
   assert.equal(half.armed, false);
   assert.ok(half.progress > 0.4 && half.progress < 0.6);
   const past = m.swipeDragOffset(400, 0, 360);
@@ -4909,7 +4969,7 @@ console.log("mobile v3.10.384 fsrs tests OK");
   const found = (q) => m.searchCards(cards, q).map((c) => c.q);
   assert.deepEqual(found("ａｐｐｌｅ"), ["apple 蘋果"]);
   assert.deepEqual(found("ＡＰＰＬＥ"), ["apple 蘋果"]);
-  assert.deepEqual(found("café"), ["café"]);
+  assert.deepEqual(found("cafe\u0301"), ["café"]);
   assert.deepEqual(found("strasse"), ["straße"]);
   assert.deepEqual(found("σίσυφοσ"), ["Σίσυφος"]);
   assert.deepEqual(found("1"), []);
@@ -5360,7 +5420,9 @@ console.log("mobile v3.10.403 read-aloud tests OK");
     .state, "loading");
   assert.equal(m.ttsLanguageName("ja-JP", "zh"), "日文");
   assert.equal(m.ttsLanguageName("zh-TW", "en"), "Chinese");
-  assert.equal(m.ttsLanguageName("fr-FR", "zh"), "這個語言");
+  // v3.10.478: French is a detected language now, named.
+  assert.equal(m.ttsLanguageName("fr-FR", "zh"), "法文");
+  assert.equal(m.ttsLanguageName("xx-XX", "zh"), "這個語言");
 }
 console.log("mobile v3.10.441 read-aloud voice tests OK");
 {
@@ -5408,8 +5470,10 @@ console.log("mobile v3.10.411 occlusion-editor tests OK");
   assert.equal(m.nextReviewLabel(730, "zh"), "約 2 年後");
   assert.equal(m.nextReviewLabel(1, "en"), "tomorrow");
   assert.equal(m.nextReviewLabel(60, "en"), "in about 2 months");
+  // v3.10.484: long past due — practising ahead keeps
+  // the due day, so the preview grows only once due.
   const rec = { right: 5, wrong: 0, reps: 3, interval: 16,
-                ease: 2.5, due: "2026-12-31", last: "2026-12-15" };
+                ease: 2.5, due: "2020-01-01", last: "2019-12-16" };
   const before = JSON.stringify(rec);
   assert.equal(m.previewInterval(rec, 1, "sm2", 0.9, 1), 1);
   assert.ok(m.previewInterval(rec, 4, "sm2", 0.9, 1) > 16);
@@ -6156,7 +6220,7 @@ console.log("mobile v3.10.463 statistics tests OK");
 // v3.10.465: look-alike deck/folder names are the same name.
 {
   assert.equal(m.deckNameKey("ENGLISH"), m.deckNameKey("English"));
-  assert.equal(m.deckNameKey("café"), m.deckNameKey("café"));
+  assert.equal(m.deckNameKey("cafe\u0301"), m.deckNameKey("café"));
   assert.equal(m.deckNameKey("英​文"), m.deckNameKey("英文"));
   assert.notEqual(m.deckNameKey("英文!"), m.deckNameKey("英文"));
   assert.equal(m.uniqueDeckName("ENGLISH", ["English"]),
@@ -6441,3 +6505,177 @@ console.log("mobile v3.10.475 performance tests OK");
   assert.ok(src.includes("cancelRevealOnWidthChange"));
 }
 console.log("mobile v3.10.477 flip tests OK");
+{
+  // v3.10.478: read-aloud language from the script — Bopomofo,
+  // halfwidth kana, jamo and other scripts used to fall
+  // through to en-US and be garbled by the English voice with
+  // no no-voice note (an English voice exists).
+  assert.equal(m.detectSpeechLanguage("ㄅㄆㄇㄈ"), "zh-TW");
+  assert.equal(m.detectSpeechLanguage("ﾃｽﾄ"), "ja-JP");
+  assert.equal(m.detectSpeechLanguage("ㄱㄴㄷ"), "ko-KR");
+  assert.equal(m.detectSpeechLanguage("Привет"), "ru-RU");
+  assert.equal(m.detectSpeechLanguage("Привіт"), "uk-UA");
+  assert.equal(m.detectSpeechLanguage("สวัสดี"), "th-TH");
+  assert.equal(m.detectSpeechLanguage("¡Hola!"), "es-ES");
+  assert.equal(m.detectSpeechLanguage("café"), "en-US");
+  assert.equal(m.ttsLanguageName("ru-RU", "zh"), "俄文");
+  assert.equal(m.ttsLanguageName("th-TH", "en"), "Thai");
+}
+console.log("mobile v3.10.478 speech tests OK");
+{
+  // v3.10.480: Match — one early card no longer blocks two
+  // later cards that pair cleanly (x/y, then y/p and r/x used
+  // to report one pair and refuse to start), and the tile
+  // length limit counts characters, not UTF-16 units (a
+  // 42-character question with 40 emoji sat out phone-only).
+  const mk = (q, a) => ({ q, a, tags: [] });
+  assert.equal(m.matchBoard(
+    [mk("x", "y"), mk("y", "p"), mk("r", "x")],
+    6, () => 0.5).pairs, 2);
+  const emoji = [0, 1, 2].map((i) =>
+    mk("q" + i + "\u{1F600}".repeat(40), "a" + i));
+  assert.equal(m.matchBoard(emoji, 6, () => 0.5).pairs, 3);
+  const src = _rfs(new URL("../mobile/app.js", import.meta.url),
+    "utf8");
+  const open = src.slice(src.indexOf("function openMatch()"),
+    src.indexOf("function closeMatch()"));
+  assert.ok(open.includes("if (wasOpen) closeMatch();"));
+  assert.ok(open.includes("if (!wasOpen) pushOverlayHistory();"));
+  assert.ok(src.includes("previous === null ||"));
+}
+console.log("mobile v3.10.480 match tests OK");
+
+{
+  // v3.10.481: timed exam — time used stops at the limit, an
+  // answer tapped after the limit does not count, and whole
+  // seconds floor like desktop (59.6s is not a minute yet).
+  const over = m.examReport(4, { a: true }, 3600, 600);
+  assert.equal(over.elapsedSeconds, 600);
+  assert.equal(over.elapsedText, "10m 00s");
+  assert.equal(over.expired, true);
+  const under = m.examReport(4, { a: true }, 59.6, 600);
+  assert.equal(under.elapsedSeconds, 59);
+  assert.equal(under.expired, false);
+  assert.equal(m.examTimeUp(
+    { startedAt: 0, limitSeconds: 60 }, 59999), false);
+  assert.equal(m.examTimeUp(
+    { startedAt: 0, limitSeconds: 60 }, 60000), true);
+  assert.equal(m.examTimeUp(null, 999999), false);
+  const src = _rfs(new URL("../mobile/app.js", import.meta.url),
+    "utf8");
+  const ans = src.slice(src.indexOf("function answerMc(i)"),
+    src.indexOf("function snapshotMastered"));
+  assert.ok(ans.includes("examTimeUp(exam, Date.now())"));
+  assert.ok(ans.includes("finishExam(true); return;"));
+}
+console.log("mobile v3.10.481 exam tests OK");
+
+{
+  // v3.10.482: multiple choice — look-alike options never
+  // share a question (composed vs decomposed café,
+  // full-width Paris), mixed/vulgar fractions key as their
+  // plain fraction, real spelling still distinguishes.
+  assert.equal(m.normalizeChoice("café"),
+               m.normalizeChoice("cafe\u0301"));
+  assert.equal(m.normalizeChoice("Ｐａｒｉｓ"), "paris");
+  assert.notEqual(m.normalizeChoice("café"),
+                  m.normalizeChoice("cafe"));
+  assert.equal(m.mcEquivKey("1 1/2"), m.mcEquivKey("3/2"));
+  assert.notEqual(m.mcEquivKey("1 1/2"),
+                  m.mcEquivKey("11/2"));
+  assert.equal(m.mcEquivKey("½"), m.mcEquivKey("1/2"));
+  assert.equal(m.mcEquivKey("1½"), m.mcEquivKey("3/2"));
+  assert.equal(m.mcEquivKey("1⁄2"), m.mcEquivKey("1/2"));
+  const card = { q: "drink", a: "café" };
+  const built = m.makeMultipleChoice(card,
+    [card, { q: "a", a: "cafe\u0301" }, { q: "b", a: "tea" },
+     { q: "c", a: "milk" }], () => 0.5);
+  assert.deepEqual(built.options.slice().sort(),
+                   ["café", "milk", "tea"]);
+}
+console.log("mobile v3.10.482 choice tests OK");
+
+{
+  // v3.10.483: Learn — photo cards can learn (flip +
+  // self-grade needs a side to show, not words on both
+  // sides); blank / cover-only sides still sit out, and
+  // a photo side labels as a photo, never raw markup.
+  const cards = [
+    { q: "![cat](assets/cat.jpg)", a: "貓", tags: [] },
+    { q: "dog", a: "![dog](assets/dog.jpg)", tags: [] },
+    { q: "{{occ:10,10,20,20:貓}}", a: "貓", tags: [] },
+    { q: "", a: "貓", tags: [] },
+  ];
+  assert.equal(m.learnQueue(cards, {}).length, 2);
+  const s = m.createLearnSession([cards[0]], cards);
+  assert.equal(s.question().correct, "貓");
+  s.answer(true);
+  const q2 = s.question();
+  assert.equal(q2.reverse, true);
+  assert.equal(q2.correct, "（照片 / photo）");
+  assert.equal(s.answer(true).expected, "（照片 / photo）");
+  assert.equal(m.typedQueue(cards, {}, "write").length, 0);
+}
+console.log("mobile v3.10.483 learn photo tests OK");
+
+{
+  // v3.10.484: Scheduling — practising ahead counts as
+  // practice only; the due day does not move, Again
+  // still resets, previews say when it really returns.
+  for (const [algo, interval, due, reps, last] of [
+      ["sm2", 6, "2026-01-08", 2, "2026-01-02"],
+      ["fsrs", 15, "2026-01-20", 2, "2026-01-05"]]) {
+    const rec = {};
+    const d = new Date(2026, 0, 1, 12);
+    for (let i = 0; i < 7; i++) {
+      m.scheduleUpdate(rec, 3, d, algo, 0.9, 1);
+      d.setDate(d.getDate() + 1);
+    }
+    assert.equal(rec.interval, interval, algo);
+    assert.equal(rec.due, due, algo);
+    assert.equal(rec.reps, reps, algo);
+    assert.equal(rec.last_reviewed, last, algo);
+    assert.equal(rec.right, 7, algo);
+  }
+  const tomorrow = new Date();
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  const early = { right: 5, wrong: 0, reps: 2, interval: 6,
+                  ease: 2.5, due: m.localDayKey(tomorrow),
+                  last_reviewed: "2026-01-02" };
+  assert.deepEqual(
+    [1, 2, 3, 4].map((g) =>
+      m.previewInterval(early, g, "sm2", 0.9, 1)),
+    [1, 1, 1, 1]);
+  assert.equal(
+    m.daysUntilDue({ interval: 6, due: "2999-01-08" },
+                   new Date(2999, 0, 7, 12)), 1);
+  const missed = { ...early };
+  m.scheduleUpdate(missed, 1, new Date(), "sm2", 0.9, 1);
+  assert.equal(missed.interval, 1);
+  assert.equal(missed.due, m.localDayKey(tomorrow));
+  assert.equal(missed.reps, 0);
+}
+console.log("mobile v3.10.484 scheduling tests OK");
+
+{
+  // v3.10.485: Folders — emoji names count characters
+  // (not UTF-16 units), full-width names fold.
+  const name = "📚".repeat(40);
+  assert.equal(m.folderNameProblem([], name), null);
+  assert.equal(
+    [...m.cleanFolders([{ id: "f1", name, decks: [] }])[0].name]
+      .length, 40);
+  assert.equal([...m.createFolder([], name, []).folder.name]
+    .length, 40);
+  const edge = "a".repeat(59) + "📚📚";
+  assert.equal(m.folderNameProblem([], edge), "too_long");
+  assert.equal(
+    m.cleanFolders([{ id: "f1", name: edge, decks: [] }])[0].name,
+    "a".repeat(59) + "📚");
+  assert.equal(m.folderNameProblem(
+    [{ id: "1", name: "MATH", decks: [] }], "ＭＡＴＨ"),
+    "duplicate");
+  assert.equal(m.deckNameKey("英文！"), m.deckNameKey("英文!"));
+  assert.notEqual(m.deckNameKey("英文!"), m.deckNameKey("英文"));
+}
+console.log("mobile v3.10.485 folder tests OK");

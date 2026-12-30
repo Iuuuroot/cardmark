@@ -24,7 +24,10 @@ class MatchCrossTests(unittest.TestCase):
         self.assertEqual(len(texts), len(set(texts)))
     def test_mobile_mirror(self):
         js = (ROOT / "mobile/app.js").read_text(encoding="utf-8")
-        self.assertIn("seenA.has(qKey) || seenQ.has(aKey)", js)
+        # v3.10.480: selection shares no tile key at all
+        # (matchSelect), which subsumes the cross check.
+        self.assertIn("function matchSelect(eligible, pairs)", js)
+        self.assertIn("!used.has(edge.qKey)", js)
     def test_version(self):
         self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 if __name__ == "__main__":

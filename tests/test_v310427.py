@@ -49,11 +49,13 @@ class LearnPlainWords(unittest.TestCase):
         for text in (JS, APP):
             self.assertIn("答對 {target} 次就學會", text)
             self.assertNotIn("Lv.{level}/{target}", text)
-            self.assertIn("題目和答案都要有文字", text)
-            self.assertIn("照片卡先補上文字意思", text)
+            # v3.10.483: photo sides learn too, so the note
+            # says words or a photo.
+            self.assertIn("題目和答案都要有文字或照片", text)
+            self.assertNotIn("照片卡先補上文字意思", text)
             self.assertNotIn("牌組卡片太少，無法開始學習模式",
                              text)
-            self.assertIn("both need words", text)
+            self.assertIn("both need words or a photo", text)
         self.assertIn("先想題目，翻面對答案", JS)
         self.assertNotIn("答案（選出題目）", JS)
         self.assertIn("see the answer, think of the question",

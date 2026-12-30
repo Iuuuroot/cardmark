@@ -13,7 +13,9 @@ class McFeedbackMorphTests(unittest.TestCase):
     def test_js(self):
         js = (ROOT / "mobile/app.js").read_text(encoding="utf-8")
         i = js.index("function answerMc(i)")
-        seg = js[i:i + 1800]
+        # v3.10.481: slice to the next function, not a fixed
+        # length the exam time-up check outgrew.
+        seg = js[i:js.index("function snapshotMastered", i)]
         self.assertIn("fb.animate([", seg)
         self.assertIn('{ height: "0px", opacity: 0 }', seg)
         self.assertIn('fb.style.overflow = ""', seg)

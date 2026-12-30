@@ -30,8 +30,14 @@ class NextReviewLabel(unittest.TestCase):
                "ease": 2.5, "due": "2026-12-31",
                "last": "2026-12-15"}
         snapshot = dict(rec)
-        self.assertEqual(flashdrill.preview_interval(rec, 1), 1)
-        self.assertGreater(flashdrill.preview_interval(rec, 4), 16)
+        # v3.10.484: preview on the due day itself — a day
+        # earlier is practising ahead and keeps the due day.
+        from datetime import date
+        due_day = date(2026, 12, 31)
+        self.assertEqual(
+            flashdrill.preview_interval(rec, 1, due_day), 1)
+        self.assertGreater(
+            flashdrill.preview_interval(rec, 4, due_day), 16)
         self.assertEqual(rec, snapshot)
         self.assertEqual(
             flashdrill.preview_interval({}, 4, algorithm="fsrs"), 14)

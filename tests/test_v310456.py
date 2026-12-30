@@ -43,9 +43,9 @@ class TypographyRecheck(unittest.TestCase):
     def test_desktop_feedback_title_wraps(self):
         self.assertEqual(APP.count(
             'wraplength=max(240, self.winfo_width()'), 2)
-        self.assertIn('self._t("mc_wrong", '
-                      'answer=self._mc_current["correct"][:60])',
-                      APP)
+        # v3.10.482: the 60-char cut carries an ellipsis.
+        self.assertIn('shown = shown[:59] + "…"', APP)
+        self.assertIn('self._t("mc_wrong", answer=shown)', APP)
 
     def test_version_consistent(self):
         for name in ("package.json", "pyproject.toml"):
