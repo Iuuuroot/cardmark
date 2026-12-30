@@ -1,0 +1,14 @@
+"""v3.10.276 pathological markdown linearity."""
+import pathlib, time, unittest
+import flashdrill as f
+ROOT=pathlib.Path(__file__).resolve().parent.parent
+JS=(ROOT/"mobile/app.js").read_text(encoding="utf-8")
+class T(unittest.TestCase):
+    def test_scanners(self):
+        self.assertIn("function subMdLinks(text)",JS)
+        self.assertIn("function renderMarkdownLinks(html)",JS)
+    def test_desktop_linear(self):
+        t0=time.time();f.speech_text("![a]("*20000)
+        self.assertLess(time.time()-t0,2)
+    def test_version(self): self.assertEqual(f.__version__,"3.10.276")
+if __name__=="__main__": unittest.main()
