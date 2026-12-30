@@ -399,9 +399,9 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
     <div class="sheet-grabber" aria-hidden="true"></div>
     <h2 id="exam-title"></h2>
     <label id="exam-count-label" for="exam-count"></label>
-    <input id="exam-count" type="number" min="1" value="20">
+    <input id="exam-count" type="number" min="1" value="20" enterkeyhint="go">
     <label id="exam-minutes-label" for="exam-minutes"></label>
-    <input id="exam-minutes" type="number" min="1" value="10">
+    <input id="exam-minutes" type="number" min="1" value="10" enterkeyhint="go">
     <p id="exam-hint" class="folder-hint exam-hint"></p>
     <div class="sheet-actions">
       <button id="exam-cancel" class="pill ghost" data-i18n="cancel">取消</button>
@@ -439,7 +439,7 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
       <button class="pill ghost" data-sort="question" aria-pressed="false" data-i18n="sortQuestion">排序：題目 A→Z</button>
     </div>
     <div id="browser-list"></div>
-    <input id="browser-tag" type="text" data-i18n-aria="bulkTagHint">
+    <input id="browser-tag" type="text" data-i18n-aria="bulkTagHint" enterkeyhint="done">
     <div class="sheet-actions">
       <button id="browser-fav" class="pill ghost" data-i18n="bulkFavorite">批量收藏</button>
       <button id="browser-add-tag" class="pill ghost" data-i18n="bulkTag">加標籤</button>
@@ -452,7 +452,7 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
   <div class="sheet-card" role="dialog" aria-modal="true" aria-labelledby="goal-title">
     <div class="sheet-grabber" aria-hidden="true"></div>
     <h2 id="goal-title" data-i18n="dailyGoalTitle">每日目標（張）</h2>
-    <input id="goal-input" type="number" min="1" max="500" value="20" data-i18n-aria="dailyGoalTitle">
+    <input id="goal-input" type="number" min="1" max="500" value="20" data-i18n-aria="dailyGoalTitle" enterkeyhint="done">
     <p class="folder-hint" data-i18n="dailyGoalHint">每天想複習幾張就填幾張（1–500）。達到了只會輕輕提示一次，不會催你。</p>
     <label data-i18n="schedulerTitle">複習排程（決定下次何時複習）</label>
     <div class="test-kind-grid" role="group" data-i18n-aria="schedulerTitle">
@@ -461,7 +461,7 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
     </div>
     <p class="folder-hint" data-i18n="schedulerHint">SM-2 是經典排程，不用調；FSRS 會依你的記憶調整間隔，下面的設定只在選 FSRS 時有用。</p>
     <label for="scheduler-retention" data-i18n="retentionTitle">想記住多少（%）— 越高複習越勤</label>
-    <input id="scheduler-retention" type="number" min="80" max="97" step="1" value="90" data-i18n-aria="retentionTitle">
+    <input id="scheduler-retention" type="number" min="80" max="97" step="1" value="90" data-i18n-aria="retentionTitle" enterkeyhint="done">
     <button id="fsrs-optimize" class="pill ghost" data-i18n="fsrsOptimize">依我的紀錄調整複習間隔</button>
     <p id="fsrs-optimize-status" class="folder-hint"></p>
     <div class="sheet-actions">
@@ -474,7 +474,7 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
   <div class="sheet-card" role="dialog" aria-modal="true" aria-labelledby="deck-rename-title">
     <div class="sheet-grabber" aria-hidden="true"></div>
     <h2 id="deck-rename-title" data-i18n="renameDeckTitle">牌組改名</h2>
-    <input id="deck-rename-input" type="text" autocomplete="off" maxlength="80" data-i18n-aria="deckNamePh">
+    <input id="deck-rename-input" type="text" autocomplete="off" maxlength="80" data-i18n-aria="deckNamePh" enterkeyhint="done">
     <div class="sheet-actions">
       <button id="deck-rename-cancel" class="pill ghost" data-i18n="cancel">取消</button>
       <button id="deck-rename-save" class="pill black" data-i18n="save">儲存</button>
@@ -631,7 +631,7 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
       <button id="folder-close" class="pill ghost" ><svg class="svg-icon btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 12H5M10.5 5.5L4 12l6.5 6.5"/></svg> <span data-i18n="statsBack">返回</span></button>
     </div>
     <div class="folder-create">
-      <input id="folder-name" type="text" autocomplete="off" data-i18n-aria="folderNamePh">
+      <input id="folder-name" type="text" autocomplete="off" data-i18n-aria="folderNamePh" enterkeyhint="done">
       <button id="folder-create" class="pill black" data-i18n="folderNew">新增資料夾</button>
     </div>
     <div id="folder-list"></div>

@@ -1702,6 +1702,14 @@ function updateCheckDue(last, now, online) {
   if (!Number.isFinite(prev) || prev <= 0) return true;
   return at - prev >= UPDATE_CHECK_MS;
 }
+// v3.10.422: a failed save (storage full) used to sit
+// unsaved until the next edit happened to trigger save() —
+// freeing space in another app and coming back never
+// retried, so closing then lost the change.  Retry when
+// the app returns to the front or the network returns.
+function saveRetryDue(failed, hidden) {
+  return !!failed && !hidden;
+}
 
 // v3.10.16: tags/hints must not leak the expected answer
 // before reveal (a #PARIS tag answered the card, exam
@@ -2061,6 +2069,64 @@ function cardQuestionKey(card) {
   return entry.questionKey;
 }
 
+function mcEquivKey(text) {
+  // v3.10.426: canonical key for plain numeric options —
+  // "2", "2.0" and "4/2" are the same answer, "1,000" is
+  // "1000"; one must not distract for the other.  Percent
+  // keeps its own lane.  Mirrors flashdrill.mc_equiv_key.
+  const clean = String(text == null ? "" : text)
+    .normalize("NFKC").trim().replace(/ /g, "");
+  const gcd = (a, b) => {
+    a = a < 0n ? -a : a; b = b < 0n ? -b : b;
+    while (b) { const t = a % b; a = b; b = t; }
+    return a || 1n;
+  };
+  const canon = (num, den, pct) => {
+    if (den < 0n) { num = -num; den = -den; }
+    const g = gcd(num, den);
+    return "num:" + (num / g) + "/" + (den / g) + ":" + pct;
+  };
+  let m = /^([+-]?\d+)\/(\d+)(%?)$/.exec(clean);
+  if (m) {
+    if (BigInt(m[2]) === 0n) return null;
+    return canon(BigInt(m[1]), BigInt(m[2]), m[3]);
+  }
+  m = /^([+-]?)(\d[\d,]*(?:\.\d*)?|\.\d+)(%?)$/.exec(clean);
+  if (!m) return null;
+  const digits = m[2].replace(/,/g, "");
+  const dot = digits.indexOf(".");
+  const whole = dot < 0 ? digits : digits.slice(0, dot);
+  const frac = dot < 0 ? "" : digits.slice(dot + 1);
+  let num = BigInt(whole || "0") * 10n ** BigInt(frac.length) +
+    BigInt(frac || "0");
+  if (m[1] === "-") num = -num;
+  return canon(num, 10n ** BigInt(frac.length), m[3]);
+}
+function mcContainsAnswer(correctNorm, candidateNorm) {
+  // v3.10.426: "Paris" vs "Paris, France" are both right,
+  // so neither distracts for the other.  Token containment
+  // for spaced text ("apple" is not inside "pineapple");
+  // substring for CJK.  Mirrors flashdrill.
+  if (!correctNorm || !candidateNorm ||
+      correctNorm === candidateNorm) return false;
+  const [short, long] = correctNorm.length <=
+    candidateNorm.length
+    ? [correctNorm, candidateNorm]
+    : [candidateNorm, correctNorm];
+  if (short.replace(/ /g, "").length < 2) return false;
+  const st = short.split(" "), lt = long.split(" ");
+  if (st.length < lt.length) {
+    for (let i = 0; i + st.length <= lt.length; i++) {
+      if (st.every((t, j) => lt[i + j] === t)) return true;
+    }
+    return false;
+  }
+  if (!short.includes(" ") && !long.includes(" ") &&
+      /[\u4e00-\u9fff]/.test(short)) {
+    return long.includes(short);
+  }
+  return false;
+}
 function makeMultipleChoice(card, pool, rng = Math.random,
                             reverse = false, options = 4) {
   // reverse: prompt is the answer, options are questions (Learn
@@ -2082,13 +2148,19 @@ function makeMultipleChoice(card, pool, rng = Math.random,
   }
   if (options < 2) return null;
   options = Math.min(options, 10);
-  const correctRaw = reverse ? card.q : card.a;
   const correctSpeech = cardSpeech(card);
-  const correct = (reverse ? correctSpeech.qSpeech
-                   : correctSpeech.aSpeech) ||
-    String(correctRaw || "").trim();
-  const seen = new Set([reverse ? correctSpeech.qKey
-                                : correctSpeech.aKey]);
+  // v3.10.426: the correct option must be plain text — a
+  // photo-only / occlusion-only / empty side used to fall
+  // back to raw markup ("![cat](data:...)", "{{occ:...}}")
+  // on the option button.  No plain text, no MC question.
+  const correct = reverse ? correctSpeech.qSpeech
+                          : correctSpeech.aSpeech;
+  if (!correct) return null;
+  const correctNorm = reverse ? correctSpeech.qKey
+                              : correctSpeech.aKey;
+  const seen = new Set([correctNorm]);
+  const correctEquiv = mcEquivKey(correct);
+  if (correctEquiv) seen.add(correctEquiv);
   const cardTags = new Set(card.tags || []);
   const selfId = cardId(card);
   const need = options - 1;
@@ -2121,11 +2193,17 @@ function makeMultipleChoice(card, pool, rng = Math.random,
                               : correctSpeech.qKey;
     const otherPromptKey = reverse ? speech.aKey : speech.qKey;
     if (promptKey && otherPromptKey === promptKey) continue;
-    const clean = (reverse ? speech.qSpeech : speech.aSpeech) ||
-      String((reverse ? c.q : c.a) || "").trim();
+    const clean = reverse ? speech.qSpeech : speech.aSpeech;
     const key = reverse ? speech.qKey : speech.aKey;
+    // No plain text: raw markup is never an option.
     if (!clean || !key || seen.has(key)) continue;
+    const equiv = mcEquivKey(clean);
+    if (equiv && seen.has(equiv)) continue;
+    if (mcContainsAnswer(correctNorm, normalizeChoice(clean))) {
+      continue;
+    }
     seen.add(key);
+    if (equiv) seen.add(equiv);
     const diff = Math.abs(clean.length - correct.length);
     const tie = rng();
     let shared = false;
@@ -2162,17 +2240,20 @@ function makeMultipleChoice(card, pool, rng = Math.random,
 // the card's own key, so one counting pass over the pool
 // (total / per-id / per-key / per-(id,key)) answers every
 // card in O(1): buildable iff valid entries remain after
-// removing same-id and same-key ones.  Empty own answer
-// still builds (the blank is the correct option), exactly
-// as before; equivalence fuzzed against the old filter.
+// removing same-id and same-key ones.  v3.10.426: the own
+// answer must have plain text too (a photo-only answer
+// used to build with the raw markup as the correct
+// option); numeric-equivalent / containing distractors
+// are filtered at build time, and the render path
+// explains if they were the only candidates.
 function mcBuildableCards(cards, pool) {
   const entries = pool || cards || [];
   const valid = [];
   for (const c of entries) {
     const speech = cardSpeech(c);
-    const clean = speech.aSpeech ||
-      String((c && c.a) || "").trim();
-    if (!clean || !speech.aKey) continue;
+    // v3.10.426: plain text only — a photo-only answer is
+    // not a distractor and not an askable correct option.
+    if (!speech.aSpeech || !speech.aKey) continue;
     valid.push({ id: cardId(c), aKey: speech.aKey,
                  qKey: speech.qKey });
   }
@@ -2199,6 +2280,7 @@ function mcBuildableCards(cards, pool) {
   return (cards || []).filter((card) => {
     const id = cardId(card);
     const speech = cardSpeech(card);
+    if (!speech.aSpeech) return false;
     const aKey = speech.aKey, qKey = speech.qKey;
     let remain = total - (byId.get(id) || 0) -
       (byA.get(aKey) || 0) +
@@ -2213,6 +2295,27 @@ function mcBuildableCards(cards, pool) {
   });
 }
 
+function examElapsedLabel(seconds, lang) {
+  // v3.10.424: plain-words time used ("2 分 5 秒" / "2 min
+  // 5 sec"); mirrors flashdrill.exam_elapsed_label.  The
+  // compact elapsedText stays for compatibility.
+  const total = Math.floor(Math.max(0, Number(seconds) || 0));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const secs = total % 60;
+  if (lang === "en") {
+    const parts = [];
+    if (hours) parts.push(hours + " hr");
+    if (minutes || hours) parts.push(minutes + " min");
+    parts.push(secs + " sec");
+    return parts.join(" ");
+  }
+  const parts = [];
+  if (hours) parts.push(hours + " 小時");
+  if (minutes || hours) parts.push(minutes + " 分");
+  parts.push(secs + " 秒");
+  return parts.join(" ");
+}
 function examReport(total, results, elapsedSeconds, limitSeconds) {
   const correct = Object.values(results || {}).filter(Boolean).length;
   const elapsed = Math.max(0, Math.round(elapsedSeconds || 0));
@@ -2309,7 +2412,13 @@ function createLearnSession(cards, pool, target = LEARN_TARGET,
     },
     get done() { return queue.length === 0; },
     get progress() {
-      return state.size ? session.masteredCount / state.size : 1;
+      // v3.10.427: halfway credit (see flashdrill LearnSession)
+      if (!state.size) return 1;
+      let earned = 0;
+      for (const s of state.values()) {
+        earned += Math.min(s.level, session.target) / session.target;
+      }
+      return earned / state.size;
     },
     get current() {
       return queue.length ? state.get(queue[0]).card : null;
@@ -2354,8 +2463,8 @@ function createLearnSession(cards, pool, target = LEARN_TARGET,
         // mobile session was still hostage to MC options).
         reverse = level >= 1;
         const correctText = reverse ? card.q : card.a;
-        const correct = speechText(correctText) ||
-          String(correctText || "").trim();
+        // Plain text only (v3.10.426), never raw markup.
+        const correct = speechText(correctText);
         return { card, level, reverse,
                  prompt: reverse ? card.a : card.q,
                  options: [correct], correctIndex: 0,
@@ -2504,6 +2613,13 @@ function createMatchGame(cards, pairs = MATCH_PAIRS, rng = Math.random,
         return { result: "deselected", tileId };
       }
       const first = byTile.get(selected);
+      if (first.kind === tile.kind) {
+        // v3.10.425: see flashdrill MatchGame.pick — same-kind
+        // taps move the selection, never count as a mistake.
+        selected = tileId;
+        return { result: "same_kind", tileId,
+                 otherTileId: first.tileId };
+      }
       selected = null;
       attempts++;
       if (first.cardId === tile.cardId && first.kind !== tile.kind) {
@@ -3894,7 +4010,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.416",
+    app_version: "3.10.427",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -4622,6 +4738,22 @@ function cardTextTier(text, kind = "question") {
            images, hasCode };
 }
 
+// v3.10.421: big counts shrink to fit their column instead
+// of spilling out of it.  Dashboard/stats numbers are
+// nowrap tabular digits in half-width cells: five digits
+// already overflow the stats cell at 320px, six overflow
+// the dashboard.  Tier = effective digit width (letters
+// and CJK units count ~0.6 digit), capped at 9; CSS
+// steps the font down per tier on narrow screens only.
+function numberTier(value) {
+  let width = 0;
+  for (const ch of String(value == null ? "" : value)) {
+    if (/[0-9]/.test(ch)) width += 1;
+    else if (!/\s/.test(ch)) width += 0.6;
+  }
+  return Math.min(9, Math.round(width));
+}
+
 // v3.10.394: which plain-words deck/folder line to show —
 // empty guides the next step, nothing due says so, and
 // "review 0" never appears.
@@ -4725,7 +4857,7 @@ const SVG_ICON_PATHS = {
   pencil: '<path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19z"/><path d="M14.5 6.5l3 3"/>',
   headphones: '<path d="M4 15v-2a8 8 0 0 1 16 0v2"/><rect x="3" y="14" width="4" height="6" rx="1.5"/><rect x="17" y="14" width="4" height="6" rx="1.5"/>',
   search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/>',
-  chart: '<path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/>',
+  chart: '<path d="M4 20V10M10 20V4M16 20v-8M21 20H3"/>',
   check: '<path d="M4 12.5l5 5L20 6.5"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M18.5 5.5l-1.7 1.7M7.2 16.8l-1.7 1.7"/>',
   arrowRight: '<path d="M4 12h15M13.5 5.5L20 12l-6.5 6.5"/>',
@@ -6798,7 +6930,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   }
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.416",
+    share_version: SHARE_VERSION, app_version: "3.10.427",
     name: [...displaySafe(String(name || "")).trim()].slice(0, 120).join("") ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -6839,11 +6971,13 @@ function parseSharePack(data) {
     throw new Error("share pack cards are damaged");
   }
   const cards = [];
+  let truncatedCards = 0;
   for (const entry of data.cards) {
     if (cards.length >= SHARE_MAX_CARDS) break;
     if (!entry || typeof entry !== "object") continue;
-    const f = shareCardFields(entry);
+    const [f, wasTruncated] = shareCardFieldsChecked(entry);
     if (!f.question.trim() || !f.answer.trim()) continue;
+    if (wasTruncated) truncatedCards++;
     cards.push({ q: f.question, a: f.answer, tags: f.tags,
                  hint: f.hint, cloze: f.cloze });
   }
@@ -6887,6 +7021,8 @@ function parseSharePack(data) {
       Math.max(safeNum(data.dropped_cards),
         Math.max(0, safeNum(data.original_card_count) -
           data.cards.length)),
+    truncatedCards: truncatedCards +
+      Math.max(0, safeNum(data.truncated_cards)),
     exportedAt: displaySafe(String(data.exported_at || "")),
     appVersion: displaySafe(String(data.app_version || "")),
     imageNote: String(data.image_note || SHARE_IMAGE_NOTE),
@@ -6902,6 +7038,7 @@ function sharePackPreview(data) {
   });
   return { name: parsed.name, cardCount: parsed.cardCount,
            droppedCards: parsed.droppedCards,
+           truncatedCards: parsed.truncatedCards,
            imageCount: parsed.images.length,
            tags: tags.slice(0, 12), samples,
            exportedAt: parsed.exportedAt,
@@ -6931,22 +7068,32 @@ function encodeShareCode(pack) {
   return SHARE_CODE_PREFIX + utf8ToBase64Url(JSON.stringify(pack));
 }
 function decodeShareCode(text) {
-  const match = new RegExp(
+  // v3.10.424: try every CM1. candidate like desktop — a
+  // stray/truncated code earlier in the paste used to hide
+  // the real one after it.
+  const re = new RegExp(
     SHARE_CODE_PREFIX.replace(".", "\\.") +
-    "[A-Za-z0-9_\\-]+").exec(String(text || ""));
-  if (!match) {
+    "[A-Za-z0-9_\\-]+", "g");
+  let match, lastError = null, found = false;
+  while ((match = re.exec(String(text || ""))) !== null) {
+    found = true;
+    const token = match[0].slice(SHARE_CODE_PREFIX.length);
+    if (token.length > SHARE_CODE_MAX_CHARS) {
+      lastError = new Error("share code is too large");
+      continue;
+    }
+    try {
+      return parseSharePack(base64UrlToUtf8(token));
+    } catch (e) {
+      lastError = /share/.test(String(e && e.message || ""))
+        ? e : new Error(
+          "share code is damaged (" + e.message + ")");
+    }
+  }
+  if (!found) {
     throw new Error("no CardMark share code found in text");
   }
-  const token = match[0].slice(SHARE_CODE_PREFIX.length);
-  if (token.length > SHARE_CODE_MAX_CHARS) {
-    throw new Error("share code is too large");
-  }
-  let raw;
-  try { raw = base64UrlToUtf8(token); }
-  catch (e) {
-    throw new Error("share code is damaged (" + e.message + ")");
-  }
-  return parseSharePack(raw);
+  throw lastError || new Error("share code is damaged");
 }
 function shareText(pack, language = "zh", includeCode = true) {
   const name = String(pack.name || "CardMark deck");
@@ -6973,7 +7120,19 @@ function shareText(pack, language = "zh", includeCode = true) {
       : `注意：分享包內列出 ${imageCount} 個圖片引用；` +
         "圖片檔案本身未內嵌。");
   }
-  if (code) lines.push(code);
+  // v3.10.424: same truncation disclosure + code label as
+  // desktop share_text (mobile silently omitted both).
+  const dropped = Math.max(0, safeNum(pack.dropped_cards));
+  if (pack.truncated || dropped > 0) {
+    lines.push(language === "en"
+      ? "Note: this pack was truncated at the share " +
+        `limits (${dropped} card(s) left out).`
+      : `注意：此分享包已達上限截斷（${dropped} 張卡未包含）。`);
+  }
+  if (code) {
+    lines.push(language === "en" ? "Share code:" : "分享碼：");
+    lines.push(code);
+  }
   return lines.join("\n");
 }
 
@@ -8203,6 +8362,21 @@ function createDebouncer(fn, wait, timers) {
     get pending() { return id !== null; },
   };
 }
+// v3.10.417: is this keydown owned by an IME composition?
+// Chrome reports isComposing on the confirming Enter; some
+// WebViews report only keyCode 229; Safari ends composition
+// BEFORE that keydown, so it looks like a plain Enter and
+// used to submit/rename/open while the user only confirmed
+// a Chinese candidate.  An Enter landing within 50ms of
+// compositionend is that confirming key, not a submit — a
+// deliberate second Enter is slower than that.
+function imeOwnsKey(e, compositionEndedAgoMs) {
+  if (!e) return false;
+  if (e.isComposing || e.keyCode === 229) return true;
+  return e.key === "Enter" &&
+    typeof compositionEndedAgoMs === "number" &&
+    compositionEndedAgoMs >= 0 && compositionEndedAgoMs < 50;
+}
 // Keyboard flow for the search box.  IME composition never
 // triggers an action (Enter confirms the candidate first).
 function searchKeyAction(key, opts) {
@@ -8623,7 +8797,14 @@ const MC_FEEDBACK_OK_MS = 900;
 const MC_FEEDBACK_WRONG_MS = 1200;
 const CARD_ADVANCE_EXIT_MS = 200;
 const CARD_ADVANCE_ENTER_MS = 420;
-function mcFeedbackPauseMs(ok) {
+function mcFeedbackPauseMs(ok, reducedMotion) {
+  // v3.10.419: mirror desktop mc_feedback_delay_ms — with
+  // reduced motion the feedback dwell is a short 250ms on
+  // both platforms (mobile used to keep 900/1200, then
+  // still subtract the 200ms exit that never plays, so
+  // the dwell was neither rhythm).  Normal rhythm is the
+  // user-locked 900ms correct / 1200ms wrong.
+  if (reducedMotion) return 250;
   return ok ? MC_FEEDBACK_OK_MS : MC_FEEDBACK_WRONG_MS;
 }
 function cardAdvancePlan(reducedMotion) {
@@ -9104,10 +9285,11 @@ if (typeof module !== "undefined" && module.exports) {
                      searchCards, filterCards, formatDeck, streakDays, hintFor,
                      visibleTags, tagLeaksAnswer, contentBands, parseGeminiCards, geminiErrorKind, THEMES,
                      speechText, detectSpeechLanguage, makeMultipleChoice,
+                     mcEquivKey, mcContainsAnswer,
                      mcBuildableCards,
-                     examReport, makeBackup, parseBackup, mergeBackupData, suspendedCards, THEME_IDS, cleanTheme, cleanThemeSide, cleanThemeMemory, toggleThemeChoice, formatClockTenths, clozeSpans,
+                     examReport, examElapsedLabel, makeBackup, parseBackup, mergeBackupData, suspendedCards, THEME_IDS, cleanTheme, cleanThemeSide, cleanThemeMemory, toggleThemeChoice, formatClockTenths, clozeSpans,
                      deckSummary, deckMetaKind, classifyCardGesture, swipeThreshold,
-                     swipeDragOffset, gestureVelocity, cardTextTier, isLeech, cleanDailyGoal, goalInputProblem,
+                     swipeDragOffset, gestureVelocity, cardTextTier, numberTier, isLeech, cleanDailyGoal, goalInputProblem,
                      dailyGoalProgress, heatmapData, statsSummary, statsChartState, updateCheckDue, UPDATE_CHECK_MS, dueForecast, normalizeQuestion,
                      duplicateQuestions, removeCardOccurrences,
                      cardAccuracy, sortCards,
@@ -9183,10 +9365,10 @@ if (typeof module !== "undefined" && module.exports) {
                      hapticPattern, gradeHapticKind,
                      SEARCH_DEBOUNCE_MS, SEARCH_RESULT_LIMIT,
                      BROWSER_RESULT_LIMIT, limitResults,
-                     createDebouncer, searchKeyAction,
+                     createDebouncer, searchKeyAction, imeOwnsKey,
                      resultNavIndex, EMPTY_STATE_SPECS,
                      emptyStateSpec, emptyKindForScope, browserEmptyKind,
-                     statsInsight, scopeCounts,
+                     statsInsight, scopeCounts, saveRetryDue,
                      aggregateCounts,
                      examProgress, importProgress,
                      summarizeImportWarnings, importErrorKind,
@@ -9283,9 +9465,9 @@ if (typeof document !== "undefined") {
       mcBar: "選擇題 · 第 {i}/{n} 題 · 已答對 {c}",
       mcExit: "結束選擇題", mcExited: "已結束選擇題",
       mcSkipped: "略過 {n} 張無法產生選項的卡",
-      learnLevel: "這張 Lv.{level}/{target}",
-      learnReverse: "答案（選出題目）",
-      learnNo: "牌組卡片太少，無法開始學習模式",
+      learnLevel: "這張答對 {level}/{target} 次，答對 {target} 次就學會",
+      learnReverse: "答案 — 先想題目，翻面對答案",
+      learnNo: "這些卡還不能學 — 題目和答案都要有文字（照片卡先補上文字意思），或先新增幾張卡",
       learnDone: "學習完成！已學會 {m}/{n} · 答對率 {acc} · 用時 {time}",
       learnAgain: "再學一輪",
       matchRestart: "重玩",
@@ -9293,6 +9475,7 @@ if (typeof document !== "undefined") {
       matchNo: "能配對的只有 {n} 對，至少要 2 對（題目和答案都要在 80 字內）。先新增幾張短卡，再來玩配對。",
       matchDone: "🎉 配對完成！用時 {time} · 配錯 {x} 次",
       matchBest: "最佳成績 {time}",
+      matchSameKind: "這兩張都是同一邊 — 要一張題目配一張答案，已經幫你改選這張",
       matchRecord: "🏆 新紀錄！",
       writeMode: "書寫模式", spellMode: "拼字模式",
       writeBar: "書寫模式 · 已完成 {m}/{n} · 看題目打字作答",
@@ -9357,11 +9540,11 @@ if (typeof document !== "undefined") {
       blocksGameOver: "遊戲結束！分數 {score} · 消除 {cleared} · Lv.{level}",
       blocksHint: "方塊落地前打出答案消除它，速度會越來越快。",
       mcCorrect: "✓ 答對了", mcWrong: "✗ 正確答案：{a}",
-      mcNo: "卡太少，湊不出選項。先新增幾張卡，或先用學習模式練習。",
+      mcNo: "湊不出選項：需要至少兩張答案不一樣的卡，照片答案要先補上文字意思。先新增幾張卡，或先用學習模式練習。",
       examTitle: "計時考試", examCount: "題數", examMinutes: "時間（分鐘）",
       examStart: "開始考試", examBar: "⏱ 剩 {time} · 第 {i}/{n} 題",
-      examDone: "考試成績單：分數 {score} · 答對 {c}/{n}（{acc}）· 用時 {time}",
-      examTimeUp: "時間到，自動交卷。", examMissed: "答錯或沒作答 {n} 張",
+      examDone: "考試成績單：{score} 分（滿分 100）· 答對 {c}/{n} 題（{acc}）· 用了 {time}",
+      examTimeUp: "時間到，自動交卷。", examMissed: "答錯或沒作答 {n} 張", examMissedMore: "…還有 {n} 張（重練會全部練到）",
       examLocked: "評量進行中，搜尋、瀏覽、編輯與匯出已鎖定，結束後自動解鎖",
       sessionRestored: "✓ 已恢復上次進度（第 {i} / {n} 張）",
       retryMissed: "重練答錯和沒答的",
@@ -9388,7 +9571,7 @@ if (typeof document !== "undefined") {
       retentionTitle: "想記住多少（%）— 越高複習越勤",
       schedulerSaved: "✓ 排程已設為 {algorithm}",
       fsrsOptimize: "依我的紀錄調整複習間隔",
-      occHint: "在照片上拖曳框住答案，測驗時會先蓋住，翻面才看得到。", drawCard: "繪製字卡", autoCard: "Gemini 自動做卡（需 Key）", geminiKey: "Gemini 的鑰匙（API Key，拍照自動做卡，只存這台裝置）", geminiKeyPh: "貼上你的 Gemini API Key", geminiNeedKey: "還沒貼 Gemini Key — 貼上才能自動做卡；不想用 Key 就回上一頁按「本機做卡」", geminiWorking: "Gemini 辨識中…", geminiQuota: "Gemini 額度用完了，已停止，不會自動付費。換一支 Key，或改用下方「本機做卡」", geminiFail: "Gemini 沒做成卡，照片還在。可以再試一次，或改用下方「本機做卡」自己做", geminiOffline: "現在沒有網路，Gemini 用不了。改用本機做卡（不用網路），或連上網路再試。", geminiAuth: "Gemini Key 不能用（打錯或沒權限），已停止。檢查 Key，或改用下方「本機做卡」", autoDone: "✓ 已自動做成 {n} 張卡，開始測驗", autoNone: "這張照片找不到可以切成卡的內容。換一張清楚一點的，或改用「本機做卡」自己遮", photoCardTitle: "照片卡", photoFront: "照片放題目面", photoBack: "照片放答案面", photoSideHintFront: "測驗時會先看到這張照片，再想答案。", photoSideHintBack: "測驗時先看題目，翻面才會看到這張照片。", localCard: "本機做卡（不用 Key、不用網路）", localCardHint: "自己遮擋、繪製、裁切、標註；意思可以自己補，也可以先留空。", geminiCardHint: "需要 Gemini Key，自動填好題目與意思。", toolOcc: "遮擋", toolDraw: "繪製", toolCrop: "裁切", cropApply: "套用裁切", undoDraw: "復原一筆", clearDraw: "清除繪製", drawHint: "在照片上直接畫（圈重點、寫字都可以），儲存後會跟照片一起存。", cropHint: "拖曳框出要保留的部分，再按「套用裁切」；框外會被切掉。", cropNone: "還沒框選範圍 — 先在照片上拖曳框出要保留的部分，再按套用裁切", drawNone: "還沒畫任何東西", drawColorRed: "紅色筆", drawColorBlack: "黑色筆", drawColorBlue: "藍色筆",
+      occHint: "在照片上拖曳框住答案，測驗時會先蓋住，翻面才看得到。", drawCard: "繪製字卡", autoCard: "Gemini 自動做卡（需 Key）", geminiKey: "Gemini 的鑰匙（API Key，拍照自動做卡，只存這台裝置）", geminiKeyPh: "貼上你的 Gemini API Key", geminiNeedKey: "還沒貼 Gemini Key — 貼上才能自動做卡；不想用 Key 就回上一頁按「本機做卡」", geminiWorking: "Gemini 辨識中…", geminiKeySaveFail: "⚠ Key 沒存下來 — 這台裝置空間不足。先匯出備份、刪掉不用的牌組或照片卡清出空間，再貼一次 Key；不想清也可以改用「本機做卡」", geminiQuota: "Gemini 額度用完了，已停止，不會自動付費。換一支 Key，或改用下方「本機做卡」", geminiFail: "Gemini 沒做成卡，照片還在。可以再試一次，或改用下方「本機做卡」自己做", geminiOffline: "現在沒有網路，Gemini 用不了。改用本機做卡（不用網路），或連上網路再試。", geminiAuth: "Gemini Key 不能用（打錯或沒權限），已停止。檢查 Key，或改用下方「本機做卡」", autoDone: "✓ 已自動做成 {n} 張卡，開始測驗", autoNone: "這張照片找不到可以切成卡的內容。換一張清楚一點的，或改用「本機做卡」自己遮", photoCardTitle: "照片卡", photoFront: "照片放題目面", photoBack: "照片放答案面", photoSideHintFront: "測驗時會先看到這張照片，再想答案。", photoSideHintBack: "測驗時先看題目，翻面才會看到這張照片。", localCard: "本機做卡（不用 Key、不用網路）", localCardHint: "自己遮擋、繪製、裁切、標註；意思可以自己補，也可以先留空。", geminiCardHint: "需要 Gemini Key，自動填好題目與意思。", toolOcc: "遮擋", toolDraw: "繪製", toolCrop: "裁切", cropApply: "套用裁切", undoDraw: "復原一筆", clearDraw: "清除繪製", drawHint: "在照片上直接畫（圈重點、寫字都可以），儲存後會跟照片一起存。", cropHint: "拖曳框出要保留的部分，再按「套用裁切」；框外會被切掉。", cropNone: "還沒框選範圍 — 先在照片上拖曳框出要保留的部分，再按套用裁切", drawNone: "還沒畫任何東西", drawColorRed: "紅色筆", drawColorBlack: "黑色筆", drawColorBlue: "藍色筆",
       occAdded: "✓ 已加入遮蓋，儲存後生效", occClear: "清除遮蓋", occNone: "還沒有遮蓋 — 在照片上拖曳框住答案", occCleared: "✓ 遮蓋已清除，儲存後生效", occCount: "已有 {n} 個遮蓋，測驗時會先蓋住、翻面才看得到", occTooSmall: "框太小了 — 在照片上拖大一點，框住要蓋住的答案", cropTooSmall: "框太小了 — 在照片上拖大一點，框出要保留的部分",
       fsrsOptimizeNeed: "需要至少 50 筆複習紀錄（目前 {samples} 筆），先複習一陣子再來。",
       fsrsOptimizeDone: "✓ 已依 {samples} 筆紀錄調整：之後複習間隔會{dir}一點，不用再設定。",
@@ -9599,7 +9782,7 @@ if (typeof document !== "undefined") {
       reminderStartNew: "今天來學新卡吧，今日計畫還差 {remaining} 張。",
       reminderRest: "今天沒有要複習的，可以休息或先學新卡。",
       share: "分享包", shareTitle: "分享包",
-      shareHint: "把目前牌組匯出成單一分享包檔案，或複製分享文字／分享碼傳給朋友；匯入時會先預覽張數與名稱，確認後才加入。",
+      shareHint: "把目前牌組傳給朋友：小牌組複製分享碼貼給對方就好；大牌組匯出分享包檔案再傳。照片檔案不會跟著走。匯入時會先預覽，確認後才加入，不會蓋掉你現在的牌組。",
       shareCurrent: "目前牌組：{name} · {count} 張卡 · {images} 個圖片引用",
       shareExportFile: "匯出分享包檔案",
       shareCopyText: "複製分享文字", shareCopyCode: "複製分享碼",
@@ -9608,6 +9791,8 @@ if (typeof document !== "undefined") {
       sharePasteImport: "用分享碼匯入",
       shareExported: "✓ 分享包已匯出",
       shareDropped: "⚠ 另有 {n} 張卡超過上限或損壞，未包含在分享包中",
+      shareTruncated: "⚠ 有 {n} 張卡太長，內容被截短了",
+      sharePreviewNote: "確認後會新增一副牌組，不會蓋掉你現在的牌組；同名會自動改成「名稱 (2)」。",
       healDropped: "⚠ 本機資料有 {n} 筆損壞已略過，原文已隔離備份",
       shareCopiedText: "✓ 分享文字已複製，貼給朋友即可",
       shareCopiedCode: "✓ 分享碼已複製",
@@ -9677,7 +9862,7 @@ if (typeof document !== "undefined") {
       shortcut_undo: "復原上一次評分",
       shortcut_new_card: "新增卡片",
       shortcut_palette: "開啟快速搜尋",
-      examExit: "結束考試", examExited: "已結束考試，未作答不計分",
+      examExit: "結束考試", examExited: "已結束考試：答過的照算，沒答的不計分",
       dropHint: "放開以匯入", dropUnknown: "不支援的檔案格式：請拖入 .md、CSV/TSV、Anki 純文字 .txt、備份或分享包",
       shortcut_close: "關閉彈窗／返回",
       paletteTitle: "快速搜尋",
@@ -9770,16 +9955,17 @@ if (typeof document !== "undefined") {
       mcBar: "Multiple choice · Q {i}/{n} · {c} correct",
       mcExit: "End multiple choice", mcExited: "Multiple choice ended",
       mcSkipped: "Skipped {n} card(s) with no possible options",
-      learnLevel: "This card Lv.{level}/{target}",
-      learnReverse: "Answer (pick the question)",
-      learnNo: "Too few cards to start Learn",
+      learnLevel: "This card: {level}/{target} right — {target} right means learned",
+      learnReverse: "Answer — think of the question, then flip to check",
+      learnNo: "These cards cannot be learned yet — question and answer both need words (add a written meaning to photo cards), or add a few cards first",
       learnDone: "Learn complete! Learned {m}/{n} · accuracy {acc} · {time}",
       learnAgain: "Learn again",
       matchRestart: "Restart",
       matchStatus: "⏱ {time} · matched {m}/{n} · mistakes {x}",
-      matchNo: "Only {n} pairable pair(s) — need 2+, with Q and A each within 80 characters",
+      matchNo: "Only {n} pairable pair(s) — need at least 2, with question and answer each within 80 characters. Add a few short cards, then play Match.",
       matchDone: "🎉 Matched! Time {time} · {x} mistakes",
       matchBest: "Best {time}",
+      matchSameKind: "Those are both on the same side — pair one question with one answer. Switched your pick to this tile.",
       matchRecord: "🏆 New record!",
       writeMode: "Write", spellMode: "Spell",
       writeBar: "Write · done {m}/{n} · type the answer",
@@ -9848,13 +10034,13 @@ if (typeof document !== "undefined") {
       blocksGameOver: "Game over! Score {score} · cleared {cleared} · Lv.{level}",
       blocksHint: "Type the answer before the block lands — it keeps speeding up.",
       mcCorrect: "✓ Correct", mcWrong: "✗ Correct answer: {a}",
-      mcNo: "Too few cards to build options. Add a few cards first, or practise in Learn mode.",
+      mcNo: "Cannot build options: you need at least two cards with different answers, and photo answers need a written meaning first. Add a few cards, or practise in Learn mode.",
       examTitle: "Timed exam", examCount: "Questions",
       examMinutes: "Time (minutes)", examStart: "Start exam",
       examBar: "⏱ {time} left · Q {i}/{n}",
-      examDone: "Exam report: score {score} · {c}/{n} correct ({acc}) · {time}",
+      examDone: "Exam report: {score} points (out of 100) · {c}/{n} correct ({acc}) · took {time}",
       examTimeUp: "Time is up — handed in automatically.",
-      examMissed: "{n} wrong or unanswered", retryMissed: "Retry wrong & unanswered",
+      examMissed: "{n} wrong or unanswered", examMissedMore: "…and {n} more (retry covers them all)", retryMissed: "Retry wrong & unanswered",
       examLocked: "Assessment in progress — search, browsing, editing and export are locked until it ends",
       sessionRestored: "✓ Resumed where you left off (card {i} / {n})",
       deckMeta: "{cards} cards · {due} to review today", deckMetaNone: "{cards} cards · nothing to review today", deckMetaEmpty: "No cards yet — add or import some", sampleDeck: "Sample deck",
@@ -9880,7 +10066,7 @@ if (typeof document !== "undefined") {
       retentionTitle: "How much you want to remember (%) — higher means reviewing more often",
       schedulerSaved: "✓ Scheduler set to {algorithm}",
       fsrsOptimize: "Tune review spacing from my history",
-      occHint: "Drag on the photo to box the answer; it stays covered until you flip the card.", drawCard: "Draw a card", autoCard: "Gemini auto-make cards (key needed)", geminiKey: "Gemini API Key (photo auto-cards, this device only)", geminiKeyPh: "Paste your Gemini API Key", geminiNeedKey: "No Gemini key yet — paste one for auto cards, or go back and tap Make on this device", geminiWorking: "Gemini is reading the photo…", geminiQuota: "Gemini quota is used up — stopped, no auto payment. Use another key, or make the card on this device below", geminiFail: "Gemini made no cards; your photo is still here. Retry, or make it on this device below", geminiOffline: "No network right now, so Gemini cannot run. Make the card on this device instead, or reconnect and retry.", geminiAuth: "That Gemini key does not work (typo or no permission) — stopped. Check the key, or make the card on this device below", autoDone: "✓ Made {n} cards — quiz starts now", autoNone: "Nothing in this photo could be split into cards. Try a clearer photo, or cover it yourself on this device", photoCardTitle: "Photo card", photoFront: "Photo on question side", photoBack: "Photo on answer side", photoSideHintFront: "You see this photo first, then recall the answer.", photoSideHintBack: "You see the question first; the photo appears on reveal.", localCard: "Make on this device (no key, no network)", localCardHint: "Cover, draw, crop and annotate yourself; add the meaning or leave it blank.", geminiCardHint: "Needs a Gemini key; fills in question and meaning for you.", toolOcc: "Cover", toolDraw: "Draw", toolCrop: "Crop", cropApply: "Apply crop", undoDraw: "Undo stroke", clearDraw: "Clear drawing", drawHint: "Draw right on the photo (circle, underline, write); it saves with the photo.", cropHint: "Drag to box the part to keep, then tap Apply crop; the rest is cut away.", cropNone: "Nothing boxed yet — drag on the photo to box the part to keep, then Apply crop", drawNone: "Nothing drawn yet", drawColorRed: "Red pen", drawColorBlack: "Black pen", drawColorBlue: "Blue pen",
+      occHint: "Drag on the photo to box the answer; it stays covered until you flip the card.", drawCard: "Draw a card", autoCard: "Gemini auto-make cards (key needed)", geminiKey: "Gemini API Key (photo auto-cards, this device only)", geminiKeyPh: "Paste your Gemini API Key", geminiNeedKey: "No Gemini key yet — paste one for auto cards, or go back and tap Make on this device", geminiWorking: "Gemini is reading the photo…", geminiKeySaveFail: "⚠ The key was not saved — this device is out of storage. Export a backup and remove unused decks or photo cards to free space, then paste the key again; or use Make on this device instead", geminiQuota: "Gemini quota is used up — stopped, no auto payment. Use another key, or make the card on this device below", geminiFail: "Gemini made no cards; your photo is still here. Retry, or make it on this device below", geminiOffline: "No network right now, so Gemini cannot run. Make the card on this device instead, or reconnect and retry.", geminiAuth: "That Gemini key does not work (typo or no permission) — stopped. Check the key, or make the card on this device below", autoDone: "✓ Made {n} cards — quiz starts now", autoNone: "Nothing in this photo could be split into cards. Try a clearer photo, or cover it yourself on this device", photoCardTitle: "Photo card", photoFront: "Photo on question side", photoBack: "Photo on answer side", photoSideHintFront: "You see this photo first, then recall the answer.", photoSideHintBack: "You see the question first; the photo appears on reveal.", localCard: "Make on this device (no key, no network)", localCardHint: "Cover, draw, crop and annotate yourself; add the meaning or leave it blank.", geminiCardHint: "Needs a Gemini key; fills in question and meaning for you.", toolOcc: "Cover", toolDraw: "Draw", toolCrop: "Crop", cropApply: "Apply crop", undoDraw: "Undo stroke", clearDraw: "Clear drawing", drawHint: "Draw right on the photo (circle, underline, write); it saves with the photo.", cropHint: "Drag to box the part to keep, then tap Apply crop; the rest is cut away.", cropNone: "Nothing boxed yet — drag on the photo to box the part to keep, then Apply crop", drawNone: "Nothing drawn yet", drawColorRed: "Red pen", drawColorBlack: "Black pen", drawColorBlue: "Blue pen",
       occAdded: "✓ Cover added; applies after saving", occClear: "Clear covers", occNone: "No covers yet — drag on the photo to box the answer", occCleared: "✓ Covers cleared; applies after saving", occCount: "You have {n} cover(s); hidden until you flip the card", occTooSmall: "That box is too small — drag a bigger box over the answer", cropTooSmall: "That box is too small — drag a bigger box over the part to keep",
       fsrsOptimizeNeed: "Needs at least 50 logged FSRS reviews (have {samples}); review with FSRS for a while first.",
       fsrsOptimizeDone: "✓ Adjusted from {samples} reviews: gaps between reviews will get a bit {dir}. Nothing else to set.",
@@ -10098,7 +10284,7 @@ if (typeof document !== "undefined") {
       reminderStartNew: "Learn some new cards today — {remaining} left in today's plan.",
       reminderRest: "Nothing to review today. Rest, or learn new cards.",
       share: "Share pack", shareTitle: "Share pack",
-      shareHint: "Export the current deck as one share-pack file, or copy share text / a share code for a friend; imports preview name and card count before anything is added.",
+      shareHint: "Send this deck to a friend: copy a share code for a small deck, or export the pack file for a big one. Photo files do not travel with it. Imports preview first and never replace your current decks.",
       shareCurrent: "Current deck: {name} · {count} cards · {images} image reference(s)",
       shareExportFile: "Export pack file",
       shareCopyText: "Copy share text", shareCopyCode: "Copy share code",
@@ -10107,6 +10293,8 @@ if (typeof document !== "undefined") {
       sharePasteImport: "Import from code",
       shareExported: "✓ Share pack exported",
       shareDropped: "⚠ {n} more cards were over the limit or damaged and are not in this pack",
+      shareTruncated: "⚠ {n} card(s) were too long and got shortened",
+      sharePreviewNote: "Importing adds a new deck and never replaces yours; a same-name deck becomes \u201cname (2)\u201d.",
       healDropped: "⚠ {n} damaged entries in saved data were skipped; the original was quarantined",
       shareCopiedText: "✓ Share text copied — paste it to a friend",
       shareCopiedCode: "✓ Share code copied",
@@ -10180,7 +10368,7 @@ if (typeof document !== "undefined") {
       shortcut_new_card: "New card",
       shortcut_palette: "Open quick search",
       examExit: "End exam",
-      examExited: "Exam ended; unanswered cards not scored",
+      examExited: "Exam ended — answered cards count, unanswered ones do not",
       dropHint: "Release to import",
       dropUnknown: "Unsupported file type: drop .md, CSV/TSV, an Anki plain-text .txt, a backup or a share pack",
       shortcut_close: "Close sheet / go back",
@@ -10341,6 +10529,7 @@ if (typeof document !== "undefined") {
   let exam = null, examTimer = null, pendingBackup = null;
   let pendingExamAnswer = null;  // v3.10.12
   let pendingMcAnswer = null;  // v3.10.393: flush on MC exit
+  let pendingLearnAnswer = null;  // v3.10.427: flush on Learn exit
   let learn = null, learnQuestion = null;  // v3.5.5 Learn round
   let match = null, matchTimer = null;     // v3.5.5 Match game
   let typed = null, typedFeedback = "", typedFeedbackKind = "";
@@ -10371,6 +10560,7 @@ if (typeof document !== "undefined") {
   let lastSavedJson = null;
   let baseHealCache = null;  // {json, base} merge base memo
   let saveToastShown = false;  // storage-full toast: once only
+  let saveFailed = false;  // v3.10.422: retry on return/online
   let recoveryKindShown = null;  // v3.8.1 recovery banner
   let recoveryAutoTimer = null;  // v3.9.4 auto-dismiss
   const recoveryDismissed = new Set();
@@ -10416,6 +10606,7 @@ if (typeof document !== "undefined") {
   function rollNumber(el, text) {
     if (!el) return;
     const value = String(text);
+    el.dataset.digits = String(numberTier(value));
     if (el.dataset.nfValue === value) return;
     // v3.10.384: roll from the previous digits (right-aligned)
     // so a decreasing count rolls down instead of always
@@ -10593,9 +10784,11 @@ if (typeof document !== "undefined") {
       try {
         localStorage.setItem(KEY, json);
         lastSavedJson = json;
+        saveFailed = false;
         saveToastShown = false;  // recovered: may warn again later
         recoveryDismissed.delete("storage");
       } catch (e) {
+        saveFailed = true;
         // Warn once per failure episode instead of toasting
         // every tap (the write is coalesced now, but a full
         // disk would otherwise warn on every idle flush).
@@ -10664,7 +10857,12 @@ if (typeof document !== "undefined") {
       flushBootSave();
       flushChromeSave();
       flushPersistSession();
+    } else if (saveRetryDue(saveFailed, document.hidden)) {
+      save();  // space may have freed up while away
     }
+  });
+  window.addEventListener("online", () => {
+    if (saveRetryDue(saveFailed, document.hidden)) save();
   });
   let toastTimer = null;
   function toast(msg, actionLabel, actionFn) {
@@ -11212,6 +11410,25 @@ if (typeof document !== "undefined") {
       $(hostFocus).focus({ preventScroll: true });
     }
   }
+  // v3.10.417: Safari compositionend-before-Enter guard
+  // (see imeOwnsKey).  Capture phase so the timestamp is
+  // set before any field handler sees the confirming Enter.
+  let compositionEndedAt = -1e9;
+  document.addEventListener("compositionend", () => {
+    compositionEndedAt = performance.now();
+  }, true);
+  const imeKey = (e) => imeOwnsKey(
+    e, performance.now() - compositionEndedAt);
+  // Enter confirms these fields (IME-safe); before, Enter
+  // did nothing and the user had to hunt the button.
+  const enterConfirms = (inputId, buttonId) => {
+    $(inputId).addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !imeKey(e)) {
+        e.preventDefault();
+        $(buttonId).click();
+      }
+    });
+  };
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Tab") return;
     // Fallback for WebViews without inert: never Tab into a
@@ -11606,7 +11823,16 @@ if (typeof document !== "undefined") {
         try {
           localStorage.setItem("cardmark.gemini.key.v1",
                                keyInput.value.trim());
-        } catch (e) {}
+          keyInput._saveWarned = false;
+        } catch (e) {
+          // v3.10.422: a silently unsaved key looked saved
+          // until auto-cards asked for it again.  Say so
+          // once per failure episode, in plain words.
+          if (!keyInput._saveWarned) {
+            keyInput._saveWarned = true;
+            toast(t("geminiKeySaveFail"));
+          }
+        }
       });
     }
     showSheet("more-sheet");
@@ -11704,6 +11930,7 @@ if (typeof document !== "undefined") {
   function start(jumpTo, keepKind, cardsOverride) {
     pendingExamAnswer = null;  // v3.10.14: never carry across sessions
     pendingMcAnswer = null;  // v3.10.393
+    pendingLearnAnswer = null;  // v3.10.427
     bumpSession();  // v3.7.2: undo/pending MC die with session
     resetAgain();
     // Suspend feature removed (v3.10.384): clear legacy
@@ -12589,7 +12816,7 @@ if (typeof document !== "undefined") {
         $("card").innerHTML =
         `<div class="label">${learnQ && learnQ.reverse
           ? t("learnReverse") : t("question")}</div>` +
-        `<div class="q${qTier ? " " + qTier : ""}">${
+        `<div class="q${qTier ? " " + qTier : ""}" dir="auto">${
           revealed ? renderRich(promptText)
             : occlusionHtml(renderRich(promptText),
                             parseOcclusions(promptText))}</div>` +
@@ -12600,11 +12827,11 @@ if (typeof document !== "undefined") {
         (hintShown && !revealed
           ? `<div class="label answer-label">${t("hint")}</div>` +
             `<div class="hint-text${
-              hintTier ? " " + hintTier : ""}">${
+              hintTier ? " " + hintTier : ""}" dir="auto">${
               renderRich(hintText)}</div>` : "") +
         (revealed
           ? `<div class="label answer-label">${t("answer")}</div>` +
-            `<div class="a${aTier ? " " + aTier : ""}">${
+            `<div class="a${aTier ? " " + aTier : ""}" dir="auto">${
               renderRich(answerText)}</div>` : "");
       }
       GRADE_NODES.forEach((b, i) => {
@@ -12797,6 +13024,14 @@ if (typeof document !== "undefined") {
       // (and Learn self-grade never fired at all).
       if (!opts || !opts.silentHaptic) haptic(gradeHapticKind(g));
       const token = sessionToken, id = cardId(card);
+      if (practiceKind === "learn" && learn) {
+        // v3.10.427: the self-grade commits after the 200ms
+        // exit; ending Learn inside that window used to drop
+        // it (a wrong card never reached the mistake book, a
+        // mastering answer never recorded).  exitLearn
+        // settles it first, like MC/exam exits do.
+        pendingLearnAnswer = { card, ok: g >= 3, token, learn };
+      }
       transitionAdvance(() => {
         gradeAdvanceBusy = false;
         const now = current();
@@ -13775,6 +14010,7 @@ if (typeof document !== "undefined") {
         badge.textContent = badgeText;
         const label = document.createElement("span");
         label.className = "mc-label";
+        label.dir = "auto";
         label.textContent = option;
         btn.append(badge, label);
         btn.addEventListener("click", () => answerMc(i));
@@ -13851,8 +14087,10 @@ if (typeof document !== "undefined") {
     // the token/kind/card guards above still cancel a
     // commit made stale by a mode switch during the wait.
     afterFeedbackPause(
-      Math.max(0, mcFeedbackPauseMs(ok) -
-        CARD_ADVANCE_EXIT_MS), anySheetOpen, () => {
+      Math.max(0, mcFeedbackPauseMs(
+          ok, prefersReducedMotion()) -
+        cardAdvancePlan(prefersReducedMotion()).exitMs),
+      anySheetOpen, () => {
       if (tokenAtAnswer !== sessionToken) return;
       if (practiceKind !== kindAtAnswer ||
           current() !== cardAtAnswer) return;  // switched away
@@ -13949,6 +14187,7 @@ if (typeof document !== "undefined") {
     render();
   }
   function commitLearn(ok) {
+    pendingLearnAnswer = null;
     if (!learn) return;
     const event = learn.answer(ok);
     mcCurrent = null; mcAnswered = false; mcAnsweredIndex = null; mcFeedback = "";
@@ -13974,7 +14213,7 @@ if (typeof document !== "undefined") {
       text: () => t("learnDone", {
         m: report.mastered, n: report.total,
         acc: Math.round(100 * report.accuracy) + "%",
-        time: report.elapsedText }),
+        time: examElapsedLabel(report.elapsedSeconds, state.lang) }),
       againLabel: () => t("learnAgain"),
       again: () => startLearn(),
     } : null;
@@ -14010,6 +14249,7 @@ if (typeof document !== "undefined") {
       // tiles; aria-label below keeps the full text.
       const tileText = document.createElement("span");
       tileText.className = "match-tile-text";
+      tileText.dir = "auto";
       tileText.textContent = tile.text;
       btn.appendChild(tileText);
       btn.dataset.tileId = tile.tileId;
@@ -14045,6 +14285,15 @@ if (typeof document !== "undefined") {
     } else if (event.result === "deselected") {
       btn.classList.remove("selected");
       btn.setAttribute("aria-pressed", "false");
+    } else if (event.result === "same_kind") {
+      const other = tileEl(event.otherTileId);
+      if (other) {
+        other.classList.remove("selected");
+        other.setAttribute("aria-pressed", "false");
+      }
+      btn.classList.add("selected");
+      btn.setAttribute("aria-pressed", "true");
+      toast(t("matchSameKind"));
     } else if (event.result === "matched") {
       for (const id of [event.tileId, event.otherTileId]) {
         const el = tileEl(id);
@@ -14093,7 +14342,7 @@ if (typeof document !== "undefined") {
     const done = $("match-done");
     setHidden(done, false);
     setText(done, t("matchDone",
-        { time: report.elapsedText, x: report.mistakes }) + "\n" +
+        { time: examElapsedLabel(report.elapsedSeconds, state.lang), x: report.mistakes }) + "\n" +
       (isRecord && typeof previous === "number"
         ? t("matchRecord") + " " : "") +
       t("matchBest", { time: formatClockTenths(best) }));
@@ -14285,7 +14534,7 @@ if (typeof document !== "undefined") {
         : mode === "dictation" ? "dictationDone" : "writeDone", {
           m: report.completed, n: report.total,
           acc: Math.round(100 * report.accuracy) + "%",
-          time: report.elapsedText }) +
+          time: examElapsedLabel(report.elapsedSeconds, state.lang) }) +
         (report.missedCards.length ? "\n" + report.missedCards
           .slice(0, 8).map((c) =>
             "• " + speechText(c.q).slice(0, 40) + " → " +
@@ -14866,6 +15115,11 @@ if (typeof document !== "undefined") {
       lines.push(t("shareDropped",
                    { n: parsed.droppedCards }));
     }
+    if (parsed.truncatedCards) {
+      lines.push(t("shareTruncated",
+                   { n: parsed.truncatedCards }));
+    }
+    lines.push(t("sharePreviewNote"));
     $("share-preview-text").textContent = lines.join("\n\n");
     $("share-confirm").textContent =
       t("shareConfirm", { count: parsed.cardCount });
@@ -14881,12 +15135,17 @@ if (typeof document !== "undefined") {
     const snapshot = snapshotState();
     pendingShare = null;
     hideSheet("share-preview-sheet");
-    state.decks.push({ name: parsed.name, favorite: false,
+    // v3.10.424: same-name import used to create a second
+    // deck with the identical name (rename forbids that);
+    // auto-rename like other imports and say the real name.
+    const finalName = uniqueDeckName(parsed.name,
+      state.decks.map((d) => d.name));
+    state.decks.push({ name: finalName, favorite: false,
                        cards: parsed.cards });
     ensureDeckIds(state);
     switchDeck(state.decks.length - 1);
     if (!flushSaveChecked()) { rollbackState(snapshot); return; }
-    toast(t("shareDone", { name: parsed.name,
+    toast(t("shareDone", { name: finalName,
                            count: parsed.cardCount }));
   }
   // ---- v3.7.0: typing sprint (pure game, no SM-2) ----
@@ -15101,6 +15360,18 @@ if (typeof document !== "undefined") {
     // timer, drop the pending answer unscored, back to a
     // normal session.  Answered cards keep their grades.
     if (!exam) return;
+    // v3.10.424: ending inside the feedback pause used to
+    // drop the just-answered card ungraded (desktop flushes
+    // it, finishExam settles it).  Settle it first.
+    if (pendingExamAnswer && pendingExamAnswer.exam === exam &&
+        queue.includes(pendingExamAnswer.card) &&
+        !(cardId(pendingExamAnswer.card) in exam.results) &&
+        !remoteAssessmentBlocked()) {
+      const { card, ok } = pendingExamAnswer;
+      exam.results[cardId(card)] = ok;
+      recordMastered(card, ok ? 3 : 1);
+      reviewed++; if (ok) correct++;
+    }
     pendingExamAnswer = null;
     exam = null;
     practiceKind = "normal";
@@ -15119,6 +15390,19 @@ if (typeof document !== "undefined") {
   // the mode sheet and re-tapping the active tile.
   function exitLearn() {
     if (practiceKind !== "learn" || !learn) return;
+    // v3.10.427: settle a self-grade still in its exit
+    // transition before leaving (desktop commits at once).
+    // The flush may finish the round — then the done screen
+    // is already up and there is nothing left to exit.
+    if (pendingLearnAnswer &&
+        pendingLearnAnswer.token === sessionToken &&
+        pendingLearnAnswer.learn === learn &&
+        current() === pendingLearnAnswer.card &&
+        !remoteAssessmentBlocked()) {
+      commitLearn(pendingLearnAnswer.ok);
+      if (practiceKind !== "learn" || !learn) return;
+    }
+    pendingLearnAnswer = null;
     // v3.10.392: wrong answers on unmastered cards used to
     // vanish on early exit — record Again once per missed
     // card so the mistake book collects them.
@@ -15205,7 +15489,10 @@ if (typeof document !== "undefined") {
               { n: report.total - report.answered }) : "") +
         (missed.length ? "\n" + missed.slice(0, 8).map((c) =>
           "• " + speechText(c.q).slice(0, 40) + " → " +
-          speechText(c.a).slice(0, 40)).join("\n") : ""),
+          speechText(c.a).slice(0, 40)).join("\n") +
+          (missed.length > 8
+            ? "\n" + t("examMissedMore",
+                { n: missed.length - 8 }) : "") : ""),
       againLabel: () => missed.length ? t("retryMissed")
                                        : t("again"),
       again: () => {
@@ -15713,7 +16000,7 @@ if (typeof document !== "undefined") {
   $("blocks-submit").addEventListener("click", submitBlocks);
   $("blocks-input").addEventListener("keydown", (e) => {
     // v3.10.64: Enter confirming an IME candidate is not submit.
-    if (e.isComposing || e.keyCode === 229) return;
+    if (imeKey(e)) return;
     if (e.key === "Enter") submitBlocks();
   });
   // v3.7.0 plan / share / sprint controls
@@ -15722,7 +16009,7 @@ if (typeof document !== "undefined") {
   $("sprint-submit").addEventListener("click", submitSprint);
   $("sprint-skip").addEventListener("click", skipSprint);
   $("sprint-input").addEventListener("keydown", (e) => {
-    if (e.isComposing || e.keyCode === 229) return;
+    if (imeKey(e)) return;
     if (e.key === "Enter") submitSprint();
   });
   // ---- v3.7.2: today's picks + deck cover sheet ----
@@ -16106,7 +16393,7 @@ if (typeof document !== "undefined") {
   });
   $("typed-input").addEventListener("keydown", (e) => {
     // v3.10.64: IME composition Enter must not submit/leak answer.
-    if (e.isComposing || e.keyCode === 229) return;
+    if (imeKey(e)) return;
     if (e.key !== "Enter") return;
     if (practiceKind === "test") submitTestWritten();
     else submitTyped();
@@ -16618,7 +16905,7 @@ if (typeof document !== "undefined") {
   $("search").addEventListener("keydown", (e) => {
     // Enter during IME composition confirms the candidate;
     // it must never open a card.
-    const composing = e.isComposing || e.keyCode === 229;
+    const composing = imeKey(e);
     if (e.key === "Enter" && !composing) {
       debouncedSearch.flush();  // search what is typed, now
     }
@@ -17413,6 +17700,22 @@ if (typeof document !== "undefined") {
   (() => {
     const stage = $("photo-stage"), canvas = $("photo-canvas");
     let start = null, box = null, stroke = null, activePointer = null;
+    // v3.10.418: a second finger (pinch attempt, palm) or a
+    // system cancel must not leave a half stroke/box behind:
+    // the in-progress mark is dropped, like the card swipe's
+    // second-finger cancel.  downPointers tracks every finger
+    // still on the canvas so a third finger cannot restart
+    // drawing while the cancelled pair is still down.
+    const downPointers = new Set();
+    const cancelPhotoGesture = () => {
+      if (stroke) {
+        const i = drawStrokes.indexOf(stroke);
+        if (i >= 0) drawStrokes.splice(i, 1);
+        redrawStrokes();
+      }
+      if (box) { box.remove(); box = null; }
+      start = null; stroke = null; activePointer = null;
+    };
     const pos = (e) => {
       const r = stage.getBoundingClientRect();
       return { x: Math.min(100, Math.max(0,
@@ -17421,7 +17724,12 @@ if (typeof document !== "undefined") {
                  (e.clientY - r.top) / r.height * 100)) };
     };
     canvas.addEventListener("pointerdown", (e) => {
-      if (!pendingPhoto || activePointer !== null) return;
+      downPointers.add(e.pointerId);
+      if (!pendingPhoto) return;
+      if (activePointer !== null || downPointers.size > 1) {
+        cancelPhotoGesture();  // second finger: drop the mark
+        return;
+      }
       activePointer = e.pointerId;
       e.preventDefault();
       canvas.setPointerCapture(e.pointerId);
@@ -17457,11 +17765,12 @@ if (typeof document !== "undefined") {
       box.style.height = Math.abs(now.y - start.y) + "%";
     });
     canvas.addEventListener("pointercancel", (e) => {
+      downPointers.delete(e.pointerId);
       if (e.pointerId !== activePointer) return;
-      activePointer = null; start = null; stroke = null;
-      if (box) { box.remove(); box = null; }
+      cancelPhotoGesture();
     });
     canvas.addEventListener("pointerup", (e) => {
+      downPointers.delete(e.pointerId);
       if (!start || e.pointerId !== activePointer) return;
       activePointer = null;
       const now = pos(e);
@@ -17482,6 +17791,12 @@ if (typeof document !== "undefined") {
       renderOccCovers();
       toast(t("occAdded"));
     });
+    // A finger that never started a mark has no capture, so
+    // its lift outside the canvas would strand downPointers
+    // and block drawing forever; forget lifts anywhere.
+    const forgetPointer = (e) => downPointers.delete(e.pointerId);
+    window.addEventListener("pointerup", forgetPointer);
+    window.addEventListener("pointercancel", forgetPointer);
   })();
   $("sheet-save").addEventListener("click", () => {
     if (assessmentBlocked()) { closeSheet(); return; }
@@ -17816,8 +18131,14 @@ if (typeof document !== "undefined") {
     setPlaceholder($("deck-rename-input"), t("deckNamePh"));
     showSheet("deck-rename-sheet");
   });
+  enterConfirms("folder-name", "folder-create");
+  enterConfirms("browser-tag", "browser-add-tag");
+  enterConfirms("goal-input", "goal-save");
+  enterConfirms("scheduler-retention", "goal-save");
+  enterConfirms("exam-count", "exam-start");
+  enterConfirms("exam-minutes", "exam-start");
   $("deck-rename-input").addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && !e.isComposing) {
+    if (e.key === "Enter" && !imeKey(e)) {
       e.preventDefault();
       $("deck-rename-save").click();
     }
@@ -18126,6 +18447,7 @@ if (typeof document !== "undefined") {
       text.className = "browser-main";
       const main = document.createElement("span");
       main.className = "browser-text";
+      main.dir = "auto";
       main.textContent =
         (rec.favorite ? "★ " : "") + (isLeech(rec) ? "⚠ " : "") +
         speechText(card.q) + " → " + speechText(card.a);
@@ -18177,7 +18499,7 @@ if (typeof document !== "undefined") {
     debouncedBrowser.schedule();
   });
   $("browser-search").addEventListener("keydown", (e) => {
-    const composing = e.isComposing || e.keyCode === 229;
+    const composing = imeKey(e);
     if (composing) return;
     if (e.key === "Enter" || e.key === "ArrowDown") {
       debouncedBrowser.flush();
@@ -18447,7 +18769,7 @@ if (typeof document !== "undefined") {
     paletteAt = 0; renderPalette();
   });
   $("palette-input").addEventListener("keydown", (e) => {
-    if (e.isComposing || e.keyCode === 229) return;
+    if (imeKey(e)) return;
     if (["ArrowDown", "ArrowUp", "Home", "End"]
         .includes(e.key)) {
       e.preventDefault();
@@ -18790,6 +19112,20 @@ if (typeof document !== "undefined") {
         let baseOffset = Math.max(0, transformTranslateY(
           getComputedStyle(card).transform) + kbPx());
         if (sheetDragState) {
+          // v3.10.418: a second finger on the same sheet
+          // cancels the drag (springs home, never closes) —
+          // before, lifting the first finger could dismiss
+          // the sheet mid-pinch.  Same rule as card swipe.
+          if (sheetDragState.sheet === sheet &&
+              e.pointerId !== sheetDragState.pointerId &&
+              (sheetDragState.phase === "pending" ||
+               sheetDragState.phase === "dragging")) {
+            const st = sheetDragState;
+            if (st.phase === "dragging" || st.baseOffset) {
+              springSheetDrag(st, false, 0, true);
+            } else sheetDragState = null;
+            return;
+          }
           if (sheetDragState.sheet !== sheet ||
               sheetDragState.phase !== "settling") return;
           baseOffset = sheetDragState.x;
@@ -18941,9 +19277,25 @@ if (typeof document !== "undefined") {
       const page = $(id);
       if (!page) continue;
       page.addEventListener("pointerdown", (e) => {
+        // v3.10.418: a second finger cancels the edge drag
+        // (springs home, never pops the page mid-pinch),
+        // and a page already animating closed cannot be
+        // re-grabbed into a double close.
+        if (edgeDragState && edgeDragState.page === page &&
+            e.pointerId !== edgeDragState.pointerId) {
+          const st = edgeDragState;
+          edgeDragState = null;
+          if (st.phase === "dragging") {
+            edgeClickSwallow = { id, until: Date.now() + 400 };
+            page.classList.remove("edge-dragging");
+            springEdgeBack(page, st.x);
+          } else if (st.base) springEdgeBack(page, st.base);
+          return;
+        }
         // Edge zone is the page's own left edge (the column
         // is centred on tablets, so viewport x is wrong).
         if (edgeDragState || page.hidden || !e.isPrimary ||
+            page.dataset.edgeClosing ||
             e.button > 0 ||
             e.clientX - page.getBoundingClientRect().left >
               EDGE_BACK_ZONE_PX) {
@@ -19031,6 +19383,7 @@ if (typeof document !== "undefined") {
         if (release.close) {
           const travel = Math.max(page.clientWidth + 24,
             state.x + 40);
+          page.dataset.edgeClosing = "1";
           const anim = page.animate([
             { transform: "translate3d(" + state.x + "px,0,0)",
               opacity: 1 },
@@ -19041,6 +19394,7 @@ if (typeof document !== "undefined") {
                fill: "forwards" });
           anim.onfinish = () => {
             anim.cancel();
+            delete page.dataset.edgeClosing;
             page.style.transform = "";
             pageExitSuppress.add(id);
             state.close();
@@ -19104,7 +19458,7 @@ if (typeof document !== "undefined") {
   document.addEventListener("keydown", (e) => {
     // IME composition owns the keyboard entirely (Esc cancels
     // the composition, letters build it) — never a shortcut.
-    if (e.isComposing || e.keyCode === 229) return;
+    if (imeKey(e)) return;
     const el = e.target;
     const typing = !!el && (el.tagName === "INPUT" ||
       el.tagName === "TEXTAREA" || el.tagName === "SELECT" ||

@@ -1199,6 +1199,7 @@ input[type=range]::-webkit-slider-thumb{
 input[type=range]:active::-webkit-slider-thumb{transform:scale(1.18)}
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:.01ms!important;
+    animation-iteration-count:1!important;
     transition-duration:.01ms!important}
   button:active,.pill:active,.more-row:active,.mode-tile:active,
   .modes .mode:active{transform:none}
@@ -4324,3 +4325,47 @@ body{font-optical-sizing:auto}
 @media (max-width:300px){
   .theme-grid{grid-template-columns:1fr}
   .theme-swatch{min-height:0}}
+
+/* v3.10.419 motion rhythm / reduced motion: the deck
+   sheet was the one sheet whose slide relied only on the
+   global duration squash; name it explicitly like every
+   other sheet, and the global catch-all now also caps
+   iteration count so an infinite shimmer can never flash
+   at .01ms if a specific animation:none is ever missed. */
+@media (prefers-reduced-motion:reduce){
+  #deck-sheet,#deck-sheet .deck-card{
+    transition:none;transform:none}}
+
+/* v3.10.421 typography: long words, big numbers, CJK.
+   1) Big counts: dashboard/stats numbers are nowrap
+      tabular digits in half-width cells.  Five digits
+      (~109px at the 34px narrow size, digit strips plus
+      gaps) already overflow the ~94px stats cell at
+      320px; six overflow the ~102px dashboard cell.
+      rollNumber stamps data-digits (numberTier); narrow
+      screens step the font down per tier so the whole
+      number stays inside its cell.  Wide screens and
+      ordinary counts keep the display size.
+   2) Card-text surfaces that only had break-word
+      (match tile, exam review, import preview) get
+      anywhere like the card itself, so one unbroken
+      word/URL can never widen its box (break-word does
+      not shrink min-content; anywhere does).
+   3) CJK kinsoku: line-break:strict keeps closing
+      punctuation off line starts in Chinese copy and
+      deck names everywhere, not just on the card. */
+body{line-break:strict}
+.match-tile,.test-review-item,.quizlet-preview-label,
+.quizlet-preview-item{overflow-wrap:anywhere}
+@media (max-width:430px){
+  .dashboard strong[data-digits="6"]{font-size:24px}
+  .dashboard strong[data-digits="7"]{font-size:20px}
+  .dashboard strong[data-digits="8"]{font-size:17px}
+  .dashboard strong[data-digits="9"]{font-size:15px}
+  .stats-metrics strong[data-digits="5"]{font-size:24px}
+  .stats-metrics strong[data-digits="6"]{font-size:20px}
+  .stats-metrics strong[data-digits="7"]{font-size:17px}
+  .stats-metrics strong[data-digits="8"]{font-size:14px}
+  .stats-metrics strong[data-digits="9"]{font-size:13px}}
+@media (max-width:380px){
+  .dashboard strong[data-digits="5"]{font-size:24px}}
