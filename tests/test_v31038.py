@@ -10,6 +10,6 @@ class AuditTests(unittest.TestCase):
         data = f.statistics_page_data([], {}, {}, 20, TODAY)
         self.assertEqual(len(data["forecast"]), 14)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.109")
+        self.assertEqual(f.__version__, "3.10.134")
 if __name__ == "__main__":
     unittest.main()
