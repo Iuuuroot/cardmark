@@ -1,4 +1,4 @@
-"""v3.10.383 paste auto-split keeps hint/tags/cloze/continuation."""
+"""v3.10.384 paste auto-split keeps hint/tags/cloze/continuation."""
 import unittest
 import flashdrill as f
 class T(unittest.TestCase):
@@ -24,6 +24,6 @@ class T(unittest.TestCase):
         cards, _ = f.text_to_cards("法國首都是 **巴黎**。")
         self.assertTrue(cards[0].cloze)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.383")
+        self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 if __name__ == "__main__":
     unittest.main()

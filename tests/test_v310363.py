@@ -1,4 +1,4 @@
-"""v3.10.383 merge tie keeps current FSRS/due; suspend expiry survives."""
+"""v3.10.384 merge tie keeps current FSRS/due; suspend expiry survives."""
 import pathlib, unittest
 import flashdrill as f
 CUR = {"right": 5, "wrong": 0, "last_reviewed": "2026-12-01",
@@ -36,6 +36,6 @@ class T(unittest.TestCase):
         js = pathlib.Path("mobile/app.js").read_text()
         self.assertIn("cmp === 0", js)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.383")
+        self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 if __name__ == "__main__":
     unittest.main()

@@ -1,11 +1,11 @@
-"""v3.10.383 theme preload, Gemini sanitize, MC ambiguity."""
+"""v3.10.384 theme preload, Gemini sanitize, MC ambiguity."""
 import json, pathlib, unittest
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 class T(unittest.TestCase):
     def test_version(self):
         import flashdrill as f
-        self.assertEqual(f.__version__, "3.10.383")
+        self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
     def test_bgmap_defined(self):
         s = (ROOT / "mobile/index.html").read_text(encoding="utf-8")
         self.assertIn("var bgMap", s)

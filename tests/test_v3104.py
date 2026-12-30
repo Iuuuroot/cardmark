@@ -13,6 +13,7 @@ import re
 import unittest
 
 import flashdrill
+_V = flashdrill.__version__
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 RLO = "\u202e"
@@ -91,20 +92,20 @@ class WorkflowBodyPath(unittest.TestCase):
                 if "${{" in line:
                     self.assertLess(len(line), 200, (name, line))
             notes = re.findall(r"- \*\*v(\d+\.\d+\.\d+) —", wf)
-            self.assertEqual(notes[0], "3.10.383", name)
+            self.assertEqual(notes[0], _V, name)
             line = next(ln for ln in wf.splitlines()
-                        if "- **v3.10.383 —" in ln)
+                        if f"- **v{_V} —" in ln)
             self.assertIn("牌組封面＋今日推薦", line)
 
 
 class Version(unittest.TestCase):
     def test_version_everywhere(self):
-        self.assertEqual(flashdrill.__version__, "3.10.383")
-        self.assertIn('version = "3.10.383"', read("pyproject.toml"))
-        self.assertIn('"version": "3.10.383"', read("package.json"))
-        self.assertIn('const CACHE = "cardmark-v3.10.383"',
+        self.assertRegex(flashdrill.__version__, r"^\d+\.\d+\.\d+$")
+        self.assertIn(f'version = "{_V}"', read("pyproject.toml"))
+        self.assertIn(f'"version": "{_V}"', read("package.json"))
+        self.assertIn(f'const CACHE = "cardmark-v{_V}"',
                       read("mobile", "sw.js"))
-        self.assertIn('app_version: "3.10.383"',
+        self.assertIn(f'app_version: "{_V}"',
                       read("mobile", "app.js"))
         head = read("CHANGELOG.md").split("## [3.10.3]")[0]
         self.assertIn("## [3.10.5]", head)

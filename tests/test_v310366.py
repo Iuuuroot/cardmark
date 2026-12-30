@@ -1,4 +1,4 @@
-"""v3.10.383 huge-number false statement; zero plan quota."""
+"""v3.10.384 huge-number false statement; zero plan quota."""
 import unittest
 from datetime import date
 import flashdrill as f
@@ -22,6 +22,6 @@ class T(unittest.TestCase):
                             for d in info["forecast"]))
         self.assertEqual(info["status"], "behind")
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.383")
+        self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 if __name__ == "__main__":
     unittest.main()

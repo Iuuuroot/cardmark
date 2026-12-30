@@ -16,6 +16,7 @@ import pathlib
 import unittest
 
 import flashdrill
+_V = flashdrill.__version__
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
@@ -102,18 +103,18 @@ class ChipScaleAndWording(unittest.TestCase):
             self.assertNotIn("hit-test verified", wf, name)
             self.assertNotIn("hit-test 驗證", wf, name)
             first = wf.split("- **v", 1)[1]
-            self.assertTrue(first.startswith("3.10.383"), name)
+            self.assertTrue(first.startswith(_V), name)
             self.assertIn("牌組封面＋今日推薦", wf, name)
 
     def test_version_everywhere(self):
-        self.assertEqual(flashdrill.__version__, "3.10.383")
-        self.assertIn('version = "3.10.383"',
+        self.assertRegex(flashdrill.__version__, r"^\d+\.\d+\.\d+$")
+        self.assertIn(f'version = "{_V}"',
                       read("pyproject.toml"))
-        self.assertIn('"version": "3.10.383"',
+        self.assertIn(f'"version": "{_V}"',
                       read("package.json"))
-        self.assertIn("cardmark-v3.10.383",
+        self.assertIn(f"cardmark-v{_V}",
                       read("mobile", "sw.js"))
-        self.assertIn('app_version: "3.10.383"',
+        self.assertIn(f'app_version: "{_V}"',
                       read("mobile", "app.js"))
         self.assertIn("## [3.10.12]", read("CHANGELOG.md"))
 

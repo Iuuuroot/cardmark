@@ -1,9 +1,9 @@
-"""v3.10.383 desktop Gemini photo cards, theme swatches, icon row."""
+"""v3.10.384 desktop Gemini photo cards, theme swatches, icon row."""
 import pathlib, unittest
 ROOT=pathlib.Path(__file__).resolve().parent.parent
 class T(unittest.TestCase):
  def test_version(self):
-  import flashdrill as f; self.assertEqual(f.__version__,"3.10.383")
+  import flashdrill as f; self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
  def test_desktop_gemini_and_swatches(self):
   s=(ROOT/"flashdrill_app.py").read_text(encoding="utf-8")
   for k in ("parse_gemini_cards","gemini_error_kind","theme_swatches",".cardmark-gemini-key"): self.assertIn(k,s)

@@ -15,6 +15,7 @@ import pathlib
 import unittest
 
 import flashdrill
+_V = flashdrill.__version__
 import flashdrill_app as app
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -116,7 +117,7 @@ class WorkflowHealth(unittest.TestCase):
             self.assertIn("body_path: release-notes.md", wf, name)
             # newest notes entry tracks the app version
             first = wf.split("- **v", 1)[1]
-            self.assertTrue(first.startswith("3.10.383"), name)
+            self.assertTrue(first.startswith(_V), name)
             self.assertIn("牌組封面＋今日推薦", wf, name)
 
     def test_aab_manual_dispatch_only(self):
@@ -125,10 +126,10 @@ class WorkflowHealth(unittest.TestCase):
         self.assertNotIn("push:", aab.split("jobs:")[0])
 
     def test_version_everywhere(self):
-        self.assertEqual(flashdrill.__version__, "3.10.383")
-        self.assertIn('version = "3.10.383"', read("pyproject.toml"))
-        self.assertIn('"version": "3.10.383"', read("package.json"))
-        self.assertIn("cardmark-v3.10.383",
+        self.assertRegex(flashdrill.__version__, r"^\d+\.\d+\.\d+$")
+        self.assertIn(f'version = "{_V}"', read("pyproject.toml"))
+        self.assertIn(f'"version": "{_V}"', read("package.json"))
+        self.assertIn(f"cardmark-v{_V}",
                       read("mobile", "sw.js"))
         self.assertIn("## [3.10.5]", read("CHANGELOG.md"))
 

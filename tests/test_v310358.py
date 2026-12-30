@@ -1,4 +1,4 @@
-"""v3.10.383 BOM-less CJK UTF-16/32 decoding."""
+"""v3.10.384 BOM-less CJK UTF-16/32 decoding."""
 import unittest
 import flashdrill as f
 TEXT = ("Q: 蘋果是什麼水果？\nA: 蘋果是水果，香蕉也是。\n\n"
@@ -12,5 +12,5 @@ class T(unittest.TestCase):
     def test_stray_nul_still_raises(self):
         with self.assertRaises(UnicodeDecodeError):
             f.decode_text_bytes(b"abc\x00def")
-    def test_version(self): self.assertEqual(f.__version__, "3.10.383")
+    def test_version(self): self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 if __name__ == "__main__": unittest.main()

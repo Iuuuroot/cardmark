@@ -1,11 +1,11 @@
-"""v3.10.383 same-day lapse freeze, false statements."""
+"""v3.10.384 same-day lapse freeze, false statements."""
 import unittest
 from datetime import date
 import flashdrill as f
 
 class T(unittest.TestCase):
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.383")
+        self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
     def test_fsrs_alternation(self):
         rec = {"reps": 3, "interval": 15, "ease": 2.5,
                "fsrs_stability": 15, "fsrs_difficulty": 5,

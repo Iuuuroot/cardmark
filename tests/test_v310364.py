@@ -1,4 +1,4 @@
-"""v3.10.383 cloze import: Back Extra substring, mixed occ."""
+"""v3.10.384 cloze import: Back Extra substring, mixed occ."""
 import os, sqlite3, tempfile, unittest, zipfile
 import flashdrill as f
 class T(unittest.TestCase):
@@ -39,6 +39,6 @@ class T(unittest.TestCase):
         self.assertIn("{{occ:10,10,20,20}}", cards[0].question)
         self.assertEqual(cards[0].answer, "Paris")
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.383")
+        self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 if __name__ == "__main__":
     unittest.main()

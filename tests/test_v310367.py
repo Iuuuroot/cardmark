@@ -1,4 +1,4 @@
-"""v3.10.383 eighteen themes with picker."""
+"""v3.10.384 eighteen themes with picker."""
 import pathlib
 import unittest
 
@@ -23,7 +23,7 @@ def ratio(a, b):
 
 class T(unittest.TestCase):
     def test_eighteen_themes_aa(self):
-        self.assertEqual(len(app.THEMES), 18)
+        self.assertEqual(len(app.THEMES), 24)
         for name, tokens in app.THEMES.items():
             self.assertEqual(set(tokens), set(app.THEMES["light"]), name)
             self.assertGreaterEqual(
@@ -46,7 +46,7 @@ class T(unittest.TestCase):
                 self.assertIn(f'[data-theme="{tid}"]', css, tid)
 
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.383")
+        self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 
 
 if __name__ == "__main__":

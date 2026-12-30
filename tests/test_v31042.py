@@ -15,7 +15,7 @@ class DesktopOptimizerTests(unittest.TestCase):
         self.assertIn('self.settings["fsrs_scale"]', APP)
 
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.383")
+        self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 
 
 if __name__ == "__main__":

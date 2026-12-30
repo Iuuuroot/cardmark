@@ -10,6 +10,6 @@ class DropTests(unittest.TestCase):
         self.assertIn('addEventListener("drop"', js)
         self.assertIn('id="drop-overlay"', html)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.383")
+        self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 if __name__ == "__main__":
     unittest.main()

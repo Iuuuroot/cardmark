@@ -1,4 +1,4 @@
-"""v3.10.383 backup decks move between phone and desktop."""
+"""v3.10.384 backup decks move between phone and desktop."""
 import base64, json, pathlib, tempfile, unittest
 from unittest import mock
 import flashdrill as f
@@ -28,5 +28,5 @@ class T(unittest.TestCase):
                 out = state.make_backup({})
                 self.assertEqual(len(out["decks"]), 1)
                 self.assertIn("data:image/png", json.dumps(out))
-    def test_version(self): self.assertEqual(f.__version__, "3.10.383")
+    def test_version(self): self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 if __name__ == "__main__": unittest.main()

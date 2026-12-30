@@ -1,4 +1,4 @@
-"""v3.10.383 desktop suspend/restore + suspendedUntil preserved."""
+"""v3.10.384 desktop suspend/restore + suspendedUntil preserved."""
 import json, unittest
 import flashdrill as f
 class T(unittest.TestCase):
@@ -13,18 +13,13 @@ class T(unittest.TestCase):
             "daily": {}, "settings": {}}))
         self.assertEqual(
             bak["stats"]["a"]["suspendedUntil"], 1893456000000)
-    def test_suspend_restore_cycle(self):
+    def test_legacy_suspended_returns_to_practice(self):
         card = f.Card(question="apple", answer="蘋果")
-        stats = {}
-        f.set_suspended(stats, card, True, now_ms=1700000000000)
-        self.assertTrue(f.is_suspended_card(stats, card))
-        self.assertEqual(
-            stats[card.id]["suspendedUntil"],
-            1700000000000 + 7 * 86400000)
-        self.assertEqual(f.auto_restore_suspended(
-            stats, now_ms=1700000000000 + 8 * 86400000), 1)
-        self.assertFalse(f.is_suspended_card(stats, card))
-        f.set_suspended(stats, card, True, now_ms=1700000000000)
+        stats = {card.id: {"suspended": True,
+                           "suspendedUntil": 1}}
         self.assertEqual(f.restore_suspended(stats), 1)
-    def test_version(self): self.assertEqual(f.__version__, "3.10.383")
+        self.assertFalse(f.is_suspended_card(stats, card))
+        got = f.practice_scope_cards([card], stats, "all")
+        self.assertEqual([c.question for c in got], ["apple"])
+    def test_version(self): self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 if __name__ == "__main__": unittest.main()

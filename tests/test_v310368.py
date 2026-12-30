@@ -1,4 +1,4 @@
-"""v3.10.383 Gemini full-auto photo cards."""
+"""v3.10.384 Gemini full-auto photo cards."""
 import json
 import pathlib
 import subprocess
@@ -38,7 +38,7 @@ console.log(JSON.stringify({
         self.assertEqual(data["quota"], "quota")
         self.assertEqual(data["quota2"], "quota")
         self.assertEqual(data["auth"], "auth")
-        self.assertEqual(data["themes"], 18)
+        self.assertEqual(data["themes"], 24)
 
     def test_key_never_in_backup(self):
         js = (ROOT / "mobile/app.js").read_text(encoding="utf-8")
@@ -49,7 +49,7 @@ console.log(JSON.stringify({
         self.assertNotIn("gemini", backup.lower())
 
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.383")
+        self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 
 
 if __name__ == "__main__":
