@@ -2,6 +2,318 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.368] - 2026-12-30
+
+v3.10.368 — Gemini full-auto photo cards: photo/import image goes to Gemini with the user own key (device-local only, never backup/share), meaning and occlusion annotations generated ready to quiz and editable; quota exhaustion stops and notifies, no payment or account switching. 拍照全自動 Gemini 做卡，額度不夠停並通知。 Local headless checks only; real-device unverified.
+
+## [3.10.367] - 2026-12-30
+
+v3.10.367 — 18 themes: 12+ colour themes (sakura, matcha, apricot, lagoon, lavender, butter, aurora and more) with settings picker and instant preview on mobile, derived palettes on desktop; theme persists and survives backup. 18套主題設定挑選即時預覽。 Local headless checks only; real-device unverified.
+
+## [3.10.366] - 2026-12-30
+
+v3.10.366 — True/false false-statement number bump uses string arithmetic on desktop and mobile (a 5000-digit answer crashed desktop paper building and became Infinity on mobile); a study-plan daily quota of 0 now really assigns nothing today and in the forecast, instead of required pace overriding the explicit cap. 超長數字不崩潰、配額 0 就是 0。 Local headless checks only; real-device unverified.
+
+## [3.10.365] - 2026-12-30
+
+v3.10.365 — Paste-text auto-split keeps Hint/Tags/cloze and multiline continuations on desktop and mobile (Chinese markers too); "Tags: geo" no longer becomes a fake card, hints are no longer dropped, and bold-span cards carry the cloze flag. 貼上自動切卡保留提示與標籤。 Local headless checks only; real-device unverified.
+
+## [3.10.364] - 2026-12-30
+
+v3.10.364 — Desktop cloze import matches mobile: cloze contents are always the answer (a Back Extra that appears in the question is no longer mistaken for it), and mixed cloze + image-occlusion cards import with the occlusion rectangle preserved in both text and .apkg import instead of being skipped or masked away. cloze 匯入答案與遮擋保留。 Local headless checks only; real-device unverified.
+
+## [3.10.363] - 2026-12-30
+
+v3.10.363 — Backup merge exact ties keep the current record (FSRS state and due no longer regress to an older equal-counter backup) on desktop and mobile; a surviving suspend keeps its 7-day auto-restore expiry through desktop merge and external-file merge instead of becoming permanent. 合併同分不退步、暫停期限不遺失。 Local headless checks only; real-device unverified.
+
+## [3.10.362] - 2026-12-30
+
+v3.10.362 — Backup deck import keeps previously open decks in the session and a deck-import IO failure no longer reports the whole restore as failed; README backup row updated. 還原不關閉原牌組。 Local headless checks only; real-device unverified.
+
+## [3.10.361] - 2026-12-30
+
+v3.10.361 — Backups move decks between phone and desktop: desktop export includes decks with photo assets embedded, desktop restore imports mobile backup decks as .md files with data-URL photos extracted to assets, de-duplicated on re-restore. 備份牌組跨平台互通。 Local headless checks only; real-device unverified.
+
+## [3.10.360] - 2026-12-30
+
+v3.10.360 — External stats merge mutates in place so the live session's later grades are not stranded in a replaced dict. 外部合併不遺失後續評分。 Local headless checks only; real-device unverified.
+
+## [3.10.359] - 2026-12-30
+
+v3.10.359 — Desktop photo display draft-decodes near display size and thumbnails before RGB conversion; absurd pixel counts are refused. 桌面照片不全尺寸解碼。 Local headless checks only; real-device unverified.
+
+## [3.10.358] - 2026-12-30
+
+v3.10.358 — BOM-less CJK UTF-16/32 files decode by text-likeness scoring on desktop and mobile instead of failing the NUL-distribution test. 無 BOM 中文 UTF-16/32 可匯入。 Local headless checks only; real-device unverified.
+
+## [3.10.357] - 2026-12-30
+
+v3.10.357 — .apkg import scans up to 200k notes in rowid order and warns if the package has more, instead of silently starving valid notes behind early duplicates. .apkg 掃描上限揭露。 Local headless checks only; real-device unverified.
+
+## [3.10.356] - 2026-12-30
+
+v3.10.356 — Mobile cloze is flag-driven like desktop: parseDeck/edit set the flag, and a literal [...] in a plain question is no longer rewritten as cloze on export/share/typed grading. 字面 [...] 不再被誤判 cloze。 Local headless checks only; real-device unverified.
+
+## [3.10.355] - 2026-12-30
+
+v3.10.355 — Desktop deck list scrolls and missing files no longer consume slots; favourites beyond the old 14-row cap are reachable, and each deck parses once per row. 桌面牌組清單可捲動。 Local headless checks only; real-device unverified.
+
+## [3.10.354] - 2026-12-30
+
+v3.10.354 — Desktop gets suspend/restore: pause button parks the current card for 7 days with auto-restore, restore-all in Organize, and suspendedUntil timestamps survive desktop JSON/record cleaning instead of clamping to 2001. 桌面暫停/還原＋期限不遺失。 Local headless checks only; real-device unverified.
+
+## [3.10.353] - 2026-12-30
+
+v3.10.353 — Mobile cloze scanning is linear; an unclosed-{{ flood no longer freezes deck parsing/import (280ms to 4ms locally on 20k braces). cloze 掃描線性化。 Local headless checks only; real-device unverified.
+
+## [3.10.352] - 2026-12-30
+
+v3.10.352 — CLI --today respects tag/search filters and its banner goes to stderr when stdout carries an export, so CSV stays clean. CLI 今日推薦尊重篩選。 Local headless checks only; real-device unverified.
+
+## [3.10.351] - 2026-12-30
+
+v3.10.351 — Ambiguous Big5/GB18030 import decoding now warns the user instead of silently importing possible mojibake. 編碼不確定會提醒。 Local headless checks only; real-device unverified.
+
+## [3.10.350] - 2026-12-30
+
+v3.10.350 — Exports during folder practice (md/CSV/Anki/share/print) carry the folder name matching the merged cards, not the active deck's name. 資料夾練習匯出檔名正確。 Local headless checks only; real-device unverified.
+
+## [3.10.349] - 2026-12-30
+
+v3.10.349 — Cross-tab merge respects un-star/unsuspend: a flag only this tab changed wins over a remote record that graded more, and a surviving suspend keeps its auto-restore expiry. 跨分頁取消收藏/暫停不再復活。 Local headless checks only; real-device unverified.
+
+## [3.10.348] - 2026-12-30
+
+v3.10.348 — Typed near-miss grading judges each answer variant against its own threshold; a short variant no longer masks a long variant that is genuinely close. 打字判分 near 修正。 Local headless checks only; real-device unverified.
+
+## [3.10.347] - 2026-12-30
+
+v3.10.347 — Corrupt scheduler/FSRS/daily-goal values in a backup are dropped on restore instead of healing to defaults that overwrite the local setup (desktop and mobile). 損壞備份設定不覆寫本機。 Local headless checks only; real-device unverified.
+
+## [3.10.346] - 2026-12-30
+
+v3.10.346 — Quizlet semicolon-separated export (one line) is detected as semicolon cards instead of merging into one newline card, on desktop and mobile. Quizlet 分號匯入偵測修復。 Local headless checks only; real-device unverified.
+
+## [3.10.345] - 2026-12-30
+
+v3.10.345 — Mobile markdown emphasis no longer corrupts link/image URLs (__main__.html stays intact); match clock never reads 0:60.0; Learn reverse speak-answer reads the revealed side. 連結不被粗體弄壞；計時與朗讀修正。 Local headless checks only; real-device unverified.
+
+## [3.10.344] - 2026-12-30
+
+v3.10.344 — Suspended cards get a list: More opens every parked card with its deck and auto-restore countdown, one-tap restore per card or restore-all, with the purpose explained at the top. 暫停清單＋逐張一鍵還原。 Local headless checks only; real-device unverified.
+
+## [3.10.343] - 2026-12-30
+
+v3.10.343 — Desktop backup restore no longer wipes game bests: sprint/blocks keep the higher score, match keeps the lower time, mirroring mobile. 還原備份不清除最佳成績。 Local headless checks only; real-device unverified.
+
+## [3.10.342] - 2026-12-30
+
+v3.10.342 — .apkg import no longer turns Image Occlusion notes into garbage cloze cards or silently drops image-only/empty/duplicate notes; each skipped kind is counted in warnings. .apkg 略過項目有警告計數。 Local headless checks only; real-device unverified.
+
+## [3.10.341] - 2026-12-30
+
+v3.10.341 — Anki custom field names import: Word/Meaning/Example (and any unknown names, by note order) map to question/answer/hint on desktop and mobile instead of zero cards or a fake header card. 自訂欄名匯入修復。 Local headless checks only; real-device unverified.
+
+## [3.10.340] - 2026-12-30
+
+v3.10.340 — Suspend expiry survives backup merge as a real timestamp (was booleanised, auto-restoring instantly); mobile cloze import no longer copies the answer into hint; typed grading folds Greek final sigma like desktop. 暫停期限合併不遺失；cloze hint 不洩答案。 Local headless checks only; real-device unverified.
+
+## [3.10.339] - 2026-12-30
+
+v3.10.339 — Cloze answers with colons import correctly. Cloze 冒號答案正確。 Local headless checks only; real-device unverified.
+
+## [3.10.338] - 2026-12-30
+
+v3.10.338 — Unclosed fence export safe; boolean healing consistent; suspendedUntil merges. 匯出不吞卡。 Local headless checks only; real-device unverified.
+
+## [3.10.337] - 2026-12-30
+
+v3.10.337 — Suspend explains itself, auto-restores in 7 days, toast has Undo. 暫停自動還原＋復原按鈕。 Local headless checks only; real-device unverified.
+
+## [3.10.336] - 2026-12-30
+
+v3.10.336 — Suspend cannot abort Learn/MC sessions. 暫停不中斷測驗。 Local headless checks only; real-device unverified.
+
+## [3.10.335] - 2026-12-30
+
+v3.10.335 — Cloze import masks the answer in the question. Cloze 答案不外洩。 Local headless checks only; real-device unverified.
+
+## [3.10.334] - 2026-12-30
+
+v3.10.334 — .apkg image-only cards are not false duplicates. 圖片卡不誤刪。 Local headless checks only; real-device unverified.
+
+## [3.10.333] - 2026-12-30
+
+v3.10.333 — Photo edit state clears; side switch bakes drawing; image URI guard safe. 照片編輯狀態正確。 Local headless checks only; real-device unverified.
+
+## [3.10.332] - 2026-12-30
+
+v3.10.332 — Single-photo edit side toggle moves, not copies. 照片切面移動不複製。 Local headless checks only; real-device unverified.
+
+## [3.10.331] - 2026-12-30
+
+v3.10.331 — Symbols keep meaning in dedupe/grading; print strips occlusion syntax. 符號不再誤判重複。 Local headless checks only; real-device unverified.
+
+## [3.10.330] - 2026-12-30
+
+v3.10.330 — U+2028/U+2029 no longer drop mobile cards. 特殊換行不掉卡。 Local headless checks only; real-device unverified.
+
+## [3.10.329] - 2026-12-30
+
+v3.10.329 — Occlusion labels never leak via speech/match; mobile image paths guarded. 遮擋答案不洩漏。 Local headless checks only; real-device unverified.
+
+## [3.10.328] - 2026-12-30
+
+v3.10.328 — Fence answers round-trip and delete safely. 程式碼答案不吞卡。 Local headless checks only; real-device unverified.
+
+## [3.10.327] - 2026-12-30
+
+v3.10.327 — Printable HTML image paths guarded like desktop. 列印圖片路徑防護。 Local headless checks only; real-device unverified.
+
+## [3.10.326] - 2026-12-30
+
+v3.10.326 — Anki cloze Text/Back Extra columns import. Cloze 欄位匯入。 Local headless checks only; real-device unverified.
+
+## [3.10.325] - 2026-12-30
+
+v3.10.325 — Auto-make switches to its target deck safely; photo side toggle switches preview. 自動做卡不覆寫別牌組。 Local headless checks only; real-device unverified.
+
+## [3.10.324] - 2026-12-30
+
+v3.10.324 — Editing/deleting a fence card no longer swallows later cards. 編輯程式碼卡不吞後續。 Local headless checks only; real-device unverified.
+
+## [3.10.323] - 2026-12-30
+
+v3.10.323 — Code fence on the Q:/A: line parses as a card. 程式碼卡不消失。 Local headless checks only; real-device unverified.
+
+## [3.10.322] - 2026-12-30
+
+v3.10.322 — Edit cannot save empty cards; crop occlusion clamp exact; image ../ cannot escape deck folder. 編輯防空卡、路徑圍堵。 Local headless checks only; real-device unverified.
+
+## [3.10.321] - 2026-12-30
+
+v3.10.321 — Occlusion cards are not cloze on import; .apkg Back Extra goes to hint. 遮擋卡匯入不毀答案。 Local headless checks only; real-device unverified.
+
+## [3.10.320] - 2026-12-30
+
+v3.10.320 — README matches the four focused modes and photo auto cards. README 與現況一致。 Local headless checks only; real-device unverified.
+
+## [3.10.319] - 2026-12-30
+
+v3.10.319 — Auto cards store a smaller shared photo copy. 自動卡照片縮小存放。 Local headless checks only; real-device unverified.
+
+## [3.10.318] - 2026-12-30
+
+v3.10.318 — Desktop window clamps to screen at high DPI. 高 DPI 視窗不超出螢幕。 Local headless checks only; real-device unverified.
+
+## [3.10.317] - 2026-12-30
+
+v3.10.317 — Sheet inert covers all background; scheduler label fixed. 背景 inert 完整。 Local headless checks only; real-device unverified.
+
+## [3.10.316] - 2026-12-30
+
+v3.10.316 — Desktop batch auto-make advances the queue instead of dropping remaining images. 批次自動做卡不丟圖。 Local headless checks only; real-device unverified.
+
+## [3.10.315] - 2026-12-30
+
+v3.10.315 — Auto-make rolls back on storage failure instead of quizzing unsaved cards. 存檔失敗不假裝成功。 Local headless checks only; real-device unverified.
+
+## [3.10.314] - 2026-12-30
+
+v3.10.314 — Dark-background screenshots split correctly; transparency flattens on white. 深色截圖可切卡。 Local headless checks only; real-device unverified.
+
+## [3.10.313] - 2026-12-30
+
+v3.10.313 — Auto-make guards: folder-readonly, editing, cancel race, target deck pinned. 自動做卡守衛。 Local headless checks only; real-device unverified.
+
+## [3.10.312] - 2026-12-30
+
+v3.10.312 — Crop remaps occlusion boxes. 裁切後遮擋位置正確。 Local headless checks only; real-device unverified.
+
+## [3.10.311] - 2026-12-30
+
+v3.10.311 — Desktop auto cards honour EXIF orientation, flatten transparency on white, and reload the target deck. 桌面自動卡方向正確。 Local headless checks only; real-device unverified.
+
+## [3.10.310] - 2026-12-30
+
+v3.10.310 — Editing an auto card keeps both front and back images. 編輯自動卡正反圖都保留。 Local headless checks only; real-device unverified.
+
+## [3.10.309] - 2026-12-30
+
+v3.10.309 — Mobile FSRS optimizer collection bounded; log loss divides by used samples. 行動版優化一致。 Local headless checks only; real-device unverified.
+
+## [3.10.308] - 2026-12-30
+
+v3.10.308 — FSRS optimizer collection itself is bounded, not only the grid search. 優化收集不凍結。 Local headless checks only; real-device unverified.
+
+## [3.10.307] - 2026-12-30
+
+v3.10.307 — Mobile cloze text import matches desktop. 行動版 cloze 匯入一致。 Local headless checks only; real-device unverified.
+
+## [3.10.306] - 2026-12-30
+
+v3.10.306 — Anki cloze text import converts like .apkg; Back Extra becomes hint. Cloze 匯入一致。 Local headless checks only; real-device unverified.
+
+## [3.10.305] - 2026-12-30
+
+v3.10.305 — Typed interval brackets scan linearly. 打字檢查線性。 Local headless checks only; real-device unverified.
+
+## [3.10.304] - 2026-12-30
+
+v3.10.304 — Deck images cannot point at UNC or absolute paths outside the deck folder. 圖片路徑防護。 Local headless checks only; real-device unverified.
+
+## [3.10.303] - 2026-12-30
+
+v3.10.303 — daily_goal NaN/Infinity heals in settings instead of blocking every save. 設定不再卡存檔。 Local headless checks only; real-device unverified.
+
+## [3.10.302] - 2026-12-30
+
+v3.10.302 — Suspended cards no longer enter desktop all/tag practice or CLI drill. 暫停卡不進練習。 Local headless checks only; real-device unverified.
+
+## [3.10.301] - 2026-12-30
+
+v3.10.301 — Anki special-column directives cap at 64; huge values no longer freeze import. 匯入欄位上限。 Local headless checks only; real-device unverified.
+
+## [3.10.300] - 2026-12-30
+
+v3.10.300 — Reminder wording is honest: it notifies when the app opens, not while closed. 提醒文案誠實。 Local headless checks only; real-device unverified.
+
+## [3.10.299] - 2026-12-30
+
+v3.10.299 — Background goes inert while a sheet is open (screen readers cannot wander behind aria-modal). Sheet 開啟時背景 inert。 Local headless checks only; real-device unverified.
+
+## [3.10.298] - 2026-12-30
+
+v3.10.298 — Undo grade gets a touch button, not only Ctrl+Z. 復原評分有觸控按鈕。 Local headless checks only; real-device unverified.
+
+## [3.10.297] - 2026-12-30
+
+v3.10.297 — Stats subtitles say current scope, matching the numbers computed. 統計範圍標籤正確。 Local headless checks only; real-device unverified.
+
+## [3.10.296] - 2026-12-30
+
+v3.10.296 — Card links open in a new tab instead of leaving the app (exam progress survives). 外連新分頁開啟。 Local headless checks only; real-device unverified.
+
+## [3.10.295] - 2026-12-30
+
+v3.10.295 — .md import and paste-to-cards honour the 10,000-card cap like CSV/Quizlet. 匯入上限一致。 Local headless checks only; real-device unverified.
+
+## [3.10.294] - 2026-12-30
+
+v3.10.294 — Import/photo auto-make cards with no typing: device OCR (TextDetector) when available, otherwise ink-band splitting into cover-the-band cards; cards are prefilled and editable (photo edit shows preview + text only), and Learn starts immediately. 匯入圖片自動做卡免打字、內容預填可修改、直接開始測驗。 Local headless checks only; real-device unverified.
+
+## [3.10.293] - 2026-12-30
+
+v3.10.293 — Photo cards can be drawn on (colours, undo, clear, baked into the image), cropped, and placed on the front or back; a blank-canvas Draw a card entry makes hand-drawn cards. 拍照可繪製標註、裁切、正反面，也可空白繪製字卡。 Local headless checks only; real-device unverified.
+
+## [3.10.292] - 2026-12-30
+
+v3.10.292 — Share packs disclose field truncation on mobile like desktop, and embedded data-URL photos are no longer duplicated into the images list. 分享包截斷揭露、照片不重複。 Local headless checks only; real-device unverified.
+
+## [3.10.291] - 2026-12-30
+
+v3.10.291 — Editing a card into an existing card keeps the numerically stronger progress record (array comparison compared as strings, deleting 10-review progress over 9) and ORs favourite/suspended. 編輯撞卡不再刪較強進度。 Local headless checks only; real-device unverified.
+
 ## [3.10.290] - 2026-12-30
 
 v3.10.290 — FSRS optimizer caps at a deterministic 20,000-sample subsample on desktop and mobile instead of freezing for tens of seconds on a large review log; total sample count is reported. FSRS 優化不再凍結。 Local headless checks only; real-device unverified.

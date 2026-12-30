@@ -122,7 +122,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import unquote as _url_unquote
 
-__version__ = "3.10.290"
+__version__ = "3.10.368"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 
@@ -205,6 +205,23 @@ def _cloze_spans(text: str) -> list[tuple[int, int, str]]:
             return spans
         spans.append((start, close + 2, text[start + 2:close]))
         pos = close + 2
+
+
+def _mask_cloze_preserving_occ(text: str) -> str:
+    """Mask cloze spans to [...] but keep {{occ:...}} image
+    occlusion rectangles intact (mobile maskCloze parity)."""
+    spans = _cloze_spans(text)
+    if not spans:
+        return text
+    out, pos = [], 0
+    for start, end, content in spans:
+        out.append(text[pos:start])
+        out.append(text[start:end]
+                   if content.strip().lower().startswith("occ:")
+                   else "[...]")
+        pos = end
+    out.append(text[pos:])
+    return "".join(out)
 
 
 
@@ -828,6 +845,42 @@ def decode_text_bytes(raw: bytes) -> str:
             return raw.decode("utf-16-le")
         if even_nul > pairs * 0.3 and odd_nul < pairs * 0.05:
             return raw.decode("utf-16-be")
+        # CJK-heavy BOM-less UTF-16/32 has few NULs (only
+        # ASCII punctuation/newlines carry them), so the
+        # distribution test misses it.  Score strict decodings
+        # by text-likeness and take a clear winner
+        # (v3.10.368).
+        def _score(text: str) -> float:
+            if not text:
+                return 0.0
+            good = sum(
+                1 for ch in text
+                if ch in "\n\r\t"
+                or 0x20 <= ord(ch) <= 0x24f
+                or 0x370 <= ord(ch) <= 0x4ff
+                or 0x3000 <= ord(ch) <= 0x30ff
+                or 0x3400 <= ord(ch) <= 0x9fff
+                or 0xac00 <= ord(ch) <= 0xd7af
+                or 0xff00 <= ord(ch) <= 0xff65)
+            return good / len(text)
+        candidates = []
+        for enc, unit in (("utf-32-le", 4), ("utf-32-be", 4),
+                          ("utf-16-le", 2), ("utf-16-be", 2)):
+            if len(raw) % unit:
+                continue
+            try:
+                decoded = raw.decode(enc)
+            except UnicodeDecodeError:
+                continue
+            if "\x00" in decoded:
+                continue
+            candidates.append((_score(decoded), enc, decoded))
+        candidates.sort(key=lambda item: item[0], reverse=True)
+        if candidates and candidates[0][0] >= 0.95 and (
+                len(candidates) == 1
+                or candidates[0][0] > candidates[1][0] + 0.05
+                or candidates[0][2] == candidates[1][2]):
+            return candidates[0][2]
         raise UnicodeDecodeError(
             "utf-8", raw, raw.index(b"\x00"),
             raw.index(b"\x00") + 1,
@@ -1251,6 +1304,8 @@ def parse_text(text: str, source: str = "<text>") -> tuple[list[Card], list[Issu
             match = q_marker.match(marker_text)
             if match:
                 start_question(match.group(1), "explicit", lineno)
+                if match.group(1).strip().startswith(("```", "~~~")):
+                    in_fence = True; fence_line = lineno
                 continue
         elif first in "aAbB答背":
             match = a_marker.match(marker_text)
@@ -1262,6 +1317,8 @@ def parse_text(text: str, source: str = "<text>") -> tuple[list[Card], list[Issu
                 if state is None:  # prose front, then 答案：
                     adopt_pending_front("explicit")
                 start_answer(match.group(1))
+                if match.group(1).strip().startswith(("```", "~~~")):
+                    in_fence = True; fence_line = lineno
                 continue
         elif first in "hH提":
             match = hint_marker.match(marker_text)
@@ -1281,6 +1338,8 @@ def parse_text(text: str, source: str = "<text>") -> tuple[list[Card], list[Issu
             match = q_marker.match(marker_text)
             if match:
                 start_question(match.group(1), "explicit", lineno)
+                if match.group(1).strip().startswith(("```", "~~~")):
+                    in_fence = True; fence_line = lineno
                 continue
             match = a_marker.match(marker_text)
             if match and (state is not None
@@ -1291,6 +1350,8 @@ def parse_text(text: str, source: str = "<text>") -> tuple[list[Card], list[Issu
                 if state is None:
                     adopt_pending_front("explicit")
                 start_answer(match.group(1))
+                if match.group(1).strip().startswith(("```", "~~~")):
+                    in_fence = True; fence_line = lineno
                 continue
             match = hint_marker.match(marker_text)
             if match and state is not None:
@@ -1746,11 +1807,22 @@ def resolve_image_path(source: str, reference: str) -> Path | None:
     if scheme and not (len(scheme.group(1)) == 1
                        and decoded[2:3] in ("\\", "/")):
         return None
+    if decoded.startswith("\\\\"):
+        return None  # UNC network path
     path = Path(decoded)
-    if path.is_absolute():
-        return path
     base = Path(source).parent if source else Path(".")
-    return base / path
+    if path.is_absolute():
+        try:
+            path.resolve().relative_to(base.resolve())
+        except (ValueError, OSError):
+            return None
+        return path
+    resolved = (base / path).resolve()
+    try:
+        resolved.relative_to(base.resolve())
+    except (ValueError, OSError):
+        return None
+    return resolved
 
 
 def image_warnings(cards: list[Card]) -> list[Issue]:
@@ -1826,6 +1898,11 @@ def _field_lines(marker: str, text: str, *,
     first = lines[0]
     if escape_hash:
         first = _escape_question_first_line(first)
+    if first.strip().startswith(("```", "~~~")):
+        if not any(line.strip().startswith(("```", "~~~"))
+                   for line in lines[1:]):
+            lines = lines + ["```"]
+        return [f"{marker} {first}"] + lines[1:]
     return [f"{marker} {first}"] + [
         _escape_deck_line(line) for line in lines[1:]]
 
@@ -1850,6 +1927,26 @@ def _image_reference_for_write(reference: str) -> str:
     encoded = reference.replace("<", "%3C").replace(">", "%3E")
     return f"<{encoded}>"
 
+
+def content_bands(row_dark, max_bands: int = 12) -> list[dict]:
+    """Ink bands from per-row dark fractions (mobile parity)."""
+    rows = list(row_dark or [])
+    if rows and sum(rows) / len(rows) > 0.6:
+        rows = [1 - v for v in rows]  # dark background
+    bands, start, gap = [], -1, 0
+    min_gap = max(4, round(len(rows) * 0.012))
+    for y, v in enumerate(rows):
+        if v > 0.004:
+            if start < 0: start = y
+            gap = 0
+        elif start >= 0:
+            gap += 1
+            if gap > min_gap:
+                bands.append((start, y - gap)); start, gap = -1, 0
+    if start >= 0: bands.append((start, len(rows) - 1))
+    min_h = max(6, len(rows) * 0.015)
+    return [{"y": a / len(rows) * 100, "h": (b - a) / len(rows) * 100}
+            for a, b in bands if b - a >= min_h][:max_bands] if rows else []
 
 def format_photo_card(image_reference: str, question: str, answer: str,
                       tags: list[str] | None = None,
@@ -1979,7 +2076,7 @@ def _clean_bool(value) -> bool:
 
 
 def _is_suspended(rec) -> bool:
-    """Suspended = will not appear (v3.10.290): excluded from
+    """Suspended = will not appear (v3.10.368): excluded from
     every practice scope, due/forecast count and plan pool,
     like mobile filterCards since v3.10.58.  Lifetime totals
     and the card browser still see the card."""
@@ -2012,7 +2109,8 @@ def _heal_json_value(value, depth: int = 0):
     if isinstance(value, str):
         return _heal_surrogates(value)
     if isinstance(value, int):
-        return max(-MAX_SAFE_COUNT, min(MAX_SAFE_COUNT, value))
+        return max(-9_999_999_999_999,
+                   min(9_999_999_999_999, value))
     if isinstance(value, float):
         return value if value == value and value not in (
             float("inf"), float("-inf")) else 0.0
@@ -2042,9 +2140,11 @@ def _json_parse_int(text: str) -> int:
     """json parse_int that clamps absurd digit counts instead of
     raising ValueError past the int-max-str-digits limit."""
     digits = text.lstrip("-").lstrip("0") or "0"
-    if len(digits) > 10:
-        return -MAX_SAFE_COUNT if text.startswith("-") \
-            else MAX_SAFE_COUNT
+    if len(digits) > 13:
+        # 13 digits covers ms timestamps (suspendedUntil);
+        # beyond that is absurd and clamps (v3.10.368).
+        return -9_999_999_999_999 if text.startswith("-") \
+            else 9_999_999_999_999
     return int(text)
 
 
@@ -2157,6 +2257,7 @@ _RECORD_FIELD_KIND = {
     "due": 4, "last_reviewed": 4,
     "last": 5, "last_wrong": 5, "question": 5, "answer": 5,
     "fsrs_log": 6, "fsrs_stability": 7, "fsrs_difficulty": 7,
+    "suspendedUntil": 8,
 }
 
 
@@ -2225,7 +2326,11 @@ def _clean_record(rec) -> dict | None:
                     break
                 continue
             if value_type is int:
-                if kind == 7:
+                if kind == 8:
+                    if not 0 < value <= 4_102_444_800_000:
+                        clean = False
+                        break
+                elif kind == 7:
                     if not 0 < value <= 36500:
                         clean = False
                         break
@@ -2327,6 +2432,14 @@ def _clean_record(rec) -> dict | None:
             out["suspended"] = True
         else:
             out.pop("suspended", None)
+    if "suspendedUntil" in out:
+        until = out["suspendedUntil"]
+        if not out.get("suspended") or isinstance(until, bool) \
+                or not isinstance(until, (int, float)) \
+                or not 0 < until <= 4_102_444_800_000:
+            out.pop("suspendedUntil", None)
+        else:
+            out["suspendedUntil"] = int(until)
     for field in ("due", "last_reviewed", "last", "last_wrong",
                   "question", "answer"):
         if field in out and out[field] is not None:
@@ -2837,6 +2950,31 @@ def merge_stats_external(local_stats, local_daily,
                 merged[flag] = True
             else:
                 merged.pop(flag, None)
+        if _clean_bool(merged.get("suspended")):
+            def until_value(rec):
+                value = (rec or {}).get("suspendedUntil")
+                if isinstance(value, bool):
+                    return 0
+                try:
+                    number = int(value)
+                except (TypeError, ValueError, OverflowError):
+                    return 0
+                return number if 0 < number <= 4_102_444_800_000 else 0
+            base_until = until_value(base)
+            local_until = until_value(rec)
+            file_until = until_value(current)
+            if local_until != base_until:
+                chosen_until = local_until
+            elif file_until != base_until:
+                chosen_until = file_until
+            else:
+                chosen_until = base_until
+            if chosen_until > 0:
+                merged["suspendedUntil"] = chosen_until
+            else:
+                merged.pop("suspendedUntil", None)
+        else:
+            merged.pop("suspendedUntil", None)
         stats[card_id] = merged
     local_daily = _clean_daily(local_daily or {})
     file_daily = _clean_daily(file_daily or {})
@@ -3029,6 +3167,74 @@ def set_favorite(stats: dict[str, dict], card: Card,
     else:
         record.pop("favorite", None)
     return _clean_bool(favorite)
+
+
+SUSPEND_DAYS = 7
+
+
+def is_suspended_card(stats: dict[str, dict], card: Card) -> bool:
+    if not isinstance(card, Card):
+        return False
+    return _is_suspended((_as_stats(stats)).get(card.id))
+
+
+def set_suspended(stats: dict[str, dict], card: Card,
+                  suspended: bool, now_ms: int | None = None) -> bool:
+    """Park/unpark a card (desktop parity with mobile,
+    v3.10.368): suspended cards leave every practice scope
+    and auto-restore after SUSPEND_DAYS."""
+    if not isinstance(card, Card) or not isinstance(stats, dict):
+        return _clean_bool(suspended)
+    record = stats.get(card.id)
+    if not isinstance(record, dict):
+        record = _blank_record(card)
+        stats[card.id] = record
+    record["question"], record["answer"] = card.question, card.answer
+    if _clean_bool(suspended):
+        if now_ms is None:
+            now_ms = int(time.time() * 1000)
+        record["suspended"] = True
+        record["suspendedUntil"] = int(now_ms) + \
+            SUSPEND_DAYS * 86_400_000
+    else:
+        record.pop("suspended", None)
+        record.pop("suspendedUntil", None)
+    return _clean_bool(suspended)
+
+
+def restore_suspended(stats: dict[str, dict]) -> int:
+    """Unpark every suspended card; returns how many."""
+    count = 0
+    if not isinstance(stats, dict):
+        return 0
+    for record in stats.values():
+        if isinstance(record, dict) and _is_suspended(record):
+            record.pop("suspended", None)
+            record.pop("suspendedUntil", None)
+            count += 1
+    return count
+
+
+def auto_restore_suspended(stats: dict[str, dict],
+                           now_ms: int | None = None) -> int:
+    """Unpark suspensions whose expiry elapsed (mobile start()
+    parity); legacy suspensions without expiry stay parked."""
+    if not isinstance(stats, dict):
+        return 0
+    if now_ms is None:
+        now_ms = int(time.time() * 1000)
+    count = 0
+    for record in stats.values():
+        if not isinstance(record, dict) or not _is_suspended(record):
+            continue
+        until = record.get("suspendedUntil")
+        if isinstance(until, (int, float)) \
+                and not isinstance(until, bool) \
+                and 0 < until <= now_ms:
+            record.pop("suspended", None)
+            record.pop("suspendedUntil", None)
+            count += 1
+    return count
 
 
 # v3.5.9: starred-only practice.  The scope selector (all / due /
@@ -3253,7 +3459,7 @@ _FULLWIDTH[0x3000] = 0x20
 
 
 def _search_fold(text: str) -> str:
-    """Fold text for search matching (v3.10.290).
+    """Fold text for search matching (v3.10.368).
 
     NFC composes decomposed accents (a pasted cafe + combining
     acute finds the composed café card) and full-width ASCII
@@ -3535,7 +3741,7 @@ def _fsrs_init_stability(grade: int) -> float:
 
 def _fsrs_init_difficulty(grade: int) -> float:
     # FSRS-4.5: D0(G) = w4 - (G-3)*w5, so a first "Good"
-    # lands on w4 (5.1618).  v3.10.290: this read (grade-1)
+    # lands on w4 (5.1618).  v3.10.368: this read (grade-1)
     # until now, putting every new card 2*w5 (2.46) too easy
     # and stretching intervals ~2.5x by the fifth Good review
     # (measured 4/20/83/302/971d vs the correct
@@ -3552,7 +3758,7 @@ def fsrs_retrievability(elapsed_days: float, stability: float) -> float:
 
 
 def _round_half_up(value: float) -> int:
-    """Math.round for positive values (v3.10.290).
+    """Math.round for positive values (v3.10.368).
 
     Python round() is banker's rounding: interval 1 x ease
     2.5 gave 2 days on desktop and 3 on mobile (47/2000
@@ -3574,7 +3780,7 @@ def fsrs_interval(stability: float, retention=DEFAULT_RETENTION) -> int:
 def _fsrs_next_difficulty(difficulty: float, grade: int) -> float:
     w = FSRS_WEIGHTS
     moved = difficulty - w[6] * (grade - 3)
-    # FSRS-4.5 mean reversion targets D0(3) = w4 (v3.10.290;
+    # FSRS-4.5 mean reversion targets D0(3) = w4 (v3.10.368;
     # D0(4) is the FSRS-5 target and does not pair with these
     # 4.5 weights).
     reverted = w[7] * _fsrs_init_difficulty(3) + (1 - w[7]) * moved
@@ -3740,6 +3946,8 @@ def fsrs_optimize(records) -> dict:
     noisy history never makes scheduling worse.
     """
     samples = []
+    total_samples = 0
+    stride = 1
     if isinstance(records, dict):
         records = records.values()
     for rec in records or []:
@@ -3756,14 +3964,15 @@ def fsrs_optimize(records) -> dict:
             except (TypeError, ValueError):
                 continue
             if elapsed > 0 and 1 <= grade <= 4 and stability > 0:
+                total_samples += 1
+                if total_samples % stride:
+                    continue
                 samples.append((elapsed, grade, stability))
-    total_samples = len(samples)
-    if total_samples > 20000:
-        # Deterministic even subsample: the 31-point grid
-        # over a million logged reviews froze the GUI for
-        # ~70s; 20k samples fit the same scale.
-        stride = -(-total_samples // 20000)
-        samples = samples[::stride][:20000]
+                if len(samples) > 20000:
+                    # Halve in place and double stride: memory
+                    # stays bounded during collection too.
+                    samples = samples[::2]
+                    stride *= 2
     result = {"samples": len(samples), "scale": 1.0,
               "adopted": False, "log_loss": None,
               "baseline": None,
@@ -3982,7 +4191,7 @@ def statistics_page_data(cards: list[Card], stats: dict[str, dict],
         _daily_entry(daily, day)["reviewed"] for day in daily
         if _is_iso_day(day))
     # Half-up percents/scores like mobile Math.round
-    # (v3.10.290): bankers rounding read exam 1/8 as 12
+    # (v3.10.368): bankers rounding read exam 1/8 as 12
     # on desktop and 13 on the phone.
     percent = (_round_half_up(100 * goal_info["today"] / goal_info["goal"])
                if goal_info["goal"] else 100)
@@ -4064,7 +4273,8 @@ def filter_cards(cards: list[Card], stats: dict[str, dict],
                  due_only: bool = False, favorites_only: bool = False,
                  leeches_only: bool = False, mistakes_only: bool = False,
                  mastery: str | None = None,
-                 today: date | None = None) -> list[Card]:
+                 today: date | None = None,
+                 exclude_suspended: bool = False) -> list[Card]:
     # Tag matching is case-insensitive on BOTH sides: wanted
     # tags were lowercased but a card's own tags were compared
     # raw, so a hand-built/imported "Math" tag never matched a
@@ -4084,6 +4294,7 @@ def filter_cards(cards: list[Card], stats: dict[str, dict],
     # touches stats, so it also skips the per-card id lookup.
     needs_rec = bool(missed_only or due_only or favorites_only
                      or leeches_only or mistakes_only
+                     or exclude_suspended
                      or mastery in MASTERY_BUCKETS)
     result = []
     for card in _only_cards(cards):
@@ -4452,7 +4663,7 @@ def stats_report(cards: list[Card], stats: dict[str, dict],
     return "\n".join(lines)
 
 
-_NON_WORD_RE = re.compile(r"[^\w\s]", flags=re.UNICODE)
+_NON_WORD_RE = re.compile(r"[^\w\s+\-*/#%=<>]", flags=re.UNICODE)
 _PLAIN_NORM_RE = re.compile(r"(?:[^\W_]|\s)*")
 _SPACE_RE = re.compile(r"\s+")
 
@@ -4497,7 +4708,7 @@ def speech_text(text: str) -> str:
     # Controls / bidi overrides are not speakable (v3.8.4);
     # they become spaces so a control-only card stays empty
     # instead of reading as a replacement character.
-    text = _DISPLAY_UNSAFE_RE.sub(" ", strip_images(text or ""))
+    text = _DISPLAY_UNSAFE_RE.sub(" ", strip_images(strip_occlusions(_scalar_text(text))))
     # Plain cards (the overwhelming majority) skip every markdown
     # regex; whitespace still collapses.  A compiled search scans
     # in C — frozenset.intersection(text) iterated every char in
@@ -5511,6 +5722,9 @@ def _typed_source_text(text: str) -> str:
     shielded = list(text)
     interval_spans = [m.span() for m in
                       _INTERVAL_BRACKET_RE.finditer(text)]
+    interval_at = set()
+    for _s, _e in interval_spans:
+        interval_at.add(_s); interval_at.add(_e - 1)
 
     def neighbour(index: int, step: int) -> str:
         pos = index + step
@@ -5519,8 +5733,7 @@ def _typed_source_text(text: str) -> str:
         return text[pos] if 0 <= pos < len(text) else ""
 
     for i, ch in enumerate(text):
-        if ch in "[]" and any(start <= i < end
-                              for start, end in interval_spans):
+        if ch in "[]" and i in interval_at:
             shielded[i] = _TYPED_SHIELD[ch]
             continue
         if ch not in "#>*~|":
@@ -5897,14 +6110,21 @@ def check_typed_answer(typed: str, expected: str) -> dict:
     # anything beyond the near threshold is simply "wrong", and
     # the reported distance caps at threshold + 1 in that case.
     distance = None
-    nearest = ""
+    near_distance = None
     for variant in variants:
         threshold = _near_threshold(len(variant))
         found = edit_distance(guess, variant, limit=threshold)
         if distance is None or found < distance:
-            distance, nearest = found, variant
-    near = (distance is not None and distance > 0
-            and distance <= _near_threshold(len(nearest)))
+            distance = found
+        # A short variant's capped distance (threshold+1 = 1)
+        # must not outrank a long variant genuinely within
+        # its threshold: near is per-variant (v3.10.368).
+        if 0 < found <= threshold and (
+                near_distance is None or found < near_distance):
+            near_distance = found
+    near = near_distance is not None
+    if near:
+        distance = near_distance
     return {"result": "near" if near else "wrong",
             "correct": False, "near": near,
             "distance": distance, "expected": display}
@@ -6694,17 +6914,28 @@ def _false_statement(correct: str) -> str:
     the classic near-miss); anything else is negated in its own
     language (``not Paris`` / ``不是巴黎``).  Either way the
     normalized statement differs from the correct answer, so
-    the pairing is genuinely false."""
+    the pairing is genuinely false.  The bump is string
+    arithmetic: int() on a 5000-digit answer exceeds Python's
+    conversion limit and crashed paper building."""
     match = re.search(r"\d+(?:\.\d+)?", correct)
-    if match:
+    if match and match.group(0).isascii():
         number = match.group(0)
-        bumped = (str(int(number) + 1) if "." not in number
-                  else repr(float(number) + 1))
+        whole, dot, frac = number.partition(".")
+        digits = list(whole)
+        carry = 1
+        for i in range(len(digits) - 1, -1, -1):
+            total = int(digits[i]) + carry
+            digits[i] = str(total % 10)
+            carry = total // 10
+            if not carry:
+                break
+        if carry:
+            digits.insert(0, "1")
+        bumped = "".join(digits) + (dot + frac if dot else "")
         return correct[:match.start()] + bumped + correct[match.end():]
     if re.search(r"[\u4e00-\u9fff]", correct):
         return f"不是{correct}"
     return f"not {correct}"
-
 
 def build_test_paper(cards: list[Card], count: int = TEST_DEFAULT_COUNT,
                      kinds=None, pool: list[Card] | None = None,
@@ -7413,18 +7644,23 @@ def study_plan_forecast(cards: list[Card], stats: dict[str, dict],
     base["required_new"] = required_new
     base["required_review"] = required_review
     # Today's quota never asks for less than finishing on time
-    # needs, and never more than actually exists today.
-    base["new_quota"] = min(
+    # needs, and never more than actually exists today.  An
+    # explicit zero budget is a cap/disable, though: required
+    # pace must not resurrect work the user switched off
+    # (status stays behind, required_* stays informational).
+    base["new_quota"] = 0 if cleaned["daily_new"] <= 0 else min(
         unseen, max(cleaned["daily_new"], required_new))
-    base["review_quota"] = min(
-        due_today, max(cleaned["daily_review"], required_review))
+    base["review_quota"] = 0 \
+        if cleaned["daily_review"] <= 0 else min(
+            due_today,
+            max(cleaned["daily_review"], required_review))
     base["today_target"] = base["new_quota"] + base["review_quota"]
     base["today_remaining"] = max(
         0, base["today_target"] - today_done)
     if base["today_target"]:
         base["today_ratio"] = min(
             1.0, today_done / base["today_target"])
-        # Half-up like mobile Math.round (v3.10.290): Python
+        # Half-up like mobile Math.round (v3.10.368): Python
         # round() is banker's, so 112.5% read 112 on desktop
         # and 113 on the phone for the same plan.
         base["today_percent"] = _round_half_up(
@@ -7494,7 +7730,8 @@ def study_plan_forecast(cards: list[Card], stats: dict[str, dict],
     # the summary fields above even when the list is trimmed).
     horizon = min(PLAN_FORECAST_DAYS,
                   study_days if study_days else 14)
-    planned_per_day = max(cleaned["daily_new"], required_new)
+    planned_per_day = 0 if cleaned["daily_new"] <= 0 else max(
+        cleaned["daily_new"], required_new)
     remaining_new = unseen
     new_by_day: list[int] = []
     for _ in range(horizon):
@@ -7674,6 +7911,8 @@ def make_share_pack(cards, name: str = "",
         entries.append(fields)
         for side in ("question", "answer"):
             for alt, reference in extract_images(fields[side]):
+                if reference.lower().startswith("data:"):
+                    continue  # embedded, not a missing file
                 images.append({"card_index": index, "side": side,
                                "alt": alt, "reference": reference})
     if exported_at is None:
@@ -7793,6 +8032,8 @@ def parse_share_pack(data) -> dict:
             for side, text in (("question", card.question),
                                ("answer", card.answer)):
                 for alt, reference in extract_images(text):
+                    if reference.lower().startswith("data:"):
+                        continue
                     images.append({"card_index": index,
                                    "side": side, "alt": alt,
                                    "reference": reference})
@@ -8503,7 +8744,7 @@ def deck_summaries(cards: list[Card], stats: dict[str, dict],
         entry["cards"] += 1
         card_id = card.id
         rec = stats.get(card_id)
-        # v3.10.290: suspended never counts as due here either
+        # v3.10.368: suspended never counts as due here either
         # (dashboard already excluded it; the deck list showed
         # a due count that could never be cleared).
         if _is_due(rec, today, today_iso) \
@@ -8762,9 +9003,69 @@ def folder_summaries(folders: list[dict], decks,
             for folder in clean_folders(folders)]
 
 
+def _clean_backup_decks(raw) -> list[dict]:
+    """Decks carried inside a backup (mobile shape), cleaned
+    and capped.  Desktop backups now include decks too, so a
+    backup actually moves cards between phone and desktop
+    (v3.10.368)."""
+    decks: list[dict] = []
+    if not isinstance(raw, list):
+        return decks
+    for deck in raw[:200]:
+        if not isinstance(deck, dict):
+            continue
+        name = _display_safe(_scalar_text(deck.get("name")))[:200]
+        cards = []
+        raw_cards = deck.get("cards")
+        if not isinstance(raw_cards, list):
+            continue
+        for entry in raw_cards[:IMPORT_MAX_CARDS]:
+            if isinstance(entry, Card):
+                q, a = entry.question, entry.answer
+                tags, hint = entry.tags, entry.hint
+                cloze = entry.cloze
+            elif isinstance(entry, dict):
+                q = _scalar_text(entry.get("q")
+                                 or entry.get("question"))
+                a = _scalar_text(entry.get("a")
+                                 or entry.get("answer"))
+                tags = entry.get("tags") or []
+                hint = _scalar_text(entry.get("hint"))
+                cloze = _clean_bool(entry.get("cloze"))
+            else:
+                continue
+            q = q[:4_000_000]
+            a = a[:4_000_000]
+            if not q.strip() and not a.strip():
+                continue
+            clean_tags = []
+            if isinstance(tags, list):
+                for tag in tags[:32]:
+                    text = _display_safe(
+                        _scalar_text(tag)).strip().lstrip("#")
+                    if text:
+                        clean_tags.append(text[:64])
+            cards.append({"q": q, "a": a, "tags": clean_tags,
+                          "hint": hint[:100_000],
+                          "cloze": bool(cloze)})
+        # Empty decks, favourite flag and deck id travel too:
+        # dropping them broke folders/covers keyed by id and
+        # silently deleted empty decks on restore.
+        deck_id = _display_safe(
+            _scalar_text(deck.get("id"))).strip()[:512]
+        entry = {"name": name or "Deck",
+                 "favorite": _clean_bool(deck.get("favorite")),
+                 "cards": cards}
+        if deck_id:
+            entry["id"] = deck_id
+        decks.append(entry)
+    return decks
+
+
 def make_backup(stats: dict[str, dict], daily: dict | None = None,
                 settings: dict | None = None, *,
                 cards: list[Card] | None = None,
+                decks: list | None = None,
                 exported_at: str | None = None) -> dict:
     """Portable progress backup shared by desktop and mobile.
 
@@ -8803,6 +9104,7 @@ def make_backup(stats: dict[str, dict], daily: dict | None = None,
         "daily": _clean_daily(daily),
         "settings": _heal_json_value(settings)
         if isinstance(settings, dict) else {},
+        "decks": _clean_backup_decks(decks),
     }
 
 
@@ -8859,6 +9161,7 @@ def parse_backup(data) -> dict:
         # desktop file paths, so desktop restore must not
         # adopt them over local folders/covers.
         "decks_present": isinstance(data.get("decks"), list),
+        "decks": _clean_backup_decks(data.get("decks")),
         "stats": data.get("stats") or {},
         # v3.7.2: junk settings heal to {} — a string settings
         # used to reach the UIs and crash key lookups on restore.
@@ -8899,19 +9202,48 @@ def _keep_stronger(store: dict, key: str, entry: dict) -> None:
     wherever two records can land on the same key (backup
     re-keying collisions, healed key collisions) so the weaker
     duplicate never silently overwrites the stronger (v3.7.6).
-    """
+
+    Exact strength ties keep the existing record and only fill
+    fields it lacks: an older backup with the same counters
+    used to replace the current record wholesale, dropping
+    FSRS state and pulling the due date earlier.  A surviving
+    suspend also keeps the later auto-restore expiry."""
     old = store.get(key)
-    if old is None or _record_strength(entry) >= \
-            _record_strength(old):
-        if old is not None:
-            for flag in ("favorite", "suspended"):
-                if _clean_bool(old.get(flag)):
-                    entry[flag] = True
+    if old is None:
         store[key] = entry
-    else:
+        return
+
+    def merge_flags(dst: dict, src: dict) -> None:
         for flag in ("favorite", "suspended"):
-            if _clean_bool(entry.get(flag)):
-                old[flag] = True
+            if _clean_bool(src.get(flag)):
+                dst[flag] = True
+        if _clean_bool(dst.get("suspended")):
+            def until_value(rec):
+                value = rec.get("suspendedUntil")
+                if isinstance(value, bool):
+                    return 0
+                try:
+                    number = int(value)
+                except (TypeError, ValueError, OverflowError):
+                    return 0
+                return number if 0 < number <= 4_102_444_800_000 else 0
+            until = max(until_value(dst), until_value(src))
+            if until > 0:
+                dst["suspendedUntil"] = until
+
+    entry_strength = _record_strength(entry)
+    old_strength = _record_strength(old)
+    if entry_strength > old_strength:
+        merge_flags(entry, old)
+        store[key] = entry
+    elif entry_strength == old_strength:
+        for field, value in entry.items():
+            if field not in old or old[field] in (
+                    None, "", [], {}):
+                old[field] = value
+        merge_flags(old, entry)
+    else:
+        merge_flags(old, entry)
 
 
 def _clamp_daily(daily: dict) -> dict:
@@ -9007,11 +9339,36 @@ def merge_backup(current_stats: dict, current_daily: dict,
 # ---------------------------------------------------------------------------
 
 _IMPORT_HEADERS = {
-    "question": "q", "front": "q", "q": "q", "題目": "q", "問題": "q",
-    "answer": "a", "back": "a", "a": "a", "答案": "a",
+    "question": "q", "front": "q", "q": "q", "text": "q", "題目": "q", "問題": "q",
+    "word": "q", "term": "q", "vocabulary": "q", "單字": "q", "詞彙": "q",
+    "answer": "a", "back": "a", "a": "a", "back extra": "a", "答案": "a",
+    "meaning": "a", "definition": "a", "translation": "a",
+    "意思": "a", "解釋": "a", "翻譯": "a", "定義": "a",
     "tags": "tags", "tag": "tags", "標籤": "tags",
-    "hint": "hint", "提示": "hint",
+    "hint": "hint", "提示": "hint", "example": "hint",
+    "sentence": "hint", "例句": "hint",
 }
+
+
+def _fill_custom_columns(columns: list[str]) -> list[str]:
+    """Custom Anki note types name fields freely (Word/Meaning/
+    Example, or anything).  When #columns maps neither side,
+    field order is the note order: first field asks, second
+    answers, third is a hint/example.  When exactly one side
+    mapped, the first unknown field is the other side.  Known
+    Front/Back plus unknown metadata columns stay untouched
+    (v3.10.368)."""
+    columns = list(columns)
+    unknown = [i for i, key in enumerate(columns) if not key]
+    if "q" not in columns and "a" not in columns:
+        for key in ("q", "a", "hint"):
+            if unknown and key not in columns:
+                columns[unknown.pop(0)] = key
+    elif "q" not in columns and unknown:
+        columns[unknown[0]] = "q"
+    elif "a" not in columns and unknown:
+        columns[unknown[0]] = "a"
+    return columns
 
 
 _IMPORT_VOID_TAGS = frozenset(
@@ -9452,9 +9809,20 @@ def parse_apkg(path) -> tuple[list[Card], list[str]]:
             tmp = handle.name
         conn = sqlite3.connect(f"file:{tmp}?mode=ro", uri=True)
         try:
+            total_notes = conn.execute(
+                "SELECT COUNT(*) FROM notes").fetchone()[0]
             rows = conn.execute(
-                "SELECT flds, tags FROM notes LIMIT ?",
-                (IMPORT_MAX_CARDS * 4,)).fetchall()
+                "SELECT flds, tags FROM notes ORDER BY rowid "
+                "LIMIT ?",
+                (IMPORT_MAX_CARDS * 20,)).fetchall()
+            if total_notes > len(rows):
+                # Duplicates/empties early in a huge package
+                # used to silently starve valid later notes
+                # (v3.10.368): scan wider and disclose.
+                warnings.append(
+                    f"only first {len(rows)} of {total_notes} "
+                    "notes scanned "
+                    "（筆記過多，僅掃描前段）")
         finally:
             conn.close()
     except (OSError, sqlite3.Error, KeyError) as exc:
@@ -9468,28 +9836,55 @@ def parse_apkg(path) -> tuple[list[Card], list[str]]:
             except OSError:
                 pass
     seen: set[str] = set()
+    skipped = {"empty": 0, "duplicate": 0, "image": 0,
+               "occlusion": 0}
     for flds, tags in rows:
         fields = str(flds or "").split("\x1f")
-        question = _clean_import_field(fields[0]) if fields else ""
-        answer = _clean_import_field(fields[1]) \
-            if len(fields) > 1 else ""
+        raw_q = fields[0] if fields else ""
+        raw_a = fields[1] if len(fields) > 1 else ""
+        if "image-occlusion:" in raw_q.lower():
+            # Anki Image Occlusion notes reference media we do
+            # not extract; importing the rect spec as a cloze
+            # answer is garbage.  Skip and count (v3.10.368).
+            skipped["occlusion"] += 1
+            continue
+        question = _clean_import_field(raw_q)
+        answer = _clean_import_field(raw_a)
+        if (not question and "<img" in raw_q.lower()) or \
+                (not answer and "<img" in raw_a.lower()):
+            skipped["image"] += 1
+            continue
         question = _anki_cloze_convert(question)
         answer = _anki_cloze_convert(answer)
         extra = [_clean_import_field(f) for f in fields[2:]]
         hint = "\n".join(e for e in extra if e)
-        if not answer and "{{" in question:
-            answer = question  # cloze note: answer is the card
+        contents = [content.strip()
+                    for _start, _end, content
+                    in _cloze_spans(question)
+                    if not content.strip().lower()
+                    .startswith("occ:")]
+        cloze_card = bool(contents)
+        if cloze_card:
+            if answer and "{{" not in answer \
+                    and answer not in question:
+                hint = (hint + "\n" + answer).strip() \
+                    if hint else answer
+            answer = "; ".join(contents)
+            question = _mask_cloze_preserving_occ(question)
         if not question or not answer:
+            skipped["empty"] += 1
             continue
         key = normalize_question(question)
-        if key in seen:
+        if key and key in seen:
+            skipped["duplicate"] += 1
             continue
-        seen.add(key)
+        if key:
+            seen.add(key)
         tag_list = [tag for tag in str(tags or "").split()
                     if tag]
         cards.append(Card(question=question, answer=answer,
                           tags=tag_list, hint=hint,
-                          cloze="{{" in question))
+                          cloze=cloze_card))
         if len(cards) >= IMPORT_MAX_CARDS:
             warnings.append(
                 f"import capped at {IMPORT_MAX_CARDS} cards "
@@ -9499,6 +9894,20 @@ def parse_apkg(path) -> tuple[list[Card], list[str]]:
         warnings.append(
             f"{len(media)} media file(s) in .apkg not imported "
             "（.apkg 內的媒體檔未匯入）")
+    _skip_labels = {
+        "occlusion": "image-occlusion note(s) skipped "
+                     "（圖片遮擋筆記已略過）",
+        "image": "image-only card(s) skipped "
+                 "（純圖片卡已略過）",
+        "empty": "note(s) with empty question/answer skipped "
+                 "（題目或答案為空的筆記已略過）",
+        "duplicate": "duplicate note(s) skipped "
+                     "（重複筆記已略過）",
+    }
+    for kind in ("occlusion", "image", "empty", "duplicate"):
+        if skipped[kind]:
+            warnings.append(
+                f"{skipped[kind]} {_skip_labels[kind]}")
     return cards, warnings
 
 
@@ -9553,7 +9962,7 @@ def parse_import_text(text: str, fmt: str | None = None,
             continue
         directive = directive_re.match(stripped)
         if not directive:
-            # v3.10.290: a leading # comment (no delimiter) is
+            # v3.10.368: a leading # comment (no delimiter) is
             # skipped, not data — it used to stop the scan and
             # poison separator detection ("# comment" + TSV
             # rows imported zero cards).  A # line carrying a
@@ -9590,14 +9999,16 @@ def parse_import_text(text: str, fmt: str | None = None,
         elif name == "tags":
             global_tags = _parse_import_tags(value_stripped)
         elif name.endswith("column") and name != "columns":
-            index = int(value_stripped) - 1
-            if index >= 0:
+            index = int(value_stripped[:6]) - 1 \
+                if len(value_stripped) <= 6 else -1
+            if 0 <= index < 64:
                 special_columns[index] = \
                     "tags" if name == "tags column" else ""
         elif name == "columns":
             names = re.split(r"[\t,;]", value)
-            columns = [_IMPORT_HEADERS.get(n.strip().lower(), "")
-                       for n in names]
+            columns = _fill_custom_columns(
+                [_IMPORT_HEADERS.get(n.strip().lower(), "")
+                 for n in names])
             columns_explicit = True
         body_start += 1
     body_lines = all_lines[body_start:]
@@ -9679,8 +10090,29 @@ def parse_import_text(text: str, fmt: str | None = None,
             key = columns[index] if index < len(columns) else ""
             if key in fields and not fields[key]:
                 fields[key] = cell
-        question = _clean_import_field(fields["q"], html_fields)
-        answer = _clean_import_field(fields["a"], html_fields)
+        question = _anki_cloze_convert(
+            _clean_import_field(fields["q"], html_fields))
+        answer = _anki_cloze_convert(
+            _clean_import_field(fields["a"], html_fields))
+        contents = [content.strip()
+                    for _start, _end, content
+                    in _cloze_spans(question)
+                    if not content.strip().lower()
+                    .startswith("occ:")]
+        cloze_card = bool(contents)
+        if cloze_card:
+            # Cloze contents are always the answer; a Back
+            # Extra that merely appears in the question (e.g.
+            # "Paris" in "Paris is in {{France}}") is not the
+            # answer and not a hint either (mobile parity).
+            # Mixed cloze + {{occ:...}} keeps the occlusion.
+            if answer and answer != question \
+                    and "{{" not in answer \
+                    and answer not in question \
+                    and not fields["hint"]:
+                fields["hint"] = answer
+            answer = "; ".join(contents)
+            question = _mask_cloze_preserving_occ(question)
         if not question or not answer:
             warnings.append(
                 f"row {number}: skipped (empty "
@@ -9722,7 +10154,8 @@ def parse_import_text(text: str, fmt: str | None = None,
             seen.add(key)
         cards.append(Card(question=question, answer=answer, tags=tags,
                           hint=_clean_import_field(fields["hint"], html_fields),
-                          source=source, line=number))
+                          source=source, line=number,
+                          cloze=cloze_card))
         if len(cards) >= IMPORT_MAX_CARDS:
             remaining = len(rows) - number
             if remaining > 0:
@@ -9914,6 +10347,19 @@ def detect_quizlet_separators(text: str) -> dict:
     """Best-guess separators for the sheet's initial selection."""
     raw = strip_bom(text or "").replace("\r\n", "\n")
     lines = [ln for ln in raw.split("\n") if ln.strip()]
+    if len(lines) == 1 and ";" in lines[0]:
+        # Quizlet semicolon card separator exports as ONE
+        # line: apple\t蘋果;banana\t香蕉.  The tabbed-line
+        # check below claimed it as newline first, merging
+        # every card into one (v3.10.368).
+        segments = [seg for seg in lines[0].split(";")
+                    if seg.strip()]
+        if len(segments) >= 2 and all(
+                "\t" in seg for seg in segments):
+            return {"term": "tab", "card": ";"}
+        if len(segments) >= 2 and all(
+                "," in seg for seg in segments):
+            return {"term": "comma", "card": ";"}
     if lines:
         tabbed = sum(1 for ln in lines if "\t" in ln)
         if tabbed >= max(1, len(lines) // 2):
@@ -10012,7 +10458,7 @@ def _card_block_span(lines: list[str], start: int) -> tuple[int, int]:
                 break
     cloze_question = _has_cloze(raw0)
     saw_blank = False
-    in_fence = False
+    in_fence = "```" in raw0 or "~~~" in raw0
     for i in range(start + 1, len(lines)):
         raw = lines[i]
         stripped = raw.strip()
@@ -10067,6 +10513,9 @@ def _card_block_span(lines: list[str], start: int) -> tuple[int, int]:
         if _Q_MARKER_RE.match(marker_text):
             return start, i
         a_match = _A_MARKER_RE.match(marker_text)
+        if a_match and a_match.group(1).strip().startswith(
+                ("```", "~~~")):
+            in_fence = True
         if a_match:
             if not answer_nonempty and state in (
                     "q", "a", "hint", "tags"):
@@ -10816,6 +11265,8 @@ def markdown_to_html(text: str) -> str:
     # newline separators), so the HTML is one escape pass.
     # Printable export runs this per side over 20,000 cards.
     raw = text if type(text) is str else _scalar_text(text)
+    if "{{occ:" in raw.lower():
+        raw = strip_occlusions(raw)
     if "\r" not in raw and not _MD_SPECIAL_RE.search(raw) \
             and not _MD_PLAIN_DIRTY_RE.search(raw):
         return _html.escape(_display_safe(raw)).replace(
@@ -10863,8 +11314,10 @@ def markdown_to_html(text: str) -> str:
             close_list()
         if segment["kind"] == "image":
             src = _display_safe(segment.get("src", ""))
-            if _SAFE_SRC_RE.match(src) \
-                    or not _SCHEME_RE.match(src):
+            if _SAFE_SRC_RE.match(src) or (
+                    not _SCHEME_RE.match(src)
+                    and not src.startswith(("/", "\\"))
+                    and ".." not in src.replace("\\", "/").split("/")):
                 # A card image is content, never decoration
                 # (v3.8.4): an empty alt used to make it
                 # invisible to screen readers, so it gets a
@@ -11053,7 +11506,8 @@ def text_to_cards(text: str) -> tuple[list[Card], int]:
     seen: set[str] = set()
     skipped = 0
 
-    def add(question: str, answer: str) -> bool:
+    def add(question: str, answer: str, tags=None,
+            hint: str = "", cloze: bool = False) -> bool:
         question, answer = question.strip(), answer.strip()
         if not question or not answer or len(question) > 500:
             return False
@@ -11061,8 +11515,25 @@ def text_to_cards(text: str) -> tuple[list[Card], int]:
         if not key or key in seen:
             return False
         seen.add(key)
-        cards.append(Card(question=question, answer=answer))
+        cards.append(Card(question=question, answer=answer,
+                          tags=list(tags or []),
+                          hint=(hint or "").strip(),
+                          cloze=bool(cloze)))
         return True
+
+    q_marker = re.compile(
+        r"(?i)^(?:q|question|front|題目|問題|正面)\s*[:：]")
+    field_marker = re.compile(
+        r"(?i)^(?:a|answer|back|答案|背面|hint|提示|"
+        r"tags?|標籤)\s*[:：]")
+    answer_marker = re.compile(
+        r"(?i)^(?:a|answer|back|答案|背面)\s*[:：]")
+
+    def looks_like_plain_card(line: str) -> bool:
+        stripped = re.sub(r"^[-*+]\s+", "", line)
+        stripped = re.sub(r"^\d+[.)]\s+", "", stripped)
+        return bool(_SPLIT_BOLD_RE.search(stripped)) or any(
+            sep in stripped for sep in _SPLIT_SEPARATORS)
 
     blocks = re.split(r"\n\s*\n", text or "")
     for block in blocks:
@@ -11070,26 +11541,36 @@ def text_to_cards(text: str) -> tuple[list[Card], int]:
                  if line.strip()]
         if not lines:
             continue
-        if any(re.match(r"(?i)^q\s*[:：]", line) for line in lines):
+        if any(q_marker.match(line) for line in lines):
             # Q:/A: segment(s) plus plain lines around them.
+            # Hint/Tags lines and non-card continuation lines
+            # belong to the segment: dropping them lost hints
+            # and turned "Tags: geo" into a fake card.
             segment: list[str] = []
             plain: list[str] = []
 
             def flush_segment() -> None:
                 nonlocal skipped
                 if segment:
-                    parsed, _issues = parse_text("\n".join(segment))
+                    parsed, _issues = parse_text(
+                        "\n".join(segment))
                     for card in parsed:
-                        if not add(card.question, card.answer):
+                        if not add(card.question, card.answer,
+                                   card.tags, card.hint,
+                                   card.cloze):
                             skipped += 1
                     segment.clear()
 
             for line in lines:
-                if re.match(r"(?i)^q\s*[:：]", line):
+                if q_marker.match(line):
                     flush_segment()
                     segment.append(line)
-                elif segment and re.match(
-                        r"(?i)^(a|hint)\s*[:：]", line):
+                elif segment and field_marker.match(line):
+                    segment.append(line)
+                elif segment and not (
+                        any(answer_marker.match(item)
+                            for item in segment)
+                        and looks_like_plain_card(line)):
                     segment.append(line)
                 elif segment:
                     flush_segment()
@@ -11107,7 +11588,7 @@ def text_to_cards(text: str) -> tuple[list[Card], int]:
             if bold:
                 question = _SPLIT_BOLD_RE.sub("[...]", line)
                 if not add(question, "; ".join(
-                        b.strip() for b in bold)):
+                        b.strip() for b in bold), cloze=True):
                     skipped += 1
                 continue
             done = False
@@ -11590,7 +12071,7 @@ def main(argv: list[str] | None = None) -> int:
         # Weakest-first order is the point of the book.
         selected = mistake_cards(cards, stats)
     else:
-        selected = filter_cards(cards, stats, tags=args.tag,
+        selected = filter_cards(cards, stats, tags=args.tag, exclude_suspended=True,
                                 missed_only=args.missed_only,
                                 due_only=args.due_only,
                                 favorites_only=args.favorites_only,
@@ -11599,13 +12080,25 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.today:
         # Quota-only plan from the same flags --study-plan uses.
+        # Filters/search scope the recommendation too, and the
+        # banner goes to stderr when stdout carries an export
+        # so CSV/Anki output stays machine-readable (v3.10.368).
+        scoped = selected if (args.tag or args.missed_only
+                              or args.due_only
+                              or args.favorites_only
+                              or args.leeches_only
+                              or args.mistakes_only
+                              or args.search) else cards
         rec = today_recommendation(
-            cards, stats, daily, {
+            scoped, stats, daily, {
                 "daily_new": args.daily_new,
                 "daily_review": args.daily_review})
         print(f"Today's recommendation: {rec['total']} card(s) "
               f"(mistakes {rec['mistakes']} · due {rec['due']} · "
-              f"new {rec['new']})（今日推薦：錯題／到期／新卡）")
+              f"new {rec['new']})（今日推薦：錯題／到期／新卡）",
+              file=sys.stderr if (args.export
+                                  and not args.output)
+              else sys.stdout)
         selected = rec["cards"]
         if not selected:
             print("Nothing due, missed or new — rest day!（今天休息）")
@@ -11637,7 +12130,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.stats:
-        print(stats_report(selected if (args.tag or args.missed_only
+        print(stats_report(selected if (args.today or args.tag or args.missed_only
                                         or args.due_only
                                         or args.favorites_only or args.leeches_only
                                         or args.mistakes_only

@@ -625,6 +625,26 @@ def restore_session_resume(resume, cards, deck_paths, stats,
     return session
 
 
+def _merge_best(key, local, incoming):
+    """Best scores never regress on backup restore: sprint/
+    blocks keep the higher score, match keeps the lower time
+    (0/None means never played).  Mirrors mobile (v3.10.368)."""
+    try:
+        local = float(local) if local is not None else 0
+    except (TypeError, ValueError):
+        local = 0
+    try:
+        incoming = float(incoming) if incoming is not None else 0
+    except (TypeError, ValueError):
+        incoming = 0
+    if str(key).startswith("match_best"):
+        positives = [v for v in (local, incoming) if v > 0]
+        result = min(positives) if positives else 0
+    else:
+        result = max(local, incoming)
+    return int(result) if float(result).is_integer() else result
+
+
 def clean_settings(data) -> dict:
     """Heal a hand-edited / corrupt settings dict at the boundary.
 
@@ -651,7 +671,7 @@ def clean_settings(data) -> dict:
     for key in data:
         if str(key).startswith("match_best_"):
             cleaned[key] = data[key]
-    if cleaned.get("theme") not in ("light", "night"):
+    if cleaned.get("theme") not in THEME_NAMES:
         cleaned["theme"] = "light"
     if cleaned.get("language") not in ("zh", "en"):
         cleaned["language"] = "zh"
@@ -664,7 +684,7 @@ def clean_settings(data) -> dict:
     for key in ("recent_decks", "deck_history", "favorite_decks"):
         if key in cleaned:
             cleaned[key] = _clean_str_list(cleaned[key])
-    # v3.10.290: phone backups carry match bests as one
+    # v3.10.368: phone backups carry match bests as one
     # match_best object ({matchBest6: seconds}); flatten to
     # the desktop match_best_<pairs> keys before validating.
     match_best_obj = cleaned.pop("match_best", None)
@@ -690,6 +710,9 @@ def clean_settings(data) -> dict:
     if "fsrs_retention" in cleaned:
         cleaned["fsrs_retention"] = flashdrill.clean_retention(
             cleaned["fsrs_retention"])
+    if "daily_goal" in cleaned:
+        cleaned["daily_goal"] = flashdrill.clean_daily_goal(
+            cleaned["daily_goal"])
     if "fsrs_scale" in cleaned:
         cleaned["fsrs_scale"] = flashdrill.clean_fsrs_scale(
             cleaned["fsrs_scale"])
@@ -1015,7 +1038,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "bulk_partial": "只完成一部分：{done}／{total} 張已改動，"
                         "其餘牌組寫入失敗（{error}）。畫面已重新"
                         "載入，請確認後再試。",
-        "photo_saved": "✓ 已加入圖片卡",
+        "photo_saved": "✓ 已加入圖片卡", "photo_auto": "自動做卡，開始測驗", "photo_auto_done": "✓ 已自動做成 {n} 張卡", "photo_auto_none": "找不到可切分的內容",
         "images_saved": "✓ 已加入 {count} 張圖片卡",
         "photo_answer_required": "請先填寫答案",
         "photo_question_required_hint": "圖片放在答案時，請先填寫題目",
@@ -1116,6 +1139,11 @@ STRINGS: dict[str, dict[str, str]] = {
         "new_card_required": "題目和答案都要填寫",
         "favorite": "收藏",
         "favorited": "已收藏",
+        "suspend_card": "暫停這張（7 天後自動還原）",
+        "suspend_done": "已暫停，7 天後自動還原",
+        "restore_suspended": "還原暫停的卡",
+        "restore_suspended_done": "已還原 {n} 張暫停的卡",
+        "restore_suspended_none": "沒有暫停的卡",
         "undo": "復原",
         "undo_done": "已復原上一次評分",
         "summary_title": "本輪總結",
@@ -1128,6 +1156,22 @@ STRINGS: dict[str, dict[str, str]] = {
         "theme": "主題",
         "theme_light": "淺色",
         "theme_night": "夜晚",
+        "theme_sakura": "櫻吹雪粉",
+        "theme_matcha": "宇治抹茶",
+        "theme_apricot": "杏桃晚霞",
+        "theme_lagoon": "晴空潟湖",
+        "theme_lavender": "薰衣草雲",
+        "theme_butter": "香草奶油",
+        "theme_aurora": "極光午夜",
+        "theme_peach": "蜜桃汽水",
+        "theme_mint": "薄荷蘇打",
+        "theme_lemon": "檸檬雪酪",
+        "theme_blueberry": "藍莓優格",
+        "theme_rose": "玫瑰拿鐵",
+        "theme_ocean": "深海藍調",
+        "theme_coral": "落日珊瑚",
+        "theme_nebula": "霧紫星雲",
+        "theme_caramel": "焦糖布丁",
         "hint": "提示",
         "next_card": "下一題",
         "speak_question": "朗讀題目",
@@ -1273,6 +1317,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "backup_merge": "合併還原",
         "backup_overwrite": "覆蓋還原",
         "backup_done": "✓ 已還原進度（{mode}）",
+        "backup_done_decks": "✓ 已還原進度（{mode}），並匯入 {n} 張牌組卡片",
         "backup_bad": "無法還原：{error}\n\n確認選的是 CardMark 備份 JSON 後再試；"
                       "目前進度沒有被改動。",
         "mode_leeches": "困難卡",
@@ -1561,7 +1606,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "bulk_partial": "Only part finished: {done} of {total} cards "
                         "changed, the rest failed to write ({error}). "
                         "The view has reloaded — check and try again.",
-        "photo_saved": "✓ Image card added",
+        "photo_saved": "✓ Image card added", "photo_auto": "Auto-make cards & quiz", "photo_auto_done": "✓ Made {n} cards", "photo_auto_none": "No separable content found",
         "images_saved": "✓ {count} image cards added",
         "photo_answer_required": "Please fill in the answer first",
         "photo_question_required_hint":
@@ -1668,6 +1713,11 @@ STRINGS: dict[str, dict[str, str]] = {
         "new_card_required": "Fill in both question and answer",
         "favorite": "Star",
         "favorited": "Starred",
+        "suspend_card": "Suspend card (auto-restores in 7 days)",
+        "suspend_done": "Suspended; auto-restores in 7 days",
+        "restore_suspended": "Restore suspended",
+        "restore_suspended_done": "Restored {n} suspended cards",
+        "restore_suspended_none": "No suspended cards",
         "undo": "Undo",
         "undo_done": "Last grade undone",
         "summary_title": "Session summary",
@@ -1680,6 +1730,22 @@ STRINGS: dict[str, dict[str, str]] = {
         "theme": "Theme",
         "theme_light": "Light",
         "theme_night": "Night",
+        "theme_sakura": "Sakura Pink",
+        "theme_matcha": "Uji Matcha",
+        "theme_apricot": "Apricot Dusk",
+        "theme_lagoon": "Sky Lagoon",
+        "theme_lavender": "Lavender Cloud",
+        "theme_butter": "Vanilla Butter",
+        "theme_aurora": "Aurora Midnight",
+        "theme_peach": "Peach Soda",
+        "theme_mint": "Mint Soda",
+        "theme_lemon": "Lemon Sorbet",
+        "theme_blueberry": "Blueberry Yogurt",
+        "theme_rose": "Rose Latte",
+        "theme_ocean": "Deep Ocean",
+        "theme_coral": "Sunset Coral",
+        "theme_nebula": "Nebula Violet",
+        "theme_caramel": "Caramel Pudding",
         "hint": "Hint",
         "next_card": "Next",
         "speak_question": "Read question",
@@ -1826,6 +1892,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "backup_merge": "Merge restore",
         "backup_overwrite": "Overwrite restore",
         "backup_done": "✓ Progress restored ({mode})",
+        "backup_done_decks": "✓ Progress restored ({mode}); imported {n} deck cards",
         "backup_bad": "Could not restore: {error}\n\nCheck that this is a CardMark "
                       "backup JSON and try again; your progress was not changed.",
         "mode_leeches": "Leeches",
@@ -2656,11 +2723,19 @@ class AppState:
             file_daily = self._daily_from_payload(payload)
             if file_stats != self._stats_base or \
                     file_daily != self._daily_base:
-                self.stats, self.daily = \
+                merged_stats, merged_daily = \
                     flashdrill.merge_stats_external(
                         self.stats, self.daily,
                         file_stats, file_daily,
                         self._stats_base, self._daily_base)
+                # Mutate in place: the live session holds
+                # references to these dicts, and rebinding
+                # stranded its later grades in the old dict
+                # (v3.10.368).
+                self.stats.clear()
+                self.stats.update(merged_stats)
+                self.daily.clear()
+                self.daily.update(merged_daily)
         flashdrill.save_stats(self.stats, self.stats_file,
                               daily=self.daily)
         import copy as _copy
@@ -2691,6 +2766,10 @@ class AppState:
 
     def select(self, mode: str = "all", tag: Optional[str] = None,
                shuffle: bool = False, seed: Optional[int] = None) -> list[Card]:
+        # Elapsed suspensions auto-restore before scoping
+        # (mobile start() parity, v3.10.368).
+        if flashdrill.auto_restore_suspended(self.stats):
+            self.save_stats()
         if mode == "mistakes":
             # v3.6.1 mistake book: weakest first; a tag filter
             # narrows the book without losing that order.
@@ -2707,6 +2786,7 @@ class AppState:
                 due_only=(mode == "due"),
                 favorites_only=(mode == "favorites"),
                 leeches_only=(mode == "leeches"),
+                exclude_suspended=True,
             )
         if shuffle:
             random.Random(seed).shuffle(selected)
@@ -2948,6 +3028,17 @@ class AppState:
             self.stats, card, not self.is_favorite(card))
         self.save_stats()
         return state
+
+    def suspend_card(self, card: Card) -> bool:
+        state = flashdrill.set_suspended(self.stats, card, True)
+        self.save_stats()
+        return state
+
+    def restore_suspended(self) -> int:
+        count = flashdrill.restore_suspended(self.stats)
+        if count:
+            self.save_stats()
+        return count
 
     def text_target_deck(self) -> Path:
         """Deck a new text card is appended to (mirrors photo cards).
@@ -3374,15 +3465,280 @@ class AppState:
         return flashdrill.deck_summaries(self.cards, self.stats)
 
     def make_backup(self, settings: Optional[dict] = None) -> dict:
+        # Decks travel too: group loaded cards by source deck
+        # and embed local photo assets as data URLs so the
+        # phone can display them.  Deck id (the source path,
+        # matching desktop folder/cover keys) and favourite
+        # flag travel so folders/covers remap on the phone;
+        # empty open decks are included, not dropped.
+        settings = settings or {}
+        favorites = set(_clean_str_list(
+            settings.get("favorite_decks", [])))
+        decks: dict[str, dict] = {}
+
+        def ensure(source: str) -> dict:
+            name = Path(source).stem if source else "Deck"
+            return decks.setdefault(source or name, {
+                "name": name, "id": source or name,
+                "favorite": source in favorites, "cards": []})
+
+        for path in self.deck_paths:
+            ensure(str(path))
+        for card in self.cards:
+            source = str(getattr(card, "source", "") or "")
+            deck = ensure(source)
+            deck["cards"].append({
+                "q": self._embed_asset_images(card.question, source),
+                "a": self._embed_asset_images(card.answer, source),
+                "tags": list(card.tags), "hint": card.hint,
+                "cloze": bool(card.cloze)})
         return flashdrill.make_backup(
-            self.stats, self.daily, settings or {}, cards=self.cards)
+            self.stats, self.daily, settings,
+            cards=self.cards, decks=list(decks.values()))
+
+    @staticmethod
+    def _embed_asset_images(text: str, source: str) -> str:
+        if not text or "![" not in text or not source:
+            return text
+        import base64 as _base64
+        import re as _re
+        base = Path(source).parent
+        mime_by_ext = {".png": "image/png", ".jpg": "image/jpeg",
+                       ".jpeg": "image/jpeg", ".gif": "image/gif",
+                       ".webp": "image/webp"}
+
+        def repl(match):
+            alt, ref = match.group(1), match.group(2).strip()
+            if ref.startswith(("data:", "http://", "https://")):
+                return match.group(0)
+            try:
+                base_resolved = base.resolve()
+                target = (base / ref).resolve()
+                # is_relative_to, not string prefix: a sibling
+                # "decks-private" passed startswith("decks")
+                # and leaked files outside the deck folder.
+                if not target.is_relative_to(base_resolved):
+                    return match.group(0)
+                mime = mime_by_ext.get(target.suffix.lower())
+                if mime is None or not target.is_file():
+                    return match.group(0)
+                if target.stat().st_size > 2_000_000:
+                    return match.group(0)
+                data = target.read_bytes()
+            except OSError:
+                return match.group(0)
+            encoded = _base64.b64encode(data).decode("ascii")
+            return f"![{alt}](data:{mime};base64,{encoded})"
+        return _re.sub(r"!\[([^\]]*)\]\(([^)]+)\)", repl, text)
+
+    def import_backup_decks(self, decks) -> int:
+        """Write backup decks as .md files in app-data and load
+        them; returns cards imported.  Data-URL photos become
+        asset files.  Decks already open or already imported
+        are not duplicated; a deck that fails to write does
+        not strand the ones that succeeded, and retrying
+        loads a previously written deck instead of skipping
+        it forever."""
+        import base64 as _base64
+        import hashlib as _hashlib
+        import re as _re
+        target_dir = app_data_dir() / "decks" / "imported"
+        existing_by_digest: dict[str, Path] = {}
+        if target_dir.is_dir():
+            for path in target_dir.glob("*.md"):
+                try:
+                    existing_by_digest[_hashlib.sha256(
+                        path.read_bytes()).hexdigest()] = path
+                except OSError:
+                    pass
+
+        def signature(name, cards):
+            def norm(text):
+                return _re.sub(
+                    r"!\[([^\]]*)\]\([^)]+\)",
+                    r"![\1](IMAGE)", str(text or "")).strip()
+            return (str(name or "").strip().lower(), tuple(
+                (norm(c.question), norm(c.answer),
+                 tuple(sorted(c.tags)), norm(c.hint),
+                 bool(c.cloze)) for c in cards))
+
+        open_by_signature: dict[tuple, Path] = {}
+        grouped: dict[str, list] = {}
+        for card in self.cards:
+            grouped.setdefault(
+                str(getattr(card, "source", "") or ""),
+                []).append(card)
+        for path in self.deck_paths:
+            cards = grouped.get(str(path), [])
+            open_by_signature.setdefault(
+                signature(Path(path).stem, cards), Path(path))
+        for source, cards in grouped.items():
+            if source:
+                open_by_signature.setdefault(
+                    signature(Path(source).stem, cards),
+                    Path(source))
+
+        imported_paths: list[Path] = []
+        imported_cards = 0
+        failures = 0
+        id_map: dict[str, str] = {}
+        favorite_paths: list[str] = []
+
+        def note(deck, path):
+            deck_id = str(deck.get("id") or "")
+            if deck_id:
+                id_map[deck_id] = str(path)
+            if deck.get("favorite") and \
+                    str(path) not in favorite_paths:
+                favorite_paths.append(str(path))
+
+        for deck in decks or []:
+            try:
+                cards = []
+                for entry in deck.get("cards", []):
+                    def extract(text, _dir=target_dir):
+                        def repl(match):
+                            alt, ref = match.group(1), match.group(2)
+                            parsed = _re.match(
+                                r"data:image/(png|jpeg|gif|webp);"
+                                r"base64,([A-Za-z0-9+/=]+)$", ref)
+                            if not parsed:
+                                return match.group(0)
+                            try:
+                                data = _base64.b64decode(
+                                    parsed.group(2), validate=True)
+                            except Exception:
+                                return match.group(0)
+                            if len(data) > 4_000_000:
+                                return match.group(0)
+                            ext = {"jpeg": "jpg"}.get(
+                                parsed.group(1), parsed.group(1))
+                            digest = _hashlib.sha256(
+                                data).hexdigest()[:16]
+                            assets = _dir / "assets"
+                            assets.mkdir(parents=True, exist_ok=True)
+                            asset = assets / f"photo-{digest}.{ext}"
+                            if not asset.exists():
+                                asset.write_bytes(data)
+                            return f"![{alt}](assets/{asset.name})"
+                        return _re.sub(
+                            r"!\[([^\]]*)\]\((data:[^)]+)\)",
+                            repl, text or "")
+                    cards.append(Card(
+                        question=extract(entry.get("q", "")),
+                        answer=extract(entry.get("a", "")),
+                        tags=list(entry.get("tags") or []),
+                        hint=entry.get("hint", ""),
+                        cloze=bool(entry.get("cloze"))))
+                stem = "".join(
+                    ch if ch.isalnum() or ch in "-_ " else "-"
+                    for ch in str(deck.get("name") or "Deck")
+                    ).strip() or "Deck"
+                stem = flashdrill.safe_stem_bytes(stem)
+                sig = signature(deck.get("name") or stem, cards)
+                already_open = open_by_signature.get(sig)
+                if already_open is not None:
+                    note(deck, already_open)
+                    continue
+                text = flashdrill.cards_to_deck_text(
+                    cards, title=stem)
+                digest = _hashlib.sha256(
+                    text.encode("utf-8")).hexdigest()
+                existing = existing_by_digest.get(digest)
+                if existing is not None:
+                    # Written by an earlier (partial) restore:
+                    # load it now instead of skipping forever.
+                    if existing not in imported_paths:
+                        imported_paths.append(existing)
+                        imported_cards += len(cards)
+                    note(deck, existing)
+                    continue
+                target_dir.mkdir(parents=True, exist_ok=True)
+                target = target_dir / (stem + ".md")
+                suffix = 2
+                while os.path.lexists(target):
+                    target = target_dir / f"{stem}-{suffix}.md"
+                    suffix += 1
+                atomic_write_text(target, text)
+                existing_by_digest[digest] = target
+                open_by_signature[sig] = target
+                imported_paths.append(target)
+                imported_cards += len(cards)
+                note(deck, target)
+            except OSError:
+                failures += 1
+                continue
+        if imported_paths:
+            # Keep previously open decks in the session too;
+            # restore adds decks, it does not close others.
+            current = [str(p) for p in self.deck_paths]
+            fresh = [p for p in imported_paths
+                     if str(p) not in current]
+            if fresh:
+                self.load_paths([*self.deck_paths, *fresh])
+        if failures:
+            self.load_warnings.append(
+                f"backup decks ({failures} failed)")
+        self.last_backup_deck_cards = imported_cards
+        self.last_backup_deck_paths = id_map
+        self.last_backup_favorite_paths = favorite_paths
+        return imported_cards
 
     def apply_backup(self, backup: dict, mode: str = "merge") -> dict:
         """Restore a parsed backup into stats/daily; returns settings."""
         stats, daily, settings = flashdrill.merge_backup(
             self.stats, self.daily, backup, mode=mode, cards=self.cards)
-        self.stats, self.daily = stats, daily
+        # In place: live session references stay valid.
+        self.stats.clear(); self.stats.update(stats)
+        self.daily.clear(); self.daily.update(daily)
         self.save_stats()
+        if backup.get("decks"):
+            try:
+                self.import_backup_decks(backup["decks"])
+            except OSError:
+                # Progress already restored; deck import
+                # failure must not report the whole restore
+                # as failed.
+                self.last_backup_deck_cards = 0
+                self.load_warnings.append("backup decks")
+            # Folders/covers/favourites keyed by backup deck
+            # id become desktop file paths, so they survive
+            # the phone -> desktop restore instead of dangling.
+            id_map = getattr(self, "last_backup_deck_paths", {})
+            if id_map and isinstance(settings, dict):
+                if isinstance(settings.get("folders"), list):
+                    remapped = []
+                    for folder in settings["folders"]:
+                        if not isinstance(folder, dict):
+                            continue
+                        entry = dict(folder)
+                        entry["decks"] = [
+                            id_map.get(str(k), str(k))
+                            for k in folder.get("decks") or []]
+                        remapped.append(entry)
+                    settings["folders"] = remapped
+                if isinstance(settings.get("deck_covers"), dict):
+                    settings["deck_covers"] = {
+                        id_map.get(str(k), str(k)): v
+                        for k, v in
+                        settings["deck_covers"].items()}
+                for key in ("favorite_decks", "deck_history"):
+                    if isinstance(settings.get(key), list):
+                        settings[key] = [
+                            id_map.get(str(k), str(k))
+                            for k in settings[key]]
+            favorite_paths = getattr(
+                self, "last_backup_favorite_paths", [])
+            if favorite_paths and isinstance(settings, dict):
+                current = settings.get("favorite_decks")
+                merged = list(current) \
+                    if isinstance(current, list) else []
+                for path in favorite_paths:
+                    if path not in merged:
+                        merged.append(path)
+                settings["favorite_decks"] = merged
+        else:
+            self.last_backup_deck_cards = 0
         return settings
 
     def check(self) -> list:
@@ -3817,7 +4173,21 @@ def load_tk_photo(path: Path, max_width: int, max_height: int,
     try:
         if plan == "pillow":
             with Image.open(path) as opened:
-                image = ImageOps.exif_transpose(opened).convert("RGB")
+                # Draft-decode JPEGs near display size and
+                # thumbnail before RGB conversion, so a huge
+                # photo never fully decodes at native pixels
+                # just to fit a card (v3.10.368).
+                if opened.width * opened.height > 200_000_000:
+                    return None
+                try:
+                    opened.draft("RGB", (max_width * 2,
+                                         max_height * 2))
+                except Exception:
+                    pass
+                image = ImageOps.exif_transpose(opened)
+                image.thumbnail((max_width * 2, max_height * 2),
+                                Image.LANCZOS)
+                image = image.convert("RGB")
             size = fit_image_size(image.width, image.height,
                                   max_width, max_height)
             if size != image.size:
@@ -4530,6 +4900,61 @@ THEMES = {
         "teal": "#9db3cc",
         "shadow": "#000000",
     },
+}
+
+# 16 colour themes (v3.10.368): derived from the light/night
+# token sets so every widget token exists; accent + tinted
+# surfaces only, text tokens keep AA contrast on bg/panel.
+_COLOUR_THEMES = [
+    ("sakura", False, "#fff7f9", "#fdeef3", "#9d3d5c", "#fdfdfd"),
+    ("matcha", False, "#f6f8f0", "#e9f0dd", "#48652f", "#fdfdfd"),
+    ("apricot", False, "#fff8f1", "#fdeadd", "#9a4a1f", "#fdfdfd"),
+    ("lagoon", False, "#f2f9fb", "#e0f0f4", "#17657a", "#fdfdfd"),
+    ("lavender", False, "#f8f6fd", "#ece7f8", "#5b4a9e", "#fdfdfd"),
+    ("butter", False, "#fffaf0", "#f7ecd4", "#7a5a17", "#fdfdfd"),
+    ("aurora", True, "#0a1210", "#14211c", "#7fe0b2", "#06251a"),
+    ("peach", False, "#fff6f3", "#fde6dd", "#a03d2a", "#fdfdfd"),
+    ("mint", False, "#f2fbf7", "#dff3e8", "#1f6b4a", "#fdfdfd"),
+    ("lemon", False, "#fffdf2", "#f6efc9", "#6f5d10", "#fdfdfd"),
+    ("blueberry", False, "#f5f7fe", "#e3e9fa", "#3d4f9e", "#fdfdfd"),
+    ("rose", False, "#fbf5f2", "#f3e4dc", "#8a4a3a", "#fdfdfd"),
+    ("ocean", True, "#08131d", "#102233", "#8fd0f2", "#06202f"),
+    ("coral", True, "#1d100e", "#2b1a16", "#ffb59d", "#33150c"),
+    ("nebula", True, "#120e1f", "#1e1833", "#c4b5fd", "#241547"),
+    ("caramel", False, "#fbf6ec", "#f1e3c8", "#7c4a12", "#fdfdfd"),
+]
+for _tid, _dark, _bg, _panel, _acc, _accfg in _COLOUR_THEMES:
+    _base = dict(THEMES["night" if _dark else "light"])
+    _base.update({
+        "void": _bg, "bg": _bg, "panel": _panel,
+        "card": {"aurora": "#1a2b24", "ocean": "#162c42", "coral": "#36221c", "nebula": "#282040"}.get(_tid, _panel) if _dark else _bg, "badge": _panel,
+        "track": _panel, "accent": _acc, "accent_fg": _accfg,
+        "teal": _acc, "pill": _panel,
+        "pill_fg": "#f5f5f7" if _dark else "#23211f",
+    })
+    if not _dark:
+        _base.update({"fg": "#23211f", "muted": "#4c4a47",
+                      "faint": "#5c5a56", "hairline": "#e3ded8",
+                      "shadow": "#e8e2da", "specular": "#ffffff"})
+    THEMES[_tid] = _base
+THEME_LABELS = {
+    "light": ("淺色", "Light"), "night": ("夜晚", "Night"),
+    "sakura": ("櫻吹雪粉", "Sakura Pink"),
+    "matcha": ("宇治抹茶", "Uji Matcha"),
+    "apricot": ("杏桃晚霞", "Apricot Dusk"),
+    "lagoon": ("晴空潟湖", "Sky Lagoon"),
+    "lavender": ("薰衣草雲", "Lavender Cloud"),
+    "butter": ("香草奶油", "Vanilla Butter"),
+    "aurora": ("極光午夜", "Aurora Midnight"),
+    "peach": ("蜜桃汽水", "Peach Soda"),
+    "mint": ("薄荷蘇打", "Mint Soda"),
+    "lemon": ("檸檬雪酪", "Lemon Sorbet"),
+    "blueberry": ("藍莓優格", "Blueberry Yogurt"),
+    "rose": ("玫瑰拿鐵", "Rose Latte"),
+    "ocean": ("深海藍調", "Deep Ocean"),
+    "coral": ("落日珊瑚", "Sunset Coral"),
+    "nebula": ("霧紫星雲", "Nebula Violet"),
+    "caramel": ("焦糖布丁", "Caramel Pudding"),
 }
 THEME_NAMES = tuple(THEMES)
 
@@ -6079,6 +6504,8 @@ ICONS: dict[str, tuple] = {
              ("dot", (4.8, 6, 1.1), 1),
              ("dot", (4.8, 12, 1.1), 1),
              ("dot", (4.8, 18, 1.1), 1)),
+    "pause": (("line", ((8.5, 5), (8.5, 19)), 0),
+              ("line", ((15.5, 5), (15.5, 19)), 0)),
     "folder_open": (("line", ((3, 18.5), (5, 10), (21, 10),
                               (19, 18.5), (3, 18.5)), 0),
                     ("line", ((3, 10), (3, 6), (9, 6),
@@ -6121,6 +6548,7 @@ CONTROL_ICONS = {
     "mode_favorites": "star", "search": "search",
     "new_card": "plus", "favorite": "star",
     "favorited": "star_filled", "undo": "undo",
+    "suspend_card": "pause", "restore_suspended": "play",
     "summary_again": "restart", "summary_missed": "missed",
     "theme": "moon", "theme_light": "sun", "theme_night": "moon",
     "hint": "bulb", "next_card": "arrow_right",
@@ -8851,20 +9279,15 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 pass
         # Only the first build sizes the window: a theme flip must
         # not snap a resized/maximised window back to 1040x1000.
+        screen_w = max(320, self.winfo_screenwidth())
+        screen_h = max(320, self.winfo_screenheight() - 48)
         if not getattr(self, "_ui_built", False):
-            if UI_SCALE == 1.0:
-                self.geometry("1040x1000")
-            else:
-                # Same logical window, device pixels: at 150%
-                # the point-sized type is 1.5x, so the box
-                # that frames it must be too.
-                self.geometry(
-                    f"{scaled_px(1040)}x{scaled_px(1000)}")
+            self.geometry(
+                f"{min(scaled_px(1040), screen_w)}x"
+                f"{min(scaled_px(1000), screen_h)}")
             self._ui_built = True
-        if UI_SCALE == 1.0:
-            self.minsize(760, 720)
-        else:
-            self.minsize(scaled_px(760), scaled_px(720))
+        self.minsize(min(scaled_px(760), screen_w),
+                     min(scaled_px(720), screen_h))
         self.configure(bg=COLORS["bg"])
         style = ttk.Style(self)
         try:
@@ -8913,7 +9336,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self.btn_theme = AnimatedButton(
             header, anim, command=self._toggle_theme, height=38,
             radius=RADIUS["pill"],
-            icon=CONTROL_ICONS[f"theme_{self.theme}"])
+            icon=CONTROL_ICONS.get(f"theme_{self.theme}", "moon"))
         self.seg_language = SegmentedControl(
             header, anim, ["繁體中文", "English"],
             selected=0 if self.language == "zh" else 1,
@@ -9005,8 +9428,15 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             summary_row, anim, command=self._undo_grade, height=32,
             radius=RADIUS["pill"], icon=CONTROL_ICONS["undo"],
             tooltip=self._t("undo"), accessible_name=self._t("undo"))
+        self.btn_suspend = AnimatedButton(
+            summary_row, anim, command=self._suspend_current,
+            height=32, radius=RADIUS["pill"],
+            icon=CONTROL_ICONS["suspend_card"],
+            tooltip=self._t("suspend_card"),
+            accessible_name=self._t("suspend_card"))
         self.btn_undo.pack(side="right")
         self.btn_favorite.pack(side="right", padx=(0, SPACE["item"]))
+        self.btn_suspend.pack(side="right", padx=(0, SPACE["item"]))
         self.btn_shortcuts.pack(side="right", padx=(0, SPACE["item"]))
 
         # Dashboard strip (v3.5.1): concise numbers only — due /
@@ -9368,9 +9798,14 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             organize_row, anim, command=self._open_share_dialog,
             height=36, radius=RADIUS["pill"], fill=COLORS["badge"],
             bg=white, icon=CONTROL_ICONS["share_pack"])
+        self.btn_restore_suspended = AnimatedButton(
+            organize_row, anim,
+            command=self._restore_suspended, height=36,
+            radius=RADIUS["pill"], fill=COLORS["badge"],
+            bg=white, icon=CONTROL_ICONS["restore_suspended"])
         flow_row(organize_row, _badge_organize_row, self.lbl_organize,
                  list((self.btn_folders, self.btn_import_quizlet,
-                    self.btn_share)))
+                    self.btn_share, self.btn_restore_suspended)))
 
         # Card — the single focal point, floating on the cool mist field.
         self.card_outer = tk.Frame(self, bg=COLORS["bg"])
@@ -10310,7 +10745,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             CONTROL_ICONS[f"mode_{MODES[self._mode_index]}"])
         self.btn_theme.configure(
             text=self._t(f"theme_{self.theme}"),
-            icon=CONTROL_ICONS[f"theme_{self.theme}"])
+            icon=CONTROL_ICONS.get(f"theme_{self.theme}", "moon"))
         self.btn_more.configure(text=self._t("more"))
         self.btn_new_card.configure(text=self._t("new_card"))
         self.btn_summary_again.configure(text=self._t("summary_again"))
@@ -10362,6 +10797,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self.btn_folders.configure(text=self._t("folders"))
         self.btn_import_quizlet.configure(
             text=self._t("import_quizlet"))
+        self.btn_restore_suspended.configure(
+            text=self._t("restore_suspended"))
         organize = self._t("organize")
         self.lbl_organize.configure(
             text=letterspace(organize),
@@ -10514,8 +10951,10 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
     def _toggle_theme(self) -> None:
         """Flip light/night instantly, persist, keep session state.
         A save failure still completes the switch, with a hint."""
+        _i = THEME_NAMES.index(self.theme) \
+            if self.theme in THEME_NAMES else -1
         self.theme = apply_theme(
-            "night" if self.theme == "light" else "light")
+            THEME_NAMES[(_i + 1) % len(THEME_NAMES)])
         self.settings["theme"] = self.theme
         saved = self._save_settings_quiet(flash=False)
         try:
@@ -11359,6 +11798,12 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 bg=COLORS["panel"], icon=CONTROL_ICONS["image_upload_many"])
             quick.pack(fill="x", pady=(4, 0))
 
+        btn_auto = AnimatedButton(
+            body, self.animator, text=self._t("photo_auto"),
+            command=self._auto_photo_cards, height=44,
+            radius=RADIUS["pill"], fill=COLORS["accent"],
+            fg=COLORS["accent_fg"], bg=COLORS["panel"])
+        btn_auto.pack(fill="x", pady=(10, 0))
         actions = tk.Frame(body, bg=COLORS["panel"])
         actions.pack(fill="x", pady=(14, 0))
         if batch:
@@ -11391,6 +11836,77 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         window.protocol("WM_DELETE_WINDOW", self._cancel_image_queue)
         entries["photo_question"].focus_set()
         window.grab_set()
+
+    def _auto_photo_cards(self) -> None:
+        """No-typing auto cards: ink-band split, cover band,
+        answer is the band crop; then start studying."""
+        try:
+            from PIL import Image, ImageOps
+            deck = self.state.photo_target_deck()
+            asset = copy_photo_asset(self._photo_image_path, deck)
+            with Image.open(asset) as im:
+                im = ImageOps.exif_transpose(im)
+                if im.mode in ("RGBA", "LA", "P"):
+                    bg = Image.new("RGB", im.size, "white")
+                    bg.paste(im, mask=im.convert("RGBA").split()[-1])
+                    im = bg
+                else:
+                    im = im.convert("RGB")
+                im.save(asset, quality=88)
+                small = im.resize((min(400, im.width),
+                    max(1, round(im.height * min(400, im.width)
+                                 / im.width))))
+                px = small.load()
+                rows = []
+                for y in range(small.height):
+                    dark = sum(1 for x in range(0, small.width, 2)
+                               if sum(px[x, y]) < 420)
+                    rows.append(dark / max(1, small.width / 2))
+                bands = flashdrill.content_bands(rows)
+                if not bands:
+                    self._photo_hint.configure(
+                        text=self._t("photo_auto_none"))
+                    asset.unlink(missing_ok=True)
+                    return
+                blocks = []
+                for i, band in enumerate(bands):
+                    y = max(0.0, band["y"] - 1)
+                    h = min(100 - y, band["h"] + 2)
+                    crop = im.crop((0, int(y / 100 * im.height),
+                                    im.width,
+                                    int((y + h) / 100 * im.height)))
+                    crop_path = asset.with_name(
+                        f"{asset.stem}-band{i}.jpg")
+                    crop.save(crop_path, quality=85)
+                    occ = flashdrill.occlusion_syntax(2, y, 96, h, "") \
+                        if hasattr(flashdrill, "occlusion_syntax") \
+                        else "{{occ:2,%.1f,96,%.1f}}" % (y, h)
+                    blocks.append(
+                        f"Q: ![photo](assets/{asset.name}) {occ}\n"
+                        f"A: ![photo](assets/{crop_path.name})\n"
+                        f"Tags: auto\n")
+            append_blocks_to_deck(deck, blocks)
+            if deck in self.state.deck_paths:
+                self.state.load_paths(self.state.deck_paths)
+            else:
+                self.state.load_paths([deck])
+            self._close_photo_dialog()
+            if self._image_queue is not None:
+                self._image_queue.advance()
+                if not self._image_queue.done:
+                    self._open_photo_dialog(
+                        self._image_queue.current)
+                    self._show_toast(
+                        self._t("photo_auto_done", n=len(blocks)))
+                    return
+            self._image_queue = None
+            self._show_toast(self._t("photo_auto_done", n=len(blocks)))
+            self._mode_index = 0
+            self._refresh_tags(); self._refresh_status()
+            self._start_session("slide", 1)
+            self._refresh_summary()
+        except Exception as exc:
+            self._photo_hint.configure(text=str(exc))
 
     def _on_placement(self, index: int) -> None:
         self._image_placement = int(index)
@@ -12236,6 +12752,13 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self.btn_favorite.set_icon(
             CONTROL_ICONS["favorited" if fav else "favorite"],
             pulse=False)
+        if hasattr(self, "btn_suspend"):
+            self.btn_suspend.configure(
+                state="normal" if card is not None
+                and self.practice_kind == "normal"
+                and self.exam is None else "disabled",
+                text="", tooltip=self._t("suspend_card"),
+                accessible_name=self._t("suspend_card"))
         self.btn_undo.configure(
             state="normal" if session is not None and session.can_undo
             and self.practice_kind == "normal"
@@ -14986,6 +15509,11 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         for path in history:
             if path not in [p for p, _ in ordered]:
                 ordered.append((path, self._t("decks_recent")))
+        # Missing files never consume list slots, and the
+        # list scrolls: the old ordered[:14] hid favourites
+        # behind history/missing paths (v3.10.368).
+        ordered = [(p, sec) for p, sec in ordered
+                   if Path(p).exists()][:60]
         if not ordered:
             make_empty_state(
                 body, self.animator, CONTROL_ICONS["decks"],
@@ -14996,18 +15524,59 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             self._decks_dialog = None
             window.destroy()
 
-        for path_text, section in ordered[:14]:
-            path = Path(path_text)
-            if not path.exists():
-                continue
-            cards_n, due_n = self._deck_file_meta(path)
+        scroll_frame = tk.Frame(body, bg=COLORS["panel"])
+        scroll_frame.pack(fill="both", expand=True)
+        canvas = tk.Canvas(scroll_frame, bg=COLORS["panel"],
+                           highlightthickness=0, bd=0, takefocus=0)
+        scrollbar = tk.Scrollbar(
+            scroll_frame, orient="vertical", command=canvas.yview,
+            width=SCROLLBAR_W, bg=COLORS["track"],
+            troughcolor=COLORS["panel"],
+            activebackground=COLORS["faint"],
+            highlightthickness=0, bd=0, takefocus=0)
+        style_scrollbar(scrollbar, COLORS["panel"])
+        autohide_scrollbar(canvas, scrollbar)
+        scrollbar.pack(side="right", fill="y")
+        canvas.pack(side="left", fill="both", expand=True)
+        content = tk.Frame(canvas, bg=COLORS["panel"])
+        content_id = canvas.create_window(
+            (0, 0), window=content, anchor="nw")
+
+        def _layout(_event=None):
             try:
-                mastery = flashdrill.mastery_summary(
-                    flashdrill.parse_deck(path), self.state.stats)
+                canvas.itemconfigure(
+                    content_id, width=max(10, canvas.winfo_width()))
+                canvas.configure(scrollregion=canvas.bbox("all"))
             except Exception:
-                mastery = flashdrill.mastery_summary(
-                    [], self.state.stats)
-            block = tk.Frame(body, bg=COLORS["panel"])
+                pass
+        content.bind("<Configure>", _layout)
+        canvas.bind("<Configure>", _layout)
+
+        def _wheel(event):
+            delta = getattr(event, "delta", 0)
+            step = -1 if delta > 0 or getattr(event, "num", 0) == 4 \
+                else 1
+            canvas.yview_scroll(step, "units")
+            return "break"
+        window.bind("<MouseWheel>", _wheel)
+        window.bind("<Button-4>", _wheel)
+        window.bind("<Button-5>", _wheel)
+
+        for path_text, section in ordered:
+            path = Path(path_text)
+            try:
+                deck_cards = flashdrill.parse_deck(path)
+            except Exception:
+                deck_cards = []
+            cards_n = len(deck_cards)
+            due_n = sum(
+                1 for c in deck_cards
+                if not flashdrill.is_suspended_card(
+                    self.state.stats, c)
+                and flashdrill.is_due(self.state.stats.get(c.id)))
+            mastery = flashdrill.mastery_summary(
+                deck_cards, self.state.stats)
+            block = tk.Frame(content, bg=COLORS["panel"])
             block.pack(fill="x", pady=5)
             row = tk.Frame(block, bg=COLORS["panel"])
             row.pack(fill="x")
@@ -15069,7 +15638,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
     def _backup_settings(self) -> dict:
         keep = ("language", "theme", "reduce_motion", "daily_goal",
                 "scheduler_algorithm", "fsrs_retention",
-                # v3.10.290: optimizer scale rides along too
+                # v3.10.368: optimizer scale rides along too
                 # (phone already exported it; desktop dropped).
                 "fsrs_scale",
                 "deck_history", "favorite_decks", "folders",
@@ -15150,22 +15719,87 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             settings = clean_settings(raw_settings)
             present = set(raw_settings) if isinstance(
                 raw_settings, dict) else set()
+            # Corrupt scheduler/FSRS/goal values must not heal
+            # to defaults and overwrite the local setup; drop
+            # them from adoption like mobile (v3.10.368).
+            if isinstance(raw_settings, dict):
+                raw_algo = raw_settings.get("scheduler_algorithm")
+                if "scheduler_algorithm" in present and not (
+                        isinstance(raw_algo, str)
+                        and raw_algo.strip().lower()
+                        in ("sm2", "fsrs")):
+                    present.discard("scheduler_algorithm")
+                for _key in ("fsrs_retention", "fsrs_scale",
+                             "daily_goal"):
+                    if _key in present:
+                        _raw = raw_settings.get(_key)
+                        _ok = (isinstance(_raw, (int, float))
+                               and not isinstance(_raw, bool)
+                               and _raw == _raw
+                               and abs(_raw) != float("inf"))
+                        if not _ok and isinstance(_raw, str):
+                            try:
+                                _num = float(_raw.strip())
+                                _ok = _num == _num and \
+                                    abs(_num) != float("inf")
+                            except ValueError:
+                                _ok = False
+                        if not _ok:
+                            present.discard(_key)
             # Mobile backups key folders/covers by deck id;
             # desktop keys them by file path.  Adopting them
             # replaced local folders/covers with dangling
             # references (mobile already guards the reverse).
-            mobile_backup = bool(backup.get("decks_present"))
             for key in ("language", "theme", "reduce_motion",
                         "daily_goal", "scheduler_algorithm",
                         "fsrs_retention", "fsrs_scale",
                         "deck_history",
                         "favorite_decks", "folders",
                         "study_plan", "sprint_best", "deck_covers"):
-                if mobile_backup and key in (
-                        "folders", "deck_covers"):
-                    continue
                 if key in present and key in settings:
-                    self.settings[key] = settings[key]
+                    if mode == "merge" and key == "folders":
+                        # Union by folder name; local folders
+                        # are never replaced by a merge restore.
+                        merged = flashdrill.clean_folders(
+                            self.settings.get("folders"))
+                        by_name = {f["name"]: f for f in merged}
+                        for folder in flashdrill.clean_folders(
+                                settings[key]):
+                            same = by_name.get(folder["name"])
+                            if same is None:
+                                merged.append(folder)
+                                by_name[folder["name"]] = folder
+                            else:
+                                for deck_key in folder["decks"]:
+                                    if deck_key not in same["decks"]:
+                                        same["decks"].append(deck_key)
+                        self.settings[key] = merged
+                    elif mode == "merge" and key == "deck_covers":
+                        covers = dict(
+                            flashdrill.clean_deck_covers(
+                                settings[key]))
+                        covers.update(
+                            flashdrill.clean_deck_covers(
+                                self.settings.get("deck_covers")))
+                        self.settings[key] = covers
+                    elif mode == "merge" and \
+                            key == "favorite_decks":
+                        merged = _clean_str_list(
+                            self.settings.get("favorite_decks", []))
+                        for path in _clean_str_list(settings[key]):
+                            if path not in merged:
+                                merged.append(path)
+                        self.settings[key] = merged[:20]
+                    elif key == "sprint_best":
+                        # Bests never regress on restore: a
+                        # phone that never played exports 0 and
+                        # used to wipe the desktop best
+                        # (v3.10.368; mobile already maxes).
+                        self.settings[key] = max(
+                            self.settings.get(key) or 0,
+                            settings[key] or 0)
+                    else:
+                        self.settings[key] = settings[key]
             # v3.10.25: blocks/match bests exported by
             # _backup_settings restore too (clean_settings
             # already validated them above).
@@ -15173,13 +15807,16 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 if (key == "blocks_best"
                         or str(key).startswith("match_best_")) \
                         and key in settings:
-                    self.settings[key] = settings[key]
-            # v3.10.290: phone match_best object flattened by
+                    self.settings[key] = _merge_best(
+                        key, self.settings.get(key),
+                        settings[key])
+            # v3.10.368: phone match_best object flattened by
             # clean_settings into match_best_<pairs> keys.
             if "match_best" in present:
                 for key, value in settings.items():
                     if str(key).startswith("match_best_"):
-                        self.settings[key] = value
+                        self.settings[key] = _merge_best(
+                            key, self.settings.get(key), value)
             if "daily_goal" in present:
                 self.daily_goal = flashdrill.clean_daily_goal(
                     self.settings.get("daily_goal"))
@@ -15231,8 +15868,12 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             self._apply_language()
             self._start_session("fade")
             if settings_saved:
+                deck_cards = getattr(
+                    self.state, "last_backup_deck_cards", 0)
                 self._flash_summary(
-                    self._t("backup_done", mode=mode))
+                    self._t("backup_done_decks", mode=mode,
+                            n=deck_cards) if deck_cards
+                    else self._t("backup_done", mode=mode))
 
         for mode, key, primary in (
                 ("merge", "backup_merge", True),
@@ -15953,6 +16594,30 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             return
         self.state.toggle_favorite(card)
         self._update_buttons()
+        self._draw_dashboard()
+
+    def _suspend_current(self) -> None:
+        session = self.session
+        card = session.current if session is not None else None
+        if card is None or self.practice_kind != "normal" \
+                or self.exam is not None:
+            return
+        self.state.suspend_card(card)
+        session.skip()
+        self._flash_summary(self._t("suspend_done"))
+        self._show_current("slide", 1)
+        self._update_buttons()
+        self._draw_dashboard()
+
+    def _restore_suspended(self) -> None:
+        count = self.state.restore_suspended()
+        if not count:
+            self._flash_summary(
+                self._t("restore_suspended_none"))
+            return
+        self._flash_summary(self._t(
+            "restore_suspended_done", n=count))
+        self._start_session()
         self._draw_dashboard()
 
     def _undo_grade(self) -> None:

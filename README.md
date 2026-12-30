@@ -63,7 +63,7 @@ no cloud, your decks stay plain files you own.
 | 🃏 Show-answer button | Only the **Show answer** button reveals the answer (desktop Space works too) — tapping/clicking the card itself does nothing, no flip or wobble animation. On mobile, swipe left/right grades once the answer is showing; swiping before revealing does nothing |
 | 💡 Hint & ⏭️ Next | **Hint** button under Show answer (deck `Hint:` line, or auto first-letter/length/tags — never the full answer); **Next** skips a card without grading |
 | ↩️ Undo & summary | Undo the last grade (Ctrl+Z / U); end-of-round sheet with accuracy, time and grade distribution |
-| 🌙 Light / night themes | Pure-white light background or deep-black night theme (☀/☾ header toggle, remembered) on desktop and mobile |
+| 🌙 18 themes | Light, night and 16 colour themes (sakura, matcha, lagoon, aurora…); pick in More/settings with instant preview, remembered on desktop and mobile |
 | 📱 Mobile PWA + Android APK | `mobile/` installs to the home screen (offline); every release also carries a sideloadable `cardmark-v<version>.apk` |
 | 📸 Photo / image upload | **Take / upload photo** first, then upload one image, many at once, or paste from the clipboard (Ctrl+V) — each becomes a card, image in the question or the answer, copied to `assets/` beside the deck |
 | 🪶 Zero dependencies | CLI is Python 3.9+ standard library only; the GUI optionally uses Pillow for image decoding and clipboard paste (bundled in the exe) |
@@ -71,7 +71,7 @@ no cloud, your decks stay plain files you own.
 | 🎯 Multiple choice (v3.4) | Distractors auto-built from other cards' answers (same-tag and similar-length first), shuffled; tap to answer — right grades **Good**, wrong grades **Again**. Small decks degrade gracefully to fewer options or normal mode |
 | ⏱️ Timed exam (v3.4) | Set question count + minutes (default 20 questions / 10 minutes), live countdown, auto hand-in at zero, report card with score / accuracy / time / missed list, and one-tap retry-missed |
 | 🗂️ Deck library (v3.4) | Desktop **Decks** panel lists current / starred / recent decks with card + due counts and one-tap switching (star to pin). Mobile imports several `.md` files at once into a switchable library (custom in-app deck picker bottom sheet + star + counts) |
-| 💾 Progress backup (v3.4) | Export a JSON backup (stats + favourites + daily records + settings, versioned and timestamped) and restore with **merge** (keeps newer progress, never erases) or **overwrite**, after confirmation. The same file interchanges between desktop and mobile — records carry question/answer so each side re-keys them |
+| 💾 Progress backup (v3.4) | Export a JSON backup (decks with photos + stats + favourites + daily records + settings, versioned and timestamped) and restore with **merge** (keeps newer progress, never erases) or **overwrite**, after confirmation. The same file interchanges between desktop and mobile — decks and records carry question/answer so each side re-keys them; suspended cards auto-restore after 7 days on both |
 | ✏️ Edit / delete cards (v3.5) | Edit the current card's Q/A/Hint/Tags in place (written back to the deck file, photo syntax preserved) or delete it after confirmation — desktop + mobile. Built-in examples are copied to your personal decks first, never modified |
 | 📥 Import CSV/TSV/Anki (v3.5) | Import `.csv`, `.tsv` or Anki plain-text exports (`#separator`/`#columns` honoured, Front/Back or 題目/答案 headers, quoted fields, `<br>`/HTML cleanup) as a new deck; duplicate questions are skipped with warnings. CLI: `cardmark --import in.csv --output deck.md` |
 | 🔥 Statistics page + daily goal (v3.5.1) | Dedicated Statistics page (toolbar / top button): today's date, daily-goal completion % ring, streak, total reviews, accuracy, due count, GitHub-style 12-week heatmap with legend, and 7-day bars. The home dashboard keeps only concise numbers; mobile deck picking is a custom in-app bottom sheet (no native dropdown) |
@@ -105,6 +105,8 @@ no cloud, your decks stay plain files you own.
 | 📴 Offline / PWA (v3.5.9) | The mobile app precaches its complete shell (HTML/CSS/JS, icons, rounded font), works fully offline once installed, and shows an offline banner plus back-online / offline-ready / update toasts |
 
 ## Study Modes
+
+Four focused modes in the app: Learn, Multiple choice, Timed exam, Match. Photo/draw cards: take or pick a photo, annotate/draw/crop, or auto-make cards from an image with no typing and start quizzing immediately. (Legacy typed/game modes below remain in core/CLI.)
 
 One deck, many ways to practise it. On desktop the modes live in the
 practice row; on mobile the scope chips stay on the home screen and one
@@ -603,7 +605,7 @@ both via the official Google Fonts repository, plus **jf open
 | 🃏 顯示答案按鈕 | 只有按**顯示答案**才會顯示答案（桌面空白鍵亦可）；點卡片本體完全沒反應，不翻面、不晃動。手機版答案顯示後左右滑評分，未顯示時滑動也不會顯示答案 |
 | 💡 提示與 ⏭️ 下一題 | 顯示答案下有**提示**鈕（牌組 `Hint:` 行，或自動開頭字／字數／標籤，絕不洩漏完整答案）；**下一題**不評分直接跳過 |
 | ↩️ 復原與總結 | 評錯可復原（Ctrl+Z / U）；一輪結束有正確率／用時／評分分布總結與再練一次／只練錯題 |
-| 🌙 淺色／夜晚主題 | 純白背景或深黑夜晚主題（頂部 ☀/☾ 切換、會記住），桌面與手機版都有 |
+| 🌙 18 套主題 | 淺色、夜晚加 16 套彩色主題（櫻吹雪粉、宇治抹茶、晴空潟湖、極光午夜…）；在「更多」設定點選即時預覽、會記住，桌面與手機版都有。拍照自動做卡用 Gemini 全自動（自己的 Key 只存裝置、額度不夠停並通知） |
 | 📱 手機版 PWA + Android APK | `mobile/` 可加到主畫面離線使用；每個 release 附可直接安裝的 `cardmark-v<version>.apk` |
 | 📸 拍照／圖片上傳 | **拍照上傳**領軍，再來上傳單張、多張批次，或 Ctrl+V 貼上剪貼簿圖片 — 每張變一張卡，圖片可放題目或答案，複製到牌組旁的 `assets/` |
 | 🪶 零依賴 | CLI 只用 Python 3.9+ 標準函式庫；GUI 可選 Pillow 解碼圖片與剪貼簿貼上（exe 已內建） |
