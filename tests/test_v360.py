@@ -191,8 +191,9 @@ class CorruptDataTests(unittest.TestCase):
             self.assertEqual(stats["b"]["wrong"], 0)
             self.assertEqual(stats["b"]["extra"], "kept")
             daily = flashdrill.load_daily(path)
+            # v3.10.463: correct clamps to reviewed.
             self.assertEqual(daily, {"2026-12-27": {
-                "reviewed": 0, "correct": 2}})
+                "reviewed": 0, "correct": 0}})
 
     def test_daily_helpers_heal(self):
         daily = {"2026-12-27": "junk"}

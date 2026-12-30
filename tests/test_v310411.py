@@ -39,7 +39,7 @@ class OcclusionEditor(unittest.TestCase):
                          JS)
         # Save re-attaches; crop remaps covers kept aside.
         self.assertIn("q = withOcclusions(q, pendingOcc)", JS)
-        self.assertIn("pendingOcc = pendingOcc.map", JS)
+        self.assertIn("cropOcclusionSyntax(syntax, cropRect)", JS)
 
     def test_plain_word_strings_both_languages(self):
         self.assertIn("清除遮蓋", JS)

@@ -12,7 +12,8 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 class CasefoldTests(unittest.TestCase):
     def test_desktop_reference(self):
         self.assertEqual(f.normalize_answer("straße"), "strasse")
-        self.assertEqual(f._search_fold("µ-law"), "μ-law")
+        # v3.10.460: hyphens join in search fold.
+        self.assertEqual(f._search_fold("µ-law"), "μlaw")
     def test_mobile_mirrors(self):
         js = (ROOT / "mobile/app.js").read_text(encoding="utf-8")
         self.assertIn("function caseFoldExtra", js)

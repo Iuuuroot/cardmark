@@ -342,8 +342,10 @@ class MergeBackupTests(unittest.TestCase):
         for entry in daily.values():
             self.assertLessEqual(entry["correct"],
                                  entry["reviewed"], daily)
+        # v3.10.463: correct 99 clamps to its own reviewed
+        # 2 before merging, not evidence of 10/10.
         self.assertEqual(daily["2026-12-27"],
-                         {"reviewed": 10, "correct": 10})
+                         {"reviewed": 10, "correct": 2})
         self.assertEqual(daily["2026-12-25"],
                          {"reviewed": 1, "correct": 1})
         # Overwrite mode clamps too.

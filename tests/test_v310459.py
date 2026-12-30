@@ -99,8 +99,9 @@ class FourModesSettleOnSwitch(unittest.TestCase):
             JS.count(f'app_version: "{version}"'), 2)
         for wf in ("build-apk.yml", "build-exe.yml"):
             notes = (ROOT / ".github/workflows" / wf).read_text()
-            self.assertIn(f"v{version} — Four modes re-checked",
-                          notes)
+            # v3.10.460: top note moves on each version;
+            # this guard only keeps the shared markers.
+            self.assertIn(f"v{version} —", notes)
             self.assertIn("plain words", notes)
             self.assertIn("Gemini photo cards", notes)
 

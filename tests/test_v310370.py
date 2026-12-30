@@ -19,7 +19,9 @@ class T(unittest.TestCase):
         self.assertEqual(cards[0]["q"], "hi")
         self.assertEqual(cards[0]["hint"], "")
         self.assertEqual(cards[0]["tags"], ["math-101"])
-        self.assertEqual(cards[0]["occ"]["w"], 2.0)
+        # v3.10.467: a corner box mostly outside the photo
+        # intersects to a sliver and drops, not shifted in.
+        self.assertIsNone(cards[0]["occ"])
         self.assertEqual(a.gemini_error_kind(400, "INVALID_ARGUMENT"), "other")
         self.assertEqual(a.gemini_error_kind(429, ""), "quota")
     def test_record_strength_junk_date(self):

@@ -831,7 +831,7 @@ console.log("mobile v3.5.9 starred/offline/mode-sheet tests OK");
   assert.deepEqual(
     m.cleanDaily({ "2026-12-27": { reviewed: "x", correct: 2 },
                    bad: 5 }),
-    { "2026-12-27": { reviewed: 0, correct: 2 } });
+    { "2026-12-27": { reviewed: 0, correct: 0 } });
   assert.deepEqual(m.dailyEntry({ d: "junk" }, "d"),
                    { reviewed: 0, correct: 0 });
   assert.equal(m.safeNum("x"), 0);
@@ -1995,8 +1995,11 @@ console.log("mobile UI consistency tests OK");
     { stats: {}, daily: {
         "2026-12-27": { reviewed: 2, correct: 99 } },
       settings: {} }, "merge");
+  // v3.10.463: the backup's correct 99 clamps to its own
+  // reviewed 2 before merging — it is not evidence of 10
+  // correct out of the local 10 reviews.
   assert.deepEqual(clamped.daily["2026-12-27"],
-                   { reviewed: 10, correct: 10 });
+                   { reviewed: 10, correct: 2 });
   assert.deepEqual(clamped.daily["2026-12-25"],
                    { reviewed: 1, correct: 1 });
   const overwritten = m.mergeBackupData(
@@ -2568,7 +2571,45 @@ console.log("mobile v3.7.8 core-mirror tests OK");
   assert.equal(m.gradeHapticKind(9), null);
   assert.equal(m.cleanHaptics(undefined), true);
   assert.equal(m.cleanHaptics(false), false);
-  assert.equal(m.cleanHaptics("off"), true);
+  // v3.10.464: explicit off spellings stay off, like cleanBool.
+  assert.equal(m.cleanHaptics("off"), false);
+  assert.equal(m.cleanHaptics("false"), false);
+  assert.equal(m.cleanHaptics(0), false);
+  assert.equal(m.cleanHaptics("on"), true);
+  // v3.10.464: stored boolean settings heal by cleanBool,
+  // not truthiness — "false" must not turn shuffle on.
+  const healedBool = m.healState({ cards: [], shuffle: "false",
+                                   haptics: 0, planNotify: "false" });
+  assert.equal(healedBool.shuffle, false);
+  assert.equal(healedBool.haptics, false);
+  assert.equal(healedBool.planNotify, false);
+  assert.equal(m.healState({ cards: [], shuffle: "true" }).shuffle,
+               true);
+  // v3.10.464: goal sheet applies only changed fields.
+  const goalBase = { dailyGoal: 20, schedulerAlgorithm: "sm2",
+                     retentionPercent: 91 };
+  // Scheduler pick survives another tab's newer goal.
+  assert.deepEqual(m.goalSheetMerge(goalBase,
+    { dailyGoal: 20, schedulerAlgorithm: "fsrs",
+      retentionPercent: 91 },
+    { dailyGoal: 30, schedulerAlgorithm: "sm2",
+      fsrsRetention: 0.905 }),
+    { dailyGoal: 30, schedulerAlgorithm: "fsrs",
+      fsrsRetention: 0.905 });
+  // Untouched save keeps exact retention, no 90.5 -> 91 round.
+  assert.equal(m.goalSheetMerge(goalBase,
+    { dailyGoal: 20, schedulerAlgorithm: "sm2",
+      retentionPercent: 91 },
+    { dailyGoal: 20, schedulerAlgorithm: "sm2",
+      fsrsRetention: 0.905 }).fsrsRetention, 0.905);
+  // Changed fields apply.
+  assert.deepEqual(m.goalSheetMerge(goalBase,
+    { dailyGoal: 40, schedulerAlgorithm: "fsrs",
+      retentionPercent: 85 },
+    { dailyGoal: 30, schedulerAlgorithm: "sm2",
+      fsrsRetention: 0.905 }),
+    { dailyGoal: 40, schedulerAlgorithm: "fsrs",
+      fsrsRetention: 0.85 });
   // State heal + backup round-trip keep the setting.
   const healedOff = m.healState(
     { cards: [], haptics: false });
@@ -5971,3 +6012,226 @@ console.log("mobile v3.10.458 share tests OK");
   assert.ok(src.split("collectLearnMissed();").length - 1 >= 4);
 }
 console.log("mobile v3.10.459 four-modes settle tests OK");
+{
+  // v3.10.460: search variants — accents, apostrophe and
+  // hyphen variants, katakana and zero-width characters
+  // find the card; #tag is exact, a lone # finds tagged
+  // cards; still no NFKC false positives.
+  const cards = [
+    { q: "don’t stop", a: "x", tags: ["bodybuilding"], hint: "" },
+    { q: "well known fact", a: "x", tags: ["body"], hint: "" },
+    { q: "café résumé", a: "x", tags: [], hint: "" },
+    { q: "apple\u200bpie", a: "x", tags: [], hint: "" },
+    { q: "カタカナ", a: "x", tags: [], hint: "" },
+    { q: "e-mail address", a: "x", tags: [], hint: "" },
+    { q: "hello", a: "x", tags: ["數學"], hint: "" },
+    { q: "① ㎡", a: "x", tags: [], hint: "" }];
+  const found = (q) => m.searchCards(cards, q).map((c) => c.q);
+  assert.deepEqual(found("don't"), ["don’t stop"]);
+  assert.deepEqual(found("dont"), ["don’t stop"]);
+  assert.deepEqual(found("well-known"), ["well known fact"]);
+  assert.deepEqual(found("cafe"), ["café résumé"]);
+  assert.deepEqual(found("resume"), ["café résumé"]);
+  assert.deepEqual(found("applepie"), ["apple\u200bpie"]);
+  assert.deepEqual(found("かたかな"), ["カタカナ"]);
+  assert.deepEqual(found("email"), ["e-mail address"]);
+  assert.deepEqual(found("#body"), ["well known fact"]);
+  assert.deepEqual(found("#數"), []);
+  assert.deepEqual(found("#數學"), ["hello"]);
+  assert.equal(found("#").length, 3);
+  assert.deepEqual(found("1"), []);
+  assert.deepEqual(found("m2"), []);
+  const pal = [{ id: "x", label: "Multiple choice", hint: "",
+                 keywords: "multiple choice quiz 選擇題" }];
+  assert.equal(m.paletteFilter(pal, "multiple-choice").length, 1);
+}
+console.log("mobile v3.10.460 search-variant tests OK");
+{
+  // v3.10.461: wrong-extension separators + common headers.
+  const comma = m.parseImportText(
+    "apple,蘋果\nbanana,香蕉\n", "txt").cards;
+  assert.deepEqual(comma.map((c) => [c.q, c.a]),
+    [["apple", "蘋果"], ["banana", "香蕉"]]);
+  const tab = m.parseImportText(
+    "apple\t蘋果\nbanana\t香蕉\n", "csv").cards;
+  assert.equal(tab.length, 2);
+  assert.equal(m.sniffImportSeparator(
+    ["apple,蘋果;好吃", "banana,香蕉;黃色"], "\t"), ",");
+  assert.equal(m.sniffImportSeparator(
+    ["apple;蘋果,好吃", "banana;香蕉,黃色"], "\t"), ";");
+  assert.equal(m.sniffImportSeparator(
+    ["apple\t蘋果;好吃"], ","), "\t");
+  const headed = m.parseImportText(
+    "英文,中文,例句\napple,蘋果,An apple.\n", "csv").cards;
+  assert.deepEqual(
+    headed.map((c) => [c.q, c.a, c.tags, c.hint]),
+    [["apple", "蘋果", [], "An apple."]]);
+  const headed2 = m.parseImportText(
+    "問題,解答,標籤\napple,蘋果,fruit\n", "csv").cards;
+  assert.deepEqual(headed2.map((c) => [c.q, c.a, c.tags]),
+    [["apple", "蘋果", ["fruit"]]]);
+}
+console.log("mobile v3.10.461 import separator/header tests OK");
+{
+  // v3.10.462: backup/restore re-checked.
+  const base = { kind: "cardmark-backup", backup_version: 1,
+                 stats: {}, daily: {}, decks: [] };
+  const parsed = m.parseBackup({ ...base, decks: [
+    { name: "Good", cards: [{ q: "a", a: "b" }] },
+    { name: "Bad", cards: "junk" },
+    { name: "Empty", cards: [] }],
+    settings: { api_key: "S", geminiKey: "S" } });
+  assert.deepEqual(parsed.decks.map((d) => d.name),
+    ["Good", "Empty"]);
+  assert.equal(parsed.dropped.decks, 1);
+  assert.deepEqual(parsed.settings, {});
+  assert.throws(() => m.parseBackup({ ...base, decks: [
+    { name: "Bad", cards: "junk" }] }), /bad decks/);
+  for (const v of [true, 1.9, -3, "1.5", null]) {
+    assert.throws(() => m.parseBackup(
+      { ...base, backup_version: v }), /bad version/, String(v));
+  }
+  for (const v of [0, 1, "1"]) {
+    m.parseBackup({ ...base, backup_version: v });
+  }
+  const noVersion = { ...base };
+  delete noVersion.backup_version;
+  m.parseBackup(noVersion);
+  assert.throws(() => m.parseBackup(
+    { ...base, backup_version: 2 }), /newer/);
+  assert.deepEqual(m.mergeBackupData(
+    { stats: {}, daily: {} },
+    { stats: {}, daily: {},
+      settings: { geminiKey: "S", theme: "x" } }).settings,
+    { theme: "x" });
+}
+console.log("mobile v3.10.462 backup/restore tests OK");
+{
+  // v3.10.463: statistics re-checked — future days do not
+  // unlock badges, correct never exceeds reviewed.
+  const today = new Date(2026, 11, 31);
+  const future = {
+    "2027-01-01": { reviewed: 1000, correct: 1000 },
+    "2027-01-02": { reviewed: 5, correct: 5 },
+    "2027-01-03": { reviewed: 5, correct: 5 },
+    "2027-01-04": { reviewed: 5, correct: 5 } };
+  const badges = m.achievementBadges([], {}, future, null,
+                                     today);
+  assert.ok(badges.every((b) => !b.unlocked));
+  assert.equal(m.longestStreakDays(future, today), 0);
+  assert.equal(m.longestStreakDays(future), 4);
+  const mixed = { "2026-12-30": { reviewed: 6, correct: 6 },
+                  "2026-12-31": { reviewed: 6, correct: 6 },
+                  ...future };
+  const byId = Object.fromEntries(
+    m.achievementBadges([], {}, mixed, null, today)
+      .map((b) => [b.id, b]));
+  assert.ok(byId.first_steps.unlocked);
+  assert.equal(byId.answers_100.current, 12);
+  assert.equal(byId.streak_3.current, 2);
+  assert.deepEqual(
+    m.cleanDaily({ "2026-12-31": { reviewed: 2,
+                                   correct: 99 } }),
+    { "2026-12-31": { reviewed: 2, correct: 2 } });
+  assert.deepEqual(
+    m.cleanDaily({ "2026-12-31": { reviewed: 5, correct: 5 },
+                   "20261231": { reviewed: 6, correct: 0 } }),
+    { "2026-12-31": { reviewed: 6, correct: 5 } });
+}
+console.log("mobile v3.10.463 statistics tests OK");
+
+// v3.10.465: look-alike deck/folder names are the same name.
+{
+  assert.equal(m.deckNameKey("ENGLISH"), m.deckNameKey("English"));
+  assert.equal(m.deckNameKey("café"), m.deckNameKey("café"));
+  assert.equal(m.deckNameKey("英​文"), m.deckNameKey("英文"));
+  assert.notEqual(m.deckNameKey("英文!"), m.deckNameKey("英文"));
+  assert.equal(m.uniqueDeckName("ENGLISH", ["English"]),
+               "ENGLISH (2)");
+  assert.equal(m.uniqueDeckName("english",
+               ["English", "ENGLISH (2)"]), "english (3)");
+  const decks = [{ id: "deck-1", name: "English", cards: [] },
+                 { id: "deck-2", name: "Math", cards: [] }];
+  assert.equal(m.renameDeck(decks, "deck-2", "ENGLISH").duplicate,
+               true);
+  assert.equal(m.createDeck(decks, "english").duplicate, true);
+  assert.equal(m.renameDeck(decks, "deck-2",
+               "x".repeat(81)).tooLong, true);
+  assert.equal(m.createDeck(decks, "x".repeat(81)).tooLong, true);
+  assert.equal(m.folderNameProblem(
+    [{ id: "f1", name: "School", decks: [] }], "SCHOOL"),
+    "duplicate");
+  const union = m.mergeFoldersCovers(
+    [{ id: "f1", name: "School", decks: ["deck-1"] }], {},
+    [{ id: "f2", name: "SCHOOL", decks: ["deck-2"] }], {});
+  assert.equal(union.folders.length, 1);
+  assert.deepEqual(union.folders[0].decks, ["deck-1", "deck-2"]);
+  const plan = m.planBackupDeckMerge(["English"],
+    [{ id: "deck-9", name: "ENGLISH",
+       cards: [{ q: "a", a: "b" }] }],
+    [{ id: "deck-1", name: "English",
+       cards: [{ q: "a", a: "b" }] }]);
+  assert.equal(plan.decks.length, 0);  // exact duplicate skipped
+  assert.deepEqual(plan.skipped, ["ENGLISH"]);
+}
+console.log("mobile v3.10.465 deck-name tests OK");
+
+// v3.10.466: card editing — cloze/cover carries its answer,
+// over-cap paste refused, Anki cloze derives the clean word.
+{
+  assert.equal(m.cardFormAnswer("法國首都是{{巴黎}}", ""), "巴黎");
+  assert.equal(m.cardFormAnswer(
+    "The capital is {{c1::Paris::city}}", ""), "Paris");
+  assert.equal(m.cardFormAnswer("{{巴黎}} 與 {{倫敦}}", ""),
+               "巴黎; 倫敦");
+  assert.equal(m.cardFormAnswer(
+    "![photo](data:image/png;base64,AA) {{occ:10,10,20,20:heart}}",
+    ""), "heart");
+  assert.equal(m.cardFormAnswer("{{巴黎}}", "Paris"), "Paris");
+  assert.equal(m.cardFormAnswer("apple", ""), "");
+  assert.equal(m.clozeAnswerWord("c2::London::city"), "London");
+  const big = "x".repeat(m.CARD_FIELD_MAX + 1);
+  assert.equal(m.cardFormTooLong(big, "a", ""), "question");
+  assert.equal(m.cardFormTooLong("q", big, ""), "answer");
+  assert.equal(m.cardFormTooLong("q", "a", big), "hint");
+  assert.equal(m.cardFormTooLong(
+    "x".repeat(m.CARD_FIELD_MAX), "a", ""), null);
+  const deck = m.parseDeck(
+    "Q: The capital is {{c1::Paris::city}}\n");
+  assert.equal(deck[0].a, "Paris");
+  assert.equal(deck[0].q, "The capital is [...]");
+}
+console.log("mobile v3.10.466 card-editing tests OK");
+
+// v3.10.467: photo cards — covers intersect the crop/photo,
+// every photo kept aside in the edit form, label one line.
+{
+  assert.equal(m.cropOcclusionSyntax(
+    "{{occ:40,10,30,20:heart}}", { x: 0, y: 0, w: 50, h: 100 }),
+    "{{occ:80,10,20,20:heart}}");
+  assert.equal(m.cropOcclusionSyntax(
+    "{{occ:40,10,30,20}}", { x: 50, y: 0, w: 50, h: 100 }),
+    "{{occ:0,10,40,20}}");
+  assert.equal(m.cropOcclusionSyntax(
+    "{{occ:80,10,10,20}}", { x: 0, y: 0, w: 50, h: 100 }), "");
+  assert.equal(m.occlusionSyntax(1, 2, 3, 4, "a\n b {x}"),
+               "{{occ:1,2,3,4:a b x}}");
+  const kept = m.extractCardImages(
+    "前 ![cat](<assets/my photo.jpg> \"t\") 後 " +
+    "![b](data:image/png;base64,AA)");
+  assert.equal(kept.text, "前 後");
+  assert.equal(kept.images.length, 2);
+  assert.equal(kept.images[0].path, "assets/my photo.jpg");
+  assert.equal(kept.images[0].markdown,
+               "![cat](<assets/my photo.jpg> \"t\")");
+  assert.equal(m.extractCardImages("apple 蘋果").text,
+               "apple 蘋果");
+  const outside = m.parseGeminiCards(JSON.stringify([
+    { q: "q", a: "a", occ: { x: -50, y: 10, w: 10, h: 20 } }]));
+  assert.equal(outside[0].occ, null);
+  const partial = m.parseGeminiCards(JSON.stringify([
+    { q: "q", a: "a", occ: { x: -10, y: 90, w: 30, h: 30 } }]));
+  assert.deepEqual(partial[0].occ,
+                   { x: 0, y: 90, w: 20, h: 10 });
+}
+console.log("mobile v3.10.467 photo-card tests OK");
