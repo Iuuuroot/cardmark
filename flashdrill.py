@@ -118,11 +118,12 @@ import time
 import unicodedata
 import zlib
 from dataclasses import dataclass, field
+from fractions import Fraction
 from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import unquote as _url_unquote
 
-__version__ = "3.10.416"
+__version__ = "3.10.427"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 
@@ -4894,6 +4895,76 @@ def detect_speech_language(text: str) -> str:
     return "en-US"
 
 
+_MC_NUM_RE = re.compile(
+    r"^([+-]?)(\d[\d,]*(?:\.\d*)?|\.\d+)(%?)$")
+_MC_FRAC_RE = re.compile(r"^([+-]?\d+)/(\d+)(%?)$")
+
+
+def mc_equiv_key(text) -> str | None:
+    """Canonical key for plain numeric options (v3.10.427).
+
+    "2", "2.0", "2.00" and "4/2" are the same answer, and
+    "1,000" is "1000" — using one as a distractor for the
+    other made two options correct.  Percent keeps its own
+    lane ("50%" is not filed as "0.5": the question may be
+    asking for a percent).  Non-numeric text returns None.
+    Mirrors mobile mcEquivKey.
+    """
+    clean = unicodedata.normalize(
+        "NFKC", _scalar_text(text)).strip().replace(" ", "")
+    match = _MC_FRAC_RE.match(clean)
+    if match:
+        denom = int(match.group(2))
+        if not denom:
+            return None
+        value = Fraction(int(match.group(1)), denom)
+        return f"num:{value.numerator}/{value.denominator}" \
+            f":{match.group(3)}"
+    match = _MC_NUM_RE.match(clean)
+    if not match:
+        return None
+    sign, digits, pct = match.groups()
+    digits = digits.replace(",", "")
+    if "." in digits:
+        whole, _, frac = digits.partition(".")
+    else:
+        whole, frac = digits, ""
+    value = Fraction(int(whole or "0") * 10 ** len(frac)
+                     + int(frac or "0"), 10 ** len(frac))
+    if sign == "-":
+        value = -value
+    return f"num:{value.numerator}/{value.denominator}:{pct}"
+
+
+def _mc_contains_answer(correct_norm: str,
+                        candidate_norm: str) -> bool:
+    """True when one option's words sit inside the other's
+    (v3.10.427): "Paris" vs "Paris, France" are both right
+    for a capital question, so the longer must not be a
+    distractor for the shorter (or the reverse).  Token
+    containment for spaced text ("apple" is not inside
+    "pineapple"); substring for CJK, which has no spaces.
+    Mirrors mobile mcContainsAnswer.
+    """
+    if not correct_norm or not candidate_norm \
+            or correct_norm == candidate_norm:
+        return False
+    short, long = sorted((correct_norm, candidate_norm),
+                         key=len)
+    if len(short.replace(" ", "")) < 2:
+        return False
+    short_tokens = short.split()
+    long_tokens = long.split()
+    if len(short_tokens) < len(long_tokens):
+        span = len(short_tokens)
+        return any(long_tokens[i:i + span] == short_tokens
+                   for i in range(len(long_tokens) - span + 1))
+    if " " not in short and " " not in long and any(
+            "\u4e00" <= ch <= "\u9fff" for ch in short):
+        return short in long
+    return False
+
+
 def make_multiple_choice(card: Card, pool: list[Card], *,
                          reverse: bool = False,
                          rng: random.Random | None = None,
@@ -4931,10 +5002,21 @@ def make_multiple_choice(card: Card, pool: list[Card], *,
     if not isinstance(card, Card):
         return None
     rng = rng or random
-    correct = card.question if reverse else card.answer
-    correct_clean = _card_speech(card, not reverse) \
-        or correct.strip()
-    seen = {_card_normalized(card, not reverse)}
+    # v3.10.427: the correct option must be plain text.  A
+    # photo-only / occlusion-only / empty side used to fall
+    # back to the raw markup, so the option button showed
+    # "![cat](data:...)" or "{{occ:...}}" (or a blank) —
+    # unanswerable and, for a data URL, enormous.  No plain
+    # text means no MC question for this card; callers skip
+    # it and say so (mc_buildable_cards / mcNo).
+    correct_clean = _card_speech(card, not reverse)
+    if not correct_clean:
+        return None
+    correct_norm = _card_normalized(card, not reverse)
+    seen = {correct_norm}
+    correct_equiv = mc_equiv_key(correct_clean)
+    if correct_equiv:
+        seen.add(correct_equiv)
     card_tags = set(card.tags)
     same_tag, other = [], []
     want = max(0, options - 1)
@@ -4952,12 +5034,19 @@ def make_multiple_choice(card: Card, pool: list[Card], *,
                 continue
             # Speech/normalized forms are cached per card.
             clean, key = _card_speech_norm(other_card, not reverse)
-            if not clean:
-                clean = (other_card.question if reverse
-                         else other_card.answer).strip()
+            # No plain text (photo-only side) or no key: the
+            # raw markup is never an option (v3.10.427).
             if not clean or not key or key in seen:
                 continue
+            equiv = mc_equiv_key(clean)
+            if equiv and equiv in seen:
+                continue
+            if _mc_contains_answer(
+                    correct_norm, normalize_answer(clean)):
+                continue
             seen.add(key)
+            if equiv:
+                seen.add(equiv)
             bucket = same_tag if card_tags \
                 and not card_tags.isdisjoint(other_card.tags) \
                 else other
@@ -5005,6 +5094,78 @@ def make_multiple_choice(card: Card, pool: list[Card], *,
     return {"options": choices,
             "correct_index": choices.index(correct_clean),
             "correct": correct_clean}
+
+
+def mc_buildable_cards(cards, pool=None, *,
+                       reverse: bool = False) -> list:
+    """Cards MC can actually ask (v3.10.427, mirrors mobile
+    mcBuildableCards): the asked side has plain text and a
+    distractor exists — a pool entry with a different id,
+    different prompt and different answer key.  One counting
+    pass (inclusion-exclusion) instead of probing every card
+    against the whole pool.  Numeric-equivalent / containing
+    distractors are filtered at build time; a card whose
+    only candidates are those still counts here and the
+    render path explains instead of showing a blank panel.
+    """
+    entries = _only_cards(pool) if pool is not None \
+        else _only_cards(cards)
+    valid = []
+    for cand in entries:
+        clean, key = _card_speech_norm(cand, not reverse)
+        if not clean or not key:
+            continue
+        valid.append((cand.id, key,
+                      _card_normalized(cand, reverse)))
+    from collections import Counter
+    by_id = Counter(e[0] for e in valid)
+    by_a = Counter(e[1] for e in valid)
+    by_q = Counter(e[2] for e in valid if e[2])
+    by_id_a = Counter(e[:2] for e in valid)
+    by_id_q = Counter((e[0], e[2]) for e in valid if e[2])
+    by_a_q = Counter((e[1], e[2]) for e in valid if e[2])
+    by_all = Counter(e for e in valid if e[2])
+    total = len(valid)
+    out = []
+    for card in _only_cards(cards):
+        if not _card_speech(card, not reverse):
+            continue
+        a_key = _card_normalized(card, not reverse)
+        q_key = _card_normalized(card, reverse)
+        remain = total - by_id[card.id] - by_a[a_key] \
+            + by_id_a[(card.id, a_key)]
+        if q_key:
+            remain += -by_q[q_key] + by_id_q[(card.id, q_key)] \
+                + by_a_q[(a_key, q_key)] \
+                - by_all[(card.id, a_key, q_key)]
+        if remain > 0:
+            out.append(card)
+    return out
+
+
+def exam_elapsed_label(seconds, lang="zh") -> str:
+    """Plain-words exam time used (v3.10.424): "2 分 5 秒"
+    / "2 min 5 sec" instead of the report's compact "2m 05s",
+    which read like a code on the score sheet.  Junk heals
+    to zero; hours appear only when needed."""
+    total = int(max(0.0, _safe_float(seconds, 0.0)))
+    hours, rem = divmod(total, 3600)
+    minutes, secs = divmod(rem, 60)
+    if lang == "en":
+        parts = []
+        if hours:
+            parts.append(f"{hours} hr")
+        if minutes or hours:
+            parts.append(f"{minutes} min")
+        parts.append(f"{secs} sec")
+        return " ".join(parts)
+    parts = []
+    if hours:
+        parts.append(f"{hours} 小時")
+    if minutes or hours:
+        parts.append(f"{minutes} 分")
+    parts.append(f"{secs} 秒")
+    return " ".join(parts)
 
 
 class ExamSession:
@@ -5472,7 +5633,15 @@ class LearnSession:
 
     @property
     def progress(self) -> float:
-        return self.mastered_count / self.total if self.total else 1.0
+        # v3.10.427: a card answered right once (level 1 of 2)
+        # is halfway learned — the bar used to sit at 0 until
+        # the first card was fully mastered, so correct answers
+        # looked like no progress at all.
+        if not self.total:
+            return 1.0
+        earned = sum(min(s["level"], self.target) / self.target
+                     for s in self._state.values())
+        return earned / self.total
 
     @property
     def current(self) -> Card | None:
@@ -5501,8 +5670,9 @@ class LearnSession:
             # done=False wedged the UI (v3.7.2 QA).
             reverse = level >= 1
             correct_text = card.question if reverse else card.answer
-            correct = speech_text(correct_text) \
-                or correct_text.strip()
+            # Plain text only (v3.10.427): a photo-only side
+            # must not surface as raw markup here either.
+            correct = speech_text(correct_text)
             return {"card": card, "level": level, "reverse": reverse,
                     "prompt": card.answer if reverse else card.question,
                     "options": [correct], "correct_index": 0,
@@ -5703,6 +5873,14 @@ class MatchGame:
             self.selected = None
             return {"result": "deselected", "tile_id": tile_id}
         first = self._by_tile[self.selected]
+        if first["kind"] == tile["kind"]:
+            # v3.10.425: tiles carry no question/answer label, so
+            # tapping two questions (or two answers) is not a
+            # mistake the player could have avoided — move the
+            # selection instead of counting it wrong.
+            self.selected = tile_id
+            return {"result": "same_kind", "tile_id": tile_id,
+                    "other_tile_id": first["tile_id"]}
         self.selected = None
         self.attempts += 1
         if first["card_id"] == tile["card_id"] \

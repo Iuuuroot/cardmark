@@ -1261,7 +1261,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "cancel": "取消",
         "notice_ok": "好",
         "confirm_delete": "刪除",
-        "save_failed": "儲存失敗：檢查磁碟空間／檔案權限後再試一次，進度還在畫面上",
+        "save_failed": "還沒存下來 — 先不要關閉。清出磁碟空間或檢查檔案權限，進度還在畫面上；之後再操作一次或關閉時會自動重試",
         "load_warning": "部分檔案無法讀取（可能不是 UTF-8），已略過：{files}",
         "migration_dangling": "舊資料未遷移：{files} 是懸空連結，已保留未覆寫；修好或移除連結後重新啟動即可遷移",
         "load_missing": "找不到這些牌組檔案（可能已移動或刪除），"
@@ -1431,7 +1431,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "mc_title": "選擇題 — 選出正確答案",
         "mc_correct": "✓ 答對了",
         "mc_wrong": "✗ 正確答案：{answer}",
-        "mc_unavailable": "卡太少，湊不出選項。先新增幾張卡，或先用學習模式練習。",
+        "mc_unavailable": "湊不出選項：需要至少兩張答案不一樣的卡，照片答案要先補上文字意思。先新增幾張卡，或先用學習模式練習。",
+        "mc_skipped": "略過 {n} 張無法產生選項的卡",
         "exam": "計時考試",
         "exam_title": "計時考試",
         "exam_count": "題數",
@@ -1439,9 +1440,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "exam_start": "開始考試",
         "exam_remaining": "⏱ 剩 {time} · 第 {current}/{total} 題",
         "exam_exit": "結束考試",
-        "exam_exited": "已結束考試，未作答不計分",
+        "exam_exited": "已結束考試：答過的照算，沒答的不計分",
         "exam_done_title": "考試成績單",
-        "exam_score": "分數 {score} · 答對 {correct}/{total}（{accuracy}）· 用時 {elapsed}",
+        "exam_score": "{score} 分（滿分 100）· 答對 {correct}/{total} 題（{accuracy}）· 用了 {elapsed}",
         "exam_time_up": "時間到，自動交卷。",
         "exam_missed": "答錯或沒作答 {count} 張",
         "exam_retry_missed": "重練答錯和沒答的",
@@ -1452,8 +1453,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "learn": "學習模式",
         "learn_title": "學習模式 — 答對往前一格、答錯重來（已學會 {mastered}/{total}）",
         "learn_reverse_title": "學習模式 — 反過來問：先看答案想題目（已學會 {mastered}/{total}）",
-        "learn_level": "這張 Lv.{level}/{target}",
-        "learn_unavailable": "牌組卡片太少，無法開始學習模式，先用一般模式練習。",
+        "learn_level": "這張答對 {level}/{target} 次，答對 {target} 次就學會",
+        "learn_unavailable": "這些卡還不能學 — 題目和答案都要有文字（照片卡先補上文字意思），或先新增幾張卡。",
         "learn_done_title": "學習完成",
         "learn_done": "已學會 {mastered}/{total} · 答對率 {accuracy} · 用時 {elapsed}",
         "learn_again": "再學一輪",
@@ -1461,7 +1462,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "match_title": "配對遊戲",
         "match_status": "⏱ {time} · 已配對 {matched}/{pairs} · 配錯 {mistakes} 次",
         "match_restart": "重玩",
-        "match_unavailable": "能配對的卡太少，至少要 2 對題目和答案都很短的卡。先新增幾張短卡，再來玩配對。",
+        "match_unavailable": "能配對的只有 {pairs} 對，至少要 2 對（題目和答案都要在 80 字內）。先新增幾張短卡，再來玩配對。",
+        "match_same_kind": "這兩張都是同一邊 — 要一張題目配一張答案，已經幫你改選這張",
         "match_done": "🎉 配對完成！用時 {time} · 配錯 {mistakes} 次",
         "match_best": "最佳成績 {time}",
         "match_record": "🏆 新紀錄！",
@@ -1788,7 +1790,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "reminder_rest": "今天沒有要複習的，可以休息或先學新卡。",
         "share": "分享包",
         "share_title": "分享包（.cardmark.json）",
-        "share_hint": "把目前牌組匯出成單一分享包檔案，或複製分享文字／分享碼傳給朋友；匯入時會先預覽張數與名稱，確認後才加入。",
+        "share_hint": "把目前牌組傳給朋友：小牌組複製分享碼貼給對方就好；大牌組匯出分享包檔案再傳。照片檔案不會跟著走。匯入時會先預覽，確認後才加入，不會蓋掉你現在的牌組。",
         "share_current": "目前牌組：{name} · {count} 張卡 · {images} 個圖片引用",
         "share_export_file": "匯出分享包檔案",
         "share_copy_text": "複製分享文字",
@@ -1806,6 +1808,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "share_preview": "「{name}」· {count} 張卡 · {images} 個圖片引用",
         "share_preview_samples": "預覽：{samples}",
         "share_preview_images": "注意：圖片檔案未內嵌，照片卡會先顯示預留位置（引用清單在分享包內）。",
+        "share_dropped": "⚠ 另有 {n} 張卡超過上限或損壞，未包含在分享包中",
+        "share_truncated": "⚠ 有 {n} 張卡太長，內容被截短了",
+        "share_preview_note": "確認後會新增一副牌組，不會蓋掉你現在的牌組。",
         "share_confirm": "確認匯入 {count} 張",
         "share_done": "✓ 已匯入分享包「{name}」{count} 張卡到 {deck}",
         "share_empty": "目前沒有卡片可分享，先開啟或新增牌組。",
@@ -1859,7 +1864,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "cancel": "Cancel",
         "notice_ok": "OK",
         "confirm_delete": "Delete",
-        "save_failed": "Could not save — check disk space / file permissions and try again; your progress is still on screen",
+        "save_failed": "Not saved yet — do not close yet. Free up disk space or check file permissions; your progress is still on screen and saving retries on the next action or when you close",
         "load_warning": "Some files could not be read (not UTF-8?) and were skipped: {files}",
         "migration_dangling": "Legacy data not migrated: {files} is a dangling link, kept untouched; fix or remove the link and restart to migrate",
         "load_missing": "These deck files were not found (moved or deleted?) — "
@@ -2035,7 +2040,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "mc_title": "Multiple choice — pick the right answer",
         "mc_correct": "✓ Correct",
         "mc_wrong": "✗ Correct answer: {answer}",
-        "mc_unavailable": "Too few cards to build options. Add a few cards first, or practise in Learn mode.",
+        "mc_unavailable": "Cannot build options: you need at least two cards with different answers, and photo answers need a written meaning first. Add a few cards, or practise in Learn mode.",
+        "mc_skipped": "Skipped {n} card(s) with no possible options",
         "exam": "Timed exam",
         "exam_title": "Timed exam",
         "exam_count": "Questions",
@@ -2043,9 +2049,10 @@ STRINGS: dict[str, dict[str, str]] = {
         "exam_start": "Start exam",
         "exam_remaining": "⏱ {time} left · Q {current}/{total}",
         "exam_exit": "End exam",
-        "exam_exited": "Exam ended; unanswered cards not scored",
+        "exam_exited": "Exam ended — answered cards count, "
+            "unanswered ones do not",
         "exam_done_title": "Exam report",
-        "exam_score": "Score {score} · {correct}/{total} correct ({accuracy}) · {elapsed}",
+        "exam_score": "{score} points (out of 100) · {correct}/{total} correct ({accuracy}) · took {elapsed}",
         "exam_time_up": "Time is up — handed in automatically.",
         "exam_missed": "{count} wrong or unanswered",
         "exam_retry_missed": "Retry wrong & unanswered",
@@ -2056,9 +2063,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "exam_missed_more": "…and {count} more (retry covers them all)",
         "learn": "Learn",
         "learn_title": "Learn — correct levels up, wrong restarts (mastered {mastered}/{total})",
-        "learn_reverse_title": "Learn — reversed: pick the question (mastered {mastered}/{total})",
-        "learn_level": "This card Lv.{level}/{target}",
-        "learn_unavailable": "Too few cards to start Learn — use normal mode for now.",
+        "learn_reverse_title": "Learn — reversed: see the answer, think of the question (mastered {mastered}/{total})",
+        "learn_level": "This card: {level}/{target} right — {target} right means learned",
+        "learn_unavailable": "These cards cannot be learned yet — question and answer both need words (add a written meaning to photo cards), or add a few cards first.",
         "learn_done_title": "Learn complete",
         "learn_done": "Learned {mastered}/{total} · accuracy {accuracy} · {elapsed}",
         "learn_again": "Learn again",
@@ -2066,7 +2073,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "match_title": "Match",
         "match_status": "⏱ {time} · matched {matched}/{pairs} · mistakes {mistakes}",
         "match_restart": "Restart",
-        "match_unavailable": "Too few pairable cards — need 2+ pairs with short questions and answers. Add a few short cards, then play Match.",
+        "match_unavailable": "Only {pairs} pairable pair(s) — need at least 2, with question and answer each within 80 characters. Add a few short cards, then play Match.",
+        "match_same_kind": "Those are both on the same side — pair one question with one answer. Switched your pick to this tile.",
         "match_done": "🎉 Matched! Time {time} · {mistakes} mistakes",
         "match_best": "Best {time}",
         "match_record": "🏆 New record!",
@@ -2398,7 +2406,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "reminder_rest": "Nothing to review today. Rest, or learn new cards.",
         "share": "Share pack",
         "share_title": "Share pack (.cardmark.json)",
-        "share_hint": "Export the current deck as one share-pack file, or copy share text / a share code for a friend; imports preview name and card count before anything is added.",
+        "share_hint": "Send this deck to a friend: copy a share code for a small deck, or export the pack file for a big one. Photo files do not travel with it. Imports preview first and never replace your current decks.",
         "share_current": "Current deck: {name} · {count} cards · {images} image reference(s)",
         "share_export_file": "Export pack file",
         "share_copy_text": "Copy share text",
@@ -2416,6 +2424,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "share_preview": "“{name}” · {count} cards · {images} image reference(s)",
         "share_preview_samples": "Preview: {samples}",
         "share_preview_images": "Note: image files are not embedded; photo cards show a placeholder first (references are listed in the pack).",
+        "share_dropped": "⚠ {n} more cards were over the limit or damaged and are not in this pack",
+        "share_truncated": "⚠ {n} card(s) were too long and got shortened",
+        "share_preview_note": "Importing adds a new deck and never replaces yours.",
         "share_confirm": "Import {count} cards",
         "share_done": "✓ Imported share pack “{name}” ({count} cards) to {deck}",
         "share_empty": "No cards to share yet — open or add a deck first.",
@@ -6778,7 +6789,7 @@ ICONS: dict[str, tuple] = {
                ("oval", (8, 8, 8, 8), 1),
                ("dot", (12, 12, 1.5), 0)),
     "cards": (("rect", (7.5, 4, 12.5, 15.5, 2.5), 1),
-              ("rect", (4, 6.5, 12.5, 15.5, 2.5), 0)),
+              ("rect", (4, 5, 12.5, 15.5, 2.5), 0)),
     "complete": (("oval", (4, 4, 16, 16), 0),
                  ("line", ((8.3, 12.4), (11, 15.1), (15.8, 9.2)), 1)),
     "question": (("oval", (4, 4, 16, 16), 0),
@@ -6840,7 +6851,7 @@ ICONS: dict[str, tuple] = {
     "speaker": (("line", ((4, 9.5), (8, 9.5), (14, 5), (14, 19),
                            (8, 14.5), (4, 14.5), (4, 9.5)), 0),
                 ("arc", (13.5, 8.5, 5, 7, -55, 110), 1),
-                ("arc", (15, 6, 7, 12, -55, 110), 1)),
+                ("arc", (14.5, 6.5, 6, 11, -55, 110), 1)),
     # Read-answer: same speaker, one sound arc + a check badge so
     # it never reads as a second read-question button (v3.7.6).
     "speaker_answer": (
@@ -6967,22 +6978,26 @@ CONTROL_ICONS = {
 
 # iOS Settings-style colored squircle behind each More-menu glyph:
 # one distinct colour per row so items read at a glance.
+# v3.10.420: every chip is deep enough for the white glyph
+# to clear 4.5:1 (folder_open was #64d2ff at ~1.7:1, the
+# orange/green rows ~2:1 — washed out, mobile darkened its
+# chips long ago and desktop missed it).
 MORE_CHIP_COLORS = {
-    "decks": "#5e5ce6", "search": "#8e8e93", "folders": "#0a84ff",
-    "import_deck": "#0a84ff", "image": "#30b0c7",
+    "decks": "#5e5ce6", "search": "#636366", "folders": "#0071e3",
+    "import_deck": "#0071e3", "image": "#0e7490",
     # Keyed by the More row's icon_key ("folder_open", not the
     # label key "open_folder" — that mismatch left the row
     # chipless).  Examples amber is deepened from #ffd60a so the
     # white glyph clears 4.5:1 contrast (was ~1.4:1).
-    "folder_open": "#64d2ff", "load_examples": "#a16207",
-    "import_csv": "#30d158", "import_quizlet": "#bf5af2",
-    "export_csv": "#30d158", "export_anki": "#5e5ce6",
-    "start": "#ff9f0a", "adjust": "#636366", "stats": "#ff453a",
-    "check": "#30d158", "shortcuts": "#8e8e93",
-    "edit_card": "#ff9f0a", "delete_card": "#ff3b30",
-    "browser": "#5e5ce6", "study_plan": "#ff453a",
-    "share_pack": "#ff6482", "print_export": "#636366",
-    "backup_export": "#8e8e93", "backup_import": "#30d158",
+    "folder_open": "#0b6e99", "load_examples": "#a16207",
+    "import_csv": "#12805c", "import_quizlet": "#9333c9",
+    "export_csv": "#14713a", "export_anki": "#5e5ce6",
+    "start": "#c2410c", "adjust": "#636366", "stats": "#d70015",
+    "check": "#12805c", "shortcuts": "#636366",
+    "edit_card": "#c2410c", "delete_card": "#d70015",
+    "browser": "#5e5ce6", "study_plan": "#d70015",
+    "share_pack": "#c21847", "print_export": "#636366",
+    "backup_export": "#636366", "backup_import": "#12805c",
 }
 
 # The image popover, in order: taking/uploading a phone photo leads
@@ -9339,6 +9354,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self._stats_dirty = False
         self._settings_save_after = None
         self._settings_dirty = False
+        self._save_fail_warned = False
         self._dashboard_after = None
         self._dashboard_after_kind = None
         self._dashboard_cold_since = None
@@ -9457,6 +9473,20 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             self._stats_save_after = None
             self._flush_stats_save()
 
+    def _warn_save_failed(self) -> None:
+        # v3.10.422: warn once per failure episode (mobile
+        # already did); a full disk used to flash the error
+        # on every debounced grade.  Closing still warns
+        # every time via _on_close.
+        if getattr(self, "_save_fail_warned", False):
+            return
+        self._save_fail_warned = True
+        try:
+            self._flash_summary(self._t("save_failed"),
+                                kind="error")
+        except Exception:
+            pass
+
     def _flush_stats_save(self) -> bool:
         if self._stats_save_after is not None:
             try:
@@ -9471,11 +9501,12 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         except Exception:
             # Keep dirty so close/destroy retries; warn once here.
             try:
-                self._flash_summary(self._t("save_failed"), kind="error")
+                self._warn_save_failed()
             except Exception:
                 pass
             return False
         self._stats_dirty = False
+        self._save_fail_warned = False
         return True
 
     def _schedule_settings_save(self) -> None:
@@ -9539,6 +9570,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             self.settings.update(_copy.deepcopy(written))
             self._settings_base = _copy.deepcopy(written)
             # An immediate write also covers any pending resume.
+            self._save_fail_warned = False
             if getattr(self, "_settings_dirty", False):
                 self._settings_dirty = False
                 if self._settings_save_after is not None:
@@ -9554,7 +9586,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             self._settings_dirty = True
             if flash:
                 try:
-                    self._flash_summary(self._t("save_failed"), kind="error")
+                    self._warn_save_failed()
                 except Exception:
                     pass
             return False
@@ -9569,7 +9601,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             self.state.save_stats()  # schedules the debounced write
             return True
         except Exception:
-            self._flash_summary(self._t("save_failed"), kind="error")
+            self._warn_save_failed()
             return False
 
     # -- session resume ------------------------------------------------
@@ -11374,7 +11406,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         finally:
             self._ui_rebuilding = False
         if not saved:
-            self._flash_summary(self._t("save_failed"), kind="error")
+            self._warn_save_failed()
 
     def _rebuild_ui(self) -> None:
         """Recreate every widget so stored fills pick up new tokens.
@@ -11570,7 +11602,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         saved = self._save_settings_quiet(flash=False)
         self._apply_language("slide", direction)
         if not saved:
-            self._flash_summary(self._t("save_failed"), kind="error")
+            self._warn_save_failed()
 
     def _on_mode(self, index: int) -> None:
         # v3.10.20: scope switch mid-assessment silently
@@ -14192,7 +14224,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         except Exception:
             # Rolled back in the controller: still revealed, retry
             # grades exactly once.
-            self._flash_summary(self._t("save_failed"), kind="error")
+            self._warn_save_failed()
             self._update_buttons()
             return
         if record is None:
@@ -14275,19 +14307,19 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         if not self._practice_cards():
             self._flash_scope_empty()
             return
-        if len(self.state.cards) < 2:
+        # v3.10.426: ask only cards MC can actually build,
+        # like mobile — probing only the first card refused
+        # the whole mode when that one card was photo-only /
+        # same-answer, and later unbuildable cards degraded
+        # silently mid-session.
+        practice = self._practice_cards()
+        eligible = flashdrill.mc_buildable_cards(
+            practice, self.state.cards,
+            reverse=bool(self.var_reverse.get()))
+        if not eligible:
             self._flash_summary(self._t("mc_unavailable"), kind="warning")
             return
-        # Pseudo-MC guard: without at least two distinct option
-        # texts for the first card, do not enter the mode at all.
-        first = self._practice_cards()[0]
-        probe = flashdrill.make_multiple_choice(
-            first, self.state.cards,
-            reverse=bool(self.var_reverse.get()),
-            rng=random.Random())
-        if not probe or len(probe.get("options") or []) < 2:
-            self._flash_summary(self._t("mc_unavailable"), kind="warning")
-            return
+        mc_skipped = len(practice) - len(eligible)
         self._exam_finished = False
         self.practice_kind = "mc"
         self.exam = None
@@ -14300,7 +14332,11 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             self._set_typed_frame(False)
         if self._adjust_open:
             self._toggle_adjust()  # give the card its height back
-        self._start_session("fade", _kind="mc")
+        self._start_session("fade", _kind="mc",
+                            cards_override=eligible)
+        if mc_skipped and self._mc_current is not None:
+            self._flash_summary(
+                self._t("mc_skipped", n=mc_skipped), kind="info")
         if self._mc_current is None and self.session is not None \
                 and not self.session.finished:
             # Options vanished: fall back to a normal session
@@ -14549,7 +14585,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             # Rolled back: let the user pick again, grade once.
             self._mc_answered = False
             self._mc_feedback = ""
-            self._flash_summary(self._t("save_failed"), kind="error")
+            self._warn_save_failed()
             self._refresh_mc_panel()
             self._update_buttons()
             return
@@ -14724,7 +14760,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             "learn_done", mastered=report["mastered"],
             total=report["total"],
             accuracy=f"{report['accuracy']:.0%}",
-            elapsed=report["elapsed_text"])]
+            elapsed=flashdrill.exam_elapsed_label(
+                report["elapsed_seconds"], self.language))]
         for card in report["still_learning"][:12]:
             q = flashdrill.strip_occlusions(
             flashdrill.strip_images(card.question)) \
@@ -15675,7 +15712,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         game = flashdrill.MatchGame(self._practice_cards(),
                                     rng=random.Random())
         if game.pairs < 2:
-            self._flash_summary(self._t("match_unavailable"), kind="warning")
+            self._flash_summary(self._t("match_unavailable", pairs=game.pairs), kind="warning")
             return
         self._match_game = game
         window, body, header = self._sheet_dialog(
@@ -15723,7 +15760,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                                     rng=random.Random())
         if game.pairs < 2:
             self._close_match()
-            self._flash_summary(self._t("match_unavailable"), kind="warning")
+            self._flash_summary(self._t("match_unavailable", pairs=game.pairs), kind="warning")
             return
         self._match_game = game
         self._match_done_label.configure(text="")
@@ -15792,6 +15829,15 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             btn = self._match_tiles[tile["tile_id"]]
             btn.fill, btn.fg = COLORS["card"], COLORS["fg"]
             btn._draw()
+        elif result == "same_kind":
+            other = self._match_tiles[event["other_tile_id"]]
+            other.fill, other.fg = COLORS["card"], COLORS["fg"]
+            other._draw()
+            btn = self._match_tiles[event["tile_id"]]
+            btn.fill, btn.fg = COLORS["accent"], COLORS["accent_fg"]
+            btn._draw()
+            self._match_done_label.configure(
+                text=self._t("match_same_kind"))
         elif result == "matched":
             for tile_id in (event["tile_id"], event["other_tile_id"]):
                 btn = self._match_tiles[tile_id]
@@ -15851,7 +15897,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         best = float(self.settings[key])
         minutes = int(best) // 60
         best_text = f"{minutes}:{best - minutes * 60:04.1f}"
-        text = self._t("match_done", time=report["elapsed_text"],
+        text = self._t("match_done", time=flashdrill.exam_elapsed_label(
+                           report["elapsed_seconds"], self.language),
                        mistakes=report["mistakes"]) + "\n" + \
             (self._t("match_record") + " "
              if is_record and previous is not None
@@ -16102,10 +16149,15 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             "exam_score", score=report["score"],
             correct=report["correct"], total=report["total"],
             accuracy=f"{report['accuracy']:.0%}",
-            elapsed=report["elapsed_text"]))
-        lines.append(self._t("exam_missed",
-                             count=len(report["missed_cards"])))
-        if not report["missed_cards"]:
+            elapsed=flashdrill.exam_elapsed_label(
+                report["elapsed_seconds"], self.language)))
+        # v3.10.424: all-correct used to show both "0 wrong
+        # or unanswered" and "all correct" — say it once.
+        if report["missed_cards"]:
+            lines.append(self._t(
+                "exam_missed",
+                count=len(report["missed_cards"])))
+        else:
             lines.append(self._t("exam_no_missed"))
         for card in report["missed_cards"][:12]:
             q = flashdrill.strip_occlusions(
@@ -17309,7 +17361,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         try:
             undone = self.session.undo()
         except Exception:
-            self._flash_summary(self._t("save_failed"), kind="error")
+            self._warn_save_failed()
             return
         if undone is not None:
             self.ent_typed.delete(0, "end")
@@ -18006,10 +18058,19 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         cell = min(150, w // 4)
         for i, (label, value) in enumerate(metrics):
             x = 4 + i * cell
+            # v3.10.421: a long count ("12345/20000") at the
+            # display size is wider than its 150px cell and
+            # ran into the next metric; step down by length
+            # so the whole value stays in its column.
+            size = 20 if i == 2 else 24
+            if len(value) > 8:
+                size = min(size, 16)
+            elif len(value) > 6:
+                size = min(size, 19)
             canvas.create_text(
                 x, 26, anchor="w", text=value, fill=COLORS["fg"],
-                font=(FONT_SEMIBOLD, 20) if i == 2
-                else (FONT_DISPLAY, 24))
+                font=(FONT_SEMIBOLD, size) if i == 2
+                else (FONT_DISPLAY, size))
             canvas.create_text(x + 2, 52, anchor="w", text=label,
                                fill=COLORS["faint"],
                                font=self._ui_font(label, 10))
@@ -18604,6 +18665,10 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
 
         entry.bind("<KeyRelease>", schedule_refresh)
         entry.bind("<Return>", jump)  # + KP_Enter via RoundedEntry
+        # v3.10.417: Enter in the tag field adds the tags,
+        # like mobile; before it did nothing.
+        tag_entry.bind("<Return>",
+                       lambda _e: bulk_tag() or "break")
         entry.bind("<Down>", lambda _e: move(1))
         entry.bind("<Up>", lambda _e: move(-1))
         entry.bind("<Shift-Down>", lambda _e: move(1, extend=True))
@@ -18788,6 +18853,9 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             close()
             self._open_folder_edit(folder["id"])
 
+        # v3.10.417: Enter in the name field creates, like
+        # mobile; before it did nothing.
+        name_entry.bind("<Return>", lambda _e: create() or "break")
         AnimatedButton(
             create_row, self.animator, text=self._t("folder_new"),
             command=create, height=46, bold=True,
@@ -19658,7 +19726,14 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             if not pack["card_count"]:
                 self._flash_summary(self._t("share_empty"), kind="warning")
                 return
-            code = flashdrill.encode_share_code(pack)
+            try:
+                code = flashdrill.encode_share_code(pack)
+            except ValueError:
+                # v3.10.423: a huge pack raises here; it used
+                # to escape the click handler with no feedback.
+                self._flash_summary(
+                    self._t("share_code_too_big"), kind="warning")
+                return
             if len(code) > 8000:
                 self._flash_summary(
                     self._t("share_code_too_big"), kind="warning")
@@ -19764,6 +19839,16 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 samples=" · ".join(preview["samples"])))
         if parsed["images"]:
             lines.append(self._t("share_preview_images"))
+        # v3.10.423: desktop preview hid dropped/truncated
+        # cards entirely (mobile showed dropped only).
+        if parsed.get("dropped_cards"):
+            lines.append(self._t(
+                "share_dropped", n=parsed["dropped_cards"]))
+        if parsed.get("truncated_cards"):
+            lines.append(self._t(
+                "share_truncated",
+                n=parsed["truncated_cards"]))
+        lines.append(self._t("share_preview_note"))
         text = "\n\n".join(lines)
         tk.Label(body, text=text, bg=COLORS["panel"],
                  fg=COLORS["fg"], font=self._ui_font(text, 13),
@@ -20175,6 +20260,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             fg=COLORS["accent_fg"], bg=COLORS["panel"]).pack(
                 side="left", fill="x", expand=True)
         entry.bind("<Return>", lambda _e: save())
+        # v3.10.417: Enter in the retention field saves too.
+        retention_entry.bind("<Return>", lambda _e: save())
         window.bind("<Escape>", lambda _e: window.destroy())
         entry.focus_set()
 
