@@ -289,6 +289,38 @@ function maskCloze(text) {
   }
   return out + s.slice(pos);
 }
+// v3.10.466 (mirrors flashdrill._cloze_answer_word /
+// card_form_answer / card_form_too_long): {{c1::Paris::city}}
+// carries the answer Paris, so the add/edit form derives it
+// like import instead of making the user type it again, and
+// a labelled cover does the same.  A field pasted over the
+// import cap is refused in plain words before it can fill
+// storage and fail every later save.
+function clozeAnswerWord(content) {
+  return String(content || "").trim()
+    .replace(/^c\d+\s*::/i, "").split("::")[0].trim();
+}
+function clozeFormAnswer(question) {
+  return clozeSpans(String(question || ""))
+    .filter((m) => !/^occ:/i.test(m.content.trim()))
+    .map((m) => clozeAnswerWord(m.content))
+    .filter(Boolean).join("; ");
+}
+function cardFormAnswer(question, answer) {
+  const typed = String(answer || "").trim();
+  if (typed) return typed;
+  return clozeFormAnswer(question) ||
+    parseOcclusions(String(question || ""))
+      .map((o) => o.label).filter(Boolean).join("; ");
+}
+const CARD_FIELD_MAX = 100000;
+function cardFormTooLong(question, answer, hint) {
+  for (const [name, value] of [["question", question],
+      ["answer", answer], ["hint", hint]]) {
+    if (String(value || "").length > CARD_FIELD_MAX) return name;
+  }
+  return null;
+}
 function unwrapCloze(text) {
   const s = String(text || "");
   const spans = clozeSpans(s);
@@ -354,7 +386,10 @@ function parseDeck(text) {
     if (cloze.length) {
       question = maskCloze(question);
       if (!answer) {
-        answer = cloze.map((m) => m.content.trim()).join("; ");
+        // v3.10.466: {{c1::Paris::city}} derives Paris,
+        // not the raw Anki syntax as the stored answer.
+        answer = cloze.map((m) => clozeAnswerWord(m.content))
+          .filter(Boolean).join("; ");
       }
     }
     if (!answer) {
@@ -814,12 +849,22 @@ function cleanDaily(raw) {
     // one day keep the stronger counts.
     const key = validDayKey(String(day));
     if (!key) continue;
-    const healed = { reviewed: safeNum(entry.reviewed),
-                     correct: safeNum(entry.correct) };
+    const reviewed = safeNum(entry.reviewed);
+    const healed = { reviewed,
+                     correct: Math.min(
+                       reviewed, safeNum(entry.correct)) };
     const previous = Object.prototype.hasOwnProperty
       .call(out, key) ? out[key] : null;
-    if (!previous || healed.reviewed > previous.reviewed) {
+    if (!previous) {
       setOwn(out, key, healed);
+    } else {
+      // v3.10.463: per-field stronger counts, like desktop
+      // _clean_daily — picking by reviewed alone dropped
+      // the correct count of the other spelling.
+      const merged = Math.max(previous.reviewed, reviewed);
+      setOwn(out, key, { reviewed: merged,
+        correct: Math.min(merged, Math.max(
+          previous.correct, healed.correct)) });
     }
   }
   return out;
@@ -831,8 +876,13 @@ function dailyEntry(daily, day) {
   if (!entry || typeof entry !== "object") {
     return { reviewed: 0, correct: 0 };
   }
-  return { reviewed: safeNum(entry.reviewed),
-           correct: safeNum(entry.correct) };
+  const reviewed = safeNum(entry.reviewed);
+  // v3.10.463: correct never exceeds reviewed (the clamp
+  // used to live only in backup merge, so reviewed 2 /
+  // correct 99 flowed into week bars and the heatmap).
+  return { reviewed,
+           correct: Math.min(reviewed,
+                             safeNum(entry.correct)) };
 }
 
 /* v3.7.2 QA: stored/imported content healing.  A deck whose
@@ -1034,8 +1084,11 @@ function healState(raw) {
   state.lang = raw.lang === "en" ? "en" : "zh";
   Object.assign(state, cleanThemeMemory(raw));
   state.mode = cleanScope(raw.mode);
-  state.shuffle = !!raw.shuffle;
+  // v3.10.464: stored "false"/0 is off — JS truthiness
+  // turned shuffle:"false" on and haptics:0 stayed on.
+  state.shuffle = cleanBool(raw.shuffle);
   state.haptics = cleanHaptics(raw.haptics);
+  state.planNotify = cleanBool(raw.planNotify);
   state.decks = cleanDecks(raw.decks);
   // v3.9.1: total loss is damage, not a heal.  Decks that all
   // clean away (or card entries that all vanish) used to be
@@ -1131,12 +1184,27 @@ function healState(raw) {
 // "name (2)", "name (3)", ... so both decks survive; the same
 // applies to several same-named files in one batch, and the
 // reported card total is the sum actually added.
+// v3.10.465 (mirrors flashdrill.deck_name_key): names that
+// look the same are the same name — case, composed vs
+// decomposed accents, and invisible zero-width characters
+// copied from a web page must not make a second,
+// indistinguishable deck/folder.  Manual rename already
+// refused case variants; imports and backup merge compared
+// exact strings and happily made the twin.
+function deckNameKey(name) {
+  return displaySafe(String(name ?? ""))
+    .replace(/[\u200b-\u200d\ufeff]/g, "")
+    .replace(/\s+/g, " ").trim()
+    .normalize("NFC").toLowerCase()
+    .replace(/ß/g, "ss").replace(/ς/g, "σ");
+}
 function uniqueDeckName(name, takenNames) {
   const base = cleanTextField(name).trim() || "Deck";
-  const taken = new Set(takenNames || []);
-  if (!taken.has(base)) return base;
+  const taken = new Set([...(takenNames || [])]
+    .map((n) => deckNameKey(n)));
+  if (!taken.has(deckNameKey(base))) return base;
   let n = 2;
-  while (taken.has(`${base} (${n})`)) n++;
+  while (taken.has(deckNameKey(`${base} (${n})`))) n++;
   return `${base} (${n})`;
 }
 function planMdImport(existingNames, parsed) {
@@ -1526,16 +1594,36 @@ function caseFoldExtra(text) {
     .replace(/ΰ/g, "ΰ").replace(/և/g, "եւ");
 }
 function searchFold(text) {
-  return caseFoldExtra(String(text || "").normalize("NFC")
+  // v3.10.460: accents drop (cafe finds café), katakana
+  // folds to hiragana, and apostrophes / hyphens /
+  // underscores join instead of splitting (don't, don’t
+  // and dont match; e-mail matches email).  Zero-width
+  // characters copied from a web page drop too.  Only
+  // combining diacritics U+0300–U+036F are stripped, so
+  // other scripts' marks stay.  Mirrors desktop.
+  let out = caseFoldExtra(String(text || "").normalize("NFC")
     .replace(/[！-～]/g,
       (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0))
     .replace(/　/g, " ")
     .toLowerCase());
+  out = out.normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "").normalize("NFC");
+  return out
+    .replace(/æ/g, "ae").replace(/œ/g, "oe")
+    .replace(/ø/g, "o").replace(/đ/g, "d")
+    .replace(/ł/g, "l").replace(/þ/g, "th")
+    .replace(/ð/g, "d")
+    .replace(/[ァ-ヶ]/g,
+      (c) => String.fromCharCode(c.charCodeAt(0) - 0x60))
+    .replace(/ヷ/g, "わ").replace(/ヸ/g, "ゐ")
+    .replace(/ヹ/g, "ゑ").replace(/ヺ/g, "を")
+    .replace(/['‘’ʼ\-‐‑‒–—―−_\u00ad\u200b-\u200d\ufeff]/g, "");
 }
 // v3.10.428: punctuation people wrap a word in when copying
 // it from a sentence ("apple,", "「蘋果」", "#body,") is
 // trimmed from token edges so the word still finds its card;
-// internal punctuation ("3.14", "don't") and "#" / "+" stay.
+// internal punctuation ("3.14", "12:30") and "#" / "+" stay
+// (apostrophes and hyphens join in searchFold, v3.10.460).
 // Mirrors desktop _search_tokens.
 const SEARCH_TOKEN_TRIM_RE =
   /^[,.;:!?，。；：！？、·…"'"“”‘’「」『』《》〈〉()[\]{}<>|/\\\-–—_~`]+|[,.;:!?，。；：！？、·…"'"“”‘’「」『』《》〈〉()[\]{}<>|/\\\-–—_~`]+$/g;
@@ -1581,17 +1669,32 @@ function searchMatcher(query) {
     const tagsKey = tags.length ? tags.join("\0") : "";
     let hit = _searchCache.get(c);
     if (!hit || hit.q !== c.q || hit.a !== c.a ||
-        hit.hint !== (c.hint || "") || hit.tags !== tagsKey) {
+        hit.hint !== (c.hint || "") || hit.tags !== tagsKey ||
+        !hit.tagSet) {
       let hay = searchText(c.q) + " " + searchText(c.a) +
         " " + searchText(c.hint || "") + " " +
         tags.map((t) => "#" + t).join(" ") + " " +
         tags.join(" ");
       hay = searchFold(hay);
+      // v3.10.460: space-free copy too (well-known finds
+      // "well known"); #tag matches that exact tag only
+      // (#body no longer matches #bodybuilding), a lone
+      // # matches cards that have any tag.  Mirrors desktop.
+      hay += " " + hay.replace(/\s+/g, "");
+      const tagSet = new Set();
+      for (const t of tags) {
+        const folded = searchFold(String(t ?? ""))
+          .replace(/^#+/, "");
+        if (folded) tagSet.add("#" + folded);
+      }
       hit = { q: c.q, a: c.a, hint: c.hint || "",
-              tags: tagsKey, hay };
+              tags: tagsKey, hay, tagSet };
       _searchCache.set(c, hit);
     }
-    return tokens.every((t) => hit.hay.includes(t));
+    return tokens.every((t) => t === "#"
+      ? hit.tagSet.size > 0
+      : t.startsWith("#") ? hit.tagSet.has(t)
+      : hit.hay.includes(t));
   };
 }
 function searchCards(cards, query) {
@@ -1900,12 +2003,20 @@ function formatDeck(cards) {
   }).join("\n");
 }
 
-function longestStreakDays(daily) {
+function longestStreakDays(daily, today) {
   // Longest run of study days ever; streak badges key off this so
   // they never re-lock when a current streak breaks (v3.6.1).
+  // v3.10.463: with today given, future-dated entries do
+  // not count yet (badges unlocked for days that have not
+  // happened; totalReviewed excluded them since v431).
+  const limitKey = today ? localDayKey(today) : null;
   const days = new Set();
   for (const day of Object.keys(daily || {})) {
     if (dailyEntry(daily, day).reviewed <= 0) continue;
+    const normalized = validDayKey(day);
+    if (limitKey && normalized && normalized > limitKey) {
+      continue;
+    }
     // Strict day -> civil ordinal (Howard Hinnant's
     // algorithm), no Date.parse per key; junk keys that
     // Date.parse used to roll over (2026-02-31) no longer
@@ -3585,9 +3696,12 @@ function paletteFilter(items, query) {
   const scored = [];
   list.forEach((item, at) => {
     const label = searchFold(item && item.label || "");
-    const hay = searchFold(label + " " +
+    const folded = searchFold(label + " " +
       String(item && item.hint || "") + " " +
       String(item && item.keywords || ""));
+    // v3.10.460: space-free copy too, like card search, so
+    // multiple-choice finds the multiple choice row.
+    const hay = folded + " " + folded.replace(/\s+/g, "");
     if (!tokens.every((tok) => hay.includes(tok))) return;
     const rank = tokens.every((tok) => label.startsWith(tok))
       ? 0 : tokens.some((tok) => label.includes(tok)) ? 1 : 2;
@@ -4168,7 +4282,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.459",
+    app_version: "3.10.467",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -4212,11 +4326,22 @@ function parseBackup(data) {
   }
   // v3.6.1: junk backup_version (list/text) is a damaged backup,
   // not silently version 0 (mirrors desktop parse_backup).
-  const rawVersion = data.backup_version ?? 0;
-  const version = typeof rawVersion === "number" ||
-      typeof rawVersion === "string"
-    ? Number(rawVersion) : NaN;
-  if (!Number.isFinite(version)) {
+  // v3.10.462: whole-number versions only (desktop parity).
+  // null used to read as absent, 1.9/"1.5" as "newer
+  // version", and -3 passed — the same file then restored
+  // on one side and failed on the other with a misleading
+  // reason.  Absent still means 0; "1" stays legal.
+  const rawVersion = "backup_version" in data
+    ? data.backup_version : 0;
+  let version = NaN;
+  if (typeof rawVersion === "number" &&
+      Number.isInteger(rawVersion)) {
+    version = rawVersion;
+  } else if (typeof rawVersion === "string" &&
+             /^[+-]?\d+$/.test(rawVersion.trim())) {
+    version = Number(rawVersion.trim());
+  }
+  if (!Number.isInteger(version) || version < 0) {
     throw new Error("backup file is damaged (bad version)");
   }
   if (version > 1) {
@@ -4254,7 +4379,16 @@ function parseBackup(data) {
     if (!Array.isArray(data.decks)) {
       throw new Error("backup file is damaged (bad decks)");
     }
-    decks = cleanDecks(data.decks);
+    // v3.10.462: a deck whose cards field is damaged or
+    // missing used to survive as an EMPTY deck with
+    // dropped=0 — overwrite restore then replaced real
+    // decks with it and the confirm sheet never warned.
+    // Desktop drops such a deck and counts it (and rejects
+    // the backup when nothing usable remains); mirror that.
+    // A legit empty deck carries cards: [] and stays.
+    decks = cleanDecks(data.decks.filter((d) =>
+      d && typeof d === "object" && !Array.isArray(d) &&
+      Array.isArray(d.cards)));
     const rawCards = data.decks.reduce(
       (sum, d) => sum + (d && Array.isArray(d.cards)
         ? d.cards.length : 0), 0);
@@ -4391,6 +4525,14 @@ function parseBackup(data) {
   delete settings.__proto__;
   delete settings.constructor;
   delete settings.prototype;
+  // v3.10.462: the Gemini key is device-local only — a
+  // hand-edited backup smuggling one in settings must not
+  // carry it through restore (desktop strips it too).
+  for (const key of ["gemini_api_key", "gemini_key",
+                     "api_key", "geminiApiKey",
+                     "geminiKey", "apiKey"]) {
+    delete settings[key];
+  }
   return { stats: cleanedStats,
            daily: cleanedDaily,
            // v3.10.16: absent is not empty — overwrite keeps
@@ -4571,11 +4713,17 @@ function mergeBackupData(current, backup, mode = "merge") {
   }
   const decks = Array.isArray(backup.decks)
     ? cleanDecks(backup.decks) : null;
+  const cleanSettings = (backup.settings &&
+      typeof backup.settings === "object" &&
+      !Array.isArray(backup.settings))
+    ? { ...backup.settings } : {};
+  for (const key of ["gemini_api_key", "gemini_key",
+                     "api_key", "geminiApiKey",
+                     "geminiKey", "apiKey"]) {
+    delete cleanSettings[key];
+  }
   return { stats, daily,
-           settings: (backup.settings &&
-                      typeof backup.settings === "object" &&
-                      !Array.isArray(backup.settings))
-             ? backup.settings : {},
+           settings: cleanSettings,
            decks,
            active_deck: clampActiveDeck(backup.active_deck,
                                         decks ? decks.length : 0) };
@@ -4593,7 +4741,7 @@ function planBackupDeckMerge(existingNames, incomingDecks,
   // skipped instead of renamed into a second copy — merging
   // the same backup twice no longer doubles every deck.
   // Same name with different cards still renames and keeps.
-  const signature = (d) => d.name + "\u0000" +
+  const signature = (d) => deckNameKey(d.name) + "\u0000" +
     JSON.stringify(d.cards || []);
   const existing = cleanDecks(existingDecks || []);
   const seen = new Map(existing.map((d) => [signature(d), d]));
@@ -4634,8 +4782,9 @@ function planBackupDeckMerge(existingNames, incomingDecks,
     const appended = { ...deck, name, id: finalId };
     // Same cards, only name/id changed: reuse the cards
     // stringify instead of re-serialising the whole deck.
-    seen.set(name + "\u0000" +
-             deckSig.slice(deck.name.length + 1), appended);
+    seen.set(deckNameKey(name) + "\u0000" +
+             deckSig.slice(deckNameKey(deck.name).length + 1),
+             appended);
     decks.push(appended);
   }
   return { decks, renamed, skipped, idMap };
@@ -4697,7 +4846,8 @@ function mergeFoldersCovers(localFolders, localCovers,
   const folders = cleanFolders(localFolders);
   const usedIds = new Set(folders.map((f) => f.id));
   for (const incoming of cleanFolders(incomingFolders)) {
-    const same = folders.find((f) => f.name === incoming.name);
+    const same = folders.find((f) =>
+      deckNameKey(f.name) === deckNameKey(incoming.name));
     if (same) {
       for (const id of incoming.decks) {
         if (!same.decks.includes(id)) same.decks.push(id);
@@ -5108,13 +5258,18 @@ function achievementBadges(cards, stats, daily, matchBestSeconds,
     }
   }
   let dailyAnswers = 0;
+  const todayKey = localDayKey(today);
   for (const day of Object.keys(daily)) {
     // v3.6.2: junk date keys cannot unlock answer badges.
-    if (!validDayKey(day)) continue;
+    // v3.10.463: future-dated entries have not happened
+    // yet either (1000 future reviews unlocked every
+    // answer badge while the total read 0).
+    const normalized = validDayKey(day);
+    if (!normalized || normalized > todayKey) continue;
     dailyAnswers += dailyEntry(daily, day).reviewed;
   }
   const answers = Math.max(cardAnswers, dailyAnswers);
-  const streak = Math.max(longestStreakDays(daily),
+  const streak = Math.max(longestStreakDays(daily, today),
                           streakDays(daily, today));
   const bestNum = typeof matchBestSeconds === "boolean"
     ? NaN : Number(matchBestSeconds);
@@ -5215,7 +5370,7 @@ function folderNameProblem(folders, name, excludeId) {
   if (next.length > 60) return "too_long";
   return cleanFolders(folders).some((f) =>
     f.id !== excludeId &&
-    f.name.toLowerCase() === next.toLowerCase())
+    deckNameKey(f.name) === deckNameKey(next))
     ? "duplicate" : null;
 }
 function renameFolder(folders, folderId, name) {
@@ -5239,11 +5394,17 @@ function deleteFolder(folders, folderId) {
 function renameDeck(decks, deckId, name) {
   const cleaned = cleanDecks(decks);
   const next = displaySafe(String(name || ""))
-    .replace(/\s+/g, " ").trim().slice(0, 80);
+    .replace(/\s+/g, " ").trim();
   const deck = cleaned.find((d) => d.id === deckId);
   if (!deck || !next) return { decks: cleaned, renamed: false };
+  // v3.10.465: over 80 chars used to be silently cut, so
+  // the deck appeared under a name never typed (folder
+  // names got this in v3.10.434); refuse and explain.
+  if ([...next].length > 80) {
+    return { decks: cleaned, renamed: false, tooLong: true };
+  }
   if (cleaned.some((d) => d !== deck &&
-      d.name.toLowerCase() === next.toLowerCase())) {
+      deckNameKey(d.name) === deckNameKey(next))) {
     return { decks: cleaned, renamed: false, duplicate: true };
   }
   deck.name = next;
@@ -5257,10 +5418,13 @@ function renameDeck(decks, deckId, name) {
 function createDeck(decks, name) {
   const cleaned = cleanDecks(decks);
   const next = displaySafe(String(name || ""))
-    .replace(/\s+/g, " ").trim().slice(0, 80);
+    .replace(/\s+/g, " ").trim();
   if (!next) return { decks: cleaned, created: false };
+  if ([...next].length > 80) {
+    return { decks: cleaned, created: false, tooLong: true };
+  }
   if (cleaned.some((d) =>
-      d.name.toLowerCase() === next.toLowerCase())) {
+      deckNameKey(d.name) === deckNameKey(next))) {
     return { decks: cleaned, created: false, duplicate: true };
   }
   cleaned.push({ id: null, name: next, favorite: false,
@@ -5627,6 +5791,28 @@ function goalInputProblem(value) {
   // ("020") is invalid here like desktop, not accepted.
   return typedIntProblem(value, 1, 500);
 }
+
+// v3.10.464: the goal sheet applies only fields the user
+// changed, like the plan sheet.  Before, an untouched goal
+// with a newer goal from another tab closed the sheet and
+// silently dropped a scheduler change made in it, while an
+// untouched scheduler/retention reverted the other tab's
+// newer pick — and saving untouched rounded a stored
+// 90.5% retention to the 91% the box displays.
+function goalSheetMerge(base, draft, current) {
+  const b = base || {}, d = draft || {}, c = current || {};
+  return {
+    dailyGoal: d.dailyGoal !== b.dailyGoal
+      ? cleanDailyGoal(d.dailyGoal)
+      : cleanDailyGoal(c.dailyGoal),
+    schedulerAlgorithm: d.schedulerAlgorithm !== b.schedulerAlgorithm
+      ? cleanSchedulerAlgorithm(d.schedulerAlgorithm)
+      : cleanSchedulerAlgorithm(c.schedulerAlgorithm),
+    fsrsRetention: d.retentionPercent !== b.retentionPercent
+      ? cleanRetention(Number(d.retentionPercent) / 100)
+      : cleanRetention(c.fsrsRetention),
+  };
+}
 function dailyGoalProgress(daily, goal, today = new Date()) {
   goal = cleanDailyGoal(goal);
   const done = dailyEntry(
@@ -5926,9 +6112,11 @@ function parseCsvRows(text, delimiter) {
 }
 const IMPORT_HEADERS = { question: "q", front: "q", q: "q", text: "q", "back extra": "a", "題目": "q",
   "問題": "q", word: "q", term: "q", vocabulary: "q", "單字": "q", "詞彙": "q",
+  "正面": "q", "英文": "q", english: "q", "單詞": "q", "生字": "q",
   answer: "a", back: "a", a: "a", "答案": "a", meaning: "a",
   definition: "a", translation: "a", "意思": "a", "解釋": "a",
-  "翻譯": "a", "定義": "a",
+  "翻譯": "a", "定義": "a", "解答": "a", "背面": "a",
+  "中文": "a", chinese: "a", "釋義": "a",
   tags: "tags", tag: "tags", "標籤": "tags", hint: "hint", "提示": "hint",
   example: "hint", sentence: "hint", "例句": "hint" };
 function fillCustomColumns(columns) {
@@ -6229,12 +6417,21 @@ function sniffImportSeparator(body, fallback) {
   const sample = body.filter((l) => l.trim()).slice(0, 5);
   if (!sample.length || sample.some((l) => l.includes(fallback)))
     return fallback;
-  for (const candidate of [";", "|"]) {
+  // v3.10.461: comma .txt / tab .csv (wrong extension)
+  // too; among separators leading the sample, the one
+  // appearing first in the first line is the real one —
+  // punctuation inside an answer comes after it.
+  let best = null;
+  for (const candidate of ["\t", ",", ";", "|"]) {
+    if (candidate === fallback) continue;
     const hits = sample.filter((l) => l.includes(candidate)).length;
-    if (sample[0].includes(candidate) && hits * 2 >= sample.length)
-      return candidate;
+    if (sample[0].includes(candidate) &&
+        hits * 2 >= sample.length) {
+      const at = sample[0].indexOf(candidate);
+      if (!best || at < best[0]) best = [at, candidate];
+    }
   }
-  return fallback;
+  return best ? best[1] : fallback;
 }
 function parseImportText(text, fmt, existing) {
   let separator = null, columns = null, columnsExplicit = false;
@@ -6528,9 +6725,54 @@ function parseOcclusions(text) {
 }
 function occlusionSyntax(x, y, w, h, label) {
   const r = (v) => Math.round(Math.min(100, Math.max(0, v)) * 10) / 10;
-  const clean = String(label || "").replace(/[{}]/g, "").trim();
+  // v3.10.467: the label rides inside the syntax — a
+  // multi-line answer used as the label collapsed to one
+  // line instead of breaking the cover across lines.
+  const clean = String(label || "").replace(/[{}]/g, "")
+    .replace(/\s+/g, " ").trim();
   return "{{occ:" + r(x) + "," + r(y) + "," + r(w) + "," + r(h) +
     (clean ? ":" + clean : "") + "}}";
+}
+// v3.10.467: remap covers into cropped-photo coordinates by
+// intersecting with the crop.  A box crossing the crop's
+// right/bottom edge used to keep its full width and overflow
+// past 100%; boxes outside, or left as a sub-1% sliver, drop.
+function cropOcclusionSyntax(syntax, crop) {
+  if (!crop || !(crop.w > 0) || !(crop.h > 0)) return "";
+  const out = [];
+  for (const o of parseOcclusions(syntax)) {
+    const x = (o.x - crop.x) / crop.w * 100;
+    const y = (o.y - crop.y) / crop.h * 100;
+    const w = o.w / crop.w * 100, h = o.h / crop.h * 100;
+    const left = Math.max(0, x), top = Math.max(0, y);
+    const width = Math.min(100, x + w) - left;
+    const height = Math.min(100, y + h) - top;
+    if (width < 1 || height < 1) continue;
+    out.push(occlusionSyntax(left, top, width, height, o.label));
+  }
+  return out.join(" ");
+}
+// v3.10.467: every photo kept aside in the edit form, like
+// desktop extract_card_images — the phone only extracted
+// data: images, so an imported assets/... or web photo sat
+// raw in the text box where deleting a character broke it.
+// Images keep their original markdown (alt/title/spaced
+// path) and their path for the preview.
+function extractCardImages(text) {
+  const raw = String(text || "");
+  const spans = imageSpans(raw);
+  if (!spans.length) return { text: raw, images: [] };
+  let out = "", pos = 0;
+  const images = [];
+  for (const span of spans) {
+    out += raw.slice(pos, span.start);
+    images.push({ markdown: raw.slice(span.start, span.end),
+                  path: span.path });
+    pos = span.end;
+  }
+  out += raw.slice(pos);
+  return { text: out.replace(/[ \t]{2,}/g, " ")
+             .replace(/\n{3,}/g, "\n\n").trim(), images };
 }
 function stripOcclusions(text) {
   return String(text || "").replace(OCCLUSION_RE, "").trim();
@@ -7299,7 +7541,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   const cleanName = shareSingleLine(name);
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.459",
+    share_version: SHARE_VERSION, app_version: "3.10.467",
     name: [...cleanName].slice(0, 120).join("") ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -8800,7 +9042,13 @@ const HAPTIC_PATTERNS = {
   correct: [12, 40, 18], gradeEasy: [12, 40, 24],
   wrong: [24, 40, 24], gradeAgain: [28, 40, 28],
 };
-function cleanHaptics(value) { return value !== false; }
+function cleanHaptics(value) {
+  // Default on, but an explicit off stays off in every
+  // stored spelling ("false"/"off"/0), like cleanBool.
+  if (typeof value === "boolean" || typeof value === "number" ||
+      typeof value === "string") return cleanBool(value);
+  return true;
+}
 // Returns a copy of the pattern, or null when haptics are off
 // in settings, the OS asks for reduced motion, or the kind is
 // unknown — the caller then simply does not vibrate.
@@ -9790,10 +10038,13 @@ function parseGeminiCards(text) {
         if (Math.max(x, y, w, h) <= 1) {
           x *= 100; y *= 100; w *= 100; h *= 100;
         }
-        x = Math.min(98, Math.max(0, x));
-        y = Math.min(98, Math.max(0, y));
-        w = Math.min(100 - x, Math.max(0, w));
-        h = Math.min(100 - y, Math.max(0, h));
+        // v3.10.467: intersect with the photo — a box
+        // entirely outside used to be shifted back in
+        // (x=-50,w=10 became a cover at 0..10).
+        const left = Math.max(0, x), top = Math.max(0, y);
+        w = Math.min(100, x + w) - left;
+        h = Math.min(100, y + h) - top;
+        x = left; y = top;
         if (w >= 2 && h >= 2) occ = { x, y, w, h };
       }
     }
@@ -9834,7 +10085,10 @@ if (typeof module !== "undefined" && module.exports) {
                      fsrsRetrievability, cleanSchedulerAlgorithm,
                      cleanRetention, retentionInputProblem, parseOcclusions,
                      stripOcclusions, extractOcclusions, withOcclusions,
-                     occlusionHtml, occlusionSyntax,
+                     clozeAnswerWord, clozeFormAnswer, cardFormAnswer,
+                     cardFormTooLong, CARD_FIELD_MAX,
+                     occlusionHtml, occlusionSyntax, cropOcclusionSyntax,
+                     extractCardImages,
                      fsrsOptimize, cleanFsrsScale, textToCards, splitPreviewState, SPLIT_MAX_CARDS,
                      searchCards, searchTokens, searchText,
                      filterCards, formatDeck, streakDays, hintFor,
@@ -9846,7 +10100,7 @@ if (typeof module !== "undefined" && module.exports) {
                      deckSummary, deckMetaKind, classifyCardGesture, swipeThreshold,
                      swipeDragOffset, gestureVelocity,
                      primaryGesturePointer, gesturePointerHeld,
-                     cardTextTier, numberTier, isLeech, cleanDailyGoal, goalInputProblem,
+                     cardTextTier, numberTier, isLeech, cleanDailyGoal, goalInputProblem, goalSheetMerge,
                      dailyGoalProgress, heatmapData, statsSummary, statsChartState, updateCheckDue, UPDATE_CHECK_MS, dueForecast, normalizeQuestion,
                      duplicateQuestions, removeCardOccurrences,
                      cardAccuracy, sortCards,
@@ -9903,7 +10157,7 @@ if (typeof module !== "undefined" && module.exports) {
                      TODAY_DEFAULT_REVIEW, TODAY_DEFAULT_NEW,
                      setOwn, cleanCard, cleanCards, cleanDeck,
                      cleanDecks, clampActiveDeck, healState,
-                     uniqueDeckName, planMdImport,
+                     deckNameKey, uniqueDeckName, planMdImport,
                      MAX_FOLDERS, MAX_FOLDER_DECKS,
                      SESSION_PERSIST_VERSION, SESSION_MAX_AGE_MS,
                      SESSION_MAX_QUEUE, SESSION_PERSIST_KINDS,
@@ -10008,6 +10262,7 @@ if (typeof document !== "undefined") {
       required: "題目和答案都要填",
       requiredQ: "還沒填題目 — 先寫題目再儲存",
       requiredA: "還沒填答案 — 先寫答案再儲存",
+      cardTooLong: "內容太長了 — 一格最多 100,000 個字，刪掉一些再儲存",
       duplicateCard: "這個牌組已經有一張一樣的題目了。確定還要再加一張，就再按一次儲存；不想重複就改一下題目。", storage: "儲存空間約 {mb} MB（照片多時請留意）",
       sample: "範例", themeLight: "淺色", themeNight: "夜晚", themePick: "主題（點選即時預覽）",
       hint: "提示", next: "下一題", undoGrade: "復原評分", album: "選圖", camera: "拍照",
@@ -10176,6 +10431,7 @@ if (typeof document !== "undefined") {
       deckRenamed: "✓ 已改名為「{name}」",
       deckNameDuplicate: "⚠ 已有同名牌組，換一個名稱",
       deckNameEmpty: "⚠ 名稱不能空白",
+      deckNameTooLong: "⚠ 牌組名稱太長 — 最多 80 個字，縮短一點再存，原本沒有改",
       deleteDeckConfirm: "刪除牌組「{name}」（{n} 張卡）？卡片會一起刪掉、不能復原（照片卡的照片也一樣）；學習進度紀錄保留，重新匯入相同卡片，複習時間會接著算。想救回卡片，先匯出備份再刪。",
       deckDeleted: "✓ 牌組已刪除（進度紀錄保留）",
       deleteDeckLast: "⚠ 只剩一副牌組，不能刪除 — 先到「更多」新增一副自己的牌組，再刪這副",
@@ -10510,6 +10766,7 @@ if (typeof document !== "undefined") {
       required: "Fill in both fields",
       requiredQ: "Question is empty — write the question first",
       requiredA: "Answer is empty — write the answer first",
+      cardTooLong: "Too long — one box holds at most 100,000 characters; delete some and save again",
       duplicateCard: "This deck already has a card with the same question. Tap Save again to add it anyway, or change the question.",
       storage: "Storage ≈ {mb} MB (watch photo cards)", sample: "Sample",
       themeLight: "Light", themeNight: "Night", themePick: "Theme (tap to preview)",
@@ -10685,6 +10942,7 @@ if (typeof document !== "undefined") {
       deckRenamed: "\u2713 Renamed to \u201c{name}\u201d",
       deckNameDuplicate: "\u26a0 A deck with that name exists",
       deckNameEmpty: "\u26a0 Name cannot be empty",
+      deckNameTooLong: "\u26a0 Deck name is too long \u2014 80 characters at most; shorten it and save again, nothing was changed",
       deleteDeckConfirm: "Delete deck \u201c{name}\u201d ({n} cards)? The cards go too and cannot be undone (photos on photo cards included); progress records are kept, so re-importing the same cards restores the schedule. Export a backup first if you may want the cards back.",
       deckDeleted: "\u2713 Deck deleted (progress kept)",
       deleteDeckLast: "\u26a0 The last deck cannot be deleted — create your own deck under More first, then delete this one",
@@ -11119,6 +11377,12 @@ if (typeof document !== "undefined") {
   let photoSide = "front", photoMode = "occ", editingPhoto = null;
   let drawStrokes = [], drawColor = "#e03131", cropRect = null;
   let pendingOcc = [];  // v3.10.411 occlusion syntax kept aside
+  // v3.10.466: second-and-later photos on a side, kept aside
+  // like the first instead of sitting raw in the text box.
+  let editingExtraPhotos = { q: [], a: [] };
+  // v3.10.467: original markdown of each side's first photo,
+  // so a text-only edit keeps alt/title/spaced paths.
+  let editingPhotoMarkdown = { front: null, back: null };
   let editingCard = null;
   let dupWarned = null;  // v3.10.390 duplicate-save guard
   let editingBase = null;  // v3.10.16 stale-form snapshot
@@ -17843,9 +18107,10 @@ if (typeof document !== "undefined") {
         const text = await readImportFileText(file);
         encodingWarningToast();
         let cards = capImport(parseDeck(text), []).cards;
-        if (!cards.length && /\t|#separator:/i.test(text)) {
-          // Anki TSV .txt dropped/picked here: md grammar
-          // finds nothing, the import grammar does.
+        if (!cards.length && /[\t,;|]|#separator:/i.test(text)) {
+          // Anki TSV / comma .txt dropped/picked here: md
+          // grammar finds nothing, the import grammar does
+          // (v3.10.461: comma .txt used to stop at no cards).
           cards = parseImportText(text, "tsv", []).cards;
         }
         if (!cards.length) {
@@ -18012,10 +18277,15 @@ if (typeof document !== "undefined") {
     if (settings.fsrs_scale != null) {
       state.fsrsScale = cleanFsrsScale(settings.fsrs_scale);
     }
-    if (THEME_IDS.includes(settings.theme_light)) {
+    // v3.10.464: a remembered pick from the wrong side
+    // (theme_light: "night") used to replace the local
+    // light pick and only heal away on the next toggle.
+    if (THEME_IDS.includes(settings.theme_light) &&
+        !themeInfo(settings.theme_light).dark) {
       state.themeLight = settings.theme_light;
     }
-    if (THEME_IDS.includes(settings.theme_dark)) {
+    if (THEME_IDS.includes(settings.theme_dark) &&
+        themeInfo(settings.theme_dark).dark) {
       state.themeDark = settings.theme_dark;
     }
     if (THEME_IDS.includes(settings.theme)) {
@@ -18193,6 +18463,8 @@ if (typeof document !== "undefined") {
     dupWarned = null;
     pendingPhoto = photo || null;
     editingPhoto = null;
+    editingExtraPhotos = { q: [], a: [] };
+    editingPhotoMarkdown = { front: null, back: null };
     editingBase = null;
     addDeckId = state.decks[state.activeDeck]
       ? state.decks[state.activeDeck].id : null;
@@ -18203,6 +18475,10 @@ if (typeof document !== "undefined") {
     setPhotoMode(photoMode === "draw" && photo ? "draw" : "occ");
     renderOccCovers();
     $("photo-side").textContent = t("photoFront");
+    // v3.10.467: the hint must match the side shown — it
+    // kept the previous card's back-side hint.
+    const sideHint = $("photo-side-hint");
+    if (sideHint) sideHint.textContent = t("photoSideHintFront");
     if (pendingPhoto) {
       const img = $("photo-preview");
       img.onload = () => {
@@ -18231,6 +18507,8 @@ if (typeof document !== "undefined") {
     pendingOcc = [];
     dupWarned = null;
     editingPhoto = null;
+    editingExtraPhotos = { q: [], a: [] };
+    editingPhotoMarkdown = { front: null, back: null };
     editingBase = null; addDeckId = null;
   }
   $("add").addEventListener("click", () => {
@@ -18339,8 +18617,12 @@ if (typeof document !== "undefined") {
         (editingPhoto.front || editingPhoto.back)) {
       // Single-photo card: toggling moves the photo.
       const url = bakePhoto() || pendingPhoto;
+      const markdown = editingPhotoMarkdown.front ||
+        editingPhotoMarkdown.back;
       editingPhoto = { front: null, back: null };
       editingPhoto[photoSide] = url;
+      editingPhotoMarkdown = { front: null, back: null };
+      editingPhotoMarkdown[photoSide] = markdown;
       pendingPhoto = url;
     }
     if (editingPhoto && editingPhoto[photoSide]) {
@@ -18365,6 +18647,12 @@ if (typeof document !== "undefined") {
     if (!pendingPhoto) { toast(t("cropNone")); return; }
     if (!cropRect) { toast(t("cropNone")); return; }
     const img = $("photo-preview"), c = document.createElement("canvas");
+    // v3.10.467: a photo that has not loaded (or cannot load
+    // on this device) cropped to a 1x1 white square and
+    // replaced the real photo.
+    if (!img.naturalWidth || !img.naturalHeight) {
+      toast(t("photoBad")); return;
+    }
     const sx = cropRect.x / 100 * img.naturalWidth;
     const sy = cropRect.y / 100 * img.naturalHeight;
     c.width = Math.max(1, Math.round(cropRect.w / 100 * img.naturalWidth));
@@ -18381,33 +18669,17 @@ if (typeof document !== "undefined") {
                           (y - cropRect.y) / cropRect.h * 100]) }))
       .filter((s) => s.points.length > 1);
     // Remap occlusion boxes into cropped coordinates;
-    // boxes outside the crop drop out.
+    // boxes outside the crop drop out (v3.10.467: intersect,
+    // so a box crossing the right/bottom edge no longer
+    // overflows past 100%).
     const qEl = $("f-q");
     qEl.value = qEl.value.replace(
-      /\{\{occ:([\d.]+),([\d.]+),([\d.]+),([\d.]+)(?::([^}]*))?\}\}/g,
-      (m, ox, oy, ow, oh, label) => {
-        const x = (Number(ox) - cropRect.x) / cropRect.w * 100;
-        const y = (Number(oy) - cropRect.y) / cropRect.h * 100;
-        const w = Number(ow) / cropRect.w * 100;
-        const h = Number(oh) / cropRect.h * 100;
-        if (x + w < 0 || y + h < 0 || x > 100 || y > 100) return "";
-        return occlusionSyntax(Math.max(0, x), Math.max(0, y),
-          Math.min(w, 100) + Math.min(0, x),
-          Math.min(h, 100) + Math.min(0, y), label || "");
-      }).trim();
+      /\{\{occ:[^{}]*\}\}/g,
+      (m) => cropOcclusionSyntax(m, cropRect)).trim();
     // v3.10.411: covers kept aside remap the same way.
-    pendingOcc = pendingOcc.map((syntax) => syntax.replace(
-      /\{\{occ:([\d.]+),([\d.]+),([\d.]+),([\d.]+)(?::([^}]*))?\}\}/g,
-      (m, ox, oy, ow, oh, label) => {
-        const x = (Number(ox) - cropRect.x) / cropRect.w * 100;
-        const y = (Number(oy) - cropRect.y) / cropRect.h * 100;
-        const w = Number(ow) / cropRect.w * 100;
-        const h = Number(oh) / cropRect.h * 100;
-        if (x + w < 0 || y + h < 0 || x > 100 || y > 100) return "";
-        return occlusionSyntax(Math.max(0, x), Math.max(0, y),
-          Math.min(w, 100) + Math.min(0, x),
-          Math.min(h, 100) + Math.min(0, y), label || "");
-      })).filter(Boolean);
+    pendingOcc = pendingOcc
+      .map((syntax) => cropOcclusionSyntax(syntax, cropRect))
+      .filter(Boolean);
     renderOccCovers();
     cropRect = null;
     pendingPhoto = c.toDataURL("image/jpeg", 0.85);
@@ -18723,10 +18995,26 @@ if (typeof document !== "undefined") {
     // Mask typed {{cloze}} like import does, or the answer
     // shows in the question (occ: markers stay).
     const rawQ = $("f-q").value.trim();
+    const rawA = $("f-a").value.trim();
+    const hint = $("f-hint").value.trim();
+    // v3.10.466: a pasted article in one box used to save
+    // and then fail every later save on storage quota.
+    const tooLong = cardFormTooLong(rawQ, rawA, hint);
+    if (tooLong) {
+      toast(t("cardTooLong"));
+      $({ question: "f-q", answer: "f-a",
+          hint: "f-hint" }[tooLong]).focus();
+      return;
+    }
     const typedCloze = clozeSpans(rawQ).some(
       (span) => !/^occ:/i.test(span.content.trim()));
     let q = maskCloze(rawQ);
-    let a = $("f-a").value.trim();
+    // v3.10.466: typed {{cloze}} / labelled covers carry
+    // their answer like import derives it; the user no
+    // longer types the same word again, and a labelled
+    // cover no longer saves an empty answer.
+    let a = cardFormAnswer(
+      rawQ + " " + pendingOcc.join(" "), rawA);
     const photo = bakePhoto();
     const frontPhoto = photo && photoSide === "front";
     const backPhoto = photo && photoSide === "back";
@@ -18748,15 +19036,50 @@ if (typeof document !== "undefined") {
     // question; the box itself only ever showed plain text.
     q = withOcclusions(q, pendingOcc);
     const tags = parseTagInput($("f-tags").value);
-    const hint = $("f-hint").value.trim();
     if (editingCard && editingPhoto) {
       const edited = bakePhoto();
       const front = photoSide === "front" && edited
         ? edited : editingPhoto.front;
       const back = photoSide === "back" && edited
         ? edited : editingPhoto.back;
-      if (front) q = `![photo](${front})` + (q ? "\n" + q : "");
-      if (back) a = `![photo](${back})` + (a ? "\n" + a : "");
+      // v3.10.467: an unchanged photo keeps its original
+      // markdown (alt/title/spaced path); a drawn-on or
+      // cropped photo is a new data URL and wraps fresh.
+      const keptMd = (markdown, url) => markdown && url &&
+        (extractCardImages(markdown).images[0] || {}).path === url
+        ? markdown : `![photo](${url})`;
+      const frontMd = keptMd(editingPhotoMarkdown.front, front);
+      const backMd = keptMd(editingPhotoMarkdown.back, back);
+      if (front) q = frontMd + (q ? "\n" + q : "");
+      if (back) a = backMd + (a ? "\n" + a : "");
+      // v3.10.466: kept-aside extra photos go back too
+      // (v3.10.467: verbatim markdown, not re-wrapped).
+      for (const markdown of editingExtraPhotos.q) {
+        q += (q ? "\n" : "") + markdown;
+      }
+      for (const markdown of editingExtraPhotos.a) {
+        a += (a ? "\n" : "") + markdown;
+      }
+      // v3.10.466: an untouched field restores the stored
+      // text verbatim — a photo in the middle of the text
+      // does not jump to the front on a hint-only edit.
+      const base0 = editingBase;
+      if (base0 && rawQ === base0.plainQ &&
+          pendingOcc.join(" ") === (base0.occ || []).join(" ") &&
+          (editingPhoto.front || null) ===
+            (base0.photoFront || null) &&
+          !(photoSide === "front" &&
+            bakePhoto() !== (base0.photoFront || null))) {
+        q = base0.q;
+      }
+      if (base0 && rawA === base0.plainA &&
+          (editingPhoto.back || null) ===
+            (base0.photoBack || null) &&
+          !(photoSide === "back" &&
+            bakePhoto() !== (base0.photoBack || null)) &&
+          !(a && !rawA && a !== base0.a)) {
+        a = base0.a;
+      }
     }
     // v3.10.390: duplicate question in the same deck warns
     // once; saving again with the same text adds it anyway.
@@ -18767,8 +19090,16 @@ if (typeof document !== "undefined") {
       : (addDeckId
           ? state.decks.find((d) => d.id === addDeckId)
           : state.decks[state.activeDeck]);
+    // v3.10.466: saving an edit that changed nothing used
+    // to warn about a pre-existing duplicate and restart
+    // the practice session; it just closes now.
+    const unchangedEdit = !!(editingCard && editingBase &&
+      q === editingBase.q && a === editingBase.a &&
+      hint === editingBase.hint &&
+      JSON.stringify(tags) === JSON.stringify(editingBase.tags));
     const dupKey = normalizeQuestion(q);
-    if (dupKey && dupDeck && dupWarned !== dupKey + "|" + a) {
+    if (!unchangedEdit && dupKey && dupDeck &&
+        dupWarned !== dupKey + "|" + a) {
       const matches = dupDeck.cards.filter(
         (c) => cardQuestionKey(c) === dupKey);
       const onlySelf = editingCard && matches.length === 1 &&
@@ -18796,9 +19127,17 @@ if (typeof document !== "undefined") {
       const target = deck && deck.cards.find(
         (c) => cardId(c) === cardId(base));
       if (!target) { toast(t("storageSynced")); return; }
-      const oldId = cardId(target);
-      target.cloze = typedCloze ||
+      const newCloze = typedCloze ||
         (q.includes("[...]") && !!target.cloze);
+      if (unchangedEdit && newCloze === !!target.cloze) {
+        $("f-q").value = $("f-a").value = $("f-hint").value =
+          $("f-tags").value = "";
+        closeSheet();
+        if (flushOrWarn()) toast(t("cardSaved"));
+        return;
+      }
+      const oldId = cardId(target);
+      target.cloze = newCloze;
       if (q !== base.q) target.q = q;
       if (a !== base.a) target.a = a;
       deckListEpoch++;  // new id: due/mastery may shift
@@ -18934,14 +19273,31 @@ if (typeof document !== "undefined") {
     addDeckId = null;
     // Prefilled edit: photo cards show the image as preview
     // and only the text in the fields — never a raw data URL
-    // the user would have to retype around.
-    const imgRe = /!\[[^\]]*\]\((data:[^)]+)\)/;
-    const qm = card.q.match(imgRe), am = card.a.match(imgRe);
-    editingPhoto = { front: qm ? qm[1] : null,
-                     back: am ? am[1] : null };
+    // the user would have to retype around.  v3.10.466: every
+    // photo is kept aside, not just the first per side; the
+    // second one used to sit raw (a giant data URL) in the
+    // text box.  v3.10.467: not just data: photos — an
+    // imported assets/... or web photo sat raw too, like
+    // desktop already kept aside.
+    const qExtract = extractCardImages(card.q);
+    const aExtract = extractCardImages(card.a);
+    const qImages = qExtract.images, aImages = aExtract.images;
+    editingPhoto = {
+      front: qImages[0] ? qImages[0].path : null,
+      back: aImages[0] ? aImages[0].path : null };
+    editingPhotoMarkdown = {
+      front: qImages[0] ? qImages[0].markdown : null,
+      back: aImages[0] ? aImages[0].markdown : null };
+    editingExtraPhotos = {
+      q: qImages.slice(1).map((image) => image.markdown),
+      a: aImages.slice(1).map((image) => image.markdown) };
     if (!editingPhoto.front && !editingPhoto.back) {
       editingPhoto = null;
     }
+    editingBase.photoFront = editingPhoto
+      ? editingPhoto.front : null;
+    editingBase.photoBack = editingPhoto
+      ? editingPhoto.back : null;
     pendingPhoto = editingPhoto
       ? (editingPhoto.front || editingPhoto.back) : null;
     photoSide = editingPhoto && editingPhoto.front
@@ -18953,6 +19309,10 @@ if (typeof document !== "undefined") {
     if (pendingPhoto) {
       $("photo-side").textContent =
         t(photoSide === "front" ? "photoFront" : "photoBack");
+      const sideHint = $("photo-side-hint");
+      if (sideHint) sideHint.textContent =
+        t(photoSide === "front" ? "photoSideHintFront"
+                                : "photoSideHintBack");
       const img = $("photo-preview");
       img.onload = () => {
         const c = $("photo-canvas");
@@ -18963,12 +19323,18 @@ if (typeof document !== "undefined") {
     }
     // v3.10.411: raw {{occ:...}} syntax no longer sits in
     // the question box; covers show on the photo instead.
-    const extracted = extractOcclusions(
-      card.q.replace(imgRe, "").trim());
+    const extracted = extractOcclusions(qExtract.text);
     pendingOcc = extracted.syntax;
     $("f-q").value = extracted.text;
     renderOccCovers();
-    $("f-a").value = card.a.replace(imgRe, "").trim();
+    $("f-a").value = aExtract.text;
+    // v3.10.466: snapshot the plain fields so an untouched
+    // save restores the stored text verbatim (a photo in the
+    // middle of the text does not jump to the front) and
+    // counts as no change at all.
+    editingBase.plainQ = extracted.text;
+    editingBase.plainA = $("f-a").value;
+    editingBase.occ = [...pendingOcc];
     $("f-hint").value = card.hint || "";
     $("f-tags").value = (card.tags || []).join(" ");
     setPlaceholder($("f-q"), t("qPh"));
@@ -19128,8 +19494,9 @@ if (typeof document !== "undefined") {
     if (deckSheetCreate) {
       const made = createDeck(state.decks, typed);
       if (!made.created) {
-        toast(t(made.duplicate
-          ? "deckNameDuplicate" : "deckNameEmpty"));
+        toast(t(made.duplicate ? "deckNameDuplicate"
+          : made.tooLong ? "deckNameTooLong"
+          : "deckNameEmpty"));
         return;
       }
       state.decks = made.decks;
@@ -19153,8 +19520,9 @@ if (typeof document !== "undefined") {
     if (typed !== renameDeckBase || deck.name === renameDeckBase) {
       const result = renameDeck(state.decks, renameDeckId, typed);
       if (!result.renamed) {
-        toast(t(result.duplicate
-          ? "deckNameDuplicate" : "deckNameEmpty"));
+        toast(t(result.duplicate ? "deckNameDuplicate"
+          : result.tooLong ? "deckNameTooLong"
+          : "deckNameEmpty"));
         return;
       }
       state.decks = result.decks;
@@ -19207,7 +19575,13 @@ if (typeof document !== "undefined") {
     schedulerDraft = "fsrs"; paintScheduler();
   });
   $("goal-edit").addEventListener("click", () => {
-    goalBase = state.dailyGoal;
+    goalBase = {
+      dailyGoal: state.dailyGoal,
+      schedulerAlgorithm:
+        cleanSchedulerAlgorithm(state.schedulerAlgorithm),
+      retentionPercent:
+        Math.round(cleanRetention(state.fsrsRetention) * 100),
+    };
     $("goal-input").value = state.dailyGoal;
     schedulerDraft = cleanSchedulerAlgorithm(state.schedulerAlgorithm);
     $("scheduler-retention").value =
@@ -19259,20 +19633,19 @@ if (typeof document !== "undefined") {
       $("scheduler-retention").focus();
       return;
     }
-    // v3.10.16: untouched form must not revert a goal the
-    // other tab changed while this sheet was open.
-    if (goalBase !== null &&
-        cleanDailyGoal($("goal-input").value) === goalBase &&
-        state.dailyGoal !== goalBase) {
-      hideSheet("goal-sheet");
-      toast(t("goalSaved", { goal: state.dailyGoal }));
-      render(); renderStats();
-      return;
-    }
-    state.dailyGoal = cleanDailyGoal($("goal-input").value);
-    state.schedulerAlgorithm = schedulerDraft;
-    state.fsrsRetention =
-      cleanRetention(Number($("scheduler-retention").value) / 100);
+    // v3.10.464: field-level merge like the plan sheet —
+    // only fields changed in this sheet apply, so another
+    // tab's newer goal/scheduler/retention survives an
+    // untouched field, and a scheduler pick here is no
+    // longer dropped when the goal moved elsewhere.
+    const mergedGoal = goalSheetMerge(goalBase, {
+      dailyGoal: cleanDailyGoal($("goal-input").value),
+      schedulerAlgorithm: schedulerDraft,
+      retentionPercent: Number($("scheduler-retention").value),
+    }, state);
+    state.dailyGoal = mergedGoal.dailyGoal;
+    state.schedulerAlgorithm = mergedGoal.schedulerAlgorithm;
+    state.fsrsRetention = mergedGoal.fsrsRetention;
     hideSheet("goal-sheet");
     if (flushOrWarn()) {
       toast(t("goalSaved", { goal: state.dailyGoal }));
