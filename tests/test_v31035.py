@@ -12,7 +12,7 @@ class TextToCardsTests(unittest.TestCase):
         answers = {c.question: c.answer for c in cards}
         self.assertEqual(answers["apple"], "蘋果")
         self.assertEqual(answers["banana"], "香蕉")
-        self.assertEqual(answers["法國首都是 {{巴黎}}。"], "巴黎")
+        self.assertEqual(answers["法國首都是 [...]。"], "巴黎")
         self.assertEqual(answers["水的化學式?"], "H2O")
         self.assertEqual(len(cards), 4)
         self.assertEqual(skipped, 2)  # junk line + duplicate
