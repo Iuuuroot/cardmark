@@ -3576,7 +3576,10 @@ body.stats-open #toast{top:auto;
 @media (prefers-reduced-motion:reduce){
   [id$="-sheet"].closing,#sheet.closing,
   [id$="-sheet"].closing .sheet-card,
-  #sheet.closing .sheet-card{transition:none;transform:none}}
+  #sheet.closing .sheet-card,
+  [id$="-sheet"]:not(.show):not(.closing) .sheet-card,
+  #sheet:not(.show):not(.closing) .sheet-card{
+    transition:none;transform:none}}
 @media (forced-colors:active){
   #card::before,.today-card::before,
   .stats-hero::before{display:none}
@@ -3604,3 +3607,408 @@ body.stats-open #toast{top:auto;
 @media (prefers-reduced-motion:reduce){
   .mc-option{transition:none}
   .mc-feedback{animation:none}}
+
+/* v3.10.110 iOS sheet/page rhythm (real-device feedback:
+   overall not iOS-fluid, disjointed).  Measured v109: every
+   sheet card rose only 28px and settled in ~200ms (three
+   rhythms: 250/340/420ms by sheet), closing sank 14px and
+   faded in 220ms then hard-hid; stats/sprint pages had no
+   enter/exit at all, match/blocks entered 420ms but exited
+   as a hard cut.  One rhythm now: sheets travel their full
+   height (translateY(100%) -> 0) in 460ms on the iOS sheet
+   curve, scrim fades 380ms with them; closing slides back
+   down in 280ms ease-in (asymmetric, open > close) and
+   hideSheet's tap-blocking window covers the whole exit.
+   Drag inline transforms still win (transition:none while
+   dragging/settling); grabbing mid-rise catches the card
+   where it is.  Full pages rise 48px + fade in 460ms and
+   exit via WAAPI in app.js (280ms down-fade, then hidden).
+   Transform/opacity only; reduced motion is instant. */
+:root{--motion-open:460ms;--motion-close:280ms;
+  --ease-sheet:cubic-bezier(.32,.72,0,1)}
+[id$="-sheet"],#sheet{
+  transition:opacity 380ms var(--ease-sheet)}
+[id$="-sheet"].closing,#sheet.closing{
+  transition:opacity var(--motion-close) var(--ease-exit)}
+[id$="-sheet"] .sheet-card,#sheet .sheet-card{opacity:1;
+  transition:transform var(--motion-open) var(--ease-sheet)}
+[id$="-sheet"]:not(.show):not(.closing) .sheet-card,
+#sheet:not(.show):not(.closing) .sheet-card{
+  transform:translate3d(0,100%,0)}
+[id$="-sheet"].show .sheet-card,#sheet.show .sheet-card{
+  transform:translate3d(0,0,0)}
+[id$="-sheet"].closing .sheet-card,#sheet.closing .sheet-card{
+  transform:translate3d(0,100%,0);
+  transition:transform var(--motion-close) var(--ease-exit)}
+[id$="-sheet"].sheet-dragging .sheet-card,
+[id$="-sheet"].sheet-settling .sheet-card,
+#sheet.sheet-dragging .sheet-card,
+#sheet.sheet-settling .sheet-card{transition:none}
+#stats-page,#match-page,#blocks-page,#sprint-page{
+  animation:page-rise var(--motion-open) var(--ease-sheet)}
+@keyframes page-rise{
+  from{opacity:0;transform:translate3d(0,48px,0) scale(.99)}
+  to{opacity:1;transform:translate3d(0,0,0) scale(1)}}
+@media (prefers-reduced-motion:reduce){
+  [id$="-sheet"],#sheet,[id$="-sheet"].closing,#sheet.closing,
+  [id$="-sheet"] .sheet-card,#sheet .sheet-card,
+  [id$="-sheet"].closing .sheet-card,
+  #sheet.closing .sheet-card,
+  [id$="-sheet"]:not(.show):not(.closing) .sheet-card,
+  #sheet:not(.show):not(.closing) .sheet-card{
+    transition:none;transform:none}
+  #stats-page,#match-page,#blocks-page,#sprint-page{
+    animation:none}}
+
+/* v3.10.111 iOS micro-rhythm (measured v110: press scales
+   ranged .88-.98 by control type with a 220ms release;
+   seg capsule 320ms ease-out vs switch knob spring; toast
+   enter=exit 340ms symmetric; deck/browser lists popped
+   with no entrance while other lists staggered; match
+   tiles entered 500ms at scale .92, selected 1.045, wrong
+   shake 380ms; answer text popped, grade advance hard-cut).
+   One press language now: press-down 80ms (existing),
+   release 340ms spring; scale .965 buttons/tiles/chips,
+   .98 full-width rows, .92 icon buttons, .96 match tiles.
+   Seg capsule and switch knob share the 380ms spring.
+   Toast springs in 420ms, leaves in 240ms ease-in.
+   Lists rise in with a capped stagger; match/typed/done
+   entrances share list-rise.  Transform/opacity only. */
+:root{--spring-press:cubic-bezier(.34,1.3,.42,1)}
+button,.pill,.more-row,.mode-tile,.modes .mode,.grade,
+.deck-open,.star,.test-kind,.sep-chip,.folder-deck-row,
+.starred-banner,.modes-open,.plan-card,.today-main,
+.today-start,.icon-btn,.cover-icon-btn,.cover-swatch,
+.deck-item-cover,.today-cover{
+  transition:transform .34s var(--spring-press),
+    background .25s,color .25s,border-color .25s,
+    opacity .25s}
+.mc-option{transition:background .35s var(--ease-enter),
+  color .35s var(--ease-enter),
+  border-color .35s var(--ease-enter),
+  transform .34s var(--spring-press)}
+.match-tile{transition:transform .34s var(--spring-press),
+  background .25s,border-color .25s,opacity .38s;
+  animation:tile-in .46s var(--spring-ios) backwards}
+@keyframes tile-in{
+  from{opacity:0;transform:translateY(14px) scale(.96)}
+  to{opacity:1;transform:none}}
+@keyframes list-rise{
+  from{opacity:0;transform:translate3d(0,10px,0)}
+  to{opacity:1;transform:translate3d(0,0,0)}}
+button:active:not(:disabled),.pill:active,.mode:active,
+.grade:active,.mc-option:active,.mode-tile:active,
+.test-kind:active,.sep-chip:active{
+  transform:scale(.965);transition-duration:.08s}
+.more-row:active,.deck-open:active,.folder-deck-row:active,
+.starred-banner:active,.modes-open:active,.plan-card:active,
+.today-main:active{transform:scale(.98);transition-duration:.08s}
+.star:active,.icon-btn:active,.cover-icon-btn:active,
+.cover-swatch:active,.deck-item-cover:active,
+.today-cover:active{transform:scale(.92);transition-duration:.08s}
+.match-tile:active{transform:scale(.96);transition-duration:.08s}
+button:disabled:active,.more-row:disabled:active,
+.mc-option[aria-disabled="true"]:active{transform:none}
+.seg-indicator{transition:transform .38s var(--spring-press),
+  opacity .2s var(--ease-enter)}
+.plan-switch::after{
+  transition:transform .38s var(--spring-press)}
+.plan-switch::before{transition:background .3s var(--ease-enter)}
+#toast{transition:transform .24s var(--ease-exit),
+  opacity .2s var(--ease-exit)}
+#toast.show{transition:transform .42s var(--spring-ios),
+  opacity .3s var(--ease-enter)}
+#deck-sheet.show .deck-item{
+  animation:list-rise .42s var(--spring-ios) backwards}
+#deck-sheet.show .deck-item:nth-child(2){animation-delay:40ms}
+#deck-sheet.show .deck-item:nth-child(3){animation-delay:80ms}
+#deck-sheet.show .deck-item:nth-child(4){animation-delay:120ms}
+#deck-sheet.show .deck-item:nth-child(5){animation-delay:160ms}
+#deck-sheet.show .deck-item:nth-child(6){animation-delay:200ms}
+#deck-sheet.show .deck-item:nth-child(n+7){animation-delay:240ms}
+#browser-sheet.show .browser-item{
+  animation:list-rise .34s var(--ease-enter) backwards}
+.folder-item,.quizlet-preview-item,.test-review-item{
+  animation:list-rise .42s var(--spring-ios) backwards}
+#more-sheet.show .more-group,#image-sheet.show .more-group{
+  animation:list-rise .42s var(--spring-ios) both;
+  animation-delay:calc(var(--i,0)*40ms)}
+.match-tile.selected{transform:scale(1.03)}
+.match-tile.wrong{animation:tile-shake .32s var(--spring-ios)}
+.match-done{animation:list-rise .46s var(--spring-ios)}
+.typed-panel{animation:list-rise .42s var(--spring-ios)}
+.typed-feedback{animation:list-rise .38s var(--spring-ios)}
+.exam-bar{animation:list-rise .38s var(--spring-ios);
+  transition:color .35s var(--ease-enter),
+    border-color .35s var(--ease-enter)}
+.exam-bar::after{transition:transform .25s linear,
+  background .35s var(--ease-enter)}
+#bar-fill,#goal-fill{
+  transition:transform .42s var(--spring-ios)}
+.ring-fill{transition:stroke-dashoffset .46s var(--ease-sheet)}
+#reveal,#grades{animation:slot-in .38s var(--spring-ios)}
+#done,#empty{animation:list-rise .46s var(--spring-ios)}
+@media (prefers-reduced-motion:reduce){
+  button:active,.pill:active,.mode:active,.grade:active,
+  .mc-option:active,.mode-tile:active,.test-kind:active,
+  .sep-chip:active,.more-row:active,.deck-open:active,
+  .folder-deck-row:active,.starred-banner:active,
+  .modes-open:active,.plan-card:active,.today-main:active,
+  .star:active,.icon-btn:active,.cover-icon-btn:active,
+  .cover-swatch:active,.deck-item-cover:active,
+  .today-cover:active,.match-tile:active,
+  .match-tile.selected{transform:none}
+  .seg-indicator,.plan-switch::after,.plan-switch::before,
+  #toast,#toast.show,#bar-fill,#goal-fill,.ring-fill,
+  .exam-bar,.exam-bar::after{transition:none}
+  #deck-sheet.show .deck-item,
+  #browser-sheet.show .browser-item,.folder-item,
+  .quizlet-preview-item,.test-review-item,.match-tile,
+  .match-tile.wrong,.match-done,.typed-panel,
+  .typed-feedback,.exam-bar,#done,#empty{animation:none}}
+
+/* v3.10.112 keyboard + search-filter rhythm (measured
+   v111, 390x844): with the iOS keyboard up (visual
+   viewport 500px, layout viewport 844px) a sheet card
+   capped by --vvh still anchored its bottom at 844, so
+   only 156px showed above the keyboard.  Shown sheets
+   now translate up by --kb (keyboard overlap, set in
+   app.js; ~0 where the layout viewport resizes itself,
+   so no double shift) on a 320ms sheet curve while the
+   keyboard moves; the 460ms open is unchanged with no
+   keyboard.  Drag inline transforms still win.
+   Browser rows replayed their 340ms list-rise on every
+   debounced keystroke (opacity .67 mid-typing); the
+   entrance now plays only on open, filter re-renders
+   are still, and empty states rise instead of popping.
+   Transform/opacity only; reduced motion instant. */
+:root{--kb:0px}
+/* ID-level show rules from earlier layers pin transform
+   to 0/none, so the lift enumerates every sheet at the
+   same specificity (later in file wins); inline drag
+   transforms still override. */
+#backup-sheet.show .sheet-card,
+#browser-sheet.show .sheet-card,
+#confirm-sheet.show .sheet-card,
+#cover-sheet.show .sheet-card,
+#deck-sheet.show .sheet-card,
+#exam-sheet.show .sheet-card,
+#folder-edit-sheet.show .sheet-card,
+#folder-sheet.show .sheet-card,
+#goal-sheet.show .sheet-card,
+#image-sheet.show .sheet-card,
+#mode-sheet.show .sheet-card,
+#more-sheet.show .sheet-card,
+#palette-sheet.show .sheet-card,
+#plan-sheet.show .sheet-card,
+#quizlet-sheet.show .sheet-card,
+#share-preview-sheet.show .sheet-card,
+#share-sheet.show .sheet-card,
+#shortcuts-sheet.show .sheet-card,
+#split-sheet.show .sheet-card,
+#test-report-sheet.show .sheet-card,
+#test-sheet.show .sheet-card,
+#sheet.show .sheet-card{
+  transform:translate3d(0,calc(-1*var(--kb,0px)),0)}
+body.kb-open #backup-sheet.show .sheet-card,
+body.kb-open #browser-sheet.show .sheet-card,
+body.kb-open #confirm-sheet.show .sheet-card,
+body.kb-open #cover-sheet.show .sheet-card,
+body.kb-open #deck-sheet.show .sheet-card,
+body.kb-open #exam-sheet.show .sheet-card,
+body.kb-open #folder-edit-sheet.show .sheet-card,
+body.kb-open #folder-sheet.show .sheet-card,
+body.kb-open #goal-sheet.show .sheet-card,
+body.kb-open #image-sheet.show .sheet-card,
+body.kb-open #mode-sheet.show .sheet-card,
+body.kb-open #more-sheet.show .sheet-card,
+body.kb-open #palette-sheet.show .sheet-card,
+body.kb-open #plan-sheet.show .sheet-card,
+body.kb-open #quizlet-sheet.show .sheet-card,
+body.kb-open #share-preview-sheet.show .sheet-card,
+body.kb-open #share-sheet.show .sheet-card,
+body.kb-open #shortcuts-sheet.show .sheet-card,
+body.kb-open #split-sheet.show .sheet-card,
+body.kb-open #test-report-sheet.show .sheet-card,
+body.kb-open #test-sheet.show .sheet-card,
+body.kb-open #sheet.show .sheet-card{
+  transition-duration:320ms}
+#browser-list.no-enter .browser-item{animation:none}
+#browser-list .empty-state,#results .empty-state,
+.palette-empty{
+  animation:list-rise .38s var(--spring-ios)}
+#results:not([hidden]){
+  animation:list-rise .34s var(--ease-enter)}
+@media (prefers-reduced-motion:reduce){
+  body.kb-open #backup-sheet.show .sheet-card,
+  body.kb-open #browser-sheet.show .sheet-card,
+  body.kb-open #confirm-sheet.show .sheet-card,
+  body.kb-open #cover-sheet.show .sheet-card,
+  body.kb-open #deck-sheet.show .sheet-card,
+  body.kb-open #exam-sheet.show .sheet-card,
+  body.kb-open #folder-edit-sheet.show .sheet-card,
+  body.kb-open #folder-sheet.show .sheet-card,
+  body.kb-open #goal-sheet.show .sheet-card,
+  body.kb-open #image-sheet.show .sheet-card,
+  body.kb-open #mode-sheet.show .sheet-card,
+  body.kb-open #more-sheet.show .sheet-card,
+  body.kb-open #palette-sheet.show .sheet-card,
+  body.kb-open #plan-sheet.show .sheet-card,
+  body.kb-open #quizlet-sheet.show .sheet-card,
+  body.kb-open #share-preview-sheet.show .sheet-card,
+  body.kb-open #share-sheet.show .sheet-card,
+  body.kb-open #shortcuts-sheet.show .sheet-card,
+  body.kb-open #split-sheet.show .sheet-card,
+  body.kb-open #test-report-sheet.show .sheet-card,
+  body.kb-open #test-sheet.show .sheet-card,
+  body.kb-open #sheet.show .sheet-card{transition:none}
+  #browser-list .empty-state,#results .empty-state,
+  .palette-empty,#results:not([hidden]){animation:none}}
+
+/* v3.10.134 theme/stats/drop rhythm (measured v112):
+   theme toggle crossfaded body/pills (250-300ms) while
+   card/dashboard/today/sheet/toast snapped instantly —
+   mid-frame grey body, dark cards, light pills.  A
+   temporary .theme-switching class (380ms, JS) puts
+   every surface on one 320ms colour crossfade; press
+   transform/opacity rides along so nothing else snaps.
+   Stats page rose as one block: hero/metrics/panels/
+   badge cells had no entrance, badge bars never grew
+   (inline scaleX at creation), week bars settled at
+   820ms and heatmap ~900ms.  Sections now rise with a
+   capped stagger, badge bars grow to their value, and
+   chart delays tighten so everything settles ~650ms.
+   Drop-to-import overlay popped; error shake was 380ms
+   vs match 320ms.  Transform/opacity (toast width morph is
+   the one layout exception, single centred pill);
+   reduced motion instant. */
+html.theme-switching,html.theme-switching *,
+html.theme-switching *::before,
+html.theme-switching *::after{
+  transition:background-color .32s var(--ease-enter),
+    color .32s var(--ease-enter),
+    border-color .32s var(--ease-enter),
+    fill .32s var(--ease-enter),
+    stroke .32s var(--ease-enter),
+    box-shadow .32s var(--ease-enter),
+    transform .34s var(--spring-press),
+    opacity .25s var(--ease-enter)!important}
+#stats-page .stats-hero{
+  animation:list-rise .46s var(--spring-ios) backwards}
+#stats-page .stats-insight{
+  animation:list-rise .46s var(--spring-ios) 40ms backwards}
+#stats-page .stats-metrics{
+  animation:list-rise .46s var(--spring-ios) 80ms backwards}
+#stats-page .stats-panel{
+  animation:list-rise .46s var(--spring-ios) 120ms backwards}
+.badge-cell{
+  animation:list-rise .42s var(--spring-ios) backwards}
+.badge-cell:nth-child(2){animation-delay:30ms}
+.badge-cell:nth-child(3){animation-delay:60ms}
+.badge-cell:nth-child(4){animation-delay:90ms}
+.badge-cell:nth-child(5){animation-delay:120ms}
+.badge-cell:nth-child(6){animation-delay:150ms}
+.badge-cell:nth-child(7){animation-delay:180ms}
+.badge-cell:nth-child(8){animation-delay:210ms}
+.badge-cell:nth-child(n+9){animation-delay:240ms}
+.badge-bar i{
+  animation:badge-grow .55s var(--ease-enter) backwards}
+@keyframes badge-grow{from{transform:scaleX(0)}}
+.week-bar{animation-duration:.46s}
+.heat-cell{animation-duration:.34s}
+#drop-overlay:not([hidden]){
+  animation:drop-fade .22s var(--ease-enter)}
+@keyframes drop-fade{from{opacity:0}}
+.drop-card{animation:list-rise .38s var(--spring-ios)}
+#typed-input.shake,#blocks-input.shake{
+  animation-duration:.32s;
+  animation-timing-function:var(--spring-ios)}
+
+@media (prefers-reduced-motion:reduce){
+  html.theme-switching,html.theme-switching *,
+  html.theme-switching *::before,
+  html.theme-switching *::after{transition:none!important}
+  #stats-page .stats-hero,#stats-page .stats-insight,
+  #stats-page .stats-metrics,#stats-page .stats-panel,
+  .badge-cell,.badge-bar i,.week-bar,.heat-cell,
+  #drop-overlay:not([hidden]),.drop-card{animation:none}
+  #toast,#toast.show{transition:none}}
+
+/* v3.10.134 gesture follow (measured v113, 390x844):
+   swipe card jumped 0 -> 8px when the drag locked and
+   8 -> 0 -> -8 back through centre; sheet jumped ~7px at
+   drag intent; hold-then-flick never graded (350ms total
+   press cap) and the 100ms velocity average diluted fast
+   flicks.  JS now subtracts the slop, rubber-bands past
+   the bar with a continuous derivative, anchors sheet
+   drags at intent, and measures release velocity over a
+   40-90ms anchored window (pause = 0).  Long-press: only
+   #card suppressed selection/callout, so pressing any
+   button/row/header selected its text or raised the iOS
+   callout — chrome is now non-selectable like native
+   controls, text fields stay selectable, and tappable
+   rows get touch-action:manipulation so double-taps
+   never wait on zoom detection. */
+button,label,.more-row,.browser-item,.palette-item,
+.match-tile,.mode-tile,.deck-item,.folder-item,
+.folder-deck-row,.result,header,.dashboard,.today-card,
+.deck-sheet-head,.sheet-card>h2,.sheet-grabber,
+.stats-head,.match-head,.modes{
+  -webkit-user-select:none;user-select:none;
+  -webkit-touch-callout:none}
+.more-row,.browser-item,.palette-item,.match-tile,
+.deck-item,.folder-deck-row{touch-action:manipulation}
+input,textarea,select,[contenteditable="true"]{
+  -webkit-user-select:text;user-select:text;
+  -webkit-touch-callout:default}
+img{-webkit-user-drag:none}
+
+/* v3.10.134 scroll/edge (measured v114): sheet grabber +
+   title and the stats back header scrolled away inside
+   their scrollers (more-sheet 1631px content: grabber at
+   y=-474 after scrolling 600, so drag-dismiss and title
+   were gone), and full pages had no edge-swipe-back.
+   Grabber/head now stick (verified in the flex-column
+   sheet card), heads gain a solid material bar only once
+   content scrolls under them (.head-scrolled, JS) — solid
+   panel, no backdrop blur, so scrolling never repaints a
+   blur layer (Gemini flash-lite flagged that cost).
+   Full pages follow a left-edge drag with shadow and
+   rounded leading corners; release/spring in app.js. */
+.sheet-card>.sheet-grabber{position:sticky;top:0;z-index:7}
+.sheet-card>.deck-sheet-head,.sheet-card>h2{
+  position:sticky;top:19px;z-index:6}
+.sheet-card>.deck-sheet-head::before,.sheet-card>h2::before,
+.stats-head::before,.match-head::before{
+  content:"";position:absolute;left:-24px;right:-24px;
+  top:-44px;bottom:-14px;background:var(--panel);
+  z-index:-1;opacity:0;transition:opacity .2s var(--ease-enter);
+  pointer-events:none}
+.sheet-card.head-scrolled>.deck-sheet-head::before,
+.sheet-card.head-scrolled>h2::before,
+#stats-page.head-scrolled .stats-head::before,
+#match-page.head-scrolled .match-head::before,
+#blocks-page.head-scrolled .match-head::before,
+#sprint-page.head-scrolled .match-head::before{opacity:1}
+.stats-head,.match-head{position:sticky;top:0;z-index:6}
+.stats-head::before,.match-head::before{
+  left:-20px;right:-20px;top:-24px;bottom:-12px;
+  background:var(--bg)}
+#match-page .match-head::before,#blocks-page .match-head::before{
+  background:var(--panel)}
+#stats-page,#match-page,#blocks-page,#sprint-page{
+  touch-action:pan-y}
+#stats-page.edge-dragging,#match-page.edge-dragging,
+#blocks-page.edge-dragging,#sprint-page.edge-dragging{
+  will-change:transform;border-radius:28px 0 0 28px;
+  box-shadow:-18px 0 44px rgba(0,0,0,.28)}
+@media (prefers-reduced-motion:reduce){
+  .sheet-card>.deck-sheet-head::before,
+  .sheet-card>h2::before,.stats-head::before,
+  .match-head::before{transition:none}}
+/* v3.10.134 mode bars: Learn/MC end buttons share the exam
+   bar layout (status text + end pill, 44px touch floor). */
+.mode-bar{display:flex;align-items:center;gap:var(--space-3);
+  justify-content:space-between;text-align:left}
+.mode-bar[hidden]{display:none}
+.mode-exit{flex:0 0 auto;min-height:44px;white-space:nowrap}
