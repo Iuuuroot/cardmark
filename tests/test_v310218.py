@@ -1,4 +1,4 @@
-"""v3.10.249: game input disabled guarded."""
+"""v3.10.276: game input disabled guarded."""
 import pathlib, unittest
 import flashdrill as f
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -8,6 +8,6 @@ class GameInputTests(unittest.TestCase):
         self.assertIn('setDisabled($("blocks-input"), false)', js)
         self.assertIn('setDisabled($("sprint-skip"), true)', js)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.249")
+        self.assertEqual(f.__version__, "3.10.276")
 if __name__ == "__main__":
     unittest.main()

@@ -1,4 +1,4 @@
-"""v3.10.249: done-screen writes guarded."""
+"""v3.10.276: done-screen writes guarded."""
 import pathlib, unittest
 import flashdrill as f
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -8,6 +8,6 @@ class DoneScreenTests(unittest.TestCase):
         self.assertIn('setHidden($("done"), false)', js)
         self.assertIn('setDisabled($("speak-a")', js)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.249")
+        self.assertEqual(f.__version__, "3.10.276")
 if __name__ == "__main__":
     unittest.main()

@@ -1,4 +1,4 @@
-"""v3.10.249: hidden/disabled writes guarded."""
+"""v3.10.276: hidden/disabled writes guarded."""
 import pathlib, unittest
 import flashdrill as f
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -8,6 +8,6 @@ class HiddenDisabledTests(unittest.TestCase):
         self.assertIn("function setDisabled", js)
         self.assertIn("function setHidden", js)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.249")
+        self.assertEqual(f.__version__, "3.10.276")
 if __name__ == "__main__":
     unittest.main()
