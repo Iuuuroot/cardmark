@@ -31,20 +31,20 @@ def theme_tokens(css, selector):
 
 class V31031(unittest.TestCase):
     def test_version_and_notes(self):
-        self.assertEqual(flashdrill.__version__, "3.10.276")
-        self.assertIn('version = "3.10.276"', read("pyproject.toml"))
-        self.assertIn('"version": "3.10.276"', read("package.json"))
-        self.assertIn("cardmark-v3.10.276", read("mobile", "sw.js"))
-        self.assertIn('app_version: "3.10.276"',
+        self.assertEqual(flashdrill.__version__, "3.10.383")
+        self.assertIn('version = "3.10.383"', read("pyproject.toml"))
+        self.assertIn('"version": "3.10.383"', read("package.json"))
+        self.assertIn("cardmark-v3.10.383", read("mobile", "sw.js"))
+        self.assertIn('app_version: "3.10.383"',
                       read("mobile", "app.js"))
         for wf in ("build-apk.yml", "build-exe.yml"):
             body = read(".github", "workflows", wf)
             notes = re.findall(r"- \*\*v(\d+\.\d+\.\d+) —", body)
-            self.assertEqual(notes[0], "3.10.276", wf)
+            self.assertEqual(notes[0], "3.10.383", wf)
             self.assertLessEqual(len(notes), 8, wf)
             self.assertIn("牌組封面＋今日推薦", body)
         log = read("CHANGELOG.md")
-        entry = log[log.index("## [3.10.276]"):
+        entry = log[log.index("## [3.10.383]"):
                     log.index("## [3.10.30]")]
         self.assertIn("--faint", entry)
         self.assertIn("4.5:1", entry)
