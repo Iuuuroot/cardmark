@@ -15,6 +15,6 @@ class FoldableIconRowTests(unittest.TestCase):
         self.assertIn("[280,653,false]", audit)
         self.assertIn("minBtnW<44", audit)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.109")
+        self.assertEqual(f.__version__, "3.10.134")
 if __name__ == "__main__":
     unittest.main()
