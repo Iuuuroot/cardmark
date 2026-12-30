@@ -28,7 +28,8 @@ class SqueezeTests(unittest.TestCase):
         js = (ROOT / "mobile/app.js").read_text(
             encoding="utf-8")
         # parser splits on any whitespace incl. newline
-        self.assertIn('$("f-tags").value.split(/[,\\s]+/)', js)
+        # (v3.10.443: shared parseTagInput, full-width too)
+        self.assertIn('parseTagInput($("f-tags").value)', js)
 
     def test_audit_guards(self):
         audit = (ROOT / "tests/ui_audit.mjs").read_text(

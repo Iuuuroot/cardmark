@@ -29,7 +29,7 @@ class PrintPlainWords(unittest.TestCase):
         self.assertIn('toast(t("printExported"))', block)
     def test_mobile_print_page_matches_desktop(self):
         i = JS.index("function printableHtml")
-        block = JS[i:i+2600]
+        block = JS[i:i+5600]
         self.assertIn('scope="row"', block)
         self.assertIn("尚無字卡 / No flashcards yet.", block)
         self.assertIn("#595959", block)

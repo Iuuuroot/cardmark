@@ -7,7 +7,7 @@ README = (ROOT / "README.md").read_text()
 
 class TagsStarPlainWords(unittest.TestCase):
     def test_tag_box_explains_purpose(self):
-        self.assertIn("標籤（可留空，空格分隔；之後搜 #標籤 找卡）", JS)
+        self.assertIn("標籤（可留空，空格或逗號分隔；之後搜 #標籤 找卡）", JS)
         self.assertIn("search #tag later", JS)
         self.assertIn("之後搜 #標籤", APP)
     def test_bulk_done_says_what_happened(self):

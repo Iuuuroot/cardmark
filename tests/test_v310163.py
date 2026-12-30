@@ -12,7 +12,7 @@ class StorageSyncTests(unittest.TestCase):
     def test_mobile_mirrors(self):
         js = (ROOT / "mobile/app.js").read_text(encoding="utf-8")
         i = js.index('addEventListener("storage"')
-        seg = js[i:i + 2600]
+        seg = js[i:i + 3400]  # v3.10.439 quarantine block
         self.assertLess(seg.index("hadPendingWrite"),
                         seg.index("healState(JSON.parse(lastSavedJson))"))
         self.assertIn("if (hadPendingWrite && lastSavedJson)", seg)

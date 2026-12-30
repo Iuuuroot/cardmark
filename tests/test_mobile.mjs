@@ -1099,6 +1099,23 @@ console.log("mobile v3.6.2 dictation/shortcuts tests OK");
     { target_date: "2026-12-30", daily_new: 1,
       daily_review: 1 }, new Date(2026, 11, 27));
   assert.equal(behind.status, "behind");
+  // v3.10.440: passed target / off quotas / zero remaining
+  // never produce a nagging or "0 left" reminder.
+  const past = m.studyPlanForecast(deck, {},
+    { "2026-12-27": { reviewed: 1 } },
+    { target_date: "2026-12-24", daily_new: 10,
+      daily_review: 50 }, new Date(2026, 11, 27));
+  assert.equal(past.status, "past");
+  assert.equal(past.reminder.code, "past");
+  const off = m.studyPlanForecast(deck, {},
+    { "2026-12-27": { reviewed: 1 } },
+    { target_date: "2027-01-10", daily_new: 0,
+      daily_review: 0 }, new Date(2026, 11, 27));
+  assert.equal(off.reminder.code, "rest");
+  const dueOff = m.studyPlanForecast(deck, stats, {},
+    { target_date: "", daily_new: 0, daily_review: 0 },
+    new Date(2026, 11, 27));
+  assert.equal(dueOff.reminder.code, "rest");
   assert.equal(m.cleanStudyPlan(null), null);
   assert.equal(m.cleanStudyPlan({}), null);
   assert.equal(m.studyPlanForecast([], {}, {}, null).status,
@@ -1495,7 +1512,7 @@ console.log("mobile v3.7.2 cover/today/perf tests OK");
   assert.ok(sw.includes('k.startsWith("cardmark-")'));
   assert.ok(sw.includes(`const CACHE = "cardmark-v${VERSION}"`));
   // H2/H6: quarantine + legacy retry + storage sync.
-  assert.ok(appJs.includes('storageKey + ".corrupt"'));
+  assert.ok(appJs.includes('suffix = ".corrupt"'));  // v3.10.439
   assert.ok(appJs.indexOf("readStoredState(KEY)") <
             appJs.indexOf("readStoredState(LEGACY_KEY)"));
   assert.ok(appJs.includes('addEventListener("storage"'));
@@ -5242,6 +5259,26 @@ console.log("mobile v3.10.401 first-run tests OK");
 }
 console.log("mobile v3.10.403 read-aloud tests OK");
 {
+  // v3.10.441: voice pick — exact, same language, loading,
+  // missing; language named in plain words.
+  const zhCN = { lang: "zh-CN" }, enUS = { lang: "en-US" };
+  assert.equal(m.ttsVoicePick([enUS, zhCN], "zh-TW").voice, zhCN);
+  assert.equal(m.ttsVoicePick([zhCN, { lang: "zh-TW" }],
+    "zh-TW").voice.lang, "zh-TW");
+  assert.equal(m.ttsVoicePick([], "ja-JP").state, "loading");
+  assert.equal(m.ttsVoicePick(null, "ja-JP").state, "loading");
+  assert.equal(m.ttsVoicePick([enUS, zhCN], "ja-JP").state,
+    "missing");
+  assert.equal(m.ttsVoicePick([{ lang: "en_GB" }], "en-US")
+    .state, "match");
+  assert.equal(m.ttsVoicePick([{}, { lang: 3 }], "en-US")
+    .state, "loading");
+  assert.equal(m.ttsLanguageName("ja-JP", "zh"), "日文");
+  assert.equal(m.ttsLanguageName("zh-TW", "en"), "Chinese");
+  assert.equal(m.ttsLanguageName("fr-FR", "zh"), "這個語言");
+}
+console.log("mobile v3.10.441 read-aloud voice tests OK");
+{
   // v3.10.410: paste-split preview state.
   assert.equal(m.splitPreviewState("").kind, "empty");
   assert.equal(m.splitPreviewState("  \n ").kind, "empty");
@@ -5616,3 +5653,96 @@ console.log("mobile v3.10.437 accessibility tests OK");
                        big).length, 10);
 }
 console.log("mobile v3.10.438 performance tests OK");
+{
+  // v3.10.439: partial-damage quarantine writes ".partial";
+  // failure is reported with the held original, never
+  // swallowed, so callers can pause saves instead of
+  // overwriting the only copy of the dropped entries.
+  const store = { data: {},
+    setItem(k, v) { this.data[k] = v; } };
+  const ok = m.attemptPartialQuarantine(store, "k", "raw");
+  assert.equal(ok.ok, true);
+  assert.equal(store.data["k.partial"], "raw");
+  const full = { setItem() { throw new Error("quota"); } };
+  const bad = m.attemptPartialQuarantine(full, "k", "raw");
+  assert.equal(bad.ok, false);
+  assert.deepEqual(bad.held, { key: "k", raw: "raw" });
+  const js = _rfs(new URL("../mobile/app.js",
+                                  import.meta.url), "utf8");
+  assert.ok(js.includes("attemptPartialQuarantine(\n" +
+    "            localStorage, storageKey, raw)"));
+  assert.ok(js.includes("attemptPartialQuarantine(\n" +
+    "        localStorage, KEY, e.newValue)"));
+  assert.ok(!js.includes('storageKey + ".partial"'));
+}
+console.log("mobile v3.10.439 data-safety tests OK");
+{
+  // v3.10.442: print sheet in plain words — cloze prints
+  // its answer word, a cover prints what it hid, and the
+  // phone page matches desktop (no double list marker,
+  // wrapping code, single-line title, zh-Hant is Chinese,
+  // junk entries do not crash the export).
+  assert.equal(m.printText("The capital is {{c1::Paris::city}}"),
+               "The capital is Paris（提示 / hint: city）");
+  assert.equal(m.printText("{{occ:1,2,3,4:heart}}"),
+               "（遮住的是：heart / covered: heart）");
+  assert.equal(m.printText("{{occ:bad}} x"),
+               "（照片遮蓋 / photo cover） x");
+  assert.equal(m.printText("plain {{not cloze"),
+               "plain {{not cloze");
+  const sheet = m.printableHtml(
+    [{ q: "{{c1::Paris::city}}", a: "", tags: ["a\nb"], hint: "" },
+     null, "junk",
+     { q: "- one\n- two", a: "```\n" + "x".repeat(200) + "\n```",
+       tags: [], hint: "" }],
+    "My\nDeck\u202e", "zh-Hant");
+  assert.ok(sheet.includes('lang="zh-Hant"'));
+  assert.ok(sheet.includes("Paris（提示 / hint: city）"));
+  assert.ok(!sheet.includes("{{c1"));
+  assert.ok(sheet.includes("My Deck"));
+  assert.ok(!sheet.includes("\u202e"));
+  assert.ok(sheet.includes("#a b"));
+  assert.ok(sheet.includes("ul{list-style:none"));
+  assert.ok(sheet.includes("pre{white-space:pre-wrap"));
+  assert.ok(sheet.includes('name="viewport"'));
+  assert.ok(sheet.includes("· 2 張 / cards"));
+  assert.ok(m.printableHtml("junk", "", "en")
+    .includes("尚無字卡 / No flashcards yet."));
+  assert.ok(m.printableHtml([], "Mine")
+    .includes("尚無字卡 / No flashcards yet."));
+}
+console.log("mobile v3.10.442 print tests OK");
+{
+  // v3.10.443: full-width tag separators split like spaces.
+  assert.deepEqual(m.parseTagInput("數學，英文"), ["數學", "英文"]);
+  assert.deepEqual(m.parseTagInput("數學、英文；生物"),
+                   ["數學", "生物", "英文"]);
+  assert.deepEqual(m.parseTagInput("#數學。 c++ node.js"),
+                   ["c++", "node.js", "數學"]);
+  assert.deepEqual(m.parseTagInput("# 。"), []);
+}
+console.log("mobile v3.10.443 tag tests OK");
+{
+  // v3.10.445: editing only an answer/hint/tag of a sample
+  // card ends the first run (whole card compared now).
+  const cards = m.parseDeck(m.SAMPLE_DECK);
+  const base = { decks: [{ name: "範例牌組", cards }],
+                 stats: {}, daily: {} };
+  assert.equal(m.isFirstRunSample(base), true);
+  const editedAnswer = cards.map((c, i) =>
+    i === 0 ? { ...c, a: "my own answer" } : c);
+  assert.equal(m.isFirstRunSample(
+    { decks: [{ name: "範例牌組", cards: editedAnswer }],
+      stats: {}, daily: {} }), false);
+  const editedTag = cards.map((c, i) =>
+    i === 1 ? { ...c, tags: ["mine"] } : c);
+  assert.equal(m.isFirstRunSample(
+    { decks: [{ name: "Sample deck", cards: editedTag }],
+      stats: {}, daily: {} }), false);
+  const editedHint = cards.map((c, i) =>
+    i === 0 ? { ...c, hint: "" } : c);
+  assert.equal(m.isFirstRunSample(
+    { decks: [{ name: "範例牌組", cards: editedHint }],
+      stats: {}, daily: {} }), false);
+}
+console.log("mobile v3.10.445 first-run tests OK");
