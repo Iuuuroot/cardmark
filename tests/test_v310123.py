@@ -1,4 +1,4 @@
-"""v3.10.276: mobile study-plan projection parity.
+"""v3.10.383: mobile study-plan projection parity.
 
 Mobile projected finish used ceil(load / quota) arithmetic
 ignoring due-date distribution, and status "done" whenever
@@ -38,6 +38,6 @@ class PlanParityTests(unittest.TestCase):
         self.assertIn("function reviewFinishOffset", js)
         self.assertNotIn("paceDays", js)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.276")
+        self.assertEqual(f.__version__, "3.10.383")
 if __name__ == "__main__":
     unittest.main()

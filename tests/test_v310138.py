@@ -1,4 +1,4 @@
-"""v3.10.276: toast size morphs when the message changes.
+"""v3.10.383: toast size morphs when the message changes.
 
 #toast is width:max-content with no width transition, so
 re-toasting while visible (import progress) snapped the
@@ -13,13 +13,13 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 class ToastMorphTests(unittest.TestCase):
     def test_js(self):
         js = (ROOT / "mobile/app.js").read_text(encoding="utf-8")
-        i = js.index("function toast(msg)")
-        seg = js[i:i + 1200]
+        i = js.index("function toast(msg, actionLabel, actionFn)")
+        seg = js[i:i + 2000]
         self.assertIn("wasShowing", seg)
         self.assertIn("el.animate([", seg)
         self.assertIn("duration: 240", seg)
         self.assertIn("!reduceMotion()", seg)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.276")
+        self.assertEqual(f.__version__, "3.10.383")
 if __name__ == "__main__":
     unittest.main()

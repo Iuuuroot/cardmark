@@ -1,4 +1,4 @@
-"""v3.10.276: one forecast per aggregate pass.
+"""v3.10.383: one forecast per aggregate pass.
 
 dashboard() computed studyPlanForecast for the plan card,
 then todayRecommendation recomputed it internally for the
@@ -16,6 +16,6 @@ class ForecastOnceTests(unittest.TestCase):
         self.assertIn("renderPlanCard(info)", js)
         self.assertIn("renderTodayCard(info, agg, rec)", js)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.276")
+        self.assertEqual(f.__version__, "3.10.383")
 if __name__ == "__main__":
     unittest.main()

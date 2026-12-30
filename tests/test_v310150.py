@@ -1,4 +1,4 @@
-"""v3.10.276: CSV formula-escape apostrophe parity.
+"""v3.10.383: CSV formula-escape apostrophe parity.
 
 Desktop escapes any run of leading apostrophes before a
 formula (''=SUM -> '''=SUM) and unescapes one level.
@@ -19,6 +19,6 @@ class CsvEscapeTests(unittest.TestCase):
         self.assertIn("isFormulaCell(text.replace(/^'+/, \"\"))", js)
         self.assertIn("text.slice(1).replace(/^'+/, \"\")", js)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.276")
+        self.assertEqual(f.__version__, "3.10.383")
 if __name__ == "__main__":
     unittest.main()

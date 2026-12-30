@@ -1,4 +1,4 @@
-"""v3.10.276: deck-write hash escaping is Unicode.
+"""v3.10.383: deck-write hash escaping is Unicode.
 
 deckFieldLines escaped #tags with [^\\W_], ASCII-only in JS:
 a question "蘋果 #水果" (no tags) was written unescaped and
@@ -18,6 +18,6 @@ class DeckEscapeTests(unittest.TestCase):
         js = (ROOT / "mobile/app.js").read_text(encoding="utf-8")
         self.assertIn(r"(?<!\S)#(?=[\p{L}\p{N}])", js)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.276")
+        self.assertEqual(f.__version__, "3.10.383")
 if __name__ == "__main__":
     unittest.main()

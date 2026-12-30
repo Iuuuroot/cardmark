@@ -1,4 +1,4 @@
-"""v3.10.276: reminder/goal settings healing parity.
+"""v3.10.383: reminder/goal settings healing parity.
 
 Desktop study-plan reminder is
 bool(raw.get("reminder", True)): missing defaults on,
@@ -29,6 +29,6 @@ class ReminderGoalHealingTests(unittest.TestCase):
         self.assertIn('"reminder" in raw ? !!raw.reminder : true', js)
         self.assertNotIn("reminder: raw.reminder !== false", js)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.276")
+        self.assertEqual(f.__version__, "3.10.383")
 if __name__ == "__main__":
     unittest.main()

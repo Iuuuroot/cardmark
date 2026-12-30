@@ -1,4 +1,4 @@
-"""v3.10.276: grade haptic fires at the tap.
+"""v3.10.383: grade haptic fires at the tap.
 
 MC answers vibrate immediately; a direct grade waited for
 the 200ms exit to commit before haptic() ran, detached
@@ -23,6 +23,6 @@ class GradeHapticTests(unittest.TestCase):
         j = seg.index('practiceKind === "learn"')
         self.assertIn("haptic(gradeHapticKind(g))", seg[j:j + 300])
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.276")
+        self.assertEqual(f.__version__, "3.10.383")
 if __name__ == "__main__":
     unittest.main()
