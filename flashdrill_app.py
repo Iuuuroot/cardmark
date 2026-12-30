@@ -657,6 +657,11 @@ def clean_settings(data) -> dict:
     """
     if not isinstance(data, dict):
         return {}
+    # v3.10.509: look-alike keys (Theme, Language,
+    # DailyGoal, full-width) are the same settings — they
+    # used to sit as unknown extras while every choice
+    # healed back to its default beside them.
+    data = flashdrill.canonical_settings(data)
     cleaned = flashdrill._heal_json_value(data)
     if not isinstance(cleaned, dict):
         return {}
@@ -664,7 +669,12 @@ def clean_settings(data) -> dict:
     # never settings): strip any copy a hand-edited settings
     # file or an imported backup tries to smuggle in, so it
     # can never ride along in a backup/share export either.
-    for key in ("gemini_api_key", "gemini_key", "api_key"):
+    # v3.10.505: look-alike spellings too (Gemini_Api_Key,
+    # the full-width key) — they rode through the exact
+    # list and into the next backup export.
+    for key in [k for k in cleaned
+                if flashdrill._backup_fold(k) in
+                flashdrill._BACKUP_SECRET_SETTING_KEYS]:
         cleaned.pop(key, None)
     # Known keys keep their original values for their own
     # validators below: healing first clamped the resume
@@ -681,14 +691,15 @@ def clean_settings(data) -> dict:
     for key in data:
         if str(key).startswith("match_best_"):
             cleaned[key] = data[key]
-    if cleaned.get("theme") not in THEME_NAMES:
-        cleaned["theme"] = "light"
+    cleaned["theme"] = normalize_theme(cleaned.get("theme"))
     # v3.10.414: remembered per-side picks heal like mobile.
     _mem = clean_theme_memory(cleaned)
     cleaned["theme_light"] = _mem["theme_light"]
     cleaned["theme_dark"] = _mem["theme_dark"]
-    if cleaned.get("language") not in ("zh", "en"):
-        cleaned["language"] = "zh"
+    # v3.10.509: "EN" / "zh-TW" are the same language, not
+    # junk healing to Chinese.
+    cleaned["language"] = flashdrill.clean_language(
+        cleaned.get("language")) or "zh"
     # v3.10.464: heal like core _clean_bool — a stored
     # "true" string is on, "false" is off (only numbers
     # healed before, so "true" silently became off).
@@ -703,8 +714,10 @@ def clean_settings(data) -> dict:
     match_best_obj = cleaned.pop("match_best", None)
     if isinstance(match_best_obj, dict):
         for key, value in match_best_obj.items():
-            text = str(key)
-            if text.startswith("matchBest") \
+            # v3.10.509: MatchBest6 / full-width digits are
+            # the same best.
+            text = flashdrill._backup_fold(key)
+            if text.startswith("matchbest") \
                     and text[9:].isdigit():
                 cleaned.setdefault(
                     f"match_best_{text[9:]}", value)
@@ -739,6 +752,23 @@ def clean_settings(data) -> dict:
             del cleaned[SESSION_RESUME_KEY]
         else:
             cleaned[SESSION_RESUME_KEY] = resume
+    # v3.10.502: heal the once-a-day reminder stamp (and
+    # its alias spellings) to ISO — a compact/full-width
+    # stamp of today missed the exact-string check and
+    # the reminder fired again the same day.
+    reminded = (
+        flashdrill.clean_reminded_day(
+            cleaned.get("plan_reminded_date"))
+        or flashdrill.clean_reminded_day(
+            cleaned.get("planRemindedDate"))
+        or flashdrill.clean_reminded_day(
+            cleaned.get("reminded_date")))
+    cleaned.pop("planRemindedDate", None)
+    cleaned.pop("reminded_date", None)
+    if reminded:
+        cleaned["plan_reminded_date"] = reminded
+    else:
+        cleaned.pop("plan_reminded_date", None)
     return cleaned
 
 
@@ -5468,10 +5498,36 @@ THEME_LABELS = {
 THEME_NAMES = tuple(THEMES)
 
 
+# v3.10.510: the name shown on screen is the same theme
+# too — a hand-edited settings file / backup carrying the
+# label the picker actually shows ("櫻吹雪粉" /
+# "Sakura Pink" / "夜晚", or the plain word "dark" /
+# "深色") healed back to light or dropped on restore,
+# un-choosing the pick.  Mobile THEME_ALIASES mirrors this.
+_THEME_ALIASES = {}
+for _tid, (_zh, _en) in THEME_LABELS.items():
+    _THEME_ALIASES[flashdrill._backup_fold(_tid)] = _tid
+    _THEME_ALIASES[flashdrill._backup_fold(_zh)] = _tid
+    _THEME_ALIASES[flashdrill._backup_fold(_en)] = _tid
+_THEME_ALIASES["dark"] = "night"
+_THEME_ALIASES[flashdrill._backup_fold("深色")] = "night"
+
+
+def theme_id_or_none(name):
+    """The theme a spelling names, or None when junk."""
+    if isinstance(name, str):
+        return _THEME_ALIASES.get(
+            flashdrill._backup_fold(name))
+    return None
+
+
 def normalize_theme(name) -> str:
-    """Unknown / missing / unhashable theme settings -> light."""
-    return name if isinstance(name, str) and name in THEMES \
-        else "light"
+    """Unknown / missing / unhashable theme settings -> light.
+
+    v3.10.509: a look-alike spelling is the same theme —
+    "Night" / full-width "ｎｉｇｈｔ" used to heal back to
+    light, silently un-choosing the night theme."""
+    return theme_id_or_none(name) or "light"
 
 
 DARK_THEMES = frozenset(
@@ -5495,17 +5551,19 @@ def clean_theme_memory(settings) -> dict:
     one pick per side; flipping back returns to it.  Junk or
     wrong-side memories heal from the current theme/default.
     """
-    src = settings if isinstance(settings, dict) else {}
+    # v3.10.509: look-alike keys/values (themeLight,
+    # "Sakura") are the same remembered pick.
+    src = flashdrill.canonical_settings(settings)
     theme = normalize_theme(src.get("theme"))
     dark = theme in DARK_THEMES
-    light = src.get("theme_light")
-    night = src.get("theme_dark")
+    light = theme_id_or_none(src.get("theme_light"))
+    night = theme_id_or_none(src.get("theme_dark"))
     return {
         "theme": theme,
-        "theme_light": light if isinstance(light, str)
-            and light in THEMES and light not in DARK_THEMES
+        "theme_light": light if light is not None
+            and light not in DARK_THEMES
             else ("light" if dark else theme),
-        "theme_dark": night if isinstance(night, str)
+        "theme_dark": night if night is not None
             and night in DARK_THEMES
             else (theme if dark else "night"),
     }
@@ -16901,8 +16959,11 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             # reduce-motion when restoring an old/mobile backup,
             # and daily_goal was exported but never restored.
             settings = clean_settings(raw_settings)
-            present = set(raw_settings) if isinstance(
-                raw_settings, dict) else set()
+            # v3.10.509: a setting under a look-alike key
+            # (Theme, DailyGoal) is present, not absent.
+            raw_settings = flashdrill.canonical_settings(
+                raw_settings)
+            present = set(raw_settings)
             # Corrupt scheduler/FSRS/goal values must not heal
             # to defaults and overwrite the local setup; drop
             # them from adoption like mobile (v3.10.384).
@@ -16915,7 +16976,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 raw_algo = raw_settings.get("scheduler_algorithm")
                 if "scheduler_algorithm" in present and not (
                         isinstance(raw_algo, str)
-                        and raw_algo.strip().lower()
+                        and flashdrill._backup_fold(raw_algo)
                         in ("sm2", "fsrs")):
                     present.discard("scheduler_algorithm")
                 # v3.10.487: the goal adopts only a plain
@@ -16954,19 +17015,21 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                                 _ok = False
                         if not _ok:
                             present.discard(_key)
-                if raw_settings.get("language") not in ("zh", "en"):
+                if flashdrill.clean_language(
+                        raw_settings.get("language")) is None:
                     present.discard("language")
-                if not (isinstance(raw_settings.get("theme"), str)
-                        and raw_settings.get("theme") in THEMES):
+                # v3.10.510: the displayed name ("櫻吹雪粉"
+                # / "dark") restores as itself, not dropped.
+                if theme_id_or_none(
+                        raw_settings.get("theme")) is None:
                     present.discard("theme")
-                _light = raw_settings.get("theme_light")
-                if not (isinstance(_light, str)
-                        and _light in THEMES
-                        and _light not in DARK_THEMES):
+                _light = theme_id_or_none(
+                    raw_settings.get("theme_light"))
+                if _light is None or _light in DARK_THEMES:
                     present.discard("theme_light")
-                _dark = raw_settings.get("theme_dark")
-                if not (isinstance(_dark, str)
-                        and _dark in DARK_THEMES):
+                _dark = theme_id_or_none(
+                    raw_settings.get("theme_dark"))
+                if _dark not in DARK_THEMES:
                     present.discard("theme_dark")
                 _motion = raw_settings.get("reduce_motion")
                 if not (isinstance(_motion, bool)
@@ -16974,9 +17037,10 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                             and _motion == _motion
                             and abs(_motion) != float("inf"))
                         or (isinstance(_motion, str)
-                            and _motion.strip().lower() in (
-                                "true", "false", "1", "0", "yes",
-                                "no", "y", "n", "on", "off"))):
+                            and flashdrill._backup_fold(_motion)
+                            in ("true", "false", "1", "0",
+                                "yes", "no", "y", "n",
+                                "on", "off"))):
                     present.discard("reduce_motion")
             # Mobile backups key folders/covers by deck id;
             # desktop keys them by file path.  Adopting them
@@ -20078,15 +20142,21 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         date stamp in settings keeps rapid redraws / theme
         rebuilds from repeating it.
         """
+        # v3.10.502: defer (unstamped) during an assessment
+        # — the dashboard redraws behind it, and stamping
+        # there spent today's reminder unseen (phone
+        # mirror).  plan_reminder_due also heals the stamp
+        # spelling and the switch spelling in one place.
+        if self._assessment_active():
+            return
         plan = self.study_plan
-        if not plan or not plan.get("reminder", True):
-            return
         code = (info.get("reminder") or {}).get("code")
-        if code not in ("streak_risk", "behind", "due_today"):
-            return
         from datetime import date as _date
         today = _date.today().isoformat()
-        if self.settings.get("plan_reminded_date") == today:
+        if not flashdrill.plan_reminder_due(
+                plan, code,
+                self.settings.get("plan_reminded_date"),
+                today):
             return
         if getattr(self, "lbl_summary", None) is None:
             return
@@ -20137,7 +20207,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             entry.insert(0, value)
             entries[key] = entry
         reminder_var = tk.BooleanVar(
-            value=bool(plan.get("reminder", True)))
+            value=flashdrill._plan_reminder(plan)
+            if plan else True)
         reminder_row = tk.Frame(body, bg=COLORS["panel"])
         reminder_row.pack(fill="x", pady=(14, 0))
         reminder_label = self._t("plan_reminder")
@@ -20325,7 +20396,9 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             chosen = filedialog.asksaveasfilename(
                 title=self._t("share_title"),
                 defaultextension=".cardmark.json",
-                initialfile=f"{pack['name']}.cardmark.json",
+                initialfile=(
+                    flashdrill.safe_export_filename(
+                        pack["name"]) + ".cardmark.json"),
                 filetypes=[("CardMark share pack",
                             "*.cardmark.json"),
                            ("JSON", "*.json"),

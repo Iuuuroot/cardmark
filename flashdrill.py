@@ -123,7 +123,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import unquote as _url_unquote
 
-__version__ = "3.10.495"
+__version__ = "3.10.510"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 
@@ -349,6 +349,10 @@ _OCCLUSION_RE = re.compile(
 def parse_occlusions(text: str) -> list[dict]:
     """Occlusion rectangles in ``text``, clamped to the image."""
     out = []
+    # v3.10.500 perf: no "{{" can mean no cover; the regex
+    # used to scan a photo card's whole data URI per render.
+    if "{{" not in (text or ""):
+        return out
     for m in _OCCLUSION_RE.finditer(text or ""):
         x, y, w, h = (float(m.group(i)) for i in range(1, 5))
         x = min(99.0, max(0.0, x)); y = min(99.0, max(0.0, y))
@@ -407,7 +411,11 @@ def crop_occlusion_syntax(syntax: str, crop) -> str:
 
 def strip_occlusions(text: str) -> str:
     """Question text with occlusion syntax removed (display)."""
-    return _OCCLUSION_RE.sub("", text or "").strip()
+    raw = text or ""
+    # v3.10.500 perf: see parse_occlusions.
+    if "{{" not in raw:
+        return raw.strip()
+    return _OCCLUSION_RE.sub("", raw).strip()
 
 
 def extract_occlusions(text: str) -> tuple[str, list[str]]:
@@ -418,7 +426,9 @@ def extract_occlusions(text: str) -> tuple[str, list[str]]:
     gibberish and could be deleted by accident.  The syntax
     list is kept aside and re-attached on save.
     """
-    syntax = [m.group(0) for m in _OCCLUSION_RE.finditer(text or "")]
+    syntax = ([m.group(0)
+               for m in _OCCLUSION_RE.finditer(text or "")]
+              if "{{" in (text or "") else [])
     plain = re.sub(r"[ \t]{2,}", " ", strip_occlusions(text))
     return plain.strip(), syntax
 
@@ -2477,6 +2487,17 @@ _FAVORITE_KEYS = frozenset(
 def _is_favorite_key(key) -> bool:
     if type(key) is not str:
         return False
+    if key in _FAVORITE_KEYS:
+        return True
+    # v3.10.500 perf: this runs over every key of every
+    # stats record in aggregate scans (20,000 records,
+    # ~188ms a scan).  Folding only strips, drops
+    # zero-width and folds full-width/lowercase, so a key
+    # starting with an ASCII letter other than f/s can
+    # never fold to favorite/star.  Mirrors mobile.
+    if key and key[0].isascii() and key[0].isalpha() \
+            and key[0] not in "fFsS":
+        return False
     text = "".join(
         chr(ord(ch) - 0xFEE0) if "\uff01" <= ch <= "\uff5e"
         else ch for ch in key.strip()
@@ -2514,6 +2535,15 @@ _HINT_KEYS = ("hint", "提示", "example", "sentence", "例句")
 def _is_hint_key(key) -> str | None:
     """The canonical hint key ``key`` spells, or None."""
     if type(key) is not str:
+        return None
+    if key in _HINT_KEYS:
+        return key
+    # v3.10.500 perf: first-letter prefilter like
+    # _is_favorite_key — only h/e/s (hint/example/
+    # sentence) or a non-ASCII first character can fold
+    # to a hint key.  Mirrors mobile isHintKey.
+    if key and key[0].isascii() and key[0].isalpha() \
+            and key[0] not in "hHeEsS":
         return None
     text = "".join(
         chr(ord(ch) - 0xFEE0) if "\uff01" <= ch <= "\uff5e"
@@ -3018,7 +3048,20 @@ def _parse_day(value) -> date | None:
     cached = _PARSE_DAY_CACHE.get(value, False)
     if cached is not False:
         return cached
-    text = value.strip()
+    # v3.10.508: a day typed with the IME left in
+    # full-width mode (２０２６-１２-３１), glued with a
+    # zero-width character, or separated from its time by
+    # a look-alike space is the same day; it used to parse
+    # as junk, so the day's counts vanished from stats
+    # (and a due date read as due now).  Mobile
+    # _parseDayValue mirrors this fold.
+    text = "".join(
+        chr(ord(ch) - 0xFEE0) if "\uff01" <= ch <= "\uff5e"
+        else " " if ch in "\u00a0\u2000\u2001\u2002\u2003"
+        "\u2004\u2005\u2006\u2007\u2008\u2009\u200a"
+        "\u202f\u205f\u3000" else ch
+        for ch in value
+        if ch not in "\u200b\u200c\u200d\ufeff").strip()
     result: date | None = None
     if text:
         try:
@@ -3068,19 +3111,52 @@ def _shift_day(day: date, days: int) -> date:
     return date.fromordinal(ordinal)
 
 
+def _daily_count(entry: dict, name: str) -> int:
+    """One daily count under any look-alike spelling.
+
+    v3.10.508: a hand-edited backup (or one written with
+    the IME left in full-width mode) carrying Reviewed /
+    ｒｅｖｉｅｗｅｄ / Correct read as zero everywhere,
+    so the day looked unstudied while its counts sat in
+    the file.  Spellings of one count keep the stronger
+    number, like twin day keys in _clean_daily.  Mobile
+    dailyCount mirrors this.
+    """
+    best = 0
+    for key, value in entry.items():
+        if type(key) is not str:
+            continue
+        if key == name:
+            best = max(best, _safe_int(value))
+            continue
+        # First-letter prefilter like _is_favorite_key:
+        # folding only strips, drops zero-width and folds
+        # full-width/lowercase.
+        if key and key[0].isascii() and key[0].isalpha() \
+                and key[0].lower() != name[0]:
+            continue
+        text = "".join(
+            chr(ord(ch) - 0xFEE0)
+            if "\uff01" <= ch <= "\uff5e" else ch
+            for ch in key.strip()
+            if ch not in "\u200b\u200c\u200d\ufeff")
+        if text.lower() == name:
+            best = max(best, _safe_int(value))
+    return max(0, best)
+
+
 def _daily_entry(daily, day: str) -> dict:
     entry = (daily or {}).get(day) if isinstance(daily, dict) else None
     if not isinstance(entry, dict):
         return {"reviewed": 0, "correct": 0}
-    reviewed = max(0, _safe_int(entry.get("reviewed", 0)))
+    reviewed = _daily_count(entry, "reviewed")
     # v3.10.463: correct can never exceed reviewed.  The
     # clamp used to live only in backup merge, so a stored /
     # hand-edited entry (reviewed 2, correct 99) flowed into
     # the week bars and heatmap as an impossible count.
     return {"reviewed": reviewed,
             "correct": min(reviewed,
-                           max(0, _safe_int(
-                               entry.get("correct", 0))))}
+                           _daily_count(entry, "correct"))}
 
 
 def _clean_daily(raw) -> dict[str, dict]:
@@ -3595,7 +3671,20 @@ def record_review_day(daily: dict[str, dict], grade: int,
     if not isinstance(daily, dict):
         daily = {}  # junk container heals; caller keeps return
     key = _clean_today(today).isoformat()
-    entry = _daily_entry(daily, key)
+    # v3.10.508: today may already be recorded under a
+    # look-alike spelling ("20261231", a datetime key).
+    # Starting a fresh ISO entry beside it split the
+    # day, and the cleaned map then kept only the
+    # stronger spelling — the new review vanished from
+    # every total.  Fold the twins into the ISO entry.
+    entry = _clean_daily(daily).get(
+        key, {"reviewed": 0, "correct": 0})
+    for raw_key in list(daily):
+        if raw_key != key and _parse_day(
+                _scalar_text(raw_key)) is not None \
+                and _parse_day(
+                    _scalar_text(raw_key)).isoformat() == key:
+            del daily[raw_key]
     daily[key] = entry
     entry["reviewed"] = min(MAX_SAFE_COUNT, entry["reviewed"] + 1)
     if grade >= 2:
@@ -3676,6 +3765,12 @@ def last_n_days(daily: dict[str, dict], n: int = 7,
                 today: date | None = None) -> list[dict]:
     """The last ``n`` days (oldest first) for the dashboard bars."""
     today = _clean_today(today)
+    # v3.10.508: count the cleaned daily map — a compact
+    # or datetime day key missed the ISO lookup, so the
+    # week bars read zero for a studied day while the
+    # lifetime total beside them counted it (v3.10.489
+    # fixed streak/total/badges, not the bars).
+    daily = _clean_daily(daily)
     days = []
     for offset in range(min(3660, max(0, _safe_int(n))) - 1, -1, -1):
         day = _shift_day(today, -offset)
@@ -4009,23 +4104,46 @@ _FULLWIDTH[0x3000] = 0x20
 # dropped so don't / don’t / dont and well-known / wellknown
 # are one word to search.  Zero-width characters copied from
 # a web page are dropped too.  Mobile searchFold mirrors this.
+# v3.10.507: half-width katakana (ｶﾀｶﾅ, ｶﾞ) is the same
+# word as カタカナ / かたかな, a Hebrew final letter is its
+# ordinary letter, and look-alike apostrophes / hyphens, a
+# small ＃ and the Arabic tatweel stretcher join or read the
+# same way.
 _SEARCH_FOLD_EXTRA = {
     ord("æ"): "ae", ord("œ"): "oe", ord("ø"): "o",
     ord("đ"): "d", ord("ł"): "l", ord("þ"): "th",
     ord("ð"): "d",
     0x30F7: "わ", 0x30F8: "ゐ", 0x30F9: "ゑ", 0x30FA: "を",
+    0x05DA: "כ", 0x05DD: "מ", 0x05DF: "נ", 0x05E3: "פ",
+    0x05E5: "צ", 0x0671: "ا", 0xFE5F: "#",
 }
 _SEARCH_FOLD_EXTRA.update(
     {cp: cp - 0x60 for cp in range(0x30A1, 0x30F7)})
+for _cp in range(0xFF61, 0xFFA0):
+    # Half-width kana/punctuation only (not general NFKC):
+    # ｶ -> か directly, ﾞ/ﾟ stay combining marks so the
+    # final NFC in _search_fold composes ｶﾞ -> が.
+    _SEARCH_FOLD_EXTRA[_cp] = "".join(
+        chr(ord(_ch) - 0x60)
+        if 0x30A1 <= ord(_ch) <= 0x30F6 else _ch
+        for _ch in unicodedata.normalize("NFKC", chr(_cp)))
 for _cp in (0x27, 0x2018, 0x2019, 0x02BC, 0x2D, 0x2010,
             0x2011, 0x2012, 0x2013, 0x2014, 0x2015, 0x2212,
-            0x5F, 0x00AD, 0x200B, 0x200C, 0x200D, 0xFEFF):
+            0x5F, 0x00AD, 0x200B, 0x200C, 0x200D, 0xFEFF,
+            0x60, 0xB4, 0x2032, 0x02BB, 0x02B9, 0x02C8,
+            0xFE58, 0xFE63, 0x2043, 0x0640):
     _SEARCH_FOLD_EXTRA[_cp] = None
 del _cp
-# Combining diacritics only (U+0300–U+036F): café is found
-# by cafe, but Indic vowel signs and other scripts' marks
-# outside this range are never stripped.
-_SEARCH_DIACRITIC_RE = re.compile("[\u0300-\u036f]")
+# Combining diacritics (U+0300–U+036F) plus the optional
+# vowel/cantillation marks people leave out when typing
+# Hebrew, Arabic and Syriac: café is found by cafe and
+# שָׁלוֹם by שלום, but Indic vowel signs and other
+# scripts' essential marks are never stripped (v3.10.507).
+_SEARCH_DIACRITIC_RE = re.compile(
+    "[\u0300-\u036f\u0591-\u05bd\u05bf\u05c1-\u05c2"
+    "\u05c4-\u05c7\u064b-\u065f\u0670\u06d6-\u06dc"
+    "\u06df-\u06e4\u06e7-\u06e8\u06ea-\u06ed"
+    "\u0730-\u074a]")
 
 
 def _search_fold(text: str) -> str:
@@ -4042,13 +4160,22 @@ def _search_fold(text: str) -> str:
     match ① and "m2" must not match ㎡.  Mobile searchFold
     mirrors this plus the casefold expansions JS toLowerCase
     lacks (ß, final sigma, ligatures).
+
+    v3.10.507: half-width katakana reads as katakana then
+    hiragana (ｶﾞ composes to が in the final NFC), Hebrew
+    final letters read as their ordinary letter, optional
+    Hebrew/Arabic/Syriac vowel marks drop like accents, and
+    look-alike apostrophes, hyphens, a small ＃ and the
+    Arabic tatweel read the same as the plain spelling.
     """
     text = unicodedata.normalize("NFC", text) \
         .translate(_FULLWIDTH).casefold()
     text = unicodedata.normalize("NFD", text)
     text = _SEARCH_DIACRITIC_RE.sub("", text)
-    return unicodedata.normalize("NFC", text) \
-        .translate(_SEARCH_FOLD_EXTRA)
+    return unicodedata.normalize(
+        "NFC",
+        unicodedata.normalize("NFC", text)
+        .translate(_SEARCH_FOLD_EXTRA))
 
 
 # Punctuation people wrap a word in when they copy it from a
@@ -4059,13 +4186,21 @@ def _search_fold(text: str) -> str:
 # their meaning.  Mobile searchTokens mirrors this set.
 _SEARCH_TOKEN_TRIM = (
     ",.;:!?，。；：！？、·…\"'“”‘’「」『』《》〈〉"
-    "()[]{}<>|/\\-–—_~`")
+    "()[]{}<>|/\\-–—_~`*")
 
 
 def _search_tokens(query: str) -> list[str]:
-    """Folded query tokens with edge punctuation trimmed."""
+    """Folded query tokens with edge punctuation trimmed.
+
+    v3.10.507: keywords separated the Chinese way
+    (apple，banana, 蘋果、香蕉, #food；apple) are separate
+    keywords, not one glued token that matches nothing.
+    An ASCII comma stays literal, so 10,20 is still one
+    token, and **apple** copied with its emphasis marks
+    trims to apple.
+    """
     tokens = []
-    for raw in query.split():
+    for raw in re.sub(r"[，、；]", " ", query).split():
         token = _search_fold(raw).strip(_SEARCH_TOKEN_TRIM)
         if token:
             tokens.append(token)
@@ -4082,14 +4217,52 @@ def _search_text(text) -> str:
     its label, a cloze keeps its answer and hint words, and
     a link keeps only its label — the words on the card are
     what search matches.  Mobile searchText mirrors this.
+
+    v3.10.507: a photo's description (its alt text, what a
+    screen reader reads) is a word on the card too — it was
+    stripped with the picture, so "red" never found the
+    red-apple photo while a cover label did match; the
+    picture's file path still never matches.  And syntax
+    inside code is the lesson itself, literal text a person
+    reads (a card teaching ``{{c1::Paris}}`` or
+    ``![cat](...)``), so code spans and fenced blocks stay
+    literal instead of having their invisible parts removed
+    as if they were live markup.
     """
     text = _scalar_text(text)
     if "{{" not in text and "![" not in text \
-            and "](" not in text:
+            and "](" not in text and "`" not in text \
+            and "~~~" not in text:
         return text
-    text = strip_images(text)
-    text = _OCCLUSION_RE.sub(
-        lambda m: f" {m.group(5) or ''} ", text)
+    prose_lines: list[str] = []
+    code_lines: list[str] = []
+    in_fence = False
+    for line in text.split("\n"):
+        stripped = line.lstrip()
+        if stripped.startswith(("```", "~~~")) \
+                and stripped[:3] not in stripped[3:]:
+            in_fence = not in_fence
+            continue
+        (code_lines if in_fence else prose_lines).append(line)
+    prose = "\n".join(prose_lines)
+
+    def keep_code(match: re.Match) -> str:
+        code_lines.append(match.group(1))
+        return " "
+
+    prose = re.sub(r"`([^`\n]+)`", keep_code, prose)
+    spans = _image_spans(prose)
+    if spans:
+        out: list[str] = []
+        pos = 0
+        for start, end, alt, _path in spans:
+            out.append(prose[pos:start])
+            out.append(f" {alt} ")
+            pos = end
+        out.append(prose[pos:])
+        prose = "".join(out)
+    prose = _OCCLUSION_RE.sub(
+        lambda m: f" {m.group(5) or ''} ", prose)
 
     def cloze_words(content: str) -> str:
         content = content.strip()
@@ -4099,8 +4272,11 @@ def _search_text(text) -> str:
                          flags=re.IGNORECASE)
         return " " + content.replace("::", " ") + " "
 
-    text = _sub_cloze(text, cloze_words)
-    return _sub_md_links(text)
+    prose = _sub_cloze(prose, cloze_words)
+    prose = _sub_md_links(prose)
+    if code_lines:
+        prose += "\n" + "\n".join(code_lines)
+    return prose
 
 
 def search_cards(cards: list[Card], query: str) -> list[Card]:
@@ -4251,8 +4427,10 @@ def dashboard_stats(cards: list[Card], stats: dict[str, dict],
         "right": right,
         "wrong": wrong,
         "accuracy": (right / (right + wrong)) if (right + wrong) else 0.0,
+        # v3.10.508: cleaned map, like last_n_days — a
+        # look-alike spelling of today read as zero here.
         "today_reviewed": _daily_entry(
-            daily, today.isoformat())["reviewed"],
+            _clean_daily(daily), today.isoformat())["reviewed"],
         "streak_days": study_streak_days(daily, today),
         "week": last_n_days(daily, 7, today),
     }
@@ -4433,9 +4611,31 @@ SCHEDULER_ALGORITHMS = ("sm2", "fsrs")
 
 def clean_scheduler_algorithm(value) -> str:
     """"fsrs" only when explicitly chosen; anything else is SM-2,
-    so old settings/backups keep the historical behaviour."""
+    so old settings/backups keep the historical behaviour.
+
+    v3.10.509: a look-alike spelling is the same choice —
+    "ＦＳＲＳ" (IME left in full-width mode) used to heal
+    back to SM-2, silently un-choosing FSRS on restore."""
     return "fsrs" if isinstance(value, str) and \
-        value.strip().lower() == "fsrs" else "sm2"
+        _backup_fold(value) == "fsrs" else "sm2"
+
+
+def clean_language(value):
+    """Stored language as "en"/"zh", or None when junk.
+
+    v3.10.509: "EN" / full-width "ｅｎ" / "zh-TW" used to
+    read as junk and heal to Chinese, flipping an English
+    UI on restore; look-alike spellings are the same
+    language now (mobile cleanLanguage mirrors this)."""
+    if not isinstance(value, str):
+        return None
+    folded = _backup_fold(value)
+    if folded in ("en", "english"):
+        return "en"
+    if folded in ("zh", "zhtw", "zhhant", "chinese") \
+            or value.strip() in ("中文", "繁體中文", "繁体中文"):
+        return "zh"
+    return None
 
 
 def clean_retention(value) -> float:
@@ -4965,8 +5165,12 @@ def daily_goal_input_problem(value) -> str | None:
 def daily_goal_progress(daily: dict[str, dict], goal=DEFAULT_DAILY_GOAL,
                         today: date | None = None) -> dict:
     goal = clean_daily_goal(goal)
+    # v3.10.508: cleaned map — today under a look-alike
+    # spelling counted toward the lifetime total but
+    # not toward today's goal.
     done = _daily_entry(
-        daily, _clean_today(today).isoformat())["reviewed"]
+        _clean_daily(daily),
+        _clean_today(today).isoformat())["reviewed"]
     return {"goal": goal, "today": done,
             "remaining": max(0, goal - done),
             "ratio": min(1.0, done / goal) if goal else 1.0,
@@ -4981,6 +5185,9 @@ def heatmap_data(daily: dict[str, dict], weeks: int = 12,
     (1-4 / 5-9 / 10-19 / 20+), GitHub-contribution style.
     """
     today = _clean_today(today)
+    # v3.10.508: cleaned map, like last_n_days — look-alike
+    # day spellings were blank cells in the heatmap.
+    daily = _clean_daily(daily)
     # Cap at a year of weeks: a junk/huge ``weeks`` must not build
     # an unbounded list (the page asks for 12).
     days = min(53, max(1, _safe_int(weeks) or 1)) * 7
@@ -5298,6 +5505,17 @@ def filter_cards(cards: list[Card], stats: dict[str, dict],
 _PLAIN_NUMBER_RE = re.compile(
     r"^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?%?$")
 
+# v3.10.503: whitespace a spreadsheet may trim before it
+# decides a cell is a formula is not only space/tab/newline:
+# a web-copied NBSP / ideographic space / BOM / zero-width
+# space in front of "=SUM(...)" exported bare, while the
+# plain-space twin was escaped.  Look-alike spaces are the
+# same space here (and on import, so it round-trips).
+_FORMULA_LEAD_WS = (" \t\r\n\v\f\u00a0\u1680"
+                    "\u2000\u2001\u2002\u2003\u2004\u2005"
+                    "\u2006\u2007\u2008\u2009\u200a\u202f"
+                    "\u205f\u3000\ufeff\u200b")
+
 
 def _is_formula_cell(text: str) -> bool:
     """True when a spreadsheet would run this cell as a formula.
@@ -5308,7 +5526,7 @@ def _is_formula_cell(text: str) -> bool:
     number (``-5``, ``+3.14``), which is just a number and must
     stay readable as one.
     """
-    stripped = (text or "").lstrip(" \t\r\n")
+    stripped = (text or "").lstrip(_FORMULA_LEAD_WS)
     if not stripped or stripped[0] not in "=+-@":
         return False
     return not _PLAIN_NUMBER_RE.match(stripped)
@@ -5327,9 +5545,10 @@ def _csv_escape_cell(text) -> str:
     # then whitespace can hide a formula marker; an ordinary
     # cell (100,000 of them in a 20,000-card CSV export)
     # decides on its first significant character.
-    if text and text[0] not in "' \t\r\n=+-@":
+    if text and text[0] not in "'=+-@" \
+            and text[0] not in _FORMULA_LEAD_WS:
         return text
-    probe = text.lstrip("'").lstrip(" \t\r\n")
+    probe = text.lstrip("'").lstrip(_FORMULA_LEAD_WS)
     if not probe or probe[0] not in "=+-@":
         return text
     # A cell already starting "'=..." (any run of apostrophes
@@ -5352,12 +5571,12 @@ def _csv_unescape_cell(text: str) -> str:
     return text
 
 
-_EXPORT_TAG_SPACE_RE = re.compile(r'[\s;,"\']+')
+_EXPORT_TAG_SPACE_RE = re.compile(r'[\s;,，、；｜"\']+')
 # Anything _export_tags would change: separators/whitespace/
 # quotes (become "_"), a leading "#" or ";" "," "_" (stripped
 # ends), or a lone surrogate (scalar heal).
 _EXPORT_TAG_DIRTY_RE = re.compile(
-    r'[\s;,"\'\ud800-\udfff]|^[#;,_]|[_;,]$')
+    r'[\s;,，、；｜"\'\ud800-\udfff]|^[#＃;,_]|[_;,]$')
 
 
 def _export_tags(tags) -> list[str]:
@@ -5383,10 +5602,18 @@ def _export_tags(tags) -> list[str]:
             text = tag
         else:
             text = _scalar_text(tag).strip().strip(";,").strip() \
-                .lstrip("#").strip().strip(";,").strip()
+                .lstrip("#＃").strip().strip(";,").strip()
             text = _EXPORT_TAG_SPACE_RE.sub("_", text).strip("_")
-        if text and text not in seen:
-            seen.add(text)
+        # v3.10.503: look-alike tags are one tag on export
+        # too (v3.10.472 everywhere else, v3.10.501 print):
+        # Food / food / Ｆｏｏｄ exported three times and
+        # re-imported as one, and Anki received three tags.
+        # Full-width separators typed inside a tag (a，b)
+        # also split it in two on re-import; they become
+        # "_" like the half-width ones.  First spelling wins.
+        key = _clean_tag_name(text) or text
+        if text and key not in seen:
+            seen.add(key)
             clean.append(text)
     return clean
 
@@ -5440,6 +5667,39 @@ def _anki_field(text) -> str:
     return escaped
 
 
+_RESERVED_FILE_RE = re.compile(
+    r"^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(\.|$)",
+    re.IGNORECASE)
+
+
+def safe_export_filename(name, fallback: str = "cardmark") -> str:
+    """A deck name as a save-dialog filename (v3.10.503).
+
+    Desktop share export suggested ``{pack name}.cardmark.json``
+    raw, so a deck named ``a/b:c`` (or CON, or 80 emoji) gave
+    the dialog a path, a reserved device name, or a name over
+    the 255-byte filename limit that loses its extension when
+    truncated.  Mirrors mobile safeFileName: path-hostile and
+    control characters become "-", leading/trailing dots and
+    spaces go, at most 80 characters and 180 UTF-8 bytes (room
+    for the extension), reserved names get a "_" prefix.
+    """
+    cleaned = _display_safe(_scalar_text(name))
+    cleaned = re.sub(r'[\\/:*?"<>|\x00-\x1f]', "-", cleaned)
+    cleaned = cleaned.strip().strip(". ").strip()
+    out, size = [], 0
+    for ch in cleaned[:80]:
+        width = len(ch.encode("utf-8", "replace"))
+        if size + width > 180:
+            break
+        out.append(ch)
+        size += width
+    cleaned = "".join(out).rstrip(". ")
+    if _RESERVED_FILE_RE.match(cleaned):
+        cleaned = "_" + cleaned
+    return cleaned or fallback or "cardmark"
+
+
 def export_cards(cards: list[Card], fmt: str) -> str:
     """Export ``cards`` as CSV, Anki TSV, printable HTML or a
     share pack.
@@ -5470,7 +5730,13 @@ def export_cards(cards: list[Card], fmt: str) -> str:
       export of the same card does).
     """
     cards = _only_cards(cards)
-    fmt = _scalar_text(fmt).strip().lower().lstrip(".")
+    # v3.10.503: a format typed full-width (ＣＳＶ, ．ｃｓｖ)
+    # or with a trailing dot (csv.) is the same format.
+    fmt = "".join(
+        chr(ord(ch) - 0xFEE0) if "\uff01" <= ch <= "\uff5e"
+        else ch for ch in _scalar_text(fmt)
+        if ch not in "\u200b\u200c\u200d\ufeff")
+    fmt = fmt.strip().lower().strip(".").strip()
     if fmt == "csv":
         buf = io.StringIO()
         writer = csv.writer(buf)
@@ -9123,6 +9389,99 @@ def plan_quota_input_problem(value, cap: int) -> str | None:
     return _typed_int_problem(value, 0, cap)
 
 
+# v3.10.502: the reminder switch under a look-alike key is
+# the same switch.  Quotas/target already read either
+# spelling (v3.10.488), but the reminder read only
+# "reminder" — a plan written Reminder / ｒｅｍｉｎｄｅｒ /
+# remind / notify / 提醒 with the switch off healed to the
+# missing-key default (on), so turning reminders off in a
+# hand-edited backup or another app's export silently
+# turned them back on.  Canonical spelling wins, then the
+# aliases in order; within one spelling an explicit off
+# wins over a look-alike twin.  Mobile planReminderValue
+# mirrors this.
+_REMINDER_KEYS = ("reminder", "remind", "notify", "提醒")
+
+
+def _is_reminder_key(key) -> str | None:
+    """The canonical reminder key ``key`` spells, or None."""
+    if type(key) is not str:
+        return None
+    if key in _REMINDER_KEYS:
+        return key
+    text = "".join(
+        chr(ord(ch) - 0xFEE0) if "\uff01" <= ch <= "\uff5e"
+        else ch for ch in key.strip()
+        if ch not in "\u200b\u200c\u200d\ufeff")
+    text = text.lower()
+    return text if text in _REMINDER_KEYS else None
+
+
+def _plan_reminder(raw: dict) -> bool:
+    """The plan's reminder switch, any spelling (default on)."""
+    found: dict[str, bool] = {}
+    for key, value in raw.items():
+        canon = _is_reminder_key(key)
+        if canon is None:
+            continue
+        on = _clean_bool(value)
+        # An explicit off under a look-alike twin of the
+        # same spelling stays off.
+        found[canon] = found.get(canon, True) and on
+    for canon in _REMINDER_KEYS:
+        if canon in found:
+            return found[canon]
+    return True
+
+
+def clean_reminded_day(value) -> str:
+    """The last-reminded day as ISO, or "" when junk.
+
+    v3.10.502: the once-a-day stamp compared exact strings,
+    so the same day written compact (20261231), with a
+    time, in full-width digits, or as a number never
+    matched today and the reminder fired again the same
+    day after a restore/hand edit.  Look-alike day
+    spellings are the same day (v3.10.489).  Mobile
+    cleanRemindedDay mirrors this.
+    """
+    if isinstance(value, bool):
+        return ""
+    if isinstance(value, int):
+        value = str(value)
+    if isinstance(value, str):
+        text = "".join(
+            chr(ord(ch) - 0xFEE0) if "\uff01" <= ch <= "\uff5e"
+            else ch for ch in value
+            if ch not in "\u200b\u200c\u200d\ufeff")
+        value = _fold_nd_digits(text.strip())
+    parsed = _parse_day(value)
+    return parsed.isoformat() if parsed else ""
+
+
+# Reminder codes that toast/notify once a day; the rest
+# (past / today_done / plan_done / start_new / rest) only
+# show on the plan card (v3.10.440).
+PLAN_REMINDER_TOAST_CODES = ("streak_risk", "behind",
+                             "due_today")
+
+
+def plan_reminder_due(plan, code, reminded, today) -> bool:
+    """Whether today's once-a-day reminder should fire now.
+
+    ``today`` is a date or ISO day.  A look-alike stamp of
+    today means it already fired today.
+    """
+    if not isinstance(plan, dict):
+        return False
+    if not _plan_reminder(plan):
+        return False
+    if code not in PLAN_REMINDER_TOAST_CODES:
+        return False
+    today_day = _parse_day(today) or date.today()
+    return clean_reminded_day(reminded) != today_day.isoformat()
+
+
 def clean_study_plan(raw) -> dict | None:
     """Normalize a stored study plan; ``None`` when there is none.
 
@@ -9150,8 +9509,8 @@ def clean_study_plan(raw) -> dict | None:
         # like every other boolean setting (_clean_bool);
         # bool("false") turned the reminder back on.  Missing
         # still defaults on, explicit 0/null/"" stays off.
-        "reminder": _clean_bool(raw["reminder"])
-        if "reminder" in raw else True,
+        # v3.10.502: any spelling of the switch counts.
+        "reminder": _plan_reminder(raw),
     }
 
 
@@ -9473,11 +9832,21 @@ def _share_card_fields_checked(card) -> tuple[dict, bool]:
     to be cut to the pack limits, so make/parse can report it
     instead of silently shipping a shortened card (v3.7.7)."""
     if isinstance(card, dict):
-        question = card.get("question", card.get("q", ""))
-        answer = card.get("answer", card.get("a", ""))
-        tags = card.get("tags") or []
+        # v3.10.506: Question/Answer/Tags/Cloze spellings are
+        # the same card (backup v3.10.505 rule) — they used to
+        # drop as "no usable cards".  A blank canonical side
+        # falls through to a usable twin, like backups.
+        _text = lambda v: bool(  # noqa: E731
+            _scalar_text(v).strip())
+        question = _backup_field(
+            card, ("question", "q"), _text)[1]
+        answer = _backup_field(
+            card, ("answer", "a"), _text)[1]
+        tags = _backup_field(
+            card, ("tags",),
+            lambda v: isinstance(v, (list, tuple)))[1] or []
         hint = _card_hint(card)
-        cloze = _clean_bool(card.get("cloze"))
+        cloze = _clean_bool(_backup_field(card, ("cloze",))[1])
     else:
         question = getattr(card, "question", "")
         answer = getattr(card, "answer", "")
@@ -9546,8 +9915,12 @@ def make_share_pack(cards, name: str = "",
             # for every overflow card of a 20,000-card deck
             # although nothing of it is kept).
             if isinstance(card, dict):
-                raw_q = card.get("question", card.get("q", ""))
-                raw_a = card.get("answer", card.get("a", ""))
+                _text = lambda v: bool(  # noqa: E731
+                    _scalar_text(v).strip())
+                raw_q = _backup_field(
+                    card, ("question", "q"), _text)[1]
+                raw_a = _backup_field(
+                    card, ("answer", "a"), _text)[1]
             else:
                 raw_q = getattr(card, "question", "")
                 raw_a = getattr(card, "answer", "")
@@ -9615,14 +9988,54 @@ def parse_share_pack(data) -> dict:
             raise ValueError(_bilingual(
                 f"not a CardMark share pack (bad JSON: {exc})",
                 "這不是 CardMark 分享包，檔案內容無法解析"))
-    if not isinstance(data, dict) or data.get("kind") != SHARE_KIND:
+    if not isinstance(data, dict):
         raise ValueError(_bilingual(
             "not a CardMark share pack file",
             "這不是 CardMark 分享包檔案，請確認選對檔案"))
-    raw_version = data.get("share_version", 0)
-    try:
+    # v3.10.506: top-level fields under look-alike keys
+    # (Cards, Name, shareVersion, full-width spellings) are
+    # the same fields — Cards was rejected as damaged, Name
+    # silently became "CardMark deck", a newer
+    # shareVersion: 2 read as version 0 and was accepted,
+    # and a full-width kind was rejected as not a pack.
+    # The canonical spelling wins over a look-alike twin.
+    data = dict(data)
+    for canon in ("kind", "share_version", "app_version",
+                  "exported_at", "name", "cards", "images",
+                  "image_note", "truncated", "dropped_cards",
+                  "truncated_cards", "card_count",
+                  "original_card_count", "app"):
+        if canon not in data:
+            found, value = _backup_field(data, (canon,))
+            if found:
+                data[canon] = value
+    if _backup_fold(data.get("kind")) != _backup_fold(SHARE_KIND):
+        raise ValueError(_bilingual(
+            "not a CardMark share pack file",
+            "這不是 CardMark 分享包檔案，請確認選對檔案"))
+    # One version reading, phone and desktop: a whole number
+    # from 1 up, plain or full-width digits ("１" = "1" = 1);
+    # True / -5 / absent used to pass here while the phone
+    # called the same pack damaged, and "1_0" read as a
+    # newer version here and damaged there.
+    raw_version = data.get("share_version")
+    version = None
+    if isinstance(raw_version, bool):
+        version = None
+    elif isinstance(raw_version, int):
+        version = raw_version
+    elif isinstance(raw_version, float) \
+            and raw_version.is_integer():
         version = int(raw_version)
-    except (TypeError, ValueError, OverflowError):
+    elif isinstance(raw_version, str):
+        digits = "".join(
+            str(unicodedata.digit(ch))
+            if unicodedata.category(ch) == "Nd" else ch
+            for ch in raw_version
+            if ch not in "\u200b\u200c\u200d\ufeff").strip()
+        if re.fullmatch(r"[+-]?[0-9]+", digits):
+            version = int(digits, 10)
+    if version is None or version < 1:
         raise ValueError(_bilingual(
             "share pack is damaged (bad version)",
             "分享包已損壞，請重新取得一份完整的分享包"))
@@ -9645,10 +10058,12 @@ def parse_share_pack(data) -> dict:
             continue
         if len(cards) >= SHARE_MAX_CARDS:
             dropped_cards += 1
-            if _scalar_text(entry.get(
-                    "question", entry.get("q", ""))).strip() \
-                    and _scalar_text(entry.get(
-                        "answer", entry.get("a", ""))).strip():
+            _text = lambda v: bool(  # noqa: E731
+                _scalar_text(v).strip())
+            if _text(_backup_field(
+                    entry, ("question", "q"), _text)[1]) \
+                    and _text(_backup_field(
+                        entry, ("answer", "a"), _text)[1]):
                 overflow_cards += 1
             continue
         fields, truncated = _share_card_fields_checked(entry)
@@ -9669,18 +10084,24 @@ def parse_share_pack(data) -> dict:
     images_truncated = False
     raw_images = data.get("images")
     for entry in raw_images if isinstance(raw_images, list) else []:
-        if isinstance(entry, dict) and _scalar_text(
-                entry.get("reference")):
+        # v3.10.506: Reference/Side/Alt/CardIndex spellings
+        # are the same image note.
+        _ref = _backup_field(entry, ("reference",))[1] \
+            if isinstance(entry, dict) else None
+        if isinstance(entry, dict) and _scalar_text(_ref):
             if len(images) >= 2 * SHARE_MAX_CARDS:
                 images_truncated = True
                 break
-            reference = _scalar_text(entry["reference"])
+            reference = _scalar_text(_ref)
             images_truncated = images_truncated \
                 or len(reference) > 2000
             images.append({
-                "card_index": _safe_int(entry.get("card_index", 0)),
-                "side": _scalar_text(entry.get("side")) or "question",
-                "alt": _scalar_text(entry.get("alt")),
+                "card_index": _safe_int(_backup_field(
+                    entry, ("card_index",))[1]),
+                "side": _scalar_text(_backup_field(
+                    entry, ("side",))[1]) or "question",
+                "alt": _scalar_text(_backup_field(
+                    entry, ("alt",))[1]),
                 "reference": reference[:2000],
             })
     if not images:  # older/hand-made packs: derive from card text
@@ -9746,8 +10167,19 @@ def _dumps_healed(value, **kwargs) -> str:
                           ensure_ascii=False, **kwargs)
 
 
+def _share_pack_out(pack):
+    """Pack as it may leave the device (v3.10.506): a Gemini
+    key under any spelling at the top level never rides in
+    a share pack / share code (backup v3.10.505 rule)."""
+    if not isinstance(pack, dict):
+        return pack
+    return {k: v for k, v in pack.items()
+            if _backup_fold(k)
+            not in _BACKUP_SECRET_SETTING_KEYS}
+
+
 def share_pack_json(pack: dict) -> str:
-    return _dumps_healed(pack, indent=2)
+    return _dumps_healed(_share_pack_out(pack), indent=2)
 
 
 def encode_share_code(pack: dict) -> str:
@@ -9759,7 +10191,8 @@ def encode_share_code(pack: dict) -> str:
     travel as the .cardmark.json file.
     """
     raw = _heal_surrogates(
-        _dumps_healed(pack, separators=(",", ":"))).encode("utf-8")
+        _dumps_healed(_share_pack_out(pack),
+                      separators=(",", ":"))).encode("utf-8")
     # Plain base64url UTF-8 JSON (not zlib): mobile has no zlib,
     # and the code must mean the same thing on both ends.
     token = base64.urlsafe_b64encode(raw).decode("ascii") \
@@ -9772,6 +10205,66 @@ def encode_share_code(pack: dict) -> str:
     return SHARE_CODE_PREFIX + token
 
 
+def _share_token_fold(token: str) -> str:
+    """Full-width token characters are the same token."""
+    return "".join(
+        chr(ord(ch) - 0xFEE0) if "\uff01" <= ch <= "\uff5e"
+        else ch for ch in token)
+
+
+_SHARE_TOKEN_CHARS = (
+    r"A-Za-z0-9_\-\uff21-\uff3a\uff41-\uff5a"
+    r"\uff10-\uff19\uff3f\uff0d")
+_SHARE_PREFIX_RE = re.compile(
+    r"[Cc\uff23\uff43][Mm\uff2d\uff4d][1\uff11]"
+    r"[.\uff0e\u3002]([" + _SHARE_TOKEN_CHARS + r"]+)")
+
+
+def _try_share_token(token: str) -> dict:
+    if len(token) > SHARE_CODE_MAX_CHARS:
+        raise ValueError(_bilingual(
+            "share code is too large",
+            "分享碼太大了，請改用 .cardmark.json 檔案匯入"))
+    padded = token + "=" * (-len(token) % 4)
+    try:
+        payload = base64.urlsafe_b64decode(
+            padded.encode("ascii"))
+        if payload[:1] == b"{":
+            raw = payload
+        else:  # tolerate a zlib payload from a dev build
+            raw = zlib.decompressobj().decompress(
+                payload, SHARE_MAX_FIELD * 64)
+        if len(raw) >= SHARE_MAX_FIELD * 64:
+            raise ValueError(_bilingual(
+                "share code is too large",
+                "分享碼太大了，請改用 .cardmark.json 檔案匯入"))
+        return parse_share_pack(
+            raw.decode("utf-8", errors="strict") if raw else "")
+    except UnicodeDecodeError:
+        # A truncated / appended-to paste decodes to bytes
+        # that are not UTF-8.  UnicodeDecodeError is a
+        # ValueError subclass, so it used to slip past the
+        # bilingual damaged-code message below and surface
+        # raw English codec prose (v3.8.3).
+        raise ValueError(_bilingual(
+            "share code is damaged (not valid UTF-8)",
+            "分享碼已損壞，請確認有完整複製"))
+    except ValueError as exc:
+        # Our own bilingual ValueErrors (too large, not a
+        # share pack) pass through; library subclasses —
+        # binascii.Error from a bad-length token is one —
+        # get the bilingual damaged-code message instead of
+        # leaking raw English (v3.8.3).
+        raise exc if type(exc) is ValueError else ValueError(
+            _bilingual(
+                f"share code is damaged ({exc})",
+                "分享碼已損壞，請確認有完整複製"))
+    except Exception as exc:  # zlib damage
+        raise ValueError(_bilingual(
+            f"share code is damaged ({exc})",
+            "分享碼已損壞，請確認有完整複製"))
+
+
 def decode_share_code(text: str) -> dict:
     """Parse a share code pasted anywhere inside ``text``.
 
@@ -9780,62 +10273,51 @@ def decode_share_code(text: str) -> dict:
     earlier in the paste does not hide the real one.  Size is
     capped before and after decompression so a hostile paste
     cannot balloon in memory.
+
+    v3.10.506: a code copied through a chat app arrives
+    wrapped across lines (or with the IME left in full-width
+    mode: ＣＭ１．…, or lower-cased cm1.…); only the exact
+    one-line ``CM1.`` spelling used to decode, the rest
+    reported damaged / not found.  Look-alike prefixes and
+    token characters are the same code, and a code split by
+    whitespace is rejoined segment by segment — joins are
+    tried shortest-first after the full join, so prose after
+    an unwrapped code is never glued onto it, and a second
+    code later in the paste is never swallowed.
     """
-    candidates = re.finditer(
-        re.escape(SHARE_CODE_PREFIX) + r"[A-Za-z0-9_\-]+",
-        _scalar_text(text) if not isinstance(text, str)
-        else text)
+    text = _scalar_text(text) if not isinstance(text, str) \
+        else text
     last_error: ValueError | None = None
     found = False
-    for match in candidates:
+    for match in _SHARE_PREFIX_RE.finditer(text):
         found = True
-        token = match.group(0)[len(SHARE_CODE_PREFIX):]
-        if len(token) > SHARE_CODE_MAX_CHARS:
-            last_error = ValueError(_bilingual(
-                "share code is too large",
-                "分享碼太大了，請改用 .cardmark.json 檔案匯入"))
-            continue
-        padded = token + "=" * (-len(token) % 4)
-        try:
-            payload = base64.urlsafe_b64decode(
-                padded.encode("ascii"))
-            if payload[:1] == b"{":
-                raw = payload
-            else:  # tolerate a zlib payload from a dev build
-                raw = zlib.decompressobj().decompress(
-                    payload, SHARE_MAX_FIELD * 64)
-            if len(raw) >= SHARE_MAX_FIELD * 64:
-                raise ValueError(_bilingual(
-                    "share code is too large",
-                    "分享碼太大了，請改用 .cardmark.json 檔案匯入"))
-            return parse_share_pack(
-                raw.decode("utf-8", errors="strict") if raw else "")
-        except UnicodeDecodeError:
-            # A truncated / appended-to paste decodes to bytes
-            # that are not UTF-8.  UnicodeDecodeError is a
-            # ValueError subclass, so it used to slip past the
-            # bilingual damaged-code message below and surface
-            # raw English codec prose (v3.8.3).
-            last_error = ValueError(_bilingual(
-                "share code is damaged (not valid UTF-8)",
-                "分享碼已損壞，請確認有完整複製"))
-            continue
-        except ValueError as exc:
-            # Our own bilingual ValueErrors (too large, not a
-            # share pack) pass through; library subclasses —
-            # binascii.Error from a bad-length token is one —
-            # get the bilingual damaged-code message instead of
-            # leaking raw English (v3.8.3).
-            last_error = exc if type(exc) is ValueError \
-                else ValueError(_bilingual(
-                    f"share code is damaged ({exc})",
-                    "分享碼已損壞，請確認有完整複製"))
-            continue
-        except Exception as exc:  # zlib damage
-            last_error = ValueError(_bilingual(
-                f"share code is damaged ({exc})",
-                "分享碼已損壞，請確認有完整複製"))
-            continue
+        segments = [_share_token_fold(match.group(1))]
+        pos = match.end()
+        total = len(segments[0])
+        while total <= SHARE_CODE_MAX_CHARS:
+            cont = re.match(
+                r"\s+([" + _SHARE_TOKEN_CHARS + r"]+)",
+                text[pos:])
+            if not cont:
+                break
+            seg = _share_token_fold(cont.group(1))
+            after = text[pos + cont.end():pos + cont.end() + 1]
+            if seg.upper() == "CM1" and after in ".\uff0e\u3002":
+                break  # the next code, not a continuation
+            segments.append(seg)
+            total += len(seg)
+            pos += cont.end()
+        joins = ["".join(segments)]
+        if len(segments) > 1:
+            joined = ""
+            for seg in segments[:-1]:
+                joined += seg
+                joins.append(joined)
+        for token in joins:
+            try:
+                return _try_share_token(token)
+            except ValueError as exc:
+                last_error = exc
     if not found:
         raise ValueError(_bilingual(
             "no CardMark share code found in text",
@@ -9843,7 +10325,6 @@ def decode_share_code(text: str) -> dict:
     raise last_error or ValueError(_bilingual(
         "share code is damaged",
         "分享碼已損壞，請確認有完整複製"))
-
 
 def share_text(pack: dict, language: str = "zh",
                include_code: bool = True) -> str:
@@ -9853,16 +10334,19 @@ def share_text(pack: dict, language: str = "zh",
     big decks point at the ``.cardmark.json`` file instead.
     """
     pack = pack if isinstance(pack, dict) else {}
-    parsed_name = _single_line(pack.get("name")) or "CardMark deck"
-    raw_cards = pack.get("cards")
+    # v3.10.506: Name/Cards/Images spellings are the same
+    # pack in the share message too.
+    _f = lambda name: _backup_field(pack, (name,))[1]  # noqa: E731
+    parsed_name = _single_line(_f("name")) or "CardMark deck"
+    raw_cards = _f("cards")
     # The actual card list outranks a hand-written card_count
     # (v3.8.4): a lying/negative count used to print "-5 cards"
     # or promise cards the pack does not carry.
     if isinstance(raw_cards, (list, tuple)):
         count = len(raw_cards)
     else:
-        count = max(0, _safe_int(pack.get("card_count", 0)))
-    raw_images = pack.get("images")
+        count = max(0, _safe_int(_f("card_count")))
+    raw_images = _f("images")
     image_count = len(raw_images) \
         if isinstance(raw_images, (list, tuple)) else 0
     code = ""
@@ -9873,9 +10357,9 @@ def share_text(pack: dict, language: str = "zh",
             code = ""  # too large for a code: file instead
     if len(code) > 8000:
         code = ""
-    dropped = max(0, _safe_int(pack.get("dropped_cards", 0)))
-    shortened = max(0, _safe_int(pack.get("truncated_cards", 0)))
-    truncated = _clean_bool(pack.get("truncated")) \
+    dropped = max(0, _safe_int(_f("dropped_cards")))
+    shortened = max(0, _safe_int(_f("truncated_cards")))
+    truncated = _clean_bool(_f("truncated")) \
         or dropped > 0 or shortened > 0
     if _clean_language(language) == "en":
         lines = [
@@ -10823,6 +11307,112 @@ def folder_summaries(folders: list[dict], decks,
             for folder in clean_folders(folders)]
 
 
+# v3.10.505: a backup field under a look-alike key is the
+# same field.  Only the exact spellings were read, so a
+# hand-edited backup (or one written with the IME left in
+# full-width mode) carrying Stats / Ｄｅｃｋｓ / backupVersion
+# restored "successfully" with the progress and decks
+# silently left behind, a newer backupVersion: 2 was read
+# as version 0 and accepted, kind written
+# ｃａｒｄｍａｒｋ－ｂａｃｋｕｐ was rejected as not a backup
+# at all, and a deck written Name/Cards (cards Q/A) was
+# rejected as damaged.  Folding drops invisibles, folds
+# full-width and case, and ignores the separators between
+# words (backup_version = backupVersion = backup-version);
+# the canonical spelling wins over a look-alike twin.
+# Mobile backupFold / aliasField mirror this.
+def _backup_fold(text) -> str:
+    text = _scalar_text(text)
+    out = []
+    for ch in text:
+        if ch in "\u200b\u200c\u200d\ufeff":
+            continue
+        if "\uff01" <= ch <= "\uff5e":
+            ch = chr(ord(ch) - 0xFEE0)
+        elif ch in ("\u00a0\u1680\u2000\u2001\u2002\u2003"
+                    "\u2004\u2005\u2006\u2007\u2008\u2009"
+                    "\u200a\u202f\u205f\u3000"):
+            ch = " "
+        out.append(ch)
+    folded = unicodedata.normalize(
+        "NFC", "".join(out)).casefold()
+    return "".join(ch for ch in folded
+                   if ch not in " \t\r\n_-")
+
+
+def _backup_field(rec, names, usable=None):
+    """(found, value) for a backup field, any spelling.
+
+    Exact spellings in ``names`` order win; a look-alike
+    key is read only when no exact spelling carries a
+    usable value (``usable`` decides, e.g. a list for
+    cards, non-blank text for a name)."""
+    if not isinstance(rec, dict):
+        return False, None
+    for name in names:
+        if name in rec and (usable is None
+                            or usable(rec[name])):
+            return True, rec[name]
+    wanted = {_backup_fold(name) for name in names}
+    for key, value in rec.items():
+        if type(key) is str \
+                and _backup_fold(key) in wanted \
+                and (usable is None or usable(value)):
+            return True, value
+    return False, None
+
+
+# v3.10.509: a setting under a look-alike key is the same
+# setting.  Only exact spellings were read, so a hand-edited
+# settings file / backup (or one written with the IME left
+# in full-width mode) carrying Theme / Language / DailyGoal
+# / SchedulerAlgorithm restored "successfully" with every
+# choice silently reset to its default — night theme back
+# to light, English back to Chinese, FSRS back to SM-2.
+# Canonicalise known keys (the canonical spelling wins over
+# a look-alike twin, twins are dropped so a stale copy
+# cannot resurrect on the next heal); unknown keys survive
+# for forward compatibility.  Mobile canonicalSettings
+# mirrors this.
+_SETTING_KEYS = (
+    "language", "theme", "theme_light", "theme_dark",
+    "reduce_motion", "mode", "shuffle", "haptics",
+    "daily_goal", "scheduler_algorithm", "fsrs_retention",
+    "fsrs_scale", "folders", "study_plan", "deck_covers",
+    "sprint_best", "blocks_best", "match_best",
+    "recent_decks", "deck_history", "favorite_decks",
+    "plan_reminded_date", "session_resume")
+_SETTING_KEY_ALIASES = {"lang": "language"}
+
+
+def canonical_settings(settings) -> dict:
+    if not isinstance(settings, dict):
+        return {}
+    by_fold = {_backup_fold(name): name
+               for name in _SETTING_KEYS}
+    out = {}
+    # Canonical spellings first, whatever the key order.
+    for name in _SETTING_KEYS:
+        if name in settings:
+            out[name] = settings[name]
+    for key, value in settings.items():
+        if key in out:
+            continue
+        folded = _backup_fold(key) if type(key) is str else ""
+        canon = by_fold.get(folded) \
+            or _SETTING_KEY_ALIASES.get(folded)
+        if canon is None and folded.startswith("matchbest") \
+                and folded[9:].isdigit():
+            canon = f"match_best_{folded[9:]}"
+        if canon is not None:
+            # A look-alike twin never replaces the canonical
+            # spelling, and never survives beside it.
+            out.setdefault(canon, value)
+        else:
+            out[key] = value
+    return out
+
+
 def _clean_backup_decks(raw, *, complete: bool = False) -> list[dict]:
     """Decks carried inside a backup (mobile shape), cleaned.
 
@@ -10841,11 +11431,18 @@ def _clean_backup_decks(raw, *, complete: bool = False) -> list[dict]:
     for deck in raw if complete else raw[:200]:
         if not isinstance(deck, dict):
             continue
-        name = _display_safe(_scalar_text(deck.get("name")))
+        # v3.10.505: Name/Cards/Q/A spellings are the same
+        # deck (see _backup_fold) — they used to reject the
+        # whole backup as damaged decks.
+        _found, raw_name = _backup_field(
+            deck, ("name",),
+            lambda v: bool(_scalar_text(v).strip()))
+        name = _display_safe(_scalar_text(raw_name))
         if not complete:
             name = name[:200]
         cards = []
-        raw_cards = deck.get("cards")
+        _found, raw_cards = _backup_field(
+            deck, ("cards",), lambda v: isinstance(v, list))
         if not isinstance(raw_cards, list):
             continue
         for entry in raw_cards if complete \
@@ -10855,13 +11452,18 @@ def _clean_backup_decks(raw, *, complete: bool = False) -> list[dict]:
                 tags, hint = entry.tags, entry.hint
                 cloze = entry.cloze
             elif isinstance(entry, dict):
-                q = _scalar_text(entry.get("q")
-                                 or entry.get("question"))
-                a = _scalar_text(entry.get("a")
-                                 or entry.get("answer"))
-                tags = entry.get("tags") or []
+                _text = lambda v: bool(  # noqa: E731
+                    _scalar_text(v).strip())
+                q = _scalar_text(_backup_field(
+                    entry, ("q", "question"), _text)[1])
+                a = _scalar_text(_backup_field(
+                    entry, ("a", "answer"), _text)[1])
+                tags = _backup_field(
+                    entry, ("tags",),
+                    lambda v: isinstance(v, list))[1] or []
                 hint = _card_hint(entry)
-                cloze = _clean_bool(entry.get("cloze"))
+                cloze = _clean_bool(_backup_field(
+                    entry, ("cloze",))[1])
             else:
                 continue
             if not complete:
@@ -10884,8 +11486,9 @@ def _clean_backup_decks(raw, *, complete: bool = False) -> list[dict]:
         # Empty decks, favourite flag and deck id travel too:
         # dropping them broke folders/covers keyed by id and
         # silently deleted empty decks on restore.
-        deck_id = _display_safe(
-            _scalar_text(deck.get("id"))).strip()
+        deck_id = _display_safe(_scalar_text(_backup_field(
+            deck, ("id",),
+            lambda v: bool(_scalar_text(v).strip()))[1])).strip()
         if not complete:
             deck_id = deck_id[:512]
         entry = {"name": name or "Deck",
@@ -10904,9 +11507,12 @@ def _clean_backup_decks(raw, *, complete: bool = False) -> list[dict]:
     return decks
 
 
+# v3.10.505: folded spellings — Gemini_Api_Key, the
+# full-width key, gemini-api-key and " api_key " all rode
+# through the exact-spelling strip and into the next
+# export.  A look-alike key is the same secret.
 _BACKUP_SECRET_SETTING_KEYS = frozenset({
-    "gemini_api_key", "gemini_key", "api_key",
-    "geminiApiKey", "geminiKey", "apiKey"})
+    "geminiapikey", "geminikey", "apikey"})
 
 
 def _strip_backup_secret_settings(settings) -> dict:
@@ -10923,7 +11529,8 @@ def _strip_backup_secret_settings(settings) -> dict:
     if not isinstance(healed, dict):
         return {}
     return {k: v for k, v in healed.items()
-            if k not in _BACKUP_SECRET_SETTING_KEYS}
+            if _backup_fold(k)
+            not in _BACKUP_SECRET_SETTING_KEYS}
 
 
 def make_backup(stats: dict[str, dict], daily: dict | None = None,
@@ -10966,7 +11573,8 @@ def make_backup(stats: dict[str, dict], daily: dict | None = None,
         "exported_at": _scalar_text(exported_at),
         "stats": enriched,
         "daily": _clean_daily(daily),
-        "settings": _strip_backup_secret_settings(settings),
+        "settings": canonical_settings(
+            _strip_backup_secret_settings(settings)),
         "decks": _clean_backup_decks(decks, complete=True),
     }
 
@@ -10982,7 +11590,25 @@ def parse_backup(data) -> dict:
             raise ValueError(_bilingual(
                 f"not a CardMark backup (bad JSON: {exc})",
                 "這不是 CardMark 備份，檔案內容無法解析"))
-    if not isinstance(data, dict) or data.get("kind") != BACKUP_KIND:
+    if not isinstance(data, dict):
+        raise ValueError(_bilingual(
+            "not a CardMark backup file",
+            "這不是 CardMark 備份檔案，請確認選對檔案"))
+    # v3.10.505: top-level fields under look-alike keys
+    # (Stats, Ｄｅｃｋｓ, backupVersion) are the same fields
+    # — they used to restore "successfully" with progress
+    # and decks silently left behind, and a newer
+    # backupVersion: 2 read as version 0.  The canonical
+    # spelling wins over a look-alike twin.
+    data = dict(data)
+    for canon in ("kind", "backup_version", "app_version",
+                  "exported_at", "stats", "daily", "decks",
+                  "settings", "active_deck", "app"):
+        if canon not in data:
+            found, value = _backup_field(data, (canon,))
+            if found:
+                data[canon] = value
+    if _backup_fold(data.get("kind")) != _backup_fold(BACKUP_KIND):
         raise ValueError(_bilingual(
             "not a CardMark backup file",
             "這不是 CardMark 備份檔案，請確認選對檔案"))
@@ -11006,10 +11632,18 @@ def parse_backup(data) -> dict:
             and raw_version.is_integer():
         version = int(raw_version)
     elif isinstance(raw_version, str):
-        try:
-            version = int(raw_version.strip(), 10)
-        except ValueError:
-            version = None
+        # v3.10.505: full-width / other-script digits are
+        # the same number (the phone rejected "１" as
+        # damaged while desktop accepted it); int() also
+        # accepted "1_0", which the phone rejects — one
+        # spelling, one reading, both sides.
+        digits = "".join(
+            str(unicodedata.digit(ch))
+            if unicodedata.category(ch) == "Nd" else ch
+            for ch in raw_version
+            if ch not in "\u200b\u200c\u200d\ufeff").strip()
+        if re.fullmatch(r"[+-]?[0-9]+", digits):
+            version = int(digits, 10)
     if version is None or version < 0:
         raise ValueError(_bilingual(
             "backup file is damaged (bad version)",
@@ -11051,13 +11685,24 @@ def parse_backup(data) -> dict:
             "backup daily history is damaged",
             "備份裡的每日紀錄已損壞，請改用其他備份"))
     cleaned_decks = _clean_backup_decks(data.get("decks"))
+
+    def raw_card_count(raw_decks) -> int:
+        # v3.10.505: Cards spelled look-alike still counts,
+        # so the dropped tally stays honest.
+        if not isinstance(raw_decks, list):
+            return 0
+        total = 0
+        for deck in raw_decks:
+            found, cards = _backup_field(
+                deck, ("cards",),
+                lambda v: isinstance(v, list))
+            if found:
+                total += len(cards)
+        return total
+
     if "decks" in data and data.get("decks") is not None:
         raw_decks = data.get("decks")
-        raw_cards = sum(
-            len(deck["cards"]) for deck in raw_decks
-            if isinstance(deck, dict)
-            and isinstance(deck.get("cards"), list)) \
-            if isinstance(raw_decks, list) else 0
+        raw_cards = raw_card_count(raw_decks)
         if not isinstance(raw_decks, list) or (
                 raw_decks and not cleaned_decks) or (
                 raw_cards and not any(
@@ -11070,18 +11715,16 @@ def parse_backup(data) -> dict:
     # sheet used to show only the date, so entries cleaning
     # dropped were invisible and overwrite could be chosen
     # believing the backup was whole.
-    raw_settings = data.get("settings") \
-        if isinstance(data.get("settings"), dict) else {}
+    # v3.10.509: settings keys under look-alike spellings
+    # (Theme, DailyGoal) are the same settings — they used
+    # to restore with every choice reset to its default.
+    raw_settings = canonical_settings(data.get("settings"))
     raw_folders = raw_settings.get("folders")
     raw_covers = raw_settings.get("deck_covers")
     dropped = {
         "decks": (len(raw_decks) - len(cleaned_decks))
             if isinstance(data.get("decks"), list) else 0,
-        "cards": max(0, (sum(
-            len(deck["cards"]) for deck in raw_decks
-            if isinstance(deck, dict)
-            and isinstance(deck.get("cards"), list))
-            if isinstance(data.get("decks"), list) else 0)
+        "cards": max(0, raw_card_count(data.get("decks"))
             - sum(len(deck["cards"])
                   for deck in cleaned_decks)),
         "stats": (len(raw_stats) - len(_clean_stats(raw_stats)))
@@ -11115,8 +11758,9 @@ def parse_backup(data) -> dict:
         # (Junk daily rejects above since v3.9.1.)
         "daily": data.get("daily")
         if isinstance(data.get("daily"), dict) else {},
-        "settings": _strip_backup_secret_settings(
-            data.get("settings")),
+        "settings": canonical_settings(
+            _strip_backup_secret_settings(
+                data.get("settings"))),
         # v3.10.4: backup metadata cleans like card text.
         "exported_at": _display_safe(
             _scalar_text(data.get("exported_at"))),
@@ -11131,8 +11775,7 @@ def backup_summary(backup) -> dict:
     chosen blind on desktop either."""
     b = backup if isinstance(backup, dict) else {}
     decks = b.get("decks") if isinstance(b.get("decks"), list) else []
-    settings = b.get("settings") \
-        if isinstance(b.get("settings"), dict) else {}
+    settings = canonical_settings(b.get("settings"))
     dropped = b.get("dropped") \
         if isinstance(b.get("dropped"), dict) else {}
     return {
@@ -11305,8 +11948,9 @@ def merge_backup(current_stats: dict, current_daily: dict,
                 "correct": max(old["correct"], new["correct"]),
             }
         daily = _clamp_daily(daily)
-    settings = _strip_backup_secret_settings(
-        backup.get("settings"))
+    settings = canonical_settings(
+        _strip_backup_secret_settings(
+            backup.get("settings")))
     return stats, daily, settings
 
 
@@ -11314,6 +11958,39 @@ def merge_backup(current_stats: dict, current_daily: dict,
 # v3.5.0: import CSV/TSV/Anki, deck-text edit/delete, Markdown
 # formatting, printable HTML (shared desktop + mobile rules)
 # ---------------------------------------------------------------------------
+
+def _import_fold(text) -> str:
+    """Look-alike spelling folded for import syntax (v3.10.504).
+
+    An IME left in full-width mode writes the Anki directives,
+    the header row and the format name full-width
+    (``＃separator：tab``, ``Ｑｕｅｓｔｉｏｎ``, ``ＣＳＶ``), and
+    a web copy can glue a zero-width character or a look-alike
+    space into them.  None of that was recognised: the header
+    row became a fake card, the directive was skipped or
+    became data, and a full-width format fell back to sniffing
+    (which picks the tab inside an answer over the comma).
+    Folding full-width to ASCII, look-alike spaces to a plain
+    space and dropping invisibles makes them the same syntax;
+    card text itself is never folded.  Mobile importFold
+    mirrors this."""
+    text = _scalar_text(text)
+    text = "".join(ch for ch in text
+                   if ch not in "\u200b\u200c\u200d\ufeff")
+    text = "".join(
+        chr(ord(ch) - 0xFEE0) if "\uff01" <= ch <= "\uff5e"
+        else " " if ch in ("\u00a0\u1680\u2000\u2001\u2002"
+                           "\u2003\u2004\u2005\u2006\u2007"
+                           "\u2008\u2009\u200a\u202f\u205f"
+                           "\u3000")
+        else ch for ch in text)
+    return unicodedata.normalize("NFC", text).casefold()
+
+
+def _import_header_key(cell) -> str:
+    """One header cell as its lookup key (v3.10.504)."""
+    return " ".join(_import_fold(cell).split())
+
 
 _IMPORT_HEADERS = {
     "question": "q", "front": "q", "q": "q", "text": "q", "題目": "q", "問題": "q",
@@ -11514,7 +12191,11 @@ def _import_question(question: str) -> tuple[str, list[str]]:
 
 
 def _parse_import_tags(text: str) -> list[str]:
-    parts = re.split(r"[;,\s]+",
+    # v3.10.504: full-width separators split like plain ones
+    # (parse_tag_input already did; the import tags column
+    # glued "fruit，food；red" into one tag nobody could
+    # filter by, while the phone split it).
+    parts = re.split(r"[;,\s，、；｜]+",
                      _csv_unescape_cell((text or "").strip()))
     return sorted({tag for p in parts
                    if (tag := _clean_tag_name(p))})
@@ -11921,7 +12602,10 @@ def _sniff_import_separator(body_lines, default: str) -> str:
     # inside an answer ("apple,蘋果;好吃" /
     # "apple;蘋果,好吃") comes after it.
     eligible = []
-    for candidate in ("\t", ",", ";", "|"):
+    # v3.10.504: a separator typed full-width (apple，蘋果 /
+    # apple；蘋果) is the same separator; it imported zero
+    # cards misreported as empty answers.
+    for candidate in ("\t", ",", ";", "|", "，", "；", "｜"):
         if candidate == default:
             continue
         hits = sum(candidate in ln for ln in sample)
@@ -11974,7 +12658,7 @@ def parse_import_text(text: str, fmt: str | None = None,
     all_lines = raw.split("\n")
     body_start = 0
     directive_re = re.compile(
-        r"#(separator|html|columns|tags|tags column|notetype column|"
+        r"#\s*(separator|html|columns|tags|tags column|notetype column|"
         r"deck column|guid column|deck|notetype)\s*:(.*)$",
         re.IGNORECASE)
     while body_start < len(all_lines):
@@ -11982,15 +12666,21 @@ def parse_import_text(text: str, fmt: str | None = None,
         if not stripped:
             body_start += 1
             continue
-        directive = directive_re.match(stripped)
+        # v3.10.504: directives match on the folded spelling,
+        # so ＃separator：ｔａｂ / #ｃｏｌｕｍｎｓ：… / a
+        # zero-width glued into the name are the same header;
+        # the values read from the fold too (column names,
+        # global tags and tokens all fold the same way).
+        folded = _import_fold(stripped)
+        directive = directive_re.match(folded)
         if not directive:
             # v3.10.384: a leading # comment (no delimiter) is
             # skipped, not data — it used to stop the scan and
             # poison separator detection ("# comment" + TSV
             # rows imported zero cards).  A # line carrying a
             # tab/comma is a #-initial card and stays data.
-            if stripped.startswith("#") and "\t" not in stripped \
-                    and "," not in stripped:
+            if folded.startswith("#") and "\t" not in folded \
+                    and "," not in folded:
                 body_start += 1
                 continue
             break
@@ -12029,12 +12719,16 @@ def parse_import_text(text: str, fmt: str | None = None,
         elif name == "columns":
             names = re.split(r"[\t,;]", value)
             columns = _fill_custom_columns(
-                [_IMPORT_HEADERS.get(n.strip().lower(), "")
+                [_IMPORT_HEADERS.get(_import_header_key(n), "")
                  for n in names])
             columns_explicit = True
         body_start += 1
     body_lines = all_lines[body_start:]
-    fmt = _scalar_text(fmt).lower().lstrip(".")
+    # v3.10.504: a format typed full-width (ＣＳＶ, ．ｃｓｖ)
+    # or with a trailing dot is the same format (the export
+    # side learned this in v3.10.503); sniffing alone picked
+    # the tab inside an answer over the real comma.
+    fmt = _import_fold(fmt).strip().strip(".").strip()
     if separator is None:
         if fmt in ("tsv", "anki", "txt"):
             separator = "\t"
@@ -12065,7 +12759,7 @@ def parse_import_text(text: str, fmt: str | None = None,
         csv.field_size_limit(old_limit)
     warnings: list[str] = []
     if rows and columns is None:
-        header = [_IMPORT_HEADERS.get(c.strip().lower(), "")
+        header = [_IMPORT_HEADERS.get(_import_header_key(c), "")
                   for c in rows[0]]
         # v3.10.16: a 2-column question,answer first row is
         # indistinguishable from a vocabulary card — treat it
@@ -12108,7 +12802,8 @@ def parse_import_text(text: str, fmt: str | None = None,
     tags_column = columns.index("tags") if "tags" in columns else -1
     cards: list[Card] = []
     for number, row in enumerate(rows, start=1):
-        if len(row) == 1 and row[0].strip().startswith("#"):
+        if len(row) == 1 and \
+                _import_fold(row[0].strip()).startswith("#"):
             continue  # comment / stray directive line, not a card
         fields = {"q": "", "a": "", "tags": "", "hint": ""}
         for index, cell in enumerate(row):
@@ -12262,6 +12957,15 @@ def decode_separator(value, kind: str = "term") -> str:
         return named[text]
     if text in ("tab", "comma", "newline"):
         return {"tab": "\t", "comma": ",", "newline": "\n"}[text]
+    # v3.10.504: the name / escape typed full-width (ｔａｂ,
+    # ＼ｔ) is the same separator; a custom separator that
+    # merely contains full-width characters (；) stays
+    # literal, because the data may use it as typed.
+    folded = _import_fold(text).strip()
+    if folded in ("tab", "comma", "newline"):
+        return {"tab": "\t", "comma": ",", "newline": "\n"}[folded]
+    if re.fullmatch(r"(\\[tnr\\])+", folded):
+        text = folded
     return (text.replace("\\\\", "\x00")
                 .replace("\\t", "\t").replace("\\n", "\n")
                 .replace("\\r", "\r").replace("\x00", "\\"))
@@ -13433,6 +14137,69 @@ def _print_text(text) -> str:
     return "\n".join(out)
 
 
+
+def _print_prose(text) -> str:
+    """Card text with code spans / fenced blocks removed.
+
+    v3.10.501: an image written inside code is the lesson
+    itself (`` `![alt](assets/pic.png)` `` teaching the
+    syntax), not a picture on the sheet — but the linked-
+    image count scanned the raw text and warned that a
+    photo was missing from the file when no photo was
+    ever going to print.  Only prose can render an image.
+    """
+    raw = text if type(text) is str else _scalar_text(text)
+    out: list[str] = []
+    in_fence = False
+    for line in raw.split("\n"):
+        stripped = line.lstrip()
+        if stripped.startswith(("```", "~~~")) \
+                and stripped[:3] not in stripped[3:]:
+            in_fence = not in_fence
+            continue
+        if in_fence:
+            continue
+        out.append(re.sub(r"`[^`]+`", "", line))
+    return "\n".join(out)
+
+
+_PRINT_LINK_RE = re.compile(
+    r'<a href="([^"]+)"([^>]*)>(.*?)</a>', re.DOTALL)
+
+
+def _print_link_urls(html: str) -> str:
+    """Show a link's address on the print sheet (v3.10.501).
+
+    On screen ``[docs](https://…)`` is clickable; on paper
+    only the word "docs" printed and the address was lost.
+    The sheet now prints the address in plain parentheses
+    after the link, unless the label already is the
+    address (or the e-mail address of a mailto link).
+    """
+    if "<a href=" not in html:
+        return html
+
+    def show(match: re.Match) -> str:
+        href = _html.unescape(match.group(1))
+        label = _html.unescape(
+            re.sub(r"<[^>]+>", "", match.group(3))).strip()
+        shown = href[7:] if href.lower().startswith("mailto:") \
+            else href
+        if label in (href, shown):
+            return match.group(0)
+        return (match.group(0) + ' <span class="link-url">('
+                + _html.escape(shown) + ")</span>")
+
+    return _PRINT_LINK_RE.sub(show, html)
+
+
+def _print_side_visible(html: str) -> bool:
+    """True when a rendered card side shows anything."""
+    if "<img " in html:
+        return True
+    return bool(re.sub(r"<[^>]+>", "", html).strip())
+
+
 def _print_linked_images(cards) -> int:
     """Images the standalone sheet does not carry inside it.
 
@@ -13447,9 +14214,11 @@ def _print_linked_images(cards) -> int:
     count = 0
     for card in cards:
         for text in (card.question, card.answer, card.hint):
-            if "![" not in (text or ""):
+            # v3.10.501: code is the lesson, not a picture.
+            prose = _print_prose(text)
+            if "![" not in prose:
                 continue
-            for _start, _end, _alt, path in _image_spans(text):
+            for _start, _end, _alt, path in _image_spans(prose):
                 src = _display_safe(path)
                 if src.lower().startswith("data:image/"):
                     continue
@@ -13498,26 +14267,65 @@ def printable_html(cards: list[Card], title: str = "CardMark",
     title = _single_line(title)[:200] or "CardMark"
     rows = []
     for i, card in enumerate(cards, start=1):
-        tags = " ".join(
-            "#" + text for text in
-            (_single_line(tag)
-             for tag in _tag_items(card.tags)) if text)
+        # v3.10.501: look-alike tags are one tag (v3.10.472)
+        # — the sheet printed #Food #food #Ｆｏｏｄ three
+        # times for one tag.
+        seen_tags: set[str] = set()
+        tag_names = []
+        for tag in _tag_items(card.tags):
+            text = _single_line(tag)
+            key = _clean_tag_name(text)
+            if text and key not in seen_tags:
+                seen_tags.add(key)
+                tag_names.append(text)
+        tags = " ".join("#" + text for text in tag_names)
         # v3.10.471: a whitespace-only hint (or one whose
         # only content renders to nothing) printed an empty
         # "提示 / Hint:" line.
-        hint_html = markdown_to_html(_print_text(card.hint)) \
+        hint_html = _print_link_urls(
+            markdown_to_html(_print_text(card.hint))) \
             if (card.hint or "").strip() else ""
         hint = (f'<div class="hint">提示 / Hint: {hint_html}</div>'
                 ) if hint_html.strip() else ""
         tag_html = (f'<div class="tags">'
                     f'<span class="sr-only">標籤 / Tags: </span>'
                     f'{_html.escape(tags)}</div>') if tags else ""
+        question_html = _print_link_urls(
+            markdown_to_html(_print_text(card.question)))
+        answer_html = _print_link_urls(
+            markdown_to_html(_print_text(card.answer)))
+        # v3.10.501: a blank cell read as a printing mistake.
+        # An empty side (or one whose only picture cannot
+        # print) says so in plain words; a cloze card's
+        # answer is already in the question cell.
+        if not _print_side_visible(question_html):
+            question_html = ('<span class="empty">'
+                             '（沒有題目 / no question）</span>')
+        if not _print_side_visible(answer_html):
+            cloze = card.cloze or any(
+                not _is_occlusion_content(content)
+                for _s, _e, content
+                in _cloze_spans(card.question or ""))
+            answer_html = ('<span class="empty">'
+                           '（答案在題目裡 / answer is in the '
+                           'question）</span>' if cloze else
+                           '<span class="empty">'
+                           '（沒有答案 / no answer）</span>')
+        # A row taller than a page cannot honour
+        # break-inside:avoid — browsers clip it or leave a
+        # blank page.  Long rows may break across pages.
+        long_row = (len(card.question or "")
+                    + len(card.answer or "")
+                    + len(card.hint or "") > 1200
+                    or (card.question or "").count("\n")
+                    + (card.answer or "").count("\n") > 24)
         rows.append(
-            f'<tr><th scope="row" class="num" '
+            f'<tr{" class=\"long\"" if long_row else ""}>'
+            f'<th scope="row" class="num" '
             f'aria-label="第 {i} 張 / Card {i}">{i}</th>'
-            f'<td dir="auto">{markdown_to_html(_print_text(card.question))}'
+            f'<td dir="auto">{question_html}'
             f"{hint}{tag_html}</td>"
-            f'<td dir="auto">{markdown_to_html(_print_text(card.answer))}</td>'
+            f'<td dir="auto">{answer_html}</td>'
             f"</tr>")
     if not rows:
         rows.append(
@@ -13552,6 +14360,8 @@ thead{{display:table-header-group}}
 .tags{{color:#595959;font-size:12px;margin-top:6px}}
 .hint{{color:#444444;font-size:13px;margin-top:6px}}
 .linked{{color:#444444;font-size:13px}}
+.link-url{{color:#444444;font-size:13px;overflow-wrap:anywhere}}
+.empty{{color:#595959}}
 .sr-only{{position:absolute;width:1px;height:1px;padding:0;margin:-1px;
 overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}}
 ul{{list-style:none;margin:4px 0;padding-left:2px}}
@@ -13570,7 +14380,7 @@ scroll-behavior:auto!important}}}}
 @media (forced-colors:active){{th,td{{border-color:CanvasText}}
 a:focus-visible{{outline-color:Highlight}}}}
 @media print{{@page{{margin:12mm}} body{{margin:0}}
-tr{{break-inside:avoid}}}}
+tr{{break-inside:avoid}} tr.long{{break-inside:auto}}}}
 </style></head>
 <body>
 <main>
