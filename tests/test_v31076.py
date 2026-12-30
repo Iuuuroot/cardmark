@@ -32,7 +32,7 @@ class StatsHomeTests(unittest.TestCase):
         self.assertIn("home-deck-geometry", audit)
 
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.249")
+        self.assertEqual(f.__version__, "3.10.383")
 
 if __name__ == "__main__":
     unittest.main()

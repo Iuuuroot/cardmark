@@ -24,7 +24,7 @@ class MetaSegTests(unittest.TestCase):
             ["80 張", "到期 80", "目前牌組"])
 
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.249")
+        self.assertEqual(f.__version__, "3.10.383")
 
 if __name__ == "__main__":
     unittest.main()

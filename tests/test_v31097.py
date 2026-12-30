@@ -15,6 +15,6 @@ class LandscapeHomeTests(unittest.TestCase):
         self.assertIn("LANDSCAPE HOME TALL", audit)
         self.assertIn("[844,390,false]", audit)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.249")
+        self.assertEqual(f.__version__, "3.10.383")
 if __name__ == "__main__":
     unittest.main()
