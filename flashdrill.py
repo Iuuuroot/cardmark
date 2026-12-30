@@ -122,7 +122,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import unquote as _url_unquote
 
-__version__ = "3.10.395"
+__version__ = "3.10.416"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 
@@ -252,6 +252,28 @@ def parse_occlusions(text: str) -> list[dict]:
 def strip_occlusions(text: str) -> str:
     """Question text with occlusion syntax removed (display)."""
     return _OCCLUSION_RE.sub("", text or "").strip()
+
+
+def extract_occlusions(text: str) -> tuple[str, list[str]]:
+    """(text without occlusion syntax, syntax list) (v3.10.411).
+
+    Editors show the plain text only — the raw {{occ:...}}
+    syntax used to sit in the question box where it read as
+    gibberish and could be deleted by accident.  The syntax
+    list is kept aside and re-attached on save.
+    """
+    syntax = [m.group(0) for m in _OCCLUSION_RE.finditer(text or "")]
+    plain = re.sub(r"[ \t]{2,}", " ", strip_occlusions(text))
+    return plain.strip(), syntax
+
+
+def with_occlusions(text: str, syntax) -> str:
+    """Text with occlusion syntax re-attached (no duplicates)."""
+    out = (text or "").strip()
+    for item in syntax or ():
+        if item and item not in out:
+            out = (out + " " + item).strip()
+    return out
 
 
 def _is_occlusion_content(content: str) -> bool:
@@ -3952,6 +3974,39 @@ def schedule_update(rec: dict, grade: int, today: date | None = None,
     return sm2_update(rec, grade, today)
 
 
+def next_review_label(days, lang="zh") -> str:
+    """Plain words for when a card comes back (v3.10.412).
+
+    Intervals can run to years under FSRS; "36500 天後" tells
+    nobody anything, so long gaps read as months/years.
+    """
+    n = max(1, _safe_int(days))
+    en = str(lang).lower().startswith("en")
+    if n == 1:
+        return "tomorrow" if en else "明天"
+    if n < 30:
+        return f"in {n} days" if en else f"{n} 天後"
+    if n < 365:
+        m = max(1, _round_half_up(n / 30))
+        return (f"in about {m} month" + ("s" if m > 1 else "")
+                if en else f"約 {m} 個月後")
+    y = max(1, _round_half_up(n / 365))
+    return (f"in about {y} year" + ("s" if y > 1 else "")
+            if en else f"約 {y} 年後")
+
+
+def preview_interval(rec, grade: int, today: date | None = None,
+                     algorithm="sm2", retention=DEFAULT_RETENTION,
+                     scale=1.0) -> int:
+    """Interval (days) this grade would give, without touching
+    the real record (v3.10.412 grade-button preview)."""
+    import copy
+    probe = copy.deepcopy(rec) if isinstance(rec, dict) else {}
+    schedule_update(probe, grade, today, algorithm, retention,
+                    scale)
+    return max(1, _safe_int(probe.get("interval")))
+
+
 FSRS_OPTIMIZE_MIN_SAMPLES = 50
 
 
@@ -4125,6 +4180,28 @@ def clean_daily_goal(value) -> int:
     return max(1, min(500, goal))
 
 
+def daily_goal_input_problem(value) -> str | None:
+    """v3.10.404: what the user typed in the goal box.
+
+    Healing (clean_daily_goal) is for stored/imported data.
+    Typed input must not silently become 20 (empty box) or
+    500 (typed 9999): the dialog stays open and says so.
+    Returns None when the typed goal is usable as-is.
+    """
+    if isinstance(value, bool):
+        return "invalid"
+    text = str(value).strip() if value is not None else ""
+    if not text:
+        return "empty"
+    try:
+        goal = int(text, 10)
+    except ValueError:
+        return "invalid"
+    if str(goal) != text.lstrip("+"):
+        return "invalid"
+    return None if 1 <= goal <= 500 else "range"
+
+
 def daily_goal_progress(daily: dict[str, dict], goal=DEFAULT_DAILY_GOAL,
                         today: date | None = None) -> dict:
     goal = clean_daily_goal(goal)
@@ -4194,6 +4271,28 @@ def due_forecast(cards: list[Card], stats: dict[str, dict],
              "weekday": _shift_day(today, i).weekday(),
              "due": counts[i], "is_today": i == 0}
             for i in range(days)]
+
+
+def stats_chart_state(week, forecast) -> dict:
+    """Plain empty-state facts for the stats charts (v3.10.413).
+
+    A chart of all zeros used to render with no explanation:
+    a quiet week and a fortnight with nothing scheduled both
+    looked broken.  Totals let both UIs say what the bars
+    mean and what happens next.  Junk rows count as zero.
+    """
+    def total(rows, key):
+        n = 0
+        for row in rows or []:
+            if isinstance(row, dict):
+                n += max(0, _safe_int(row.get(key)))
+        return n
+    week_total = total(week, "reviewed")
+    forecast_total = total(forecast, "due")
+    return {"week_total": week_total,
+            "forecast_total": forecast_total,
+            "week_empty": week_total == 0,
+            "forecast_empty": forecast_total == 0}
 
 
 def statistics_page_data(cards: list[Card], stats: dict[str, dict],
@@ -4267,32 +4366,63 @@ def sort_cards(cards: list[Card], stats: dict[str, dict],
         # a 20,000-card sort by negated index (v3.8.5).
         return _only_cards(cards)[::-1]
     today = _clean_today(today)
-    indexed = list(enumerate(_only_cards(cards)))
+    only = _only_cards(cards)
     if sort == "question":
+        indexed = list(enumerate(only))
         indexed.sort(key=lambda kv: _card_norm_question(kv[1]))
-    elif sort == "accuracy":
-        def acc_key(kv):
-            # card_accuracy, counters read once (v3.8.5).
-            rec = stats.get(kv[1].id)
+        return [c for _i, c in indexed]
+    # v3.10.398: accuracy/due decorate once and sort the
+    # tuples directly (the index tie-break means cards are
+    # never compared).  A key function re-entered Python
+    # per card, _record_counts also read the unused reps
+    # counter, and due re-parsed the same shared day string
+    # through _parse_day for every card: at 20,000 cards
+    # accuracy ~32ms -> ~27ms, due ~22ms -> ~15ms locally.
+    # Order and junk healing are unchanged.
+    get = stats.get
+    decorated: list[tuple] = []
+    append = decorated.append
+    if sort == "accuracy":
+        for index, card in enumerate(only):
+            rec = get(card.id)
             if not isinstance(rec, dict) or not rec:
-                return (True, 0.0, kv[0])
-            right, wrong, _reps = _record_counts(rec)
-            if not right + wrong:
-                return (True, 0.0, kv[0])
-            return (False, right / (right + wrong), kv[0])
-        indexed.sort(key=acc_key)
-    elif sort == "due":
-        def due_key(kv):
-            rec = stats.get(kv[1].id)
-            rec = rec if isinstance(rec, dict) else {}
+                append((1, 0.0, index, card))
+                continue
+            right = rec.get("right", 0)
+            wrong = rec.get("wrong", 0)
+            if type(right) is not int \
+                    or not 0 <= right <= MAX_SAFE_COUNT:
+                right = max(0, _safe_int(right))
+            if type(wrong) is not int \
+                    or not 0 <= wrong <= MAX_SAFE_COUNT:
+                wrong = max(0, _safe_int(wrong))
+            total = right + wrong
+            append((0, right / total, index, card) if total
+                   else (1, 0.0, index, card))
+    else:  # due
+        ordinal_cache: dict[str, int] = {}
+        for index, card in enumerate(only):
+            rec = get(card.id)
+            raw = rec.get("due") if isinstance(rec, dict) \
+                else None
             # Parsed day, not the raw string (v3.8.4): a due
             # stored as "20261228" / a datetime sorted by its
             # spelling, not its date.  New/junk-due first.
-            parsed = _parse_day(rec.get("due"))
-            return (parsed is not None,
-                    parsed.toordinal() if parsed else 0, kv[0])
-        indexed.sort(key=due_key)
-    return [c for _i, c in indexed]
+            # Due strings repeat heavily (one grading day =
+            # one string for thousands of cards), so the
+            # ordinal is cached per distinct string here.
+            if type(raw) is str:
+                ordinal = ordinal_cache.get(raw)
+                if ordinal is None and raw not in ordinal_cache:
+                    parsed = _parse_day(raw)
+                    ordinal = parsed.toordinal() if parsed else 0
+                    ordinal_cache[raw] = ordinal
+            else:
+                parsed = _parse_day(raw)
+                ordinal = parsed.toordinal() if parsed else 0
+            append((bool(ordinal), ordinal, index, card))
+    decorated.sort()
+    return [card for _a, _b, _i, card in decorated]
 
 
 def filter_cards(cards: list[Card], stats: dict[str, dict],
@@ -8938,6 +9068,27 @@ def create_folder(folders: list[dict], name: str,
     return cleaned + [folder], folder
 
 
+def folder_name_problem(folders: list[dict], name: str,
+                        exclude_id: str | None = None) -> str | None:
+    """Why a folder name cannot be used: "blank"/"duplicate".
+
+    v3.10.402: creating a folder with no name silently made one
+    called 資料夾/Folder, and duplicate names were allowed on
+    both platforms — two same-named folders are indistinguishable
+    in the list and backup-merge folds same-named folders into
+    one.  Same rules as deck names (blank/duplicate refused,
+    case-insensitive); callers explain in plain words.
+    """
+    cleaned_name = _single_line(name)[:60]
+    if not cleaned_name:
+        return "blank"
+    for folder in clean_folders(folders):
+        if folder["id"] != exclude_id and \
+                folder["name"].casefold() == cleaned_name.casefold():
+            return "duplicate"
+    return None
+
+
 def rename_folder(folders: list[dict], folder_id: str,
                   name: str) -> list[dict]:
     cleaned = clean_folders(folders)
@@ -9226,6 +9377,41 @@ def parse_backup(data) -> dict:
         raise ValueError(_bilingual(
             "backup daily history is damaged",
             "備份裡的每日紀錄已損壞，請改用其他備份"))
+    # v3.10.399: total-loss rejection (mobile parity since
+    # v3.9.4) — stats/daily present and non-empty but cleaning
+    # away to nothing is a damaged backup; overwrite restore
+    # used to erase all progress/daily history with it.  The
+    # same for decks: present-but-damaged decks were silently
+    # dropped, so restore reported success while the cards
+    # never arrived.  An empty decks list is legal (a backup
+    # made with no decks open) and keeps local decks.
+    raw_stats = data.get("stats")
+    if isinstance(raw_stats, dict) and raw_stats \
+            and not _clean_stats(raw_stats):
+        raise ValueError(_bilingual(
+            "backup stats are damaged",
+            "備份裡的學習進度已損壞，請改用其他備份"))
+    raw_daily = data.get("daily")
+    if isinstance(raw_daily, dict) and raw_daily \
+            and not _clean_daily(raw_daily):
+        raise ValueError(_bilingual(
+            "backup daily history is damaged",
+            "備份裡的每日紀錄已損壞，請改用其他備份"))
+    cleaned_decks = _clean_backup_decks(data.get("decks"))
+    if "decks" in data and data.get("decks") is not None:
+        raw_decks = data.get("decks")
+        raw_cards = sum(
+            len(deck["cards"]) for deck in raw_decks
+            if isinstance(deck, dict)
+            and isinstance(deck.get("cards"), list)) \
+            if isinstance(raw_decks, list) else 0
+        if not isinstance(raw_decks, list) or (
+                raw_decks and not cleaned_decks) or (
+                raw_cards and not any(
+                    deck["cards"] for deck in cleaned_decks)):
+            raise ValueError(_bilingual(
+                "backup decks are damaged",
+                "備份裡的牌組已損壞，請改用其他備份"))
     return {
         # v3.10.25: remember which halves the backup actually
         # carries — an absent stats/daily (older/partial
@@ -9238,7 +9424,7 @@ def parse_backup(data) -> dict:
         # desktop file paths, so desktop restore must not
         # adopt them over local folders/covers.
         "decks_present": isinstance(data.get("decks"), list),
-        "decks": _clean_backup_decks(data.get("decks")),
+        "decks": cleaned_decks,
         "stats": data.get("stats") or {},
         # v3.7.2: junk settings heal to {} — a string settings
         # used to reach the UIs and crash key lookups on restore.
@@ -9374,6 +9560,7 @@ def merge_backup(current_stats: dict, current_daily: dict,
         # v3.10.16: an empty-shell backup (truncated/hand-made)
         # must not erase existing progress via overwrite.
         if not incoming and not _clean_daily(backup.get("daily")) \
+                and not backup.get("decks") \
                 and (_clean_stats(current_stats)
                      or _clean_daily(current_daily)):
             raise ValueError(_bilingual(
@@ -12013,7 +12200,11 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         split_cards, split_skipped = text_to_cards(split_source)
         if not split_cards:
-            return 1
+            return _cli_error(
+                "no cards could be split from that text; try "
+                "one \"term - definition\" per line, or Q:/A: "
+                "blocks（切不出卡片：試試一行「詞彙 - 定義」，"
+                "或 Q: 題目／A: 答案）", 1)
         deck_text = cards_to_deck_text(
             split_cards, title=args.split_text.stem or "Split")
         if args.output:

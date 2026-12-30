@@ -29,9 +29,9 @@ Write questions and answers in plain Markdown, then drill them in your
 terminal, the desktop GUI, or the mobile app (PWA + Android APK). Every
 review is graded and scheduled with the SM-2 algorithm, so cards come
 back right before you would forget them. A full study suite sits on top
-of the same decks — adaptive Learn, Match, Write, Spell, Dictation, a mixed Test
-generator, the Blocks falling-word game, multiple choice and a timed
-exam — plus folders, a mastery overview, starred-only practice,
+of the same decks — four focused modes: Learn, multiple choice, a timed
+exam and Match — plus photo cards (Gemini online with your own key, or
+made on this device offline), folders, a mastery overview, starred-only practice,
 Quizlet-format import and full offline support. Tags, cloze deletions,
 code-block answers, typed answers, deck validation, statistics, and
 CSV/Anki export are all built in. Everything runs locally: no account,
@@ -63,17 +63,17 @@ no cloud, your decks stay plain files you own.
 | 🃏 Show-answer button | Only the **Show answer** button reveals the answer (desktop Space works too) — tapping/clicking the card itself does nothing, no flip or wobble animation. On mobile, swipe left/right grades once the answer is showing; swiping before revealing does nothing |
 | 💡 Hint & ⏭️ Next | **Hint** button under Show answer (deck `Hint:` line, or auto first-letter/length/tags — never the full answer); **Next** skips a card without grading |
 | ↩️ Undo & summary | Undo the last grade (Ctrl+Z / U); end-of-round sheet with accuracy, time and grade distribution |
-| 🌙 18 themes | Light, night and 16 colour themes (sakura, matcha, lagoon, aurora…); pick in More/settings with instant preview, remembered on desktop and mobile |
+| 🌙 24 soft themes | Light, night and 22 soft colour themes (sakura, matcha, lagoon, aurora…), desaturated so nothing shouts; the home screen only toggles light/night, and More/settings opens a roomy two-column picker with a real preview per theme, remembered on desktop and mobile |
 | 📱 Mobile PWA + Android APK | `mobile/` installs to the home screen (offline); every release also carries a sideloadable `cardmark-v<version>.apk` |
-| 📸 Photo / image upload | **Take / upload photo** first, then upload one image, many at once, or paste from the clipboard (Ctrl+V) — each becomes a card, image in the question or the answer, copied to `assets/` beside the deck |
+| 📸 Photo cards, two ways | **Gemini auto cards (online, needs your key)** fill in the question and meaning for you — no typing; or **make it on this device (offline, no key, no network)**: cover, draw, crop and annotate the photo yourself, meaning optional. Photo goes on the question side (you see it first) or the answer side (it appears after you flip). Upload one image, many at once, or paste from the clipboard (Ctrl+V); images are copied to `assets/` beside the deck |
 | 🪶 Zero dependencies | CLI is Python 3.9+ standard library only; the GUI optionally uses Pillow for image decoding and clipboard paste (bundled in the exe) |
 | 🔊 Text-to-speech (v3.4) | **Read question / Read answer** buttons on desktop + mobile; language auto-detected （中文 zh-TW / English / 日本語 / 한국어). Desktop uses built-in OS voices only (Windows SAPI via PowerShell, macOS `say`, Linux `spd-say`/`espeak-ng`) — zero new dependencies, gentle hint when no voice exists; mobile uses the Web Speech API |
 | 🎯 Multiple choice (v3.4) | Distractors auto-built from other cards' answers (same-tag and similar-length first), shuffled; tap to answer — right grades **Good**, wrong grades **Again**. Small decks degrade gracefully to fewer options or normal mode |
 | ⏱️ Timed exam (v3.4) | Set question count + minutes (default 20 questions / 10 minutes), live countdown, auto hand-in at zero, report card with score / accuracy / time / missed list, and one-tap retry-missed |
 | 🗂️ Deck library (v3.4) | Desktop **Decks** panel lists current / starred / recent decks with card + due counts and one-tap switching (star to pin). Mobile imports several `.md` files at once into a switchable library (custom in-app deck picker bottom sheet + star + counts) |
-| 💾 Progress backup (v3.4) | Export a JSON backup (decks with photos + stats + favourites + daily records + settings, versioned and timestamped) and restore with **merge** (keeps newer progress, never erases) or **overwrite**, after confirmation. The same file interchanges between desktop and mobile — decks and records carry question/answer so each side re-keys them; suspended cards auto-restore after 7 days on both |
+| 💾 Progress backup (v3.4) | Export a JSON backup (decks with photos + stats + favourites + daily records + settings, versioned and timestamped) and restore with **merge** (keeps newer progress, never erases) or **overwrite**, after confirmation. The same file interchanges between desktop and mobile — decks and records carry question/answer so each side re-keys them. A damaged backup is refused with a plain message instead of erasing your progress |
 | ✏️ Edit / delete cards (v3.5) | Edit the current card's Q/A/Hint/Tags in place (written back to the deck file, photo syntax preserved) or delete it after confirmation — desktop + mobile. Built-in examples are copied to your personal decks first, never modified |
-| 📥 Import CSV/TSV/Anki (v3.5) | Import `.csv`, `.tsv` or Anki plain-text exports (`#separator`/`#columns` honoured, Front/Back or 題目/答案 headers, quoted fields, `<br>`/HTML cleanup) as a new deck; duplicate questions are skipped with warnings. CLI: `cardmark --import in.csv --output deck.md` |
+| 📥 Import CSV/TSV/Anki (v3.5) | Import `.csv`, `.tsv` or Anki plain-text exports (`#separator`/`#columns` honoured, Front/Back or 題目/答案 headers, quoted fields, `<br>`/HTML cleanup) as a new deck; duplicate questions are skipped with warnings. Desktop also imports Anki `.apkg` packages directly (preview first; media not imported); on the phone, export plain text (.txt) from Anki instead — the app says so if you pick an `.apkg` or a spreadsheet. CLI: `cardmark --import in.csv --output deck.md` |
 | 🔥 Statistics page + daily goal (v3.5.1) | Dedicated Statistics page (toolbar / top button): today's date, daily-goal completion % ring, streak, total reviews, accuracy, due count, GitHub-style 12-week heatmap with legend, and 7-day bars. The home dashboard keeps only concise numbers; mobile deck picking is a custom in-app bottom sheet (no native dropdown) |
 | ⚠ Leech cards (v3.5) | Cards missed ≥4 times or with ease ≤1.6 are auto-flagged as leeches (badge on the card) with a dedicated **Leeches** mode / `--leeches-only` |
 | 🗂️ Card browser (v3.5) | Searchable card list sorted by due / accuracy / newest / question, multi-select bulk star, delete (confirmed) and add-tags |
@@ -82,17 +82,11 @@ no cloud, your decks stay plain files you own.
 | 🖨️ Printable HTML (v3.5) | Export a standalone printable HTML Q/A table (bilingual headings, `@media print`) — open in a browser and print / save as PDF. CLI: `--export print` |
 | 🧭 Adaptive Learn (v3.5.5) | Weakest cards first; a correct answer levels the card up to a reversed question (answer → question), a wrong one restarts it and brings it back soon. SM-2 is recorded once, when the card is mastered |
 | 🧩 Match game (v3.5.5) | Pair 6 question tiles with their answer tiles against the clock; best time kept locally. Pure game — never touches SM-2 |
-| ✍️ Write mode (v3.5.6) | See the question, type the answer. Tolerant checking (case / punctuation / spacing normalized), near-miss spelling is flagged, and a wrong answer must be retyped correctly once |
-| 🔤 Spell mode (v3.5.6) | Text-to-speech reads the answer aloud; type its spelling. A miss replays the audio and reveals one more letter |
-| 📝 Test generator (v3.5.7) | Pick the question count and any mix of multiple choice / true-false / matching / written; one mixed paper, a report card with score, per-kind breakdown and per-question review, plus one-tap review of just the missed cards |
-| 🧱 Blocks game (v3.5.7) | A question block falls toward the ground — type its answer to clear it before it lands. Speed rises with level, 3 lives, best score kept locally. Pure game — never touches SM-2 |
-| ⭐ Starred-only practice (v3.5.9) | One scope selector （全部 / 到期 / 錯題 / ★收藏 / 困難卡 — all / due / missed / starred / leeches) drives *every* mode, with a one-tap starred entry showing the starred count. An empty scope is explained, never silently replaced by the whole deck; distractor pools still use the whole deck, so even one starred card can start Learn / MC / Test |
+| ⭐ Starred-only practice (v3.5.9) | One scope selector （全部 / 今天要複習 / 錯多於對 / ★收藏 / 困難卡 — all / due / missed / starred / leeches) drives *every* mode, with a one-tap starred entry showing the starred count. An empty scope is explained, never silently replaced by the whole deck; distractor pools still use the whole deck, so even one starred card can start Learn / multiple choice |
 | ✗ Mistake book (v3.6.1) | Cards you answer wrong auto-collect into a **Mistake book** scope beside starred-only, weakest first, with a one-tap entry on desktop + mobile. One correct answer demotes a card; two correct in a row graduate it out. Existing progress counts too — past misses are already in the book. CLI: `--mistakes-only` |
-| 🎧 Dictation (v3.6.2) | Hear the answer read aloud and type what you hear — cloze cards read the full sentence (type the missing part), long answers read the question instead. Replay, slow replay, first-letter hint, tolerant checking; no-TTS devices fall back to clues |
 | ⌨️ Keyboard shortcuts & accessibility (v3.6.2) | Press `?` for the in-app shortcut sheet (desktop + mobile external keyboards): reveal, grade, star, read aloud, modes, scope, theme/language. Aria labels/roles, visible focus and reduced-motion support |
 | 📅 Study plan (v3.7.0) | Set a target date (e.g. exam day) + daily new/review quotas; CardMark spreads unseen cards and the SM-2 due distribution over the remaining days, shows today's plan card with a completion ring on the dashboard, projects the finish date, and flags ahead/behind with a streak reminder (mobile Notification permission is only requested from your tap) |
 | 📦 Share packs (v3.7.0) | Export a deck as one `.cardmark.json` share pack (image references listed with a note — files are not embedded), preview name/card count before importing, or copy share text / a `CM1.` share code for a friend. Zero dependencies, no QR/CDN; the same pack and code work on desktop and mobile |
-| ⚡ Typing sprint (v3.7.0) | 60 seconds, type answers against the clock: correct scores with a combo bonus, near misses score partly, skipping breaks the combo. Best score kept locally. Pure game — never touches SM-2 |
 | 🎨 Deck covers + today's picks (v3.7.2) | Give every deck a cover colour + icon (custom picker sheet, shown on the dashboard and in the deck selector, stored locally only), and start one smart session with a single tap: mistake book + due reviews + new cards composed under your study-plan quotas and smart-shuffled (shortcut `Y`, CLI `--today`) |
 | ↩️ Session resume + exam lock (v3.7.3) | Reload or restart and pick up your session where you left off (answers stay hidden until you press Show answer; exams never resume). During a timed exam, search and the card browser lock so answers can't be peeked, unlocking on hand-in. Sheets trap keyboard focus accessibly |
 | ✨ Evening refinement (v3.7.5–v3.10.35) | Whole-UI consistency, iOS fluid motion everywhere, sheet drag physics, one keyboard rulebook, accessibility (reduced motion / touch targets / contrast / high-DPI), and 20,000-card decks stay fluid — startup, search, lists, grading and stats all frame-budgeted |
@@ -106,15 +100,21 @@ no cloud, your decks stay plain files you own.
 
 ## Study Modes
 
-Four focused modes in the app: Learn, Multiple choice, Timed exam, Match. Photo/draw cards: take or pick a photo, annotate/draw/crop, or auto-make cards from an image with no typing and start quizzing immediately. (Legacy typed/game modes below remain in core/CLI.)
+Four focused modes in the app: Learn, Multiple choice, Timed exam, Match.
+Photo cards come in two plainly labelled ways: **Gemini auto cards
+(online, needs your key)** — the question and meaning are filled in for
+you, no typing, start quizzing immediately — or **make it on this
+device (offline, no key, no network)** — cover, draw, crop and annotate
+the photo yourself. There is no suspend/pause-card feature; cards you
+have not learned simply come back in review.
 
 One deck, many ways to practise it. On desktop the modes live in the
 practice row; on mobile the scope chips stay on the home screen and one
 **Practice modes** button opens a frosted-glass sheet of equal mode
 tiles, with the starred-only entry on top. Every mode draws from the
-current scope — all cards, due, missed, ★ starred, leeches, or the
-✗ mistake book — so
-"starred-only Learn" or "missed-only Test" is one tap, and an empty
+current scope — all cards, today's review, missed, ★ starred, often
+missed, or the ✗ mistake book — so
+"starred-only Learn" or "missed-only multiple choice" is one tap, and an empty
 scope says so instead of quietly using the whole deck.
 
 | Mode | How it works | Records SM-2? |
@@ -122,12 +122,6 @@ scope says so instead of quietly using the whole deck.
 | 🃏 Flashcards | Read the question, tap **Show answer** (the only way to reveal — tapping the card itself does nothing), grade Again / Hard / Good / Easy | Yes, per grade |
 | 🧭 Learn | Weakest-first adaptive round (20 cards): correct answers level a card up to a reversed question, wrong answers restart it; mastered after 2 correct | Once, when mastered |
 | 🧩 Match | 6 question/answer tile pairs against the clock, best time kept | No — pure game |
-| ✍️ Write | Type the answer; tolerant checking, near-miss spelling hint, wrong answers retyped once | Once per finished card |
-| 🔤 Spell | Hear the answer read aloud (TTS), type its spelling; misses replay audio and reveal a letter | Once per finished card |
-| 🎧 Dictation | Hear the answer (full sentence for cloze, question for long answers), type what you hear; replay / slow / first-letter hint | Once per finished card |
-| 📝 Test | Mixed paper you configure: multiple choice / true-false / matching / written, report card + missed-card review | Once per answered item |
-| 🧱 Blocks | Type the falling block's answer before it lands; rising speed, lives, score, best score kept | No — pure game |
-| ⚡ Sprint | 60-second timed typing: correct + combo bonus, near = partial points, skip breaks the combo | No — pure game |
 | 🎯 Multiple choice | Options auto-built from other cards' answers (same-tag, similar-length first) | Yes — Good / Again |
 | ⏱️ Timed exam | Question count + minutes, live countdown, auto hand-in, report card, retry-missed | Yes, per answer |
 
@@ -137,8 +131,9 @@ overview** shows unseen / learning / mastered for every deck and
 folder; **Quizlet-format import** brings in exported term/definition
 lists with your choice of separators and a preview; and the mobile
 app is **fully offline** once installed (complete precached shell,
-offline banner, update toast). Photo and very long cards sit out the
-modes they don't fit (typing, tiles, falling blocks) and stay in
+offline banner, update toast) — only Gemini photo cards need the
+network and your key; on-device photo cards work offline. Photo and
+very long cards sit out the modes they don't fit (tiles) and stay in
 normal flashcard practice.
 
 ## Installation
@@ -213,11 +208,10 @@ images still render and other formats show a placeholder) shares the exact same 
 - **Session summary**: finishing a round shows accuracy, time,
   reviewed count and the Again/Hard/Good/Easy distribution, with
   **Practice again** and **Missed only** actions.
-- **Scopes + study modes**: the scope selector (all / due / missed /
-  ★ starred / leeches, plus a tag filter) drives every practice mode —
-  Flashcards, adaptive **Learn**, **Match**, **Write**, **Spell**,
-  the **Test** generator, **Blocks**, multiple choice and the timed
-  exam — with a one-tap **Starred-only** entry. Shuffle, reverse and
+- **Scopes + study modes**: the scope selector (all / today's review /
+  missed / ★ starred / often missed, plus a tag filter) drives the four
+  practice modes — adaptive **Learn**, multiple choice, the timed exam
+  and **Match** — with a one-tap **Starred-only** entry. Shuffle, reverse and
   typed-answer checking included. See [Study Modes](#study-modes).
 - **Drill** with big, scrollable cards (multi-line and code-block
   answers included), Space to reveal, keys `1`–`4` or buttons to grade
@@ -290,16 +284,16 @@ executable yourself on Windows by double-clicking
 
 The `mobile/` folder is a self-contained progressive web app with
 the same design language (pure-white background, whisper-grey
-rounded cards, black pill actions, ☾/☀ night-theme toggle in the
-header, remembered in `localStorage`): built-in sample deck, import `.md`
+rounded cards, black pill actions, a light/night toggle on the home
+screen plus 24 soft themes in a roomy two-column picker under More,
+remembered in `localStorage`): built-in sample deck, import `.md`
 decks from the phone file picker, Q/A parsing with tags, cloze and
 Markdown images, Show-answer button to reveal (tapping the card
 does nothing, no wobble), swipe to grade once revealed, SM-2
-scheduling in `localStorage`, and the full study suite — scope chips
-(all / due / missed / ★ starred / leeches) on the home screen, one
-**Practice modes** frosted sheet with Learn / Match / Write / Spell /
-Test / Blocks / multiple-choice / timed-exam tiles and the
-starred-only entry, folders with merged practice, mastery overview,
+scheduling in `localStorage`, and the four study modes — scope chips
+(all / today's review / missed / ★ starred / often missed) on the home
+screen, one **Practice modes** frosted sheet with Learn /
+multiple-choice / timed-exam / Match tiles and the starred-only entry, folders with merged practice, mastery overview,
 Quizlet-format and CSV/TSV/Anki import, statistics page with heatmap
 and daily goal, search, star favourites, add/edit/delete cards
 (delete asks in an in-app sheet, never a native dialog),
@@ -572,9 +566,9 @@ both via the official Google Fonts repository, plus **jf open
 用純 Markdown 寫下問題與答案，就能在終端機、桌面 GUI 或手機版
 （PWA + Android APK）裡練習。每次複習都會評分，並由 SM-2 演算法
 排程，讓字卡在你快要忘記之前剛好回來。同一套牌組之上有一整套
-學習模式 — 適應性學習 Learn、配對 Match、書寫 Write、拼字 Spell、聽寫 Dictation、
-多題型測驗產生器 Test、掉落方塊 Blocks、選擇題與計時考試 — 還有
-資料夾、掌握度總覽、星號專練、匯入 Quizlet 格式與完整離線支援。
+學習模式 — 四個專注模式：學習 Learn、選擇題、計時考試、配對 Match —
+還有照片字卡（連 Gemini 用自己的 Key 自動做卡，或本機離線自己做），
+資料夾、掌握度總覽、收藏專練、匯入 Quizlet 格式與完整離線支援。
 標籤、填空題、程式碼區塊答案、打字作答、牌組檢查、統計報告，
 以及 CSV/Anki 匯出，全部內建。全部在本機運作：不用帳號、不用
 雲端，牌組永遠是你自己的純文字檔。
@@ -601,21 +595,21 @@ both via the official Google Fonts repository, plus **jf open
 | 🖥️ 桌面 GUI | 純白淺色 + 夜晚主題 tkinter 應用：簡潔單焦點版面、淺灰卡浮層、黑白膠囊主按鈕、SF Symbols 級圖示、iOS 流體動效、時尚編輯排版（內嵌 Playfair Display + Inter + jf open 粉圓圓體中文）、中英雙語介面 |
 | 🪟 Windows EXE | 單檔 `cardmark.exe`，內建範例牌組，不需安裝 Python |
 | 📊 學習儀表板（v3） | 首頁一眼看今日到期、總卡數、正確率、連續學習天數與最近 7 天複習量 |
-| 🔎 搜尋與 ⭐ 收藏 | 搜尋題目／答案／`#標籤` 點結果直接練；星號收藏、只練收藏卡 |
+| 🔎 搜尋與 ⭐ 收藏 | 搜尋題目／答案／`#標籤` 點結果直接練；收藏、只練收藏卡 |
 | 🃏 顯示答案按鈕 | 只有按**顯示答案**才會顯示答案（桌面空白鍵亦可）；點卡片本體完全沒反應，不翻面、不晃動。手機版答案顯示後左右滑評分，未顯示時滑動也不會顯示答案 |
 | 💡 提示與 ⏭️ 下一題 | 顯示答案下有**提示**鈕（牌組 `Hint:` 行，或自動開頭字／字數／標籤，絕不洩漏完整答案）；**下一題**不評分直接跳過 |
 | ↩️ 復原與總結 | 評錯可復原（Ctrl+Z / U）；一輪結束有正確率／用時／評分分布總結與再練一次／只練錯題 |
-| 🌙 18 套主題 | 淺色、夜晚加 16 套彩色主題（櫻吹雪粉、宇治抹茶、晴空潟湖、極光午夜…）；在「更多」設定點選即時預覽、會記住，桌面與手機版都有。拍照自動做卡用 Gemini 全自動（自己的 Key 只存裝置、額度不夠停並通知） |
+| 🌙 24 套柔和主題 | 淺色、夜晚加 22 套柔和彩色主題（櫻吹雪粉、宇治抹茶、晴空潟湖、極光午夜…），降過飽和不突出；主畫面只能切淺色／夜晚，「更多」裡是兩欄大卡選單、每格有真實預覽，會記住，桌面與手機版都有 |
 | 📱 手機版 PWA + Android APK | `mobile/` 可加到主畫面離線使用；每個 release 附可直接安裝的 `cardmark-v<version>.apk` |
-| 📸 拍照／圖片上傳 | **拍照上傳**領軍，再來上傳單張、多張批次，或 Ctrl+V 貼上剪貼簿圖片 — 每張變一張卡，圖片可放題目或答案，複製到牌組旁的 `assets/` |
+| 📸 照片字卡，兩條路 | **Gemini 自動做卡（線上、需 Key）**：題目與意思自動填好，不用打字；或**本機做卡（不用 Key、不用網路）**：自己遮擋、繪製、裁切、標註，意思可補也可留空。照片可放題目面（先看到照片）或答案面（翻面才看到）。可上傳單張、多張批次，或 Ctrl+V 貼上；圖片複製到牌組旁的 `assets/` |
 | 🪶 零依賴 | CLI 只用 Python 3.9+ 標準函式庫；GUI 可選 Pillow 解碼圖片與剪貼簿貼上（exe 已內建） |
 | 🔊 語音朗讀（v3.4） | 桌面＋手機都有**朗讀題目／朗讀答案**鈕，自動偵測語言（中文 zh-TW／英文／日文／韓文）。桌面只用系統內建語音（Windows SAPI 經 PowerShell、macOS `say`、Linux `spd-say`/`espeak-ng`），零新依賴，沒語音時溫和提示不崩潰；手機用 Web Speech API |
 | 🎯 選擇題模式（v3.4） | 干擾選項自動取自其他卡的答案（同標籤、長度相近優先）並洗牌；點選即判對錯，答對評 **Good**、答錯評 **Again**。牌組太少自動降級（選項變少或回一般模式） |
 | ⏱️ 計時考試（v3.4） | 自訂題數與時間（預設 20 題 10 分鐘）、倒數計時、時間到自動交卷、成績單（分數／答對率／用時／錯題清單）與一鍵重練錯題 |
-| 🗂️ 牌組管理（v3.4） | 桌面**牌組**面板列出目前／收藏／最近牌組，顯示卡數與到期數，一鍵切換、星號收藏；手機可一次匯入多個 `.md` 成牌組庫（自製底部 sheet 牌組選擇＋星號＋計數） |
+| 🗂️ 牌組管理（v3.4） | 桌面**牌組**面板列出目前／收藏／最近牌組，顯示卡數與到期數，一鍵切換、收藏；手機可一次匯入多個 `.md` 成牌組庫（自製底部 sheet 牌組選擇＋收藏＋計數） |
 | 💾 進度備份（v3.4） | 匯出 JSON 備份（進度＋收藏＋每日紀錄＋設定，含版本與時間），還原可選**合併**（保留較新進度、不抹除）或**覆蓋**，還原前先確認。同一個檔案桌面手機互通 — 紀錄帶題目／答案，兩邊各自重新對應 |
 | ✏️ 編輯／刪除卡片（v3.5） | 直接編輯目前卡的題目／答案／Hint／標籤並寫回牌組檔（照片語法保留），或確認後刪除 — 桌面＋手機都有。內建範例會先複製成個人牌組，絕不改到範例 |
-| 📥 匯入 CSV/TSV/Anki（v3.5） | 匯入 `.csv`、`.tsv` 或 Anki 純文字匯出（支援 `#separator`／`#columns`、Front/Back 或題目／答案表頭、引號跳脫、`<br>`／HTML 清理）成新牌組；重複題目自動跳過並提示。CLI：`cardmark --import in.csv --output deck.md` |
+| 📥 匯入 CSV/TSV/Anki（v3.5） | 匯入 `.csv`、`.tsv` 或 Anki 純文字匯出（支援 `#separator`／`#columns`、Front/Back 或題目／答案表頭、引號跳脫、`<br>`／HTML 清理）成新牌組；重複題目自動跳過並提示。桌面版也能直接匯入 Anki `.apkg`（先預覽；媒體檔不匯入）；手機請在 Anki 匯出純文字 .txt 再匯入——選到 .apkg 或試算表時 App 會講明下一步。CLI：`cardmark --import in.csv --output deck.md` |
 | 🔥 統計頁＋每日目標（v3.5.1） | 獨立「統計」頁面（工具列／頂部按鈕）：今天日期、每日目標完成百分比圓環、連續天數、總複習數、正確率、到期數、近 12 週熱力圖（附圖例）、近 7 天長條。主畫面儀表板只留簡潔數字；手機選牌組改 App 內自製底部 sheet，不用原生下拉彈窗 |
 | ⚠ 困難卡（v3.5） | 錯 ≥4 次或 ease ≤1.6 自動標記困難卡（卡面小標記），有專屬**困難卡**模式／`--leeches-only` |
 | 🗂️ 卡片瀏覽器（v3.5） | 可搜尋卡片列表，依到期／正確率／新增／題目排序，多選批量收藏、刪除（需確認）、加標籤 |
@@ -624,17 +618,11 @@ both via the official Google Fonts repository, plus **jf open
 | 🖨️ 列印 HTML（v3.5） | 匯出可列印的獨立 HTML 題目／答案表格（雙語標題、`@media print`），瀏覽器開啟即可列印／存 PDF。CLI：`--export print` |
 | 🧭 適應性學習 Learn（v3.5.5） | 弱卡優先；答對升級成反向出題（看答案想題目），答錯重來並很快再出現。掌握時才記一次 SM-2 |
 | 🧩 配對遊戲 Match（v3.5.5） | 6 對題目／答案磚計時配對，最佳成績本地保存。純遊戲，不影響 SM-2 |
-| ✍️ 書寫模式 Write（v3.5.6） | 看題目打字作答。容錯比對（大小寫／標點／空白正規化）、拼字差一點會提示、答錯須打對一次 |
-| 🔤 拼字模式 Spell（v3.5.6） | 語音朗讀答案，聽音拼寫；答錯重播語音並多揭示一個字母 |
-| 📝 測驗產生器 Test（v3.5.7） | 自訂題數與題型組合（選擇／是非／配對／書寫）混合出卷，成績單含分數、題型分項、每題回顧，錯題一鍵複習 |
-| 🧱 方塊遊戲 Blocks（v3.5.7） | 題目方塊往下掉，落地前打出答案消除。速度隨等級上升、3 條生命、最佳成績本地保存。純遊戲，不影響 SM-2 |
-| ⭐ 星號專練（v3.5.9） | 一個範圍選擇（全部／到期／錯題／★收藏／困難卡）驅動*所有*模式，一鍵星號入口附星號張數。空範圍會明確提示，絕不偷偷改用全牌組；干擾選項仍用全牌組，一張星號卡也能開始 Learn／選擇題／測驗 |
-| ✗ 錯題本（v3.6.1） | 答錯的卡自動收集成「錯題本」範圍，與星號專練並列、最弱的先練，桌面＋手機都有一鍵入口。答對一次降權，連對兩次從錯題本畢業。舊進度也算 — 以前答錯的卡已經在錯題本裡。CLI：`--mistakes-only` |
-| 🎧 聽寫模式（v3.6.2） | 聽語音朗讀答案並打字聽寫 — 克漏字朗讀完整句（只打缺字）、長答案改朗讀題目。可重播、慢速重播、首字提示、容錯比對；無語音裝置看線索繼續 |
-| ⌨️ 鍵盤快捷鍵與無障礙（v3.6.2） | 按 `?` 開自製快捷鍵一覽（桌面＋手機外接鍵盤）：顯示答案、評分、星號、朗讀、模式、範圍、主題／語言。aria 標籤、focus 可見、尊重 reduced-motion |
+| ⭐ 收藏專練（v3.5.9） | 一個範圍選擇（全部／今天要複習／錯多於對／★收藏／常答錯）驅動*所有*模式，一鍵收藏入口附收藏張數。空範圍會明確提示，絕不偷偷改用全牌組；干擾選項仍用全牌組，一張收藏卡也能開始 Learn／選擇題 |
+| ✗ 錯題本（v3.6.1） | 答錯的卡自動收集成「錯題本」範圍，與收藏專練並列、最弱的先練，桌面＋手機都有一鍵入口。答對一次降權，連對兩次從錯題本畢業。舊進度也算 — 以前答錯的卡已經在錯題本裡。CLI：`--mistakes-only` |
+| ⌨️ 鍵盤快捷鍵與無障礙（v3.6.2） | 按 `?` 開自製快捷鍵一覽（桌面＋手機外接鍵盤）：顯示答案、評分、收藏、朗讀、模式、範圍、主題／語言。aria 標籤、focus 可見、尊重 reduced-motion |
 | 📅 學習計畫排程（v3.7.0） | 設定目標日期（如考試日）＋每日新卡／複習配額；CardMark 依未學卡與 SM-2 到期分布自動算每日配額，儀表板顯示今日計畫卡＋完成率環，預測完成日期並提示超前／落後與連續天數提醒（手機通知權限只在你點按鈕時請求） |
 | 📦 分享包（v3.7.0） | 把牌組匯出成單一 `.cardmark.json` 分享包（圖片引用附清單說明，檔案未內嵌），匯入前先預覽名稱／張數確認，或複製分享文字／`CM1.` 分享碼傳給朋友。零依賴、不用 QR／CDN，桌面與手機互通 |
-| ⚡ 打字競速（v3.7.0） | 60 秒限時打答案計分：答對得分＋連擊加成，差一點得部分分，跳過斷連擊，最佳成績本地保存。純遊戲，不影響 SM-2 |
 | 🎨 牌組封面＋今日推薦（v3.7.2） | 每個牌組可自訂封面色＋圖示（自製選色 sheet、儀表板與牌組選擇器顯示、只存本地）；儀表板主按鈕一鍵開始智慧場次：錯題本＋到期複習＋新卡依學習計畫配額組場並智慧洗牌（快捷鍵 `Y`、CLI `--today`） |
 | ↩️ 進度恢復＋考試鎖定（v3.7.3） | 重載或重開 App 自動恢復場次進度（答案仍須按「顯示答案」才顯示；考試永不恢復）。計時考試進行中搜尋與卡片瀏覽器自動鎖定防偷看答案，交卷自動解鎖；彈窗具備無障礙焦點管理 |
 | ✨ 晚間精修（v3.7.5–v3.10.35） | 整體視覺一致、iOS 流體動效全覆蓋、sheet 拖曳物理、三端共用鍵盤規則、無障礙（減少動態／觸控目標／對比／高 DPI），20,000 張卡大牌組啟動、搜尋、列表、評分、統計全程流暢 |
@@ -648,10 +636,16 @@ both via the official Google Fonts repository, plus **jf open
 
 ### 學習模式總覽
 
-同一套牌組，多種練法。桌面版模式在練習列；手機版範圍 chips 留在
+App 裡只有四個專注模式：學習 Learn、選擇題、計時考試、配對 Match。
+照片字卡兩條路講清楚：**Gemini 自動做卡（線上、需 Key）**題目與意思
+自動填好、不用打字、馬上開始測驗；**本機做卡（不用 Key、不用網路）**
+自己遮擋、繪製、裁切、標註。沒有暫停字卡功能 — 還沒學會的卡就是
+之後複習再出現。
+
+同一套牌組，四種練法。桌面版模式在練習列；手機版範圍 chips 留在
 首頁，按一顆**練習模式**鈕開啟毛玻璃 sheet，裡面是等寬的模式磚，
-最上方是星號專練與錯題本入口。每個模式都只出目前範圍（全部／到期／
-錯題／★收藏／困難卡／✗錯題本）的卡 — 「只練星號卡的 Learn」「只練錯題的測驗」
+最上方是收藏專練與錯題本入口。每個模式都只出目前範圍（全部／今天要複習／
+錯多於對／★收藏／常答錯／✗錯題本）的卡 — 「只練收藏卡的 Learn」「只練錯多於對的選擇題」
 都是一鍵，空範圍會明確提示，不會偷偷改用全牌組。
 
 | 模式 | 玩法 | 記錄 SM-2？ |
@@ -659,21 +653,15 @@ both via the official Google Fonts repository, plus **jf open
 | 🃏 字卡練習 | 看題目，按**顯示答案**（唯一顯示方式 — 點卡片本體完全沒反應），評分再來一次／困難／良好／簡單 | 是，每次評分 |
 | 🧭 學習 Learn | 弱卡優先的適應性回合（20 張）：答對升級反向出題，答錯重來；答對 2 次掌握 | 掌握時記一次 |
 | 🧩 配對 Match | 6 對題目／答案磚計時配對，保留最佳成績 | 否，純遊戲 |
-| ✍️ 書寫 Write | 打字作答；容錯比對、拼字差一點提示、答錯須打對一次 | 每卡完成記一次 |
-| 🔤 拼字 Spell | 語音朗讀答案，聽音拼寫；答錯重播並逐字提示 | 每卡完成記一次 |
-| 🎧 聽寫 Dictation | 聽答案打字（克漏字聽完整句、長答案聽題目）；重播／慢速／首字提示 | 每卡完成記一次 |
-| 📝 測驗 Test | 自訂混合卷：選擇／是非／配對／書寫，成績單＋錯題複習 | 每題記一次 |
-| 🧱 方塊 Blocks | 方塊落地前打出答案消除；速度漸增、生命值、計分、最佳成績 | 否，純遊戲 |
-| ⚡ 打字競速 Sprint | 60 秒限時打字：答對＋連擊加成，差一點得部分分，跳過斷連擊 | 否，純遊戲 |
 | 🎯 選擇題 | 干擾選項自動取自其他卡答案（同標籤、長度相近優先） | 是，良好／再來一次 |
 | ⏱️ 計時考試 | 自訂題數與分鐘、倒數、時間到自動交卷、成績單、重練錯題 | 是，每題 |
 
 模式之外：**資料夾**把多個牌組合併成一場練習、進度回寫各牌組；
 **掌握度總覽**顯示每牌組／資料夾的未學／學習中／已掌握；
 **匯入 Quizlet 格式**以自選分隔方式匯入詞彙表並先預覽；手機版
-安裝後**完全離線**（完整快取外殼、離線提示、更新 toast）。
-照片卡與超長卡會自動退出不適合的模式（打字、配對磚、掉落方塊），
-留在一般字卡練習。
+安裝後**完全離線**（完整快取外殼、離線提示、更新 toast）— 只有 Gemini
+自動做卡需要網路與 Key，本機做卡離線可用。照片卡與超長卡會自動退出
+不適合的模式（配對磚），留在一般字卡練習。
 
 ### 安裝
 
@@ -727,16 +715,16 @@ GUI（`flashdrill_app.py`，標準函式庫 tkinter；唯一可選依賴是解�
 - **新增文字卡**（工具列或 Ctrl+N）：在 App 內填 Q/A/標籤，寫回目前
   開啟的牌組（只有範例時存到使用者資料夾 `decks/my-cards.md`），
   存好直接跳到新卡。
-- **星號收藏**：目前卡片一鍵收藏，狀態持久化在 stats 檔；**收藏**
+- **收藏**：目前卡片一鍵收藏，狀態持久化在 stats 檔；**收藏**
   模式只練收藏卡。
 - **復原評分**：評錯按復原鈕、**Ctrl+Z** 或 **U**，卡片位置、SM-2
   記錄與每日統計一起還原。
 - **一輪總結**：練完顯示答對率、用時、複習張數與
   再來一次／困難／良好／簡單評分分布，可**再練一次**或**只練錯題**。
-- **範圍＋學習模式**：範圍選擇（全部／到期／錯題／★收藏／困難卡，
+- **範圍＋學習模式**：範圍選擇（全部／今天要複習／錯多於對／★收藏／常答錯，
   加標籤過濾）驅動所有練習模式 — 字卡、適應性**學習**、**配對**、
   **書寫**、**拼字**、**測驗**產生器、**方塊**、選擇題與計時考試，
-  附一鍵**星號專練**入口；含洗牌、反向、打字作答核對。
+  附一鍵**收藏專練**入口；含洗牌、反向、打字作答核對。
   詳見[學習模式總覽](#學習模式總覽)。
 - **練習**：大字卡片可捲動（多行與 code block 答案完整顯示），空白鍵
   翻卡，鍵盤 `1`–`4` 或按鈕評分 Again / Hard / Good / Easy，含進度條、
@@ -790,11 +778,11 @@ GUI（`flashdrill_app.py`，標準函式庫 tkinter；唯一可選依賴是解�
 從手機檔案選擇匯入 `.md`、Q/A 解析（含標籤、cloze、Markdown
 圖片顯示）、只有按**顯示答案**才顯示答案（點卡片本體沒反應、
 不晃動）、答案顯示後左右滑評分、SM-2 排程存 `localStorage`，
-以及完整學習套件 — 首頁範圍 chips（全部／到期／錯題／★收藏／
+以及完整學習套件 — 首頁範圍 chips（全部／今天要複習／錯多於對／★收藏／
 困難卡）、一顆**練習模式**鈕開啟毛玻璃 sheet（學習／配對／書寫／
-拼字／測驗／方塊／選擇題／計時考試模式磚＋星號專練入口）、
+拼字／測驗／方塊／選擇題／計時考試模式磚＋收藏專練入口）、
 資料夾合併練習、掌握度總覽、匯入 Quizlet 格式與 CSV/TSV/Anki、
-統計頁（熱力圖＋每日目標）、搜尋、星號收藏、新增／編輯／刪除
+統計頁（熱力圖＋每日目標）、搜尋、收藏、新增／編輯／刪除
 卡片（刪除確認用 App 內 sheet，不用原生對話框）、拍照／選圖
 新增卡片（自動縮圖後儲存，並顯示儲存空間用量提示）、進度
 備份／還原、列印 HTML 匯出、匯出 deck `.md`、繁中／英文切換。
@@ -918,7 +906,7 @@ flashdrill [OPTIONS] DECK [DECK ...]
 | `--tag TAG` | 只練含此標籤的卡（可重複，任一符合即可） |
 | `--list-tags` | 列出所有標籤與卡片數後離開 |
 | `--due-only` | 只練到期的卡（包含新卡） |
-| `--favorites-only` | 只練星號收藏的卡 |
+| `--favorites-only` | 只練收藏的卡 |
 | `--search TEXT` | 只練題目、答案或標籤符合 `TEXT` 的卡 |
 | `--missed-only` | 只練之前答錯的卡 |
 | `--reverse` | 先顯示答案，回想問題 |

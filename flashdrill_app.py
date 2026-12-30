@@ -670,7 +670,8 @@ def clean_settings(data) -> dict:
     # validators below: healing first clamped the resume
     # timestamp to 1e9 (expired) and turned NaN bests into
     # a kept 0.0.  Unknown keys stay healed (depth/NaN-safe).
-    for key in ("theme", "language", "reduce_motion",
+    for key in ("theme", "theme_light", "theme_dark",
+                "language", "reduce_motion",
                 "recent_decks", "deck_history", "favorite_decks",
                 "match_best", "blocks_best", "sprint_best",
                 "scheduler_algorithm", "fsrs_retention",
@@ -682,6 +683,10 @@ def clean_settings(data) -> dict:
             cleaned[key] = data[key]
     if cleaned.get("theme") not in THEME_NAMES:
         cleaned["theme"] = "light"
+    # v3.10.414: remembered per-side picks heal like mobile.
+    _mem = clean_theme_memory(cleaned)
+    cleaned["theme_light"] = _mem["theme_light"]
+    cleaned["theme_dark"] = _mem["theme_dark"]
     if cleaned.get("language") not in ("zh", "en"):
         cleaned["language"] = "zh"
     if not isinstance(cleaned.get("reduce_motion"), bool):
@@ -1292,7 +1297,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "mode": "模式",
         "mode_all": "全部",
         "mode_due": "今天要複習",
-        "mode_missed": "錯題複習",
+        "mode_missed": "錯多於對",
         "tag": "標籤",
         "all_tags": "全部標籤",
         "shuffle": "洗牌",
@@ -1347,7 +1352,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "stat_missed": "錯題",
         "stat_accuracy": "生涯正確率",
         "stat_tags": "標籤統計",
-                "next_review": "下次複習：{days} 天後（{due}）",
+                "next_review": "下次複習：{when}（{due}）",
         "mode_favorites": "收藏",
         "dashboard_due": "今天要複習",
         "dashboard_total": "總卡數",
@@ -1409,8 +1414,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "next_card": "下一題",
         "speak_question": "朗讀題目",
         "speak_answer": "朗讀答案",
-        "tts_unavailable": "這台電腦找不到系統語音（Windows 內建 SAPI 即可），無法朗讀。",
-        "tts_empty": "這張卡沒有可朗讀的文字。",
+        "tts_unavailable": "剛才唸不出來。先確認音量沒關，再按一次；還是不行，可能是這台電腦沒有裝這個語言的語音，換一台試試。",
+        "tts_empty": "這一面沒有文字可以唸（可能是照片卡）。翻面或換一張試試。",
         "decks": "牌組",
         "decks_title": "牌組管理",
         "decks_recent": "最近使用",
@@ -1562,34 +1567,38 @@ STRINGS: dict[str, dict[str, str]] = {
         "browser_title": "卡片瀏覽器",
         "edit_card": "編輯卡",
         "edit_card_title": "編輯卡片",
+        "edit_occ_kept": "這張卡有 {n} 個遮蓋（測驗時先蓋住、翻面才看得到），儲存時會保留，不用打任何語法。",
         "delete_card": "刪除卡",
         "delete_confirm": "確定刪除這張卡？卡片會離開牌組且無法復原；學習進度紀錄會保留，重新加入同一張卡可恢復排程。",
         "delete_many_confirm": "確定刪除選取的 {count} 張卡？卡片會離開牌組且無法復原；學習進度紀錄會保留，重新加入同一張卡可恢復排程。",
         "card_saved": "✓ 卡片已更新",
         "card_deleted": "✓ 卡片已刪除",
         "cards_deleted": "✓ 已刪除 {count} 張卡",
-        "import_csv": "匯入 CSV",
-        "import_title": "匯入 CSV / TSV / Anki",
+        "import_csv": "匯入 CSV／Anki",
+        "import_title": "匯入 CSV / TSV / Anki（.txt 或 .apkg）",
         "import_done": "✓ 已匯入 {count} 張卡到 {deck}",
         "import_none": "沒有可匯入的卡片（重複或空白列已跳過）。"
                        "檢查檔案有題目／答案兩欄、不是全部重複後再匯入。",
         "import_failed": "匯入失敗：{error}\n\n檢查檔案是 CSV／TSV／Anki 匯出、"
                          "UTF-8 編碼，前兩欄是題目與答案後再試；目前牌組沒有被改動。",
-        "print_export": "列印 HTML",
-        "print_title": "儲存列印 HTML",
+        "print_export": "列印／存成 PDF",
+        "print_title": "儲存列印檔",
+        "print_done": "已匯出 {cards} 張卡到 {path}\n用瀏覽器開啟這個檔案，按列印就能印出來，或選「另存為 PDF」。",
         "daily_goal": "每日目標",
         "daily_goal_title": "每日目標（張）",
+        "daily_goal_hint": "每天想複習幾張就填幾張（1–500）。達到了只會輕輕提示一次，不會催你。",
+        "daily_goal_bad": "每日目標還沒填好 — 請填 1 到 500 的整數，原本的目標沒有改。",
         "scheduler_title": "複習排程（決定下次何時複習）",
         "scheduler_hint": "SM-2 是經典排程，不用調；FSRS 會依你的記憶調整間隔，下面的「想記住多少」和間隔調整只在選 FSRS 時有用。",
         "retention_title": "想記住多少（%）— 越高複習越勤",
         "fsrs_optimize": "依我的紀錄調整複習間隔",
         "fsrs_optimize_need": "需要至少 50 筆複習紀錄（目前 {samples} 筆）",
-        "fsrs_optimize_done": "✓ 已依 {samples} 筆紀錄優化：間隔倍率 {scale}",
+        "fsrs_optimize_done": "✓ 已依 {samples} 筆紀錄調整：之後複習間隔會{dir}一點，不用再設定。",
         "fsrs_optimize_keep": "已檢查 {samples} 筆紀錄，預設參數已適合你",
         "goal_progress": "今日目標 {today}/{goal}",
         "goal_reached": "今日目標達成！{today}/{goal}",
         "goal_saved": "✓ 每日目標已設為 {goal} 張",
-        "heatmap": "近 12 週",
+        "heatmap": "近 12 週每天複習多少",
         "stats_page": "統計",
         "stats_back": "← 返回",
         "stats_today": "今天",
@@ -1607,8 +1616,12 @@ STRINGS: dict[str, dict[str, str]] = {
         "stats_heatmap_legend": "顏色越深 = 當天複習越多（0 / 1–4 / 5–9 / 10–19 / 20+ 張），外框是今天",
         "stats_heatmap_less": "少",
         "stats_heatmap_more": "多",
-        "stats_week": "近 7 天",
-        "stats_forecast": "未來 14 天要複習",
+        "stats_week": "近 7 天每天複習幾張",
+        "stats_week_hint": "柱子越高，那天複習越多；數字是那天複習的張數，最右邊是今天。",
+        "stats_week_empty": "近 7 天還沒有複習紀錄 — 今天複習幾張，這裡就會出現柱子。",
+        "stats_forecast": "未來 14 天要複習幾張",
+        "stats_forecast_hint": "柱子是那天要複習的張數；最左邊是今天，之前沒複習完的也算在今天。",
+        "stats_forecast_empty": "未來 14 天沒有排定的複習 — 學新卡或複習之後，這裡會顯示之後要複習的日子。",
         "stats_empty_title": "還沒有學習紀錄",
         "stats_empty_hint": "回主畫面複習第一張卡，這裡就會開始記錄連續天數與正確率。",
         "stats_empty_no_cards": "先新增一張卡、開啟牌組，或拍照做卡，複習後這裡就會有紀錄。",
@@ -1620,8 +1633,12 @@ STRINGS: dict[str, dict[str, str]] = {
         "bulk_favorite": "批量收藏",
         "bulk_delete": "批量刪除",
         "bulk_tag": "加標籤",
-        "bulk_tag_hint": "標籤（空格分隔）",
+        "bulk_tag_hint": "標籤（空格分隔，之後搜 #標籤）",
         "bulk_done": "✓ 已處理 {count} 張卡",
+        "bulk_fav_done": "★ 已收藏 {count} 張 — 選「收藏」範圍就只練這些",
+        "bulk_tag_done": "✓ 已幫 {count} 張加上標籤 — 搜尋 #標籤 就找得到",
+        "select_first": "先勾選卡片，再按收藏或加標籤",
+        "tag_first": "先輸入標籤，再按加標籤",
         "browser_hint": "搜尋題目 / 答案 / #標籤，可多選（Ctrl/Shift）",
         "hint_field": "提示 Hint（可留空）",
         "organize": "整理匯入",
@@ -1640,6 +1657,11 @@ STRINGS: dict[str, dict[str, str]] = {
         "folder_empty": "還沒有資料夾。建立一個，把多個牌組歸在一起，一鍵合併練習。",
         "folder_no_decks": "這個資料夾還沒有牌組，先編輯加入牌組。",
         "folder_limit": "⚠ 資料夾已達上限（{n} 個），先刪除一個再新增",
+        "folder_name_empty": "⚠ 先幫資料夾取個名字",
+        "folder_name_duplicate": "⚠ 已有同名資料夾，換一個名稱",
+        "folder_delete_confirm": "刪除資料夾「{name}」？牌組與學習進度會保留。",
+        "folder_deck_limit": "⚠ 一個資料夾最多放 {n} 個牌組",
+        "folder_decks_more": "還有 {n} 副牌組沒顯示（已在資料夾裡的排在前面）",
         "folder_saved": "✓ 資料夾已儲存",
         "folder_deleted": "✓ 資料夾已刪除（牌組與進度保留）",
         "folder_started": "資料夾「{name}」· {cards} 張合併練習",
@@ -1670,13 +1692,16 @@ STRINGS: dict[str, dict[str, str]] = {
         "quizlet_done": "✓ 已匯入 {count} 張卡到 {deck}",
         "quizlet_failed": "匯入失敗：{error}\n\n檢查文字／檔案可讀、分隔方式正確後再試；"
                           "目前牌組沒有被改動。",
-        "starred_practice": "星號專練",
-        "starred_empty": "還沒有星號卡，先點收藏幾張再來專練。",
-        "starred_started": "★ 星號專練 · {count} 張（所有模式都只出星號卡）",
+        "starred_practice": "收藏專練",
+        "starred_empty": "還沒有收藏卡。練習時點星星收藏幾張，再回來只練這些。",
+        "starred_started": "★ 收藏專練 · {count} 張（所有模式都只出收藏卡）",
         "scope_empty": "這個範圍沒有卡片，換個範圍或標籤試試。",
         "mode_mistakes": "錯題本",
         "mistakes_practice": "錯題本專練",
-        "mistakes_empty": "錯題本是空的，答錯的卡會自動收集到這裡。",
+        "mistakes_empty": "錯題本是空的。先練「全部」，答錯的卡會自動收集到這裡；連續答對兩次就會離開錯題本。",
+        "missed_empty": "沒有答錯比較多的卡，很好 🎉 這裡放歷來答錯次數不少於答對的卡；答對多了就會離開這裡。",
+        "leeches_empty": "沒有常答錯的卡，很好 🎉",
+        "due_empty": "今天要複習的都清完了 🎉 可以換「全部」學新卡，或今天先休息。",
         "mistakes_started": "✗ 錯題本 · {count} 張（最弱的先練，連對兩次畢業）",
         "badges_title": "成就徽章",
         "badges_count": "已解鎖 {unlocked} / {total}",
@@ -1684,20 +1709,20 @@ STRINGS: dict[str, dict[str, str]] = {
         "badge_match_best": "最佳 {seconds} 秒",
         "badge_match_none": "尚未完成配對遊戲",
         "shortcuts_title": "鍵盤快捷鍵",
-        "shortcuts_hint": "打字輸入時單鍵快捷鍵不會觸發；Ctrl 組合與 Esc 仍可用。",
+        "shortcuts_hint": "不用背，忘了就按 ? 回來看。打字輸入時單鍵快捷鍵不會觸發；Ctrl 組合與 Esc 仍可用。",
         "shortcut_shortcuts": "開啟快捷鍵一覽",
         "shortcut_reveal": "顯示答案（只有此按鈕／空白鍵）",
         "shortcut_grade": "評分：不會／有點難／記得／很熟",
         "shortcut_option": "選擇題選項 A–D",
         "shortcut_next": "下一題（不評分）",
         "shortcut_hint": "提示",
-        "shortcut_favorite": "收藏／取消星號",
+        "shortcut_favorite": "收藏／取消收藏",
         "shortcut_read_aloud": "朗讀／重播",
         "shortcut_read_slow": "慢速重播",
         "shortcut_scope_prev": "上一個練習範圍",
         "shortcut_scope_next": "下一個練習範圍",
         "shortcut_mistakes": "錯題本專練",
-        "shortcut_starred": "星號專練",
+        "shortcut_starred": "收藏專練",
         "shortcut_learn": "學習模式",
         "shortcut_write": "書寫模式",
         "shortcut_spell": "拼字模式",
@@ -1713,7 +1738,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "shortcut_language": "切換繁中／English",
         "shortcut_undo": "復原上一次評分",
         "shortcut_new_card": "新增卡片",
-        "shortcut_palette": "開啟命令面板",
+        "shortcut_palette": "快速搜尋卡片",
         "shortcut_close": "關閉彈窗／返回",
         "shortcut_sprint": "打字競速",
         "plan": "學習計畫",
@@ -1722,7 +1747,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "plan_target": "目標日期（YYYY-MM-DD，可留空）",
         "plan_daily_new": "每日新卡（張）",
         "plan_daily_review": "每日複習（張）",
-        "plan_reminder": "本地提醒（開啟 App 時提示）",
+        "plan_reminder": "提醒（開啟 App 時提示，一天最多一次）",
         "plan_save": "儲存計畫",
         "plan_clear": "清除計畫",
         "plan_saved": "✓ 學習計畫已儲存",
@@ -1732,7 +1757,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "plan_none": "尚未設定學習計畫 — 點這裡設定目標日期與每日配額",
         "plan_status_ahead": "超前進度",
         "plan_status_on_track": "進度正常",
-        "plan_status_behind": "落後進度，建議提高每日配額",
+        "plan_status_behind": "比原計畫慢一點，照自己的步調就好",
         "plan_status_done": "計畫完成",
         "plan_status_past": "目標日期已過，重新設定一個吧",
         "plan_status_none": "",
@@ -1754,8 +1779,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "cover_saved": "✓ 封面已更新",
         "cover_edit": "封面",
         "shortcut_today": "今日推薦一鍵開始",
-        "reminder_streak_risk": "連續學習 {streak} 天 — 今天還沒開始，今日計畫還差 {remaining} 張，別讓連續紀錄中斷！",
-        "reminder_behind": "學習計畫落後了 — 今日還差 {remaining} 張，目標剩 {days} 天。",
+        "reminder_streak_risk": "已連續學習 {streak} 天。今天有空的話，複習幾張就好（今日計畫還差 {remaining} 張）。",
+        "reminder_behind": "照自己的步調來就好 — 今日計畫還差 {remaining} 張，目標剩 {days} 天。",
         "reminder_due_today": "今天有 {due} 張要複習，今日計畫還差 {remaining} 張。",
         "reminder_today_done": "今日計畫完成！連續學習 {streak} 天。",
         "reminder_plan_done": "學習計畫全部完成，太強了！",
@@ -1873,7 +1898,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "mode": "Mode",
         "mode_all": "All",
         "mode_due": "To review",
-        "mode_missed": "Missed",
+        "mode_missed": "More misses",
         "tag": "Tag",
         "all_tags": "All tags",
         "shuffle": "Shuffle",
@@ -1931,7 +1956,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "stat_missed": "Missed",
         "stat_accuracy": "Lifetime accuracy",
         "stat_tags": "Tags",
-                "next_review": "Next review in {days} day(s) ({due})",
+                "next_review": "Next review: {when} ({due})",
         "mode_favorites": "Starred",
         "dashboard_due": "Due today",
         "dashboard_total": "Total cards",
@@ -1993,8 +2018,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "next_card": "Next",
         "speak_question": "Read question",
         "speak_answer": "Read answer",
-        "tts_unavailable": "No system voice found on this computer, so reading aloud is unavailable.",
-        "tts_empty": "This card has no text to read aloud.",
+        "tts_unavailable": "It could not read just now. Check the volume is on and try again; if it still fails, this computer may not have a voice for this language.",
+        "tts_empty": "No words to read on this side (it may be a photo card). Flip the card or try the next one.",
         "decks": "Decks",
         "decks_title": "Deck library",
         "decks_recent": "Recent",
@@ -2147,6 +2172,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "browser_title": "Card browser",
         "edit_card": "Edit card",
         "edit_card_title": "Edit card",
+        "edit_occ_kept": "This card has {n} cover(s) (hidden until you flip it); they are kept when you save — no syntax to type.",
         "delete_card": "Delete card",
         "delete_confirm": "Delete this card? It leaves the deck and cannot be undone; its learning-progress record is kept, so re-adding the same card restores its schedule.",
         "delete_many_confirm": "Delete the {count} selected cards? "
@@ -2157,28 +2183,31 @@ STRINGS: dict[str, dict[str, str]] = {
         "card_saved": "✓ Card updated",
         "card_deleted": "✓ Card deleted",
         "cards_deleted": "✓ {count} cards deleted",
-        "import_csv": "Import CSV",
-        "import_title": "Import CSV / TSV / Anki",
+        "import_csv": "Import CSV / Anki",
+        "import_title": "Import CSV / TSV / Anki (.txt or .apkg)",
         "import_done": "✓ Imported {count} cards to {deck}",
         "import_none": "No importable cards (duplicates/blanks skipped). "
                        "Check the file has question/answer columns and is not all duplicates, then import again.",
         "import_failed": "Import failed: {error}\n\nCheck the file is a CSV/TSV/Anki "
                          "export in UTF-8 with question and answer in the first two columns; your decks were not changed.",
-        "print_export": "Print HTML",
-        "print_title": "Save printable HTML",
+        "print_export": "Print / save as PDF",
+        "print_title": "Save print file",
+        "print_done": "Exported {cards} card(s) to {path}\nOpen this file in your browser, then Print, or Save as PDF.",
         "daily_goal": "Daily goal",
         "daily_goal_title": "Daily goal (cards)",
+        "daily_goal_hint": "How many cards a day feels right (1-500). Reaching it gets one gentle note, never nagging.",
+        "daily_goal_bad": "Daily goal not saved — enter a whole number from 1 to 500. Your current goal is unchanged.",
         "scheduler_title": "Review schedule (when cards come back)",
         "scheduler_hint": "SM-2 is the classic schedule, nothing to tune; FSRS adapts spacing to your memory, and the two settings below only apply with FSRS.",
         "retention_title": "How much you want to remember (%) — higher means reviewing more often",
         "fsrs_optimize": "Tune review spacing from my history",
         "fsrs_optimize_need": "Needs 50+ logged FSRS reviews (have {samples})",
-        "fsrs_optimize_done": "✓ Optimized from {samples} reviews: scale {scale}",
+        "fsrs_optimize_done": "✓ Adjusted from {samples} reviews: gaps between reviews will get a bit {dir}. Nothing else to set.",
         "fsrs_optimize_keep": "Checked {samples} reviews; defaults already fit",
         "goal_progress": "Today {today}/{goal}",
         "goal_reached": "Daily goal reached! {today}/{goal}",
         "goal_saved": "✓ Daily goal set to {goal} cards",
-        "heatmap": "Last 12 weeks",
+        "heatmap": "Reviews per day, last 12 weeks",
         "stats_page": "Statistics",
         "stats_back": "← Back",
         "stats_today": "Today",
@@ -2196,8 +2225,12 @@ STRINGS: dict[str, dict[str, str]] = {
         "stats_heatmap_legend": "Darker = more reviews that day (0 / 1-4 / 5-9 / 10-19 / 20+), outlined cell is today",
         "stats_heatmap_less": "Less",
         "stats_heatmap_more": "More",
-        "stats_week": "Last 7 days",
-        "stats_forecast": "Reviews in the next 14 days",
+        "stats_week": "Reviews per day, last 7 days",
+        "stats_week_hint": "Taller bar = more reviews that day; the number is how many cards, and the rightmost bar is today.",
+        "stats_week_empty": "No reviews in the last 7 days yet — review a few cards today and bars will appear here.",
+        "stats_forecast": "Cards to review, next 14 days",
+        "stats_forecast_hint": "Each bar is how many cards come back that day; the leftmost bar is today, including anything left over from before.",
+        "stats_forecast_empty": "Nothing scheduled in the next 14 days — after you learn or review cards, upcoming review days will show here.",
         "stats_empty_title": "No study history yet",
         "stats_empty_hint": "Review your first card on the main screen and your streak and accuracy will start here.",
         "stats_empty_no_cards": "Add a card, open a deck, or make one from a photo first — records appear after you review.",
@@ -2209,8 +2242,12 @@ STRINGS: dict[str, dict[str, str]] = {
         "bulk_favorite": "Star selected",
         "bulk_delete": "Delete selected",
         "bulk_tag": "Add tags",
-        "bulk_tag_hint": "Tags (space-separated)",
+        "bulk_tag_hint": "Tags (space-separated; search #tag later)",
         "bulk_done": "✓ {count} cards updated",
+        "bulk_fav_done": "★ Starred {count} cards — pick the Starred scope to practise only these",
+        "bulk_tag_done": "✓ Tags added to {count} cards — search #tag to find them",
+        "select_first": "Select cards first, then star or tag them",
+        "tag_first": "Type a tag first, then tap Add tags",
         "browser_hint": "Search question / answer / #tag; "
                         "multi-select with Ctrl/Shift",
         "hint_field": "Hint (optional)",
@@ -2230,6 +2267,11 @@ STRINGS: dict[str, dict[str, str]] = {
         "folder_empty": "No folders yet. Create one to group decks and practise them together in one tap.",
         "folder_no_decks": "This folder has no decks yet — edit it to add some.",
         "folder_limit": "⚠ Folder limit reached ({n}); delete one first",
+        "folder_name_empty": "⚠ Give the folder a name first",
+        "folder_name_duplicate": "⚠ A folder with that name exists",
+        "folder_delete_confirm": "Delete folder \u201c{name}\u201d? Decks and progress are kept.",
+        "folder_deck_limit": "⚠ A folder holds at most {n} decks",
+        "folder_decks_more": "{n} more decks not shown (folder members come first)",
         "folder_saved": "✓ Folder saved",
         "folder_deleted": "✓ Folder deleted (decks and progress kept)",
         "folder_started": "Folder “{name}” · {cards} cards merged",
@@ -2266,7 +2308,10 @@ STRINGS: dict[str, dict[str, str]] = {
         "scope_empty": "No cards in this scope — try another scope or tag.",
         "mode_mistakes": "Mistakes",
         "mistakes_practice": "Mistake book",
-        "mistakes_empty": "The mistake book is empty — missed cards collect here automatically.",
+        "mistakes_empty": "The mistake book is empty. Practise under All first — missed cards collect here automatically, and two correct in a row moves a card out.",
+        "missed_empty": "No cards missed more than answered right. Cards missed at least as often as answered right live here; more right answers move them out.",
+        "leeches_empty": "No often-missed cards. Well done.",
+        "due_empty": "All caught up for today. Switch to All for new cards, or rest.",
         "mistakes_started": "\u2717 Mistake book \u00b7 {count} cards (weakest first; two correct in a row graduates)",
         "badges_title": "Achievements",
         "badges_count": "{unlocked} of {total} unlocked",
@@ -2274,7 +2319,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "badge_match_best": "Best {seconds}s",
         "badge_match_none": "No finished Match game yet",
         "shortcuts_title": "Keyboard shortcuts",
-        "shortcuts_hint": "Single-key shortcuts pause while you type; Ctrl combos and Esc still work.",
+        "shortcuts_hint": "No need to memorise — press ? any time to check. Single-key shortcuts pause while you type; Ctrl combos and Esc still work.",
         "shortcut_shortcuts": "Open this shortcut sheet",
         "shortcut_reveal": "Show answer (button / Space only)",
         "shortcut_grade": "Grade Forgot / Shaky / Got it / Easy",
@@ -2303,7 +2348,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "shortcut_language": "Toggle 繁中 / English",
         "shortcut_undo": "Undo last grade",
         "shortcut_new_card": "New card",
-        "shortcut_palette": "Open command palette",
+        "shortcut_palette": "Quick-search cards",
         "shortcut_close": "Close sheet / go back",
         "shortcut_sprint": "Typing sprint",
         "plan": "Study plan",
@@ -2312,7 +2357,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "plan_target": "Target date (YYYY-MM-DD, optional)",
         "plan_daily_new": "New cards per day",
         "plan_daily_review": "Reviews per day",
-        "plan_reminder": "Local reminder (on app open)",
+        "plan_reminder": "Reminder (on app open, at most once a day)",
         "plan_save": "Save plan",
         "plan_clear": "Clear plan",
         "plan_saved": "✓ Study plan saved",
@@ -2322,7 +2367,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "plan_none": "No study plan yet — tap to set a target date and daily quotas",
         "plan_status_ahead": "Ahead of schedule",
         "plan_status_on_track": "On track",
-        "plan_status_behind": "Behind — consider raising the daily quota",
+        "plan_status_behind": "A little slower than planned — your own pace is fine",
         "plan_status_done": "Plan complete",
         "plan_status_past": "Target date passed — set a new one",
         "plan_status_none": "",
@@ -2344,8 +2389,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "cover_saved": "\u2713 Cover updated",
         "cover_edit": "Cover",
         "shortcut_today": "Start today's picks",
-        "reminder_streak_risk": "{streak}-day streak — not started today, {remaining} cards left in today's plan. Keep it alive!",
-        "reminder_behind": "The study plan is behind — {remaining} cards left today, {days} days to the target.",
+        "reminder_streak_risk": "{streak} days in a row. If you have a moment today, a few cards is plenty ({remaining} left in today's plan).",
+        "reminder_behind": "At your own pace — {remaining} cards left in today's plan, {days} days to the target.",
         "reminder_due_today": "{due} cards to review today, {remaining} left in today's plan.",
         "reminder_today_done": "Today's plan complete! {streak}-day streak.",
         "reminder_plan_done": "Study plan fully complete. Amazing!",
@@ -3532,10 +3577,42 @@ class AppState:
             cards, lambda text, group: flashdrill.add_tags_in_text(
                 text, group, list(tags)))
 
+    def _parse_apkg_dedup(self, path: Path):
+        """parse_apkg + skip questions already loaded, like
+        the CSV path and the CLI (v3.10.409)."""
+        imported, warnings = flashdrill.parse_apkg(path)
+        known = {flashdrill.normalize_question(c.question)
+                 for c in self.cards}
+        kept = [c for c in imported
+                if flashdrill.normalize_question(c.question)
+                not in known]
+        if len(kept) < len(imported):
+            warnings = [*warnings,
+                        f"{len(imported) - len(kept)} card(s) "
+                        "already in your decks skipped "
+                        "（已有相同題目，已略過）"]
+        return kept, warnings
+
     def preview_import_file(self, path: Path) -> dict:
         """Import preview + encoding warning (v3.10.17):
         nothing lands until the user confirms the sample."""
         path = Path(path)
+        if path.suffix.lower() == ".apkg":
+            # v3.10.409: .apkg used to fall into the text
+            # reader and report misleading "empty answer"
+            # rows; the core parser existed but only the CLI
+            # used it.  Preview exactly what confirm writes.
+            imported, warnings = self._parse_apkg_dedup(path)
+            preview = {"cards": imported[:5],
+                       "total": len(imported),
+                       "warnings": warnings,
+                       "summary": flashdrill.import_summary(
+                           imported, warnings),
+                       "decode_warning": None}
+            preview["_imported"] = imported
+            preview["_warnings"] = warnings
+            preview["_stem"] = path.stem
+            return preview
         text, decode_warning = \
             flashdrill.decode_text_bytes_with_info(
                 path.read_bytes())
@@ -3594,12 +3671,16 @@ class AppState:
         with warnings.  Returns (deck path, imported, warnings).
         """
         path = Path(path)
-        text, decode_warning = \
-            flashdrill.decode_text_bytes_with_info(
-                path.read_bytes())
-        imported, warnings = flashdrill.parse_import_text(
-            text, fmt=path.suffix,
-            source=str(path), existing=self.cards)
+        if path.suffix.lower() == ".apkg":
+            imported, warnings = self._parse_apkg_dedup(path)
+            decode_warning = None
+        else:
+            text, decode_warning = \
+                flashdrill.decode_text_bytes_with_info(
+                    path.read_bytes())
+            imported, warnings = flashdrill.parse_import_text(
+                text, fmt=path.suffix,
+                source=str(path), existing=self.cards)
         if decode_warning == "gbk":
             warnings = ["encoding: GBK simplified Chinese "
                         "detected and decoded as GB18030 "
@@ -3633,11 +3714,15 @@ class AppState:
     def browser_cards(self, query: str = "",
                       sort: str = "added",
                       mastery: Optional[str] = None) -> list[Card]:
-        return flashdrill.sort_cards(
-            flashdrill.filter_by_mastery(
-                flashdrill.search_cards(self.cards, query),
-                self.stats, mastery),
-            self.stats, sort)
+        searched = flashdrill.search_cards(self.cards, query)
+        # v3.10.398: no mastery filter = no extra 20,000-card
+        # copy between search and sort (sort never mutates
+        # its input; an unknown bucket also keeps everything,
+        # exactly as filter_by_mastery did).
+        if mastery in flashdrill.MASTERY_BUCKETS:
+            searched = flashdrill.filter_by_mastery(
+                searched, self.stats, mastery)
+        return flashdrill.sort_cards(searched, self.stats, sort)
 
     # -- v3.5.8 folders + Quizlet import --
     def deck_entries(self, paths: Sequence[Path]) -> list[dict]:
@@ -5215,6 +5300,52 @@ def normalize_theme(name) -> str:
     """Unknown / missing / unhashable theme settings -> light."""
     return name if isinstance(name, str) and name in THEMES \
         else "light"
+
+
+DARK_THEMES = frozenset(
+    tid for tid, dark, *_ in _COLOUR_THEMES if dark) | {"night"}
+
+
+def clean_theme_side(name, dark: bool) -> str:
+    """A remembered pick must belong to its side (v3.10.414)."""
+    theme = normalize_theme(name)
+    if (theme in DARK_THEMES) == bool(dark):
+        return theme
+    return "night" if dark else "light"
+
+
+def clean_theme_memory(settings) -> dict:
+    """Current theme + remembered pick per side (v3.10.414).
+
+    The main button only flips light/night, but it used to
+    throw away the colour theme picked in More — sakura ->
+    night -> light, and the sakura choice was gone.  Remember
+    one pick per side; flipping back returns to it.  Junk or
+    wrong-side memories heal from the current theme/default.
+    """
+    src = settings if isinstance(settings, dict) else {}
+    theme = normalize_theme(src.get("theme"))
+    dark = theme in DARK_THEMES
+    light = src.get("theme_light")
+    night = src.get("theme_dark")
+    return {
+        "theme": theme,
+        "theme_light": light if isinstance(light, str)
+            and light in THEMES and light not in DARK_THEMES
+            else ("light" if dark else theme),
+        "theme_dark": night if isinstance(night, str)
+            and night in DARK_THEMES
+            else (theme if dark else "night"),
+    }
+
+
+def toggle_theme_choice(settings) -> dict:
+    """Flip light/night, returning to the remembered pick."""
+    mem = clean_theme_memory(settings)
+    mem["theme"] = (mem["theme_light"]
+                    if mem["theme"] in DARK_THEMES
+                    else mem["theme_dark"])
+    return mem
 
 
 # Live token dict every widget reads at draw time.  apply_theme()
@@ -9043,7 +9174,10 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self._reduce_motion = resolve_reduce_motion(
             self._reduce_motion_setting, self._reduce_motion_env,
             self._reduce_motion_system)
-        self.theme = apply_theme(self.settings.get("theme", "light"))
+        _theme_mem = clean_theme_memory(self.settings)
+        self.theme_light = _theme_mem["theme_light"]
+        self.theme_dark = _theme_mem["theme_dark"]
+        self.theme = apply_theme(_theme_mem["theme"])
         self.daily_goal = flashdrill.clean_daily_goal(
             self.settings.get("daily_goal",
                               flashdrill.DEFAULT_DAILY_GOAL))
@@ -11207,11 +11341,16 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             text=summary, font=self._ui_font(summary, 11))
 
     def _toggle_theme(self) -> None:
-        """Main button: light/night only; colour themes are
-        picked in More (v3.10.384)."""
-        dark = {"night", "aurora", "ocean", "coral", "nebula",
-                "forest", "cocoa"}
-        self._set_theme("light" if self.theme in dark else "night")
+        """Main button flips light/night only (colour themes
+        live in More), but flipping back returns to the
+        remembered pick for that side (v3.10.414)."""
+        mem = toggle_theme_choice({
+            "theme": self.theme,
+            "theme_light": getattr(self, "theme_light", "light"),
+            "theme_dark": getattr(self, "theme_dark", "night")})
+        self.theme_light = mem["theme_light"]
+        self.theme_dark = mem["theme_dark"]
+        self._set_theme(mem["theme"])
 
     def _set_theme(self, name: str) -> None:
         """Apply a picked theme instantly, persist, keep session
@@ -11222,7 +11361,13 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         if normalize_theme(name) == self.theme:
             return
         self.theme = apply_theme(name)
+        if self.theme in DARK_THEMES:
+            self.theme_dark = self.theme
+        else:
+            self.theme_light = self.theme
         self.settings["theme"] = self.theme
+        self.settings["theme_light"] = self.theme_light
+        self.settings["theme_dark"] = self.theme_dark
         saved = self._save_settings_quiet(flash=False)
         try:
             self._rebuild_ui()
@@ -12455,10 +12600,16 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
 
     def _flash_scope_empty(self) -> None:
         mode = self._selected_mode()
-        self._flash_summary(self._t(
-            "starred_empty" if mode == "favorites"
-            else "mistakes_empty" if mode == "mistakes"
-            else "scope_empty"), kind="warning")
+        # v3.10.408: every empty scope names itself and the
+        # next step, like mobile; missed/leeches/due used to
+        # get the generic scope message.
+        self._flash_summary(self._t({
+            "favorites": "starred_empty",
+            "mistakes": "mistakes_empty",
+            "missed": "missed_empty",
+            "leeches": "leeches_empty",
+            "due": "due_empty",
+        }.get(mode, "scope_empty")), kind="warning")
 
     def _start_starred(self) -> None:
         """One-tap starred-only practice (quick entry)."""
@@ -13861,7 +14012,17 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                     label = swatch[
                         "en" if self.language == "en" else "zh"]
                     if selected:
-                        label = label + "  ✓"
+                        # v3.10.396: filled check badge (mobile
+                        # parity) so the picked theme reads at a
+                        # glance, not a bare glyph after the name.
+                        _round_rect(cell, w - 38, 10, 26, 26, 13,
+                                    fill=COLORS["accent"],
+                                    outline="", width=0)
+                        cell.create_text(
+                            w - 25, 23, text="✓",
+                            fill=COLORS["accent_fg"],
+                            font=self._ui_font("✓", 13,
+                                               semibold=True))
                     cell.create_text(
                         14, h - 18, text=label, anchor="w",
                         fill=COLORS["fg"],
@@ -14046,6 +14207,15 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         if goal["reached"] and goal["today"] == goal["goal"]:
             self._flash_summary(self._t(
                 "goal_reached", today=goal["today"], goal=goal["goal"]))
+        elif self.exam is None and isinstance(record, dict) \
+                and record.get("due"):
+            # v3.10.412: next_review existed but was never shown;
+            # say when this card comes back, in plain words.
+            self._flash_summary(self._t(
+                "next_review",
+                when=flashdrill.next_review_label(
+                    record.get("interval"), self.lang),
+                due=record["due"]))
         if self.session.finished:
             if self.exam is not None:
                 self._finish_exam()
@@ -16161,7 +16331,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         window.protocol("WM_DELETE_WINDOW", close)
 
     def _backup_settings(self) -> dict:
-        keep = ("language", "theme", "reduce_motion", "daily_goal",
+        keep = ("language", "theme", "theme_light", "theme_dark",
+                "reduce_motion", "daily_goal",
                 "scheduler_algorithm", "fsrs_retention",
                 # v3.10.384: optimizer scale rides along too
                 # (phone already exported it; desktop dropped).
@@ -16275,7 +16446,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             # desktop keys them by file path.  Adopting them
             # replaced local folders/covers with dangling
             # references (mobile already guards the reverse).
-            for key in ("language", "theme", "reduce_motion",
+            for key in ("language", "theme", "theme_light",
+                        "theme_dark", "reduce_motion",
                         "daily_goal", "scheduler_algorithm",
                         "fsrs_retention", "fsrs_scale",
                         "deck_history",
@@ -16365,6 +16537,11 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             if theme_changed:
                 self.theme = apply_theme(self.settings.get("theme"))
                 self.settings["theme"] = self.theme
+            _mem = clean_theme_memory(self.settings)
+            self.theme_light = _mem["theme_light"]
+            self.theme_dark = _mem["theme_dark"]
+            self.settings["theme_light"] = self.theme_light
+            self.settings["theme_dark"] = self.theme_dark
             if "reduce_motion" in present:
                 self._reduce_motion_setting = bool(
                     self.settings.get("reduce_motion"))
@@ -17926,7 +18103,13 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         base = flashdrill.Card(
             card.question, card.answer, list(card.tags),
             card.source, card.line, card.cloze, card.hint)
-        specs = (("new_card_question", card.question, 3),
+        # v3.10.411: raw {{occ:...}} syntax no longer sits in
+        # the question box (gibberish, easy to delete by
+        # accident); covers are kept aside and re-attached
+        # on save, like mobile.
+        question_text, occ_syntax = flashdrill.extract_occlusions(
+            card.question)
+        specs = (("new_card_question", question_text, 3),
                  ("new_card_answer", card.answer, 3),
                  ("hint_field", card.hint, 2),
                  ("photo_tags", " ".join(card.tags), 1))
@@ -17951,6 +18134,13 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         hint = tk.Label(body, text="", bg=COLORS["panel"],
                         fg=COLORS["red"], font=self._ui_font("x", 11))
         hint.pack(anchor="w", pady=(8, 0))
+        if occ_syntax:
+            occ_note = self._t("edit_occ_kept", n=len(occ_syntax))
+            tk.Label(body, text=occ_note, bg=COLORS["panel"],
+                     fg=COLORS["muted"], wraplength=560,
+                     justify="left",
+                     font=self._ui_font(occ_note, 11)).pack(
+                         anchor="w", pady=(4, 0))
         dup_warned = [None]
 
         def close():
@@ -17973,6 +18163,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                        if problem == "question"
                        else "new_card_answer"].focus_set()
                 return
+            question = flashdrill.with_occlusions(
+                question, occ_syntax)
             # v3.10.390: same duplicate warning as add,
             # excluding the card being edited.
             if dup_warned[0] != question and \
@@ -18313,12 +18505,16 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         def bulk_favorite():
             flush_pending()
             cards = selected()
-            if cards:
-                self.state.bulk_favorite(cards)
-                refresh(force=True)
-                self._draw_dashboard()
-                self._flash_summary(
-                    self._t("bulk_done", count=len(cards)))
+            if not cards:
+                # v3.10.407: was a silent no-op (looked broken);
+                # mobile already said select cards first.
+                self._flash_summary(self._t("select_first"))
+                return
+            self.state.bulk_favorite(cards)
+            refresh(force=True)
+            self._draw_dashboard()
+            self._flash_summary(
+                self._t("bulk_fav_done", count=len(cards)))
 
         def bulk_delete():
             flush_pending()
@@ -18356,7 +18552,11 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             flush_pending()
             cards = selected()
             tags = parse_tag_input(tag_entry.get())
-            if not cards or not tags:
+            if not cards:
+                self._flash_summary(self._t("select_first"))
+                return
+            if not tags:
+                self._flash_summary(self._t("tag_first"))
                 return
             try:
                 self.state.bulk_add_tags(cards, tags)
@@ -18378,7 +18578,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             refresh(force=True)
             self._refresh_tags()
             self._flash_summary(
-                self._t("bulk_done", count=len(cards)))
+                self._t("bulk_tag_done", count=len(cards)))
 
         actions = tk.Frame(body, bg=COLORS["panel"])
         actions.pack(fill="x", pady=(12, 0))
@@ -18562,7 +18762,17 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                         padx=(0, 10))
 
         def create():
-            name = name_entry.get().strip() or self._t("folders")
+            name = name_entry.get().strip()
+            # v3.10.402: blank used to silently create a folder
+            # called 資料夾/Folders and duplicates were allowed
+            # (mobile fixed the same way) — explain, keep dialog.
+            problem = flashdrill.folder_name_problem(
+                self._folders(), name)
+            if problem:
+                self._flash_summary(self._t(
+                    "folder_name_duplicate" if problem == "duplicate"
+                    else "folder_name_empty"), kind="warning")
+                return
             folders, folder = flashdrill.create_folder(
                 self._folders(), name)
             if folder is None:
@@ -18630,11 +18840,20 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 self._open_folder_edit(f["id"])
 
             def delete(f=folder):
-                saved = self._save_folders(flashdrill.delete_folder(
-                    self._folders(), f["id"]))
-                if saved:
-                    self._flash_summary(self._t("folder_deleted"))
-                reopen()
+                # v3.10.402: one tap used to delete the folder
+                # with no confirmation (mobile asks first).
+                def confirmed():
+                    saved = self._save_folders(
+                        flashdrill.delete_folder(
+                            self._folders(), f["id"]))
+                    if saved:
+                        self._flash_summary(
+                            self._t("folder_deleted"))
+                    reopen()
+                self._confirm_sheet(
+                    self._t("folder_delete"),
+                    self._t("folder_delete_confirm",
+                            name=f["name"]), confirmed)
 
             AnimatedButton(
                 actions, self.animator,
@@ -18698,11 +18917,66 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 body, self.animator, CONTROL_ICONS["decks"],
                 self._t("folder_decks_empty"),
                 bg=COLORS["panel"]).pack(fill="x")
-        for path, entry in zip(paths[:14], entries[:14]):
+        # v3.10.402: only the first 14 decks were shown, so a
+        # member beyond that could never be removed and the
+        # rest were invisible with no explanation.  The list
+        # scrolls like the decks dialog (cap 60), members come
+        # first (always removable), and any cap is stated.
+        ordered = sorted(
+            zip(paths, entries),
+            key=lambda pair: str(pair[0]) not in members)
+        if len(ordered) > 60:
+            more = self._t("folder_decks_more",
+                           n=len(ordered) - 60)
+            tk.Label(body, text=more, bg=COLORS["panel"],
+                     fg=COLORS["faint"],
+                     font=self._ui_font(more, 11)).pack(
+                         anchor="w", pady=(0, 6))
+        scroll_frame = tk.Frame(body, bg=COLORS["panel"])
+        scroll_frame.pack(fill="both", expand=True)
+        canvas = tk.Canvas(scroll_frame, bg=COLORS["panel"],
+                           highlightthickness=0, bd=0,
+                           takefocus=0)
+        scrollbar = tk.Scrollbar(
+            scroll_frame, orient="vertical",
+            command=canvas.yview, width=SCROLLBAR_W,
+            bg=COLORS["track"], troughcolor=COLORS["panel"],
+            activebackground=COLORS["faint"],
+            highlightthickness=0, bd=0, takefocus=0)
+        style_scrollbar(scrollbar, COLORS["panel"])
+        autohide_scrollbar(canvas, scrollbar)
+        scrollbar.pack(side="right", fill="y")
+        canvas.pack(side="left", fill="both", expand=True)
+        content = tk.Frame(canvas, bg=COLORS["panel"])
+        content_id = canvas.create_window(
+            (0, 0), window=content, anchor="nw")
+
+        def _layout(_event=None):
+            try:
+                canvas.itemconfigure(
+                    content_id,
+                    width=max(10, canvas.winfo_width()))
+                canvas.configure(
+                    scrollregion=canvas.bbox("all"))
+            except Exception:
+                pass
+        content.bind("<Configure>", _layout)
+        canvas.bind("<Configure>", _layout)
+
+        def _wheel(event):
+            delta = getattr(event, "delta", 0)
+            step = -1 if delta > 0 or \
+                getattr(event, "num", 0) == 4 else 1
+            canvas.yview_scroll(step, "units")
+            return "break"
+        window.bind("<MouseWheel>", _wheel)
+        window.bind("<Button-4>", _wheel)
+        window.bind("<Button-5>", _wheel)
+        for path, entry in ordered[:60]:
             key = str(path)
             mastery = flashdrill.mastery_summary(
                 entry["cards"], self.state.stats)
-            row = tk.Frame(body, bg=COLORS["panel"])
+            row = tk.Frame(content, bg=COLORS["panel"])
             row.pack(fill="x", pady=4)
             # v3.10.394: toggle reuses the same meta suffix —
             # it used to drop the card count on first tap.
@@ -18723,6 +18997,14 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                        h=holder):
                 if k in members:
                     members.discard(k)
+                elif len(members) >= flashdrill.MAX_FOLDER_DECKS:
+                    # v3.10.402: save used to silently truncate
+                    # past the cap (mobile toasts while picking).
+                    self._flash_summary(self._t(
+                        "folder_deck_limit",
+                        n=flashdrill.MAX_FOLDER_DECKS),
+                        kind="warning")
+                    return
                 else:
                     members.add(k)
                 on = k in members
@@ -18747,9 +19029,19 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         actions.pack(fill="x", pady=(16, 0))
 
         def save():
+            typed = name_entry.get().strip()
+            if typed != folder["name"]:
+                problem = flashdrill.folder_name_problem(
+                    self._folders(), typed, exclude_id=folder_id)
+                if problem:
+                    self._flash_summary(self._t(
+                        "folder_name_duplicate"
+                        if problem == "duplicate"
+                        else "folder_name_empty"), kind="warning")
+                    return
             folders = flashdrill.rename_folder(
                 self._folders(), folder_id,
-                name_entry.get().strip() or folder["name"])
+                typed or folder["name"])
             folders = flashdrill.set_folder_decks(
                 folders, folder_id,
                 [str(p) for p in paths if str(p) in members]
@@ -19003,7 +19295,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             return
         chosen = filedialog.askopenfilename(
             title=self._t("import_title"),
-            filetypes=[("CSV/TSV/Anki", "*.csv *.tsv *.txt"),
+            filetypes=[("CSV/TSV/Anki", "*.csv *.tsv *.txt *.apkg"),
                        ("All files", "*.*")])
         if not chosen:
             return
@@ -19088,7 +19380,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             return
         self._show_notice(
             self._t("title"),
-            self._t("export_done",
+            self._t("print_done",
                     cards=len(self.state.select(
                         self._selected_mode(), self._selected_tag())),
                     path=chosen))
@@ -19750,6 +20042,10 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                              radius=RADIUS["input"] + 4)
         entry.pack(fill="x", pady=(22, 0))
         entry.insert(0, str(self.daily_goal))
+        tk.Label(body, text=self._t("daily_goal_hint"),
+                 bg=COLORS["panel"], fg=COLORS["muted"],
+                 font=(FONT_CJK, 12), wraplength=420,
+                 justify="left").pack(anchor="w", pady=(8, 0))
         tk.Label(body, text=self._t("scheduler_title"),
                  bg=COLORS["panel"], fg=COLORS["muted"],
                  font=(FONT_CJK, 12)).pack(anchor="w", pady=(18, 6))
@@ -19814,12 +20110,16 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 text = self._t("fsrs_optimize_need",
                                samples=result["samples"])
             elif result["adopted"]:
+                longer = result["scale"] >= self.fsrs_scale
                 self.fsrs_scale = result["scale"]
                 self.settings["fsrs_scale"] = self.fsrs_scale
                 self._save_settings_quiet()
-                text = self._t("fsrs_optimize_done",
-                               samples=result["samples"],
-                               scale=result["scale"])
+                text = self._t(
+                    "fsrs_optimize_done",
+                    samples=result["samples"],
+                    dir=("longer" if longer else "shorter")
+                    if self.lang == "en"
+                    else ("拉長" if longer else "縮短"))
             else:
                 text = self._t("fsrs_optimize_keep",
                                samples=result["samples"])
@@ -19836,6 +20136,15 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         optimize_status.pack(anchor="w", pady=(6, 0))
 
         def save():
+            # v3.10.404: an empty/typo goal used to silently
+            # become 20 (or clamp) and close the dialog.
+            if flashdrill.daily_goal_input_problem(entry.get()):
+                self._flash_summary(self._t("daily_goal_bad"))
+                try:
+                    entry.focus_set()
+                except Exception:
+                    pass
+                return
             self.daily_goal = flashdrill.clean_daily_goal(entry.get())
             self.settings["daily_goal"] = self.daily_goal
             self.scheduler_algorithm = \
@@ -20292,7 +20601,11 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             font=self._ui_font(more, 11))
         # --- last 7 days bars ---
         y += heat_h + 18
-        week_h = 196  # fixed; the page scrolls (v3.6.1)
+        # v3.10.413: hint line under each chart title, and an
+        # all-zero chart explains itself (mobile parity).
+        chart_state = flashdrill.stats_chart_state(
+            data["week"], data.get("forecast") or [])
+        week_h = 222  # fixed; the page scrolls (v3.6.1)
         _round_rect(canvas, pad, y, inner_w, week_h, RADIUS["panel"],
                     fill=COLORS["panel"], outline=COLORS["hairline"],
                     width=HAIRLINE_W * UI_SCALE)
@@ -20301,13 +20614,20 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             pad + 30, y + 30, anchor="w",
             text=letterspace(week_label), fill=COLORS["fg"],
             font=self._ui_font(week_label, 14))
+        week_hint = self._t("stats_week_empty"
+                            if chart_state["week_empty"]
+                            else "stats_week_hint")
+        canvas.create_text(
+            pad + 30, y + 54, anchor="w", text=week_hint,
+            fill=COLORS["muted"], width=max(200, inner_w - 60),
+            font=self._ui_font(week_hint, 12))
         week = data["week"]
         peak = max(1, max(d["reviewed"] for d in week))
         chart_x, chart_w = pad + 44, inner_w - 88
         base_y = y + week_h - 44
         # Headroom for the peak bar's value label: at y+58 the
         # label sat on the panel title (v3.8.1).
-        top_y = y + 74
+        top_y = y + 100
         slot = chart_w / 7
         bar_w = min(54, slot * 0.55)
         for i, day in enumerate(week):
@@ -20327,8 +20647,9 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             canvas.create_text(
                 cx, base_y - bar_h - 14, text=str(day["reviewed"]),
                 fill=COLORS["fg"], font=(FONT_NUM, 13))
-            wd = weekdays[day["weekday"]] \
-                if day["weekday"] < len(weekdays) else ""
+            wd = (self._t("stats_today") if day["is_today"]
+                  else weekdays[day["weekday"]]
+                  if day["weekday"] < len(weekdays) else "")
             canvas.create_text(
                 cx, base_y + 18, text=wd, fill=COLORS["faint"],
                 font=self._ui_font(wd, 12))
@@ -20343,10 +20664,17 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             pad + 30, y + 30, anchor="w",
             text=letterspace(fc_label), fill=COLORS["fg"],
             font=self._ui_font(fc_label, 14))
+        fc_hint = self._t("stats_forecast_empty"
+                          if chart_state["forecast_empty"]
+                          else "stats_forecast_hint")
+        canvas.create_text(
+            pad + 30, y + 54, anchor="w", text=fc_hint,
+            fill=COLORS["muted"], width=max(200, inner_w - 60),
+            font=self._ui_font(fc_hint, 12))
         if fc:
             fc_peak = max(1, max(d["due"] for d in fc))
             fc_base = y + week_h - 44
-            fc_top = y + 74
+            fc_top = y + 100
             fc_slot = chart_w / len(fc)
             fc_bar_w = min(30, fc_slot * 0.55)
             for i, day in enumerate(fc):
@@ -20367,8 +20695,9 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 canvas.create_text(
                     cx, fc_base - bar_h - 14, text=str(day["due"]),
                     fill=COLORS["fg"], font=(FONT_NUM, 11))
-                wd = weekdays[day["weekday"]] \
-                    if day["weekday"] < len(weekdays) else ""
+                wd = (self._t("stats_today") if day["is_today"]
+                      else weekdays[day["weekday"]]
+                      if day["weekday"] < len(weekdays) else "")
                 canvas.create_text(
                     cx, fc_base + 18, text=wd,
                     fill=COLORS["faint"], font=self._ui_font(wd, 10))
