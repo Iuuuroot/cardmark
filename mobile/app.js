@@ -815,22 +815,43 @@ function cleanBool(value) {
 // "favorite", and un-starring left the alias to resurrect
 // the star on the next clean.  Any spelling counts (OR);
 // cleaning canonicalises to favorite: true-or-absent.
+const FAVORITE_KEYS = new Set(
+  ["favorite", "favourite", "starred", "star"]);
 function isFavoriteKey(key) {
   if (typeof key !== "string") return false;
+  if (FAVORITE_KEYS.has(key)) return true;
+  // v3.10.500 perf: this runs over every key of every stats
+  // record in aggregate/render scans (20,000 records x ~8
+  // keys, ~64ms a scan on the phone).  Folding only trims,
+  // drops zero-width and folds full-width/lowercase, so a
+  // key starting with an ASCII letter other than f/s can
+  // never fold to favorite/star — reject it without the
+  // three regex passes.  Anything else (capital, padded,
+  // full-width, zero-width) takes the full fold below.
+  const first = key.charCodeAt(0);
+  if ((first >= 97 && first <= 122 ||
+       first >= 65 && first <= 90) &&
+      first !== 102 && first !== 70 &&
+      first !== 115 && first !== 83) return false;
   const text = key.trim()
     .replace(/[\u200b-\u200d\ufeff]/g, "")
-    .replace(/[！-～]/g,
+    .replace(/[\uff01-\uff5e]/g,
              (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0))
     .toLowerCase();
-  return ["favorite", "favourite", "starred", "star"]
-    .includes(text);
+  return FAVORITE_KEYS.has(text);
 }
 function recordFavorite(rec) {
   if (!rec || typeof rec !== "object" || Array.isArray(rec)) {
     return false;
   }
-  return Object.entries(rec).some(
-    ([key, value]) => isFavoriteKey(key) && cleanBool(value));
+  // v3.10.500 perf: Object.entries allocated a pair array
+  // per key per record in the same scans; keys + lookup
+  // allocates one array, and the prefilter above rejects
+  // ordinary stat fields (right/wrong/due/...) at once.
+  for (const key of Object.keys(rec)) {
+    if (isFavoriteKey(key) && cleanBool(rec[key])) return true;
+  }
+  return false;
 }
 function popFavoriteKeys(rec) {
   for (const key of Object.keys(rec)) {
@@ -846,23 +867,38 @@ function popFavoriteKeys(rec) {
 // canonical key wins when it carries text; a blank one
 // falls through to the first alias that does.
 const HINT_KEYS = ["hint", "提示", "example", "sentence", "例句"];
+const HINT_KEY_SET = new Set(HINT_KEYS);
 function isHintKey(key) {
   if (typeof key !== "string") return null;
+  if (HINT_KEY_SET.has(key)) return key;
+  // v3.10.500 perf: same first-letter prefilter as
+  // isFavoriteKey — cleanCard asks this of every key of
+  // every card on load/restore/sync (20,000 cards), and
+  // only h/e/s (hint/example/sentence) or a non-ASCII
+  // first character (提示/例句, padded, full-width) can
+  // fold to a hint key.
+  const first = key.charCodeAt(0);
+  if ((first >= 97 && first <= 122 ||
+       first >= 65 && first <= 90) &&
+      first !== 104 && first !== 72 &&
+      first !== 101 && first !== 69 &&
+      first !== 115 && first !== 83) return null;
   const text = key.trim()
     .replace(/[\u200b-\u200d\ufeff]/g, "")
-    .replace(/[！-～]/g,
+    .replace(/[\uff01-\uff5e]/g,
              (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0))
     .toLowerCase();
-  return HINT_KEYS.includes(text) ? text : null;
+  return HINT_KEY_SET.has(text) ? text : null;
 }
 function cardHint(rec) {
   if (!rec || typeof rec !== "object" || Array.isArray(rec)) {
     return "";
   }
   const found = {};
-  for (const [key, value] of Object.entries(rec)) {
+  for (const key of Object.keys(rec)) {
     const canon = isHintKey(key);
     if (!canon || canon in found) continue;
+    const value = rec[key];
     const text = (typeof value === "string" ||
       typeof value === "number" || typeof value === "boolean")
       ? String(value) : "";
@@ -872,6 +908,92 @@ function cardHint(rec) {
     if (canon in found) return found[canon];
   }
   return "";
+}
+// v3.10.505: a backup field under a look-alike key is the
+// same field (mirrors flashdrill._backup_fold /
+// _backup_field).  Only exact spellings were read, so a
+// hand-edited backup carrying Stats / Ｄｅｃｋｓ /
+// backupVersion restored "successfully" with progress
+// and decks silently left behind, a newer
+// backupVersion: 2 read as version 0, kind written
+// full-width was rejected as not a backup, and a deck
+// written Name/Cards (cards Q/A) was rejected as damaged.
+// Folding drops invisibles, folds full-width and case,
+// and ignores separators between words; the canonical
+// spelling wins over a look-alike twin.
+function backupFold(text) {
+  // Fast path: already-folded keys (the hot cleanCard
+  // path asks this of every key of every card).
+  if (typeof text === "string" && /^[a-z0-9]+$/.test(text)) {
+    return text;
+  }
+  return String(text ?? "")
+    .replace(/[​-‍﻿]/g, "")
+    .replace(/[！-～]/g,
+             (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0))
+    .replace(/[   -   　]/g, " ")
+    .normalize("NFC").toLowerCase()
+    .replace(/ß/g, "ss").replace(/ς/g, "σ")
+    .replace(/[\s_-]+/g, "");
+}
+function aliasField(rec, names, usable) {
+  if (!rec || typeof rec !== "object" || Array.isArray(rec)) {
+    return [false, undefined];
+  }
+  for (const name of names) {
+    if (name in rec && (!usable || usable(rec[name]))) {
+      return [true, rec[name]];
+    }
+  }
+  const wanted = new Set(names.map(backupFold));
+  for (const key of Object.keys(rec)) {
+    if (wanted.has(backupFold(key)) &&
+        (!usable || usable(rec[key]))) {
+      return [true, rec[key]];
+    }
+  }
+  return [false, undefined];
+}
+// v3.10.509: a setting under a look-alike key is the same
+// setting (mirrors flashdrill.canonical_settings).  Only
+// exact spellings were read, so a hand-edited backup /
+// state carrying Theme / Language / DailyGoal restored
+// "successfully" with every choice reset to its default.
+// Canonical spelling wins; twins are dropped so a stale
+// copy cannot resurrect on the next heal; unknown keys
+// survive.
+const SETTING_KEYS = [
+  "language", "theme", "theme_light", "theme_dark",
+  "reduce_motion", "mode", "shuffle", "haptics",
+  "daily_goal", "scheduler_algorithm", "fsrs_retention",
+  "fsrs_scale", "folders", "study_plan", "deck_covers",
+  "sprint_best", "blocks_best", "match_best",
+  "recent_decks", "deck_history", "favorite_decks",
+  "plan_reminded_date", "session_resume"];
+function canonicalSettings(settings) {
+  if (!settings || typeof settings !== "object" ||
+      Array.isArray(settings)) return {};
+  const byFold = new Map(
+    SETTING_KEYS.map((name) => [backupFold(name), name]));
+  const out = {};
+  for (const name of SETTING_KEYS) {
+    if (name in settings) out[name] = settings[name];
+  }
+  for (const key of Object.keys(settings)) {
+    if (key in out) continue;
+    const folded = backupFold(key);
+    let canon = byFold.get(folded) ||
+      (folded === "lang" ? "language" : null);
+    if (!canon && /^matchbest\d+$/.test(folded)) {
+      canon = "match_best_" + folded.slice(9);
+    }
+    if (canon) {
+      if (!(canon in out)) out[canon] = settings[key];
+    } else {
+      out[key] = settings[key];
+    }
+  }
+  return out;
 }
 // v3.10.470: one recent_results entry as 1/0, or null for
 // junk (mirrors flashdrill._recent_entry).  String spellings
@@ -964,8 +1086,10 @@ function cleanStats(raw) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     return out;
   }
-  for (const [key, rec] of Object.entries(raw)) {
-    const healed = cleanRecord(rec);
+  // v3.10.500 perf: keys + lookup, not entries pairs
+  // (20,000 records on load/restore/sync).
+  for (const key of Object.keys(raw)) {
+    const healed = cleanRecord(raw[key]);
     // Stronger record wins a key collision, never just the
     // later one (v3.7.6, mirrors _clean_stats).
     if (healed && String(key)) {
@@ -989,10 +1113,14 @@ function cleanDaily(raw) {
     // one day keep the stronger counts.
     const key = validDayKey(String(day));
     if (!key) continue;
-    const reviewed = safeNum(entry.reviewed);
+    // v3.10.508: counts under a look-alike spelling
+    // (Reviewed / full-width) are the same counts,
+    // like desktop _daily_count.
+    const reviewed = dailyCount(entry, "reviewed");
     const healed = { reviewed,
                      correct: Math.min(
-                       reviewed, safeNum(entry.correct)) };
+                       reviewed,
+                       dailyCount(entry, "correct")) };
     const previous = Object.prototype.hasOwnProperty
       .call(out, key) ? out[key] : null;
     if (!previous) {
@@ -1009,6 +1137,29 @@ function cleanDaily(raw) {
   }
   return out;
 }
+function dailyCount(entry, name) {
+  // v3.10.508 mirror of desktop _daily_count: a count
+  // under a look-alike spelling (Reviewed, the
+  // full-width key) is the same count; spellings of
+  // one count keep the stronger number.
+  let best = 0;
+  for (const key of Object.keys(entry)) {
+    if (key === name) {
+      best = Math.max(best, safeNum(entry[key]));
+      continue;
+    }
+    if (key && /^[A-Za-z]/.test(key) &&
+        key[0].toLowerCase() !== name[0]) continue;
+    const text = key.trim()
+      .replace(/[\u200b\u200c\u200d\ufeff]/g, "")
+      .replace(/[\uff01-\uff5e]/g, (ch) =>
+        String.fromCharCode(ch.charCodeAt(0) - 0xFEE0));
+    if (text.toLowerCase() === name) {
+      best = Math.max(best, safeNum(entry[key]));
+    }
+  }
+  return best;
+}
 function dailyEntry(daily, day) {
   const entry = daily &&
     Object.prototype.hasOwnProperty.call(daily, day)
@@ -1016,13 +1167,13 @@ function dailyEntry(daily, day) {
   if (!entry || typeof entry !== "object") {
     return { reviewed: 0, correct: 0 };
   }
-  const reviewed = safeNum(entry.reviewed);
+  const reviewed = dailyCount(entry, "reviewed");
   // v3.10.463: correct never exceeds reviewed (the clamp
   // used to live only in backup merge, so reviewed 2 /
   // correct 99 flowed into week bars and the heatmap).
   return { reviewed,
            correct: Math.min(reviewed,
-                             safeNum(entry.correct)) };
+                             dailyCount(entry, "correct")) };
 }
 
 /* v3.7.2 QA: stored/imported content healing.  A deck whose
@@ -1045,11 +1196,20 @@ function cleanCard(raw) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     return null;
   }
-  const q = cleanTextField(raw.q ?? raw.question);
-  const a = cleanTextField(raw.a ?? raw.answer);
+  // v3.10.505: Q/A/Tags/Cloze spellings are the same
+  // card (aliasField only scans when the canonical
+  // spelling carries nothing usable, so the hot path
+  // is unchanged).
+  const textOk = (v) => !!cleanTextField(v).trim();
+  const q = cleanTextField(
+    aliasField(raw, ["q", "question"], textOk)[1]);
+  const a = cleanTextField(
+    aliasField(raw, ["a", "answer"], textOk)[1]);
   if (!q && !a) return null;
   const tags = [];
-  for (const tag of Array.isArray(raw.tags) ? raw.tags : []) {
+  const rawTags = aliasField(raw, ["tags"],
+                             Array.isArray)[1];
+  for (const tag of Array.isArray(rawTags) ? rawTags : []) {
     // v3.10.472: stored look-alike tags heal to the one
     // canonical tag on load (cleanTagName).
     const cleaned = cleanTagName(cleanTextField(tag));
@@ -1059,10 +1219,19 @@ function cleanCard(raw) {
                  hint: cleanTextField(cardHint(raw)) };
   delete card.question;
   delete card.answer;
+  const clozeFound = aliasField(raw, ["cloze"]);
   for (const key of Object.keys(card)) {
     if (key !== "hint" && isHintKey(key)) delete card[key];
+    // v3.10.505: look-alike spellings canonicalise away,
+    // like the hint aliases above.
+    else if (!["q", "a", "tags", "cloze"].includes(key) &&
+             ["q", "question", "a", "answer", "tags",
+              "cloze"].some((name) =>
+               backupFold(key) === backupFold(name))) {
+      delete card[key];
+    }
   }
-  if ("cloze" in card) card.cloze = cleanBool(card.cloze);
+  if (clozeFound[0]) card.cloze = cleanBool(clozeFound[1]);
   return card;
 }
 function cleanCards(raw) {
@@ -1078,12 +1247,25 @@ function cleanDeck(raw, fallbackName) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     return null;
   }
-  const name = cleanTextField(raw.name).trim() ||
-    fallbackName || "Deck";
-  return { ...raw, name, favorite: recordFavorite(raw),
-           id: typeof raw.id === "string" && raw.id.trim()
-             ? raw.id.trim() : null,
-           cards: cleanCards(raw.cards) };
+  // v3.10.505: Name/Cards/Id spellings are the same deck.
+  const name = cleanTextField(aliasField(
+    raw, ["name"], (v) => !!cleanTextField(v).trim())[1])
+    .trim() || fallbackName || "Deck";
+  const rawId = aliasField(raw, ["id"],
+    (v) => typeof v === "string" && !!v.trim())[1];
+  const deck = { ...raw, name, favorite: recordFavorite(raw),
+           id: typeof rawId === "string" && rawId.trim()
+             ? rawId.trim() : null,
+           cards: cleanCards(aliasField(
+             raw, ["cards"], Array.isArray)[1]) };
+  for (const key of Object.keys(deck)) {
+    if (!["name", "id", "cards", "favorite"].includes(key) &&
+        ["name", "id", "cards"].some((field) =>
+          backupFold(key) === backupFold(field))) {
+      delete deck[key];
+    }
+  }
+  return deck;
 }
 // v3.10.384: a decks array cleanDecks itself produced is
 // already healed; the backup-restore chain re-cleaned it
@@ -1188,7 +1370,45 @@ const THEMES = [
   { id: "cocoa", zh: "可可夜", en: "Cocoa Night", dark: true, bg: "#171009", panel: "#1f160d", accent: "#d3bfaa", accFg: "#2e1c08" },
 ];
 const THEME_IDS = THEMES.map((x) => x.id);
-function cleanTheme(v) { return THEME_IDS.includes(v) ? v : "light"; }
+// v3.10.509: a look-alike spelling is the same theme —
+// "Night" / full-width "ｎｉｇｈｔ" used to heal back to
+// light, silently un-choosing the night theme.
+// v3.10.510: the name shown on screen is the same theme
+// too — a hand-edited state/backup carrying the label the
+// picker actually shows ("櫻吹雪粉" / "Sakura Pink" /
+// "夜晚", or the plain word "dark" / "深色") healed back
+// to light or dropped on restore, un-choosing the pick.
+const THEME_ALIASES = (() => {
+  const map = new Map();
+  for (const th of THEMES) {
+    map.set(backupFold(th.id), th.id);
+    map.set(backupFold(th.zh), th.id);
+    map.set(backupFold(th.en), th.id);
+  }
+  map.set("dark", "night");
+  map.set(backupFold("深色"), "night");
+  return map;
+})();
+function themeIdOrNull(v) {
+  if (typeof v !== "string") return null;
+  return THEME_ALIASES.get(backupFold(v)) || null;
+}
+function cleanTheme(v) {
+  return themeIdOrNull(v) || "light";
+}
+// v3.10.509: "EN" / full-width / "zh-TW" are the same
+// language, not junk healing to Chinese (mirrors
+// flashdrill.clean_language).  Null when junk.
+function cleanLanguage(v) {
+  if (typeof v !== "string") return null;
+  const folded = backupFold(v);
+  if (folded === "en" || folded === "english") return "en";
+  if (["zh", "zhtw", "zhhant", "chinese"].includes(folded) ||
+      ["中文", "繁體中文", "繁体中文"].includes(v.trim())) {
+    return "zh";
+  }
+  return null;
+}
 function themeInfo(id) { return THEMES.find((x) => x.id === id) || THEMES[0]; }
 // v3.10.414: the main button only flips light/night, but it
 // used to throw away the colour theme picked in More —
@@ -1200,16 +1420,22 @@ function cleanThemeSide(v, dark) {
 }
 function cleanThemeMemory(raw) {
   const src = raw && typeof raw === "object" ? raw : {};
-  const theme = cleanTheme(src.theme);
+  const theme = cleanTheme(
+    aliasField(src, ["theme"])[1]);
   const dark = themeInfo(theme).dark;
+  // v3.10.509: theme_light / ThemeLight / "Sakura" are
+  // the same remembered pick.
+  const side = (names, wantDark) => {
+    const pick = themeIdOrNull(aliasField(src, names)[1]);
+    return pick && themeInfo(pick).dark === wantDark
+      ? pick : null;
+  };
   return {
     theme,
-    themeLight: THEME_IDS.includes(src.themeLight) &&
-        !themeInfo(src.themeLight).dark
-      ? src.themeLight : (dark ? "light" : theme),
-    themeDark: THEME_IDS.includes(src.themeDark) &&
-        themeInfo(src.themeDark).dark
-      ? src.themeDark : (dark ? theme : "night"),
+    themeLight: side(["themeLight", "theme_light"], false) ||
+      (dark ? "light" : theme),
+    themeDark: side(["themeDark", "theme_dark"], true) ||
+      (dark ? theme : "night"),
   };
 }
 function toggleThemeChoice(raw) {
@@ -1222,19 +1448,85 @@ function healState(raw) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     return null;
   }
-  if (!Array.isArray(raw.decks) && !Array.isArray(raw.cards)) {
+  // v3.10.509: a setting under a look-alike key is the
+  // same setting — Language / daily_goal / full-width
+  // keys used to sit as unknown extras while every
+  // choice healed back to its default beside them.
+  // Canonical spelling wins; twins are dropped below so
+  // a stale copy cannot resurrect on the next heal.
+  const src = { ...raw };
+  const STATE_ALIASES = [
+    ["lang", ["lang", "language"]], ["theme", ["theme"]],
+    ["themeLight", ["themeLight", "theme_light"]],
+    ["themeDark", ["themeDark", "theme_dark"]],
+    ["mode", ["mode"]], ["shuffle", ["shuffle"]],
+    ["haptics", ["haptics"]],
+    ["planNotify", ["planNotify", "plan_notify"]],
+    ["dailyGoal", ["dailyGoal", "daily_goal"]],
+    ["schedulerAlgorithm",
+     ["schedulerAlgorithm", "scheduler_algorithm"]],
+    ["fsrsRetention", ["fsrsRetention", "fsrs_retention"]],
+    ["fsrsScale", ["fsrsScale", "fsrs_scale"]],
+    ["studyPlan", ["studyPlan", "study_plan"]],
+    ["deckCovers", ["deckCovers", "deck_covers"]],
+    ["folders", ["folders"]],
+    ["activeDeck", ["activeDeck", "active_deck"]],
+    ["sprintBest", ["sprintBest", "sprint_best"]],
+    ["blocksBest", ["blocksBest", "blocks_best"]],
+    ["decks", ["decks"]], ["cards", ["cards"]],
+    ["stats", ["stats"]], ["daily", ["daily"]]];
+  for (const [canon, names] of STATE_ALIASES) {
+    if (!(canon in src)) {
+      const [found, value] = aliasField(raw, names);
+      if (found) src[canon] = value;
+    }
+  }
+  for (const key of Object.keys(raw)) {
+    const folded = backupFold(key);
+    const m = /^matchbest(\d+)$/.exec(folded);
+    if (m && !("matchBest" + m[1] in src)) {
+      src["matchBest" + m[1]] = raw[key];
+    }
+  }
+  if (!Array.isArray(src.decks) && !Array.isArray(src.cards)) {
     return null;
   }
-  const state = { ...raw };
-  state.lang = raw.lang === "en" ? "en" : "zh";
-  Object.assign(state, cleanThemeMemory(raw));
-  state.mode = cleanScope(raw.mode);
+  const state = { ...src };
+  const canonFolds = new Set(STATE_ALIASES.flatMap(
+    ([canon, names]) => names.map(backupFold)));
+  for (const key of Object.keys(state)) {
+    const folded = backupFold(key);
+    const isCanon = STATE_ALIASES.some(
+      ([canon]) => canon === key) ||
+      /^matchBest\d+$/.test(key);
+    if (!isCanon && (canonFolds.has(folded) ||
+        /^matchbest\d+$/.test(folded))) {
+      delete state[key];
+    }
+  }
+  state.lang = cleanLanguage(src.lang) || "zh";
+  Object.assign(state, cleanThemeMemory(src));
+  state.mode = cleanScope(src.mode);
   // v3.10.464: stored "false"/0 is off — JS truthiness
   // turned shuffle:"false" on and haptics:0 stayed on.
-  state.shuffle = cleanBool(raw.shuffle);
-  state.haptics = cleanHaptics(raw.haptics);
-  state.planNotify = cleanBool(raw.planNotify);
-  state.decks = cleanDecks(raw.decks);
+  state.shuffle = cleanBool(src.shuffle);
+  state.haptics = cleanHaptics(src.haptics);
+  // v3.10.502: the snake spelling is the same switch;
+  // canonical wins when present, the alias is dropped so
+  // a stale copy cannot resurrect it on the next heal.
+  state.planNotify = cleanBool(src.planNotify);
+  delete state.plan_notify;
+  // v3.10.502: heal the once-a-day stamp (and its alias
+  // spellings) to ISO — a compact/full-width stamp of
+  // today used to miss the exact-string check and the
+  // reminder fired again the same day.
+  state.planRemindedDate =
+    cleanRemindedDay(src.planRemindedDate) ||
+    cleanRemindedDay(src.plan_reminded_date) ||
+    cleanRemindedDay(src.remindedDate);
+  delete state.plan_reminded_date;
+  delete state.remindedDate;
+  state.decks = cleanDecks(src.decks);
   // v3.9.1: total loss is damage, not a heal.  Decks that all
   // clean away (or card entries that all vanish) used to be
   // silently replaced by the sample deck and the next save
@@ -1242,14 +1534,14 @@ function healState(raw) {
   // quarantines the raw text.  A valid legacy cards array
   // still rescues junk decks, and a legitimately empty deck
   // (no card entries at all) is untouched.
-  const rawDeckCount = Array.isArray(raw.decks)
-    ? raw.decks.length : 0;
+  const rawDeckCount = Array.isArray(src.decks)
+    ? src.decks.length : 0;
   const rawCardCount =
-    (Array.isArray(raw.decks) ? raw.decks : []).reduce(
+    (Array.isArray(src.decks) ? src.decks : []).reduce(
       (sum, d) => sum + (d && Array.isArray(d.cards)
         ? d.cards.length : 0), 0) +
-    (Array.isArray(raw.cards) ? raw.cards.length : 0);
-  const legacyCards = cleanCards(raw.cards);
+    (Array.isArray(src.cards) ? src.cards.length : 0);
+  const legacyCards = cleanCards(src.cards);
   const cleanCardCount = state.decks.reduce(
     (sum, d) => sum + d.cards.length, 0) + legacyCards.length;
   if ((rawDeckCount > 0 && !state.decks.length &&
@@ -1280,12 +1572,12 @@ function healState(raw) {
       state.decks = cleanDecks(state.decks);
     }
   }
-  state.activeDeck = clampActiveDeck(raw.activeDeck,
+  state.activeDeck = clampActiveDeck(src.activeDeck,
                                      state.decks.length);
   state.cards = state.decks[state.activeDeck].cards;
-  state.folders = cleanFolders(raw.folders);
-  state.stats = cleanStats(raw.stats);
-  state.daily = cleanDaily(raw.daily);
+  state.folders = cleanFolders(src.folders);
+  state.stats = cleanStats(src.stats);
+  state.daily = cleanDaily(src.daily);
   // v3.10.25: partial damage is counted, not silently
   // absorbed — the loader quarantines the original and
   // discloses the loss before the next save overwrites it.
@@ -1296,22 +1588,22 @@ function healState(raw) {
     rawDeckCount - Math.min(rawDeckCount,
       state.decks.length)) +
     Math.max(0, rawCardCount - cleanCardCount) +
-    Math.max(0, countOf(raw.stats) -
+    Math.max(0, countOf(src.stats) -
       Object.keys(state.stats).length) +
-    Math.max(0, countOf(raw.daily) -
+    Math.max(0, countOf(src.daily) -
       Object.keys(state.daily).length) +
-    Math.max(0, countOf(raw.folders) - state.folders.length) +
-    Math.max(0, countOf(raw.deckCovers) -
-      Object.keys(cleanDeckCovers(raw.deckCovers)).length);
+    Math.max(0, countOf(src.folders) - state.folders.length) +
+    Math.max(0, countOf(src.deckCovers) -
+      Object.keys(cleanDeckCovers(src.deckCovers)).length);
   Object.defineProperty(state, "healDropped",
     { value: healDropped, enumerable: false });
-  state.dailyGoal = cleanDailyGoal(raw.dailyGoal);
+  state.dailyGoal = cleanDailyGoal(src.dailyGoal);
   state.schedulerAlgorithm =
-    cleanSchedulerAlgorithm(raw.schedulerAlgorithm);
-  state.fsrsRetention = cleanRetention(raw.fsrsRetention);
-  state.fsrsScale = cleanFsrsScale(raw.fsrsScale);
-  state.studyPlan = cleanStudyPlan(raw.studyPlan);
-  state.deckCovers = cleanDeckCovers(raw.deckCovers);
+    cleanSchedulerAlgorithm(src.schedulerAlgorithm);
+  state.fsrsRetention = cleanRetention(src.fsrsRetention);
+  state.fsrsScale = cleanFsrsScale(src.fsrsScale);
+  state.studyPlan = cleanStudyPlan(src.studyPlan);
+  state.deckCovers = cleanDeckCovers(src.deckCovers);
   for (const key of Object.keys(state)) {
     if (key === "sprintBest" || key === "blocksBest" ||
         key.startsWith("matchBest")) {
@@ -1522,8 +1814,9 @@ const FSRS_WEIGHTS = [0.4872, 1.4003, 3.7145, 13.8206, 5.1618,
   0.0793, 0.3246, 1.587, 0.2272, 2.8755];
 const FSRS_DECAY = -0.5, FSRS_FACTOR = 19 / 81;
 function cleanSchedulerAlgorithm(value) {
+  // v3.10.509: "ＦＳＲＳ" is the same choice, not SM-2.
   return typeof value === "string" &&
-    value.trim().toLowerCase() === "fsrs" ? "fsrs" : "sm2";
+    backupFold(value) === "fsrs" ? "fsrs" : "sm2";
 }
 function cleanRetention(value) {
   // v3.10.384: null/blank/array heals to the 0.90 default
@@ -1818,26 +2111,38 @@ function searchFold(text) {
   // folds to hiragana, and apostrophes / hyphens /
   // underscores join instead of splitting (don't, don’t
   // and dont match; e-mail matches email).  Zero-width
-  // characters copied from a web page drop too.  Only
-  // combining diacritics U+0300–U+036F are stripped, so
-  // other scripts' marks stay.  Mirrors desktop.
+  // characters copied from a web page drop too.  Mirrors
+  // desktop.
+  // v3.10.507: half-width katakana (ｶﾀｶﾅ, ｶﾞ) is the
+  // same word as カタカナ / かたかな, optional Hebrew /
+  // Arabic / Syriac vowel marks drop like accents
+  // (שָׁלוֹם found by שלום), a Hebrew final letter is its
+  // ordinary letter, and look-alike apostrophes, hyphens,
+  // a small ＃ and the Arabic tatweel read the same.
   let out = caseFoldExtra(String(text || "").normalize("NFC")
     .replace(/[！-～]/g,
       (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0))
     .replace(/　/g, " ")
     .toLowerCase());
   out = out.normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "").normalize("NFC");
+    .replace(/[\u0300-\u036f\u0591-\u05bd\u05bf\u05c1-\u05c2\u05c4-\u05c7\u064b-\u065f\u0670\u06d6-\u06dc\u06df-\u06e4\u06e7-\u06e8\u06ea-\u06ed\u0730-\u074a]/g,
+      "").normalize("NFC");
   return out
     .replace(/æ/g, "ae").replace(/œ/g, "oe")
     .replace(/ø/g, "o").replace(/đ/g, "d")
     .replace(/ł/g, "l").replace(/þ/g, "th")
     .replace(/ð/g, "d")
+    .replace(/[ךםןףץ]/g,
+      (c) => ({ "ך": "כ", "ם": "מ", "ן": "נ",
+                "ף": "פ", "ץ": "צ" }[c]))
+    .replace(/ٱ/g, "ا").replace(/﹟/g, "#")
+    .replace(/[\uff61-\uff9f]/g, (c) => c.normalize("NFKC"))
     .replace(/[ァ-ヶ]/g,
       (c) => String.fromCharCode(c.charCodeAt(0) - 0x60))
     .replace(/ヷ/g, "わ").replace(/ヸ/g, "ゐ")
     .replace(/ヹ/g, "ゑ").replace(/ヺ/g, "を")
-    .replace(/['‘’ʼ\-‐‑‒–—―−_\u00ad\u200b-\u200d\ufeff]/g, "");
+    .replace(/['‘’ʼ`´′ʻʹˈ\-‐‑‒–—―−﹘﹣⁃_\u00ad\u0640\u200b-\u200d\ufeff]/g, "")
+    .normalize("NFC");
 }
 // v3.10.428: punctuation people wrap a word in when copying
 // it from a sentence ("apple,", "「蘋果」", "#body,") is
@@ -1846,9 +2151,13 @@ function searchFold(text) {
 // (apostrophes and hyphens join in searchFold, v3.10.460).
 // Mirrors desktop _search_tokens.
 const SEARCH_TOKEN_TRIM_RE =
-  /^[,.;:!?，。；：！？、·…"'"“”‘’「」『』《》〈〉()[\]{}<>|/\\\-–—_~`]+|[,.;:!?，。；：！？、·…"'"“”‘’「」『』《》〈〉()[\]{}<>|/\\\-–—_~`]+$/g;
+  /^[,.;:!?，。；：！？、·…"'"“”‘’「」『』《》〈〉()[\]{}<>|/\\\-–—_~`*]+|[,.;:!?，。；：！？、·…"'"“”‘’「」『』《》〈〉()[\]{}<>|/\\\-–—_~`*]+$/g;
 function searchTokens(query) {
-  return searchFold(query).split(/\s+/)
+  // v3.10.507: keywords separated the Chinese way
+  // (apple，banana, 蘋果、香蕉) are separate keywords;
+  // an ASCII comma stays literal (10,20 is one token).
+  return searchFold(String(query || "")
+      .replace(/[，、；]/g, " ")).split(/\s+/)
     .map((t) => t.replace(SEARCH_TOKEN_TRIM_RE, ""))
     .filter(Boolean);
 }
@@ -1858,11 +2167,44 @@ function searchTokens(query) {
 // card, a link's URL though only its label shows).  A cover
 // keeps only its label, a cloze its answer and hint words, a
 // link only its label.  Mirrors desktop _search_text.
+// v3.10.507: a photo's description (alt text, what a screen
+// reader reads) counts too — it was stripped with the
+// picture, so "red" never found the red-apple photo; the
+// file path still never matches.  Syntax inside code is
+// the lesson itself, literal text, so code spans and
+// fenced blocks stay literal.
 function searchText(text) {
-  let out = String(text || "");
-  if (!out.includes("{{") && !out.includes("![") &&
-      !out.includes("](")) return out;
-  out = stripImages(out);
+  const raw = String(text || "");
+  if (!raw.includes("{{") && !raw.includes("![") &&
+      !raw.includes("](") && !raw.includes("`") &&
+      !raw.includes("~~~")) return raw;
+  const proseLines = [], codeLines = [];
+  let inFence = false;
+  for (const line of raw.split("\n")) {
+    const stripped = line.trimStart();
+    if ((stripped.startsWith("```") ||
+         stripped.startsWith("~~~")) &&
+        !stripped.slice(3).includes(stripped.slice(0, 3))) {
+      inFence = !inFence;
+      continue;
+    }
+    (inFence ? codeLines : proseLines).push(line);
+  }
+  let out = proseLines.join("\n")
+    .replace(/`([^`\n]+)`/g, (_m, code) => {
+      codeLines.push(code);
+      return " ";
+    });
+  const images = imageSpans(out);
+  if (images.length) {
+    let joined = "", pos = 0;
+    for (const span of images) {
+      joined += out.slice(pos, span.start) +
+        " " + span.alt + " ";
+      pos = span.end;
+    }
+    out = joined + out.slice(pos);
+  }
   out = out.replace(OCCLUSION_RE,
     (_m, _x, _y, _w, _h, label) => " " + (label || "") + " ");
   const spans = clozeSpans(out);
@@ -1878,7 +2220,9 @@ function searchText(text) {
     }
     out = joined + out.slice(pos);
   }
-  return subMdLinks(out);
+  out = subMdLinks(out);
+  return codeLines.length
+    ? out + "\n" + codeLines.join("\n") : out;
 }
 function searchMatcher(query) {
   const tokens = searchTokens(query);
@@ -1965,7 +2309,10 @@ function filterCards(cards, stats, mode) {
 const PRACTICE_SCOPES = ["all", "due", "missed", "favorites",
                          "leeches", "mistakes"];
 function cleanScope(scope) {
-  return PRACTICE_SCOPES.includes(scope) ? scope : "all";
+  // v3.10.509: "Due" / full-width is the same scope.
+  const folded = typeof scope === "string"
+    ? backupFold(scope) : "";
+  return PRACTICE_SCOPES.includes(folded) ? folded : "all";
 }
 function starredCards(cards, stats) {
   const seen = new Set(), out = [];
@@ -2120,12 +2467,41 @@ const OFFLINE_SHELL = ["./", "index.html", "style.css", "app.js",
 // for an update check when the app comes back to the front
 // or back online — throttled, and never while offline.
 const UPDATE_CHECK_MS = 60 * 60 * 1000;
+// v3.10.497: a failed registration / update check used to
+// wait the whole hour (or, for registration, forever — the
+// retry listeners were only attached after it succeeded).
+// Failures retry in five minutes instead.
+const UPDATE_RETRY_MS = 5 * 60 * 1000;
 function updateCheckDue(last, now, online) {
   if (online === false) return false;
   const prev = Number(last), at = Number(now);
   if (!Number.isFinite(at)) return false;
   if (!Number.isFinite(prev) || prev <= 0) return true;
+  // Clock moved backwards while the app stayed alive: the
+  // last check is in the future and would block checks
+  // until the clock caught up plus an hour.
+  if (prev > at) return true;
   return at - prev >= UPDATE_CHECK_MS;
+}
+// Stamp to store as "last check" after a failure so the
+// next check falls due UPDATE_RETRY_MS from now.
+function updateRetryAt(now) {
+  const at = Number(now);
+  if (!Number.isFinite(at)) return 0;
+  return at - UPDATE_CHECK_MS + UPDATE_RETRY_MS;
+}
+// v3.10.497: the update toast expires like any toast, but
+// the old code told it exactly once — miss it (mid-exam,
+// phone in pocket) and there was no way to update short of
+// killing the resumed PWA, and a second newer version was
+// never announced at all.  Decide from what is showing:
+// already = the update toast itself is up; wait = another
+// toast is up, queue behind it; show = put it up now.
+function updateTellPlan(pending, showingKind) {
+  if (!pending) return "none";
+  if (showingKind === "update") return "already";
+  if (showingKind) return "wait";
+  return "show";
 }
 // v3.10.422: a failed save (storage full) used to sit
 // unsaved until the next edit happened to trigger save() —
@@ -2425,6 +2801,7 @@ function subMdLinks(text) {
   return out + text.slice(pos);
 }
 const _speechTextCache = new Map();
+const SPEECH_MARK_RE = /[#>*_`~|[\]{}]/;
 function speechText(text) {
   // Game ticks re-clean the same prompt every 50-100ms;
   // memoise short strings (bounded, cleared when full).
@@ -2433,20 +2810,95 @@ function speechText(text) {
     const hit = _speechTextCache.get(raw);
     if (hit !== undefined) return hit;
   }
-  // v3.10.2: controls / bidi overrides are not speakable
-  // (desktop parity) — they become spaces so a control-only
-  // card stays empty instead of reading replacement glyphs.
-  const cleaned = subMdLinks(stripImages(
-      stripOcclusions(raw.replace(DISPLAY_UNSAFE_RE, " ")))
-    .replace(/```[a-zA-Z0-9_-]*/g, " ").replace(/```/g, " ")
-    .replace(/\{\{|\}\}/g, ""))
-    .replace(/[#>*_`~|]+/g, " ")
-    .replace(/\s+/g, " ").trim();
+  // v3.10.500 perf: strip images/occlusions BEFORE the
+  // display-unsafe pass, like desktop speech_text.  The
+  // unsafe regex used to scan (and copy) a photo card's
+  // whole megabyte data URI first, on every browser/search
+  // row and pool scan; the image is removed either way, so
+  // its bytes never needed cleaning.  Plain text (the
+  // overwhelming majority) also skips the markdown regexes
+  // entirely, mirroring desktop's fast path.
+  let cleaned = stripImages(stripOcclusions(raw))
+    .replace(DISPLAY_UNSAFE_RE, " ");
+  if (!SPEECH_MARK_RE.test(cleaned)) {
+    cleaned = cleaned.replace(/\s+/g, " ").trim();
+  } else {
+    cleaned = subMdLinks(cleaned
+      .replace(/```[a-zA-Z0-9_-]*/g, " ").replace(/```/g, " ")
+      .replace(/\{\{|\}\}/g, ""))
+      .replace(/[#>*_`~|]+/g, " ")
+      .replace(/\s+/g, " ").trim();
+  }
   if (raw.length <= 200) {
     if (_speechTextCache.size >= 512) _speechTextCache.clear();
     _speechTextCache.set(raw, cleaned);
   }
   return cleaned;
+}
+
+// v3.10.499: a card as one plain line for list rows a screen
+// reader reads aloud (search results).  Only the question side
+// had its image syntax swapped for a picture glyph; an answer
+// photo printed its whole data URI into the row, and occlusion
+// / cloze syntax read out raw.  Both sides go through
+// speechText now (the browser list already did); a photo-only
+// side keeps the picture glyph so the row is never blank.
+const _resultRowCache = new WeakMap();
+function resultRowText(card) {
+  // v3.10.500 perf: search re-renders its rows per query
+  // keystroke, and a photo side re-scanned its whole data
+  // URI every time.  Cache per card object, verified
+  // against q/a/tags so edits never serve a stale row.
+  const tagsKey = card && card.tags && card.tags.length
+    ? card.tags.join("\0") : "";
+  if (card && typeof card === "object") {
+    const hit = _resultRowCache.get(card);
+    if (hit && hit.q === card.q && hit.a === card.a &&
+        hit.tags === tagsKey) return hit.text;
+  }
+  const side = (text) => {
+    // A raw cloze span reads as its answer word here (the row
+    // shows the answer anyway); speechText alone left the
+    // "c1::Paris::city" syntax to be read aloud.
+    let raw = String(text || "");
+    const spans = clozeSpans(raw);
+    if (spans.length) {
+      let joined = "", pos = 0;
+      for (const span of spans) {
+        joined += raw.slice(pos, span.start);
+        joined += /^occ:/i.test(span.content.trim())
+          ? " " : clozeAnswerWord(span.content);
+        pos = span.end;
+      }
+      raw = joined + raw.slice(pos);
+    }
+    const plain = speechText(raw);
+    if (plain) return plain;
+    return /!\[[^\]]*\]\(/.test(raw)
+      ? "\u{1F5BC}" : "";
+  };
+  const tags = (card && card.tags && card.tags.length)
+    ? "  " + card.tags.map((x) => "#" + x).join(" ") : "";
+  const text = side(card && card.q) + " \u2192 " +
+    side(card && card.a) + tags;
+  if (card && typeof card === "object") {
+    _resultRowCache.set(card,
+      { q: card.q, a: card.a, tags: tagsKey, text });
+  }
+  return text;
+}
+// v3.10.499: the heatmap is role="img", so its cells are
+// presentational and a screen reader heard only the chart's
+// name — no numbers at all.  Summarise the data in words.
+function heatmapSummary(heatmap) {
+  let total = 0, active = 0, today = 0;
+  for (const day of heatmap || []) {
+    const n = Number(day && day.reviewed) || 0;
+    total += n;
+    if (n > 0) active++;
+    if (day && day.isToday) today = n;
+  }
+  return { total, active, today };
 }
 
 // v3.10.478: script -> BCP-47, mirroring desktop
@@ -4270,6 +4722,11 @@ function paletteNavIndex(key, at, count) {
     return at < 0 ? count - 1 : (at - 1 + count) % count;
   if (key === "Home") return 0;
   if (key === "End") return count - 1;
+  // v3.10.498: PageDown/PageUp move a page, like the desktop
+  // menu/search listbox — a long palette was one row per press.
+  if (key === "PageDown")
+    return Math.min(count - 1, Math.max(0, at) + 10);
+  if (key === "PageUp") return Math.max(0, at - 10);
   return at;
 }
 
@@ -4863,6 +5320,20 @@ function createBlocksGame(cards, rng = Math.random,
    question/answer so the other side can re-key it with its own
    card-id function. */
 const BACKUP_KIND = "cardmark-backup";
+// v3.10.505: a look-alike key is the same secret —
+// Gemini_Api_Key, the full-width key and gemini-api-key
+// rode through the exact-spelling strip into the next
+// export (mirrors desktop _strip_backup_secret_settings).
+const BACKUP_SECRET_KEYS = new Set(
+  ["geminiapikey", "geminikey", "apikey"]);
+function stripBackupSecrets(settings) {
+  for (const key of Object.keys(settings)) {
+    if (BACKUP_SECRET_KEYS.has(backupFold(key))) {
+      delete settings[key];
+    }
+  }
+  return settings;
+}
 function makeBackup(state, exportedAt) {
   // Export always copies: the backup must not alias live
   // state decks (identity memo would share them).
@@ -4891,7 +5362,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.495",
+    app_version: "3.10.510",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -4930,7 +5401,24 @@ function parseBackup(data) {
     try { data = JSON.parse(stripBom(data)); }
     catch (e) { throw new Error("not a CardMark backup (bad JSON)"); }
   }
-  if (!data || data.kind !== BACKUP_KIND) {
+  if (!data || typeof data !== "object" ||
+      Array.isArray(data)) {
+    throw new Error("not a CardMark backup file");
+  }
+  // v3.10.505: top-level fields under look-alike keys
+  // (Stats, Ｄｅｃｋｓ, backupVersion) are the same
+  // fields; the canonical spelling wins over a twin.
+  data = { ...data };
+  for (const canon of ["kind", "backup_version",
+                       "app_version", "exported_at",
+                       "stats", "daily", "decks",
+                       "settings", "active_deck", "app"]) {
+    if (!(canon in data)) {
+      const [found, value] = aliasField(data, [canon]);
+      if (found) data[canon] = value;
+    }
+  }
+  if (backupFold(data.kind) !== backupFold(BACKUP_KIND)) {
     throw new Error("not a CardMark backup file");
   }
   // v3.6.1: junk backup_version (list/text) is a damaged backup,
@@ -4946,9 +5434,15 @@ function parseBackup(data) {
   if (typeof rawVersion === "number" &&
       Number.isInteger(rawVersion)) {
     version = rawVersion;
-  } else if (typeof rawVersion === "string" &&
-             /^[+-]?\d+$/.test(rawVersion.trim())) {
-    version = Number(rawVersion.trim());
+  } else if (typeof rawVersion === "string") {
+    // v3.10.505: full-width / other-script digits are
+    // the same number — desktop accepted "１" while the
+    // phone called the same file damaged.
+    const digits = rawVersion
+      .replace(/[​-‍﻿]/g, "")
+      .replace(/\p{Nd}/gu, (ch) => ch.normalize("NFKC"))
+      .trim();
+    if (/^[+-]?\d+$/.test(digits)) version = Number(digits);
   }
   if (!Number.isInteger(version) || version < 0) {
     throw new Error("backup file is damaged (bad version)");
@@ -4995,12 +5489,15 @@ function parseBackup(data) {
     // Desktop drops such a deck and counts it (and rejects
     // the backup when nothing usable remains); mirror that.
     // A legit empty deck carries cards: [] and stays.
+    // v3.10.505: Cards spelled look-alike still counts.
+    const deckCards = (d) => aliasField(
+      d, ["cards"], Array.isArray)[1];
     decks = cleanDecks(data.decks.filter((d) =>
       d && typeof d === "object" && !Array.isArray(d) &&
-      Array.isArray(d.cards)));
+      Array.isArray(deckCards(d))));
     const rawCards = data.decks.reduce(
-      (sum, d) => sum + (d && Array.isArray(d.cards)
-        ? d.cards.length : 0), 0);
+      (sum, d) => sum + (d && Array.isArray(deckCards(d))
+        ? deckCards(d).length : 0), 0);
     const cleanCardsTotal = decks.reduce(
       (sum, d) => sum + d.cards.length, 0);
     if ((data.decks.length && !decks.length) ||
@@ -5013,42 +5510,59 @@ function parseBackup(data) {
   // v3.9.2 C-G: clean everything before restore — junk
   // stats/daily entries, settings types, metadata strings.
   const rawSettings = plain(data.settings) ? data.settings : {};
-  const settings = { ...rawSettings };
+  // v3.10.509: look-alike keys (Theme, DailyGoal) are the
+  // same settings, not unknown extras beside defaults.
+  const settings = canonicalSettings(rawSettings);
   // v3.10.16: a damaged settings field is dropped, not
   // coerced to a default that then overwrites the local
   // value on restore (language "xx" used to reset to zh,
   // folders "junk" cleared every folder).  Valid values
   // still clean; absent/junk keeps local via apply's
   // per-field checks.  study_plan null is a legal clear.
-  if ("language" in settings &&
-      settings.language !== "en" && settings.language !== "zh") {
-    delete settings.language;
+  if ("language" in settings) {
+    // v3.10.509: "EN" / "zh-TW" restore as themselves.
+    const lang = cleanLanguage(settings.language);
+    if (lang) settings.language = lang;
+    else delete settings.language;
   }
-  if ("theme" in settings && !THEME_IDS.includes(settings.theme)) {
-    delete settings.theme;
+  if ("theme" in settings) {
+    // v3.10.510: the displayed name restores as itself.
+    const themeId = themeIdOrNull(settings.theme);
+    if (themeId) settings.theme = themeId;
+    else delete settings.theme;
   }
   // v3.10.414: remembered per-side picks; junk or a pick from
   // the wrong side is dropped, never coerced over local.
   for (const [key, dark] of [["theme_light", false],
                              ["theme_dark", true]]) {
-    if (key in settings &&
-        (!THEME_IDS.includes(settings[key]) ||
-         themeInfo(settings[key]).dark !== dark)) {
-      delete settings[key];
+    if (key in settings) {
+      const pick = themeIdOrNull(settings[key]);
+      if (pick && themeInfo(pick).dark === dark) {
+        settings[key] = pick;
+      } else delete settings[key];
     }
   }
   if ("mode" in settings) {
     if (typeof settings.mode === "string" &&
-        PRACTICE_SCOPES.includes(settings.mode)) {
+        PRACTICE_SCOPES.includes(backupFold(settings.mode))) {
       settings.mode = cleanScope(settings.mode);
     } else delete settings.mode;
   }
-  if ("shuffle" in settings &&
-      typeof settings.shuffle !== "boolean") {
-    delete settings.shuffle;
+  // v3.10.509: a recognisable boolean spelling ("false",
+  // full-width, 0) restores like desktop reduce_motion;
+  // junk still drops and keeps local.
+  const boolSettingOk = (v) => typeof v === "boolean" ||
+    (typeof v === "number" && Number.isFinite(v)) ||
+    (typeof v === "string" &&
+     ["true", "false", "1", "0", "yes", "no", "y", "n",
+      "on", "off"].includes(backupFold(v)));
+  if ("shuffle" in settings) {
+    if (boolSettingOk(settings.shuffle)) {
+      settings.shuffle = cleanBool(settings.shuffle);
+    } else delete settings.shuffle;
   }
   if ("haptics" in settings) {
-    if (typeof settings.haptics === "boolean") {
+    if (boolSettingOk(settings.haptics)) {
       settings.haptics = cleanHaptics(settings.haptics);
     } else delete settings.haptics;
   }
@@ -5067,7 +5581,7 @@ function parseBackup(data) {
   if ("scheduler_algorithm" in settings) {
     if (typeof settings.scheduler_algorithm === "string" &&
         ["sm2", "fsrs"].includes(
-          settings.scheduler_algorithm.trim().toLowerCase())) {
+          backupFold(settings.scheduler_algorithm))) {
       settings.scheduler_algorithm =
         cleanSchedulerAlgorithm(settings.scheduler_algorithm);
     } else delete settings.scheduler_algorithm;
@@ -5140,11 +5654,7 @@ function parseBackup(data) {
   // v3.10.462: the Gemini key is device-local only — a
   // hand-edited backup smuggling one in settings must not
   // carry it through restore (desktop strips it too).
-  for (const key of ["gemini_api_key", "gemini_key",
-                     "api_key", "geminiApiKey",
-                     "geminiKey", "apiKey"]) {
-    delete settings[key];
-  }
+  stripBackupSecrets(settings);
   return { stats: cleanedStats,
            daily: cleanedDaily,
            // v3.10.16: absent is not empty — overwrite keeps
@@ -5207,7 +5717,13 @@ function keepStronger(store, key, entry) {
   const cmp = old ? compareStrength(entry, old) : 1;
   if (!old || cmp > 0) {
     if (old) mergeFlags(entry, old);
-    setOwn(store, key, entry);
+    // v3.10.500 perf: defineProperty per record cost
+    // ~13ms per 20,000 in cleanStats; plain assignment is
+    // identical for ordinary keys, __proto__ still needs
+    // setOwn so it stores data instead of mutating the
+    // prototype.
+    if (key === "__proto__") setOwn(store, key, entry);
+    else store[key] = entry;
   } else if (cmp === 0) {
     // Exact tie: keep the existing record, fill only fields
     // it lacks — an older backup with equal counters used to
@@ -5328,15 +5844,8 @@ function mergeBackupData(current, backup, mode = "merge") {
   }
   const decks = Array.isArray(backup.decks)
     ? cleanDecks(backup.decks) : null;
-  const cleanSettings = (backup.settings &&
-      typeof backup.settings === "object" &&
-      !Array.isArray(backup.settings))
-    ? { ...backup.settings } : {};
-  for (const key of ["gemini_api_key", "gemini_key",
-                     "api_key", "geminiApiKey",
-                     "geminiKey", "apiKey"]) {
-    delete cleanSettings[key];
-  }
+  const cleanSettings = canonicalSettings(backup.settings);
+  stripBackupSecrets(cleanSettings);
   return { stats, daily,
            settings: cleanSettings,
            decks,
@@ -6281,7 +6790,14 @@ function decodeSeparator(value, kind) {
   if (["tab", "comma", "newline"].includes(text)) {
     return { tab: "\t", comma: ",", newline: "\n" }[text];
   }
-  return text.replace(/\\\\/g, "\u0000")
+  // v3.10.504: name / escape typed full-width (ｔａｂ, ＼ｔ)
+  // is the same separator; a custom ； stays literal.
+  const folded = importFold(text).trim();
+  if (["tab", "comma", "newline"].includes(folded)) {
+    return { tab: "\t", comma: ",", newline: "\n" }[folded];
+  }
+  const custom = /^(\\[tnr\\])+$/.test(folded) ? folded : text;
+  return custom.replace(/\\\\/g, "\u0000")
     .replace(/\\t/g, "\t").replace(/\\n/g, "\n")
     .replace(/\\r/g, "\r").replace(/\u0000/g, "\\");
 }
@@ -6482,12 +6998,18 @@ function goalSheetMerge(base, draft, current) {
 }
 function dailyGoalProgress(daily, goal, today = new Date()) {
   goal = cleanDailyGoal(goal);
+  // v3.10.508: cleaned map — today under a look-alike
+  // spelling ("20261231") counted toward the lifetime
+  // total but not toward today's goal.
   const done = dailyEntry(
-    daily, localDayKey(today)).reviewed;
+    cleanDaily(daily), localDayKey(today)).reviewed;
   return { goal, today: done, remaining: Math.max(0, goal - done),
            ratio: Math.min(1, done / goal), reached: done >= goal };
 }
 function heatmapData(daily, weeks = 12, today = new Date()) {
+  // v3.10.508: cleaned map — look-alike day spellings
+  // were blank cells in the heatmap and week bars.
+  daily = cleanDaily(daily);
   const out = [],
     days = Math.min(53, Math.max(1, Math.floor(weeks) || 1)) * 7;
   for (let offset = days - 1; offset >= 0; offset--) {
@@ -6601,13 +7123,18 @@ function statsSummary(cards, stats, daily, goal, today = new Date()) {
     return { date, weekday: (day.getDay() + 6) % 7,
              due: forecastCounts[i], isToday: i === 0 };
   });
-  const goalInfo = dailyGoalProgress(daily, goal, today);
+  // v3.10.508: one cleaned map for goal, week bars,
+  // heatmap, streak and total — the bars read the raw
+  // map and showed zero for a day recorded under a
+  // look-alike spelling while the total counted it.
+  const cleanedDaily = cleanDaily(daily);
+  const goalInfo = dailyGoalProgress(cleanedDaily, goal, today);
   const week = [];
   for (let offset = 6; offset >= 0; offset--) {
     const day = new Date(today);
     day.setDate(day.getDate() - offset);
     const key = localDayKey(day);
-    const entry = dailyEntry(daily, key);
+    const entry = dailyEntry(cleanedDaily, key);
     week.push({ date: key, weekday: (day.getDay() + 6) % 7,
                 reviewed: entry.reviewed,
                 correct: entry.correct, isToday: offset === 0 });
@@ -6617,7 +7144,6 @@ function statsSummary(cards, stats, daily, goal, today = new Date()) {
   // ISO today string and dropped out of the total,
   // while badges counted it (twice when both spellings
   // of one day were stored).
-  const cleanedDaily = cleanDaily(daily);
   const totalReviewed = Object.keys(cleanedDaily).reduce(
     (n, day) => n + (day <= todayKey
       ? cleanedDaily[day].reviewed : 0), 0);
@@ -6629,7 +7155,7 @@ function statsSummary(cards, stats, daily, goal, today = new Date()) {
     goalPercent: goalInfo.goal
       ? Math.round(100 * goalInfo.today / goalInfo.goal) : 100,
     goalReached: goalInfo.reached,
-    streakDays: streakDays(daily, today),
+    streakDays: streakDays(cleanedDaily, today),
     // v3.7.0 regression: junk date keys / string counts used
     // to inflate (or string-concatenate) the lifetime total.
     totalReviewed,
@@ -6640,7 +7166,7 @@ function statsSummary(cards, stats, daily, goal, today = new Date()) {
     // no daily entries; that is history, not an empty page.
     hasHistory: totalReviewed > 0 || (right + wrong) > 0,
     right, wrong, due, masteredCards, unseenCards,
-    heatmap: heatmapData(daily, 12, today), week,
+    heatmap: heatmapData(cleanedDaily, 12, today), week,
     forecast,
   };
 }
@@ -6783,6 +7309,24 @@ function parseCsvRows(text, delimiter) {
   if (field !== "" || row.length) { row.push(field); rows.push(row); }
   return rows.filter((r) => r.some((c) => c.trim()));
 }
+// v3.10.504: look-alike import syntax folded (mirrors
+// desktop _import_fold) — an IME left in full-width mode
+// writes ＃separator：tab / Ｑｕｅｓｔｉｏｎ / ＣＳＶ, and a
+// web copy glues zero-width / look-alike spaces into them;
+// none was recognised, so the header became a fake card and
+// the directive was skipped.  Card text is never folded.
+function importFold(text) {
+  return String(text ?? "")
+    .replace(/[​-‍﻿]/g, "")
+    .replace(/[！-～]/g,
+             (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0))
+    .replace(/[   -   　]/g, " ")
+    .normalize("NFC").toLowerCase()
+    .replace(/ß/g, "ss").replace(/ς/g, "σ");
+}
+function importHeaderKey(cell) {
+  return importFold(cell).split(/\s+/).filter(Boolean).join(" ");
+}
 const IMPORT_HEADERS = { question: "q", front: "q", q: "q", text: "q", "back extra": "a", "題目": "q",
   "問題": "q", word: "q", term: "q", vocabulary: "q", "單字": "q", "詞彙": "q",
   "正面": "q", "英文": "q", english: "q", "單詞": "q", "生字": "q",
@@ -6821,7 +7365,11 @@ function fillCustomColumns(columns) {
 const PLAIN_NUMBER_RE =
   /^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?%?$/;
 function isFormulaCell(text) {
-  const stripped = String(text || "").replace(/^[ \t\r\n]+/, "");
+  // v3.10.503: look-alike spaces (NBSP, ideographic, BOM,
+  // zero-width) before a formula count like a plain space,
+  // mirroring desktop _FORMULA_LEAD_WS.
+  const stripped = String(text || "").replace(
+    /^[ \t\r\n\v\f\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000\ufeff\u200b]+/, "");
   if (!stripped || !"=+-@".includes(stripped[0])) return false;
   return !PLAIN_NUMBER_RE.test(stripped);
 }
@@ -6858,7 +7406,21 @@ function safeFileName(name, fallback) {
     .replace(/[\\/:*?"<>|\u0000-\u001f]/g, "-")
     .replace(/^[. ]+/, "").replace(/[. ]+$/, "").trim()]
     .slice(0, 80).join("").replace(/[. ]+$/, "");
-  if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i
+  // v3.10.503: 80 emoji are 320 UTF-8 bytes, over the
+  // 255-byte filename limit, so the saved name lost its
+  // extension to truncation.  Cap at 180 bytes (room for
+  // the extension), whole characters only.
+  {
+    const enc = new TextEncoder();
+    let size = 0, kept = "";
+    for (const ch of cleaned) {
+      const width = enc.encode(ch).length;
+      if (size + width > 180) break;
+      kept += ch; size += width;
+    }
+    cleaned = kept.replace(/[. ]+$/, "");
+  }
+  if (/^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(\.|$)/i
       .test(cleaned)) {
     cleaned = "_" + cleaned;
   }
@@ -6891,10 +7453,15 @@ function exportTags(tags) {
   const clean = [], seen = new Set();
   for (const tag of tags || []) {
     const text = String(tag ?? "").trim().replace(/^[;,]+|[;,]+$/g, "")
-      .trim().replace(/^#+/, "").trim()
+      .trim().replace(/^[#＃]+/, "").trim()
       .replace(/^[;,]+|[;,]+$/g, "").trim()
-      .replace(/[\s;,]+/g, "_").replace(/^_+|_+$/g, "");
-    if (text && !seen.has(text)) { seen.add(text); clean.push(text); }
+      // v3.10.503: full-width separators and quotes inside a
+      // tag become "_" like desktop (a，b re-imported as two
+      // tags; a"b exported differently from desktop), and
+      // look-alike tags (Food/food/Ｆｏｏｄ) export once.
+      .replace(/[\s;,，、；｜"']+/g, "_").replace(/^_+|_+$/g, "");
+    const key = cleanTagName(text) || text;
+    if (text && !seen.has(key)) { seen.add(key); clean.push(text); }
   }
   return clean;
 }
@@ -7095,7 +7662,9 @@ function sniffImportSeparator(body, fallback) {
   // appearing first in the first line is the real one —
   // punctuation inside an answer comes after it.
   let best = null;
-  for (const candidate of ["\t", ",", ";", "|"]) {
+  // v3.10.504: a separator typed full-width (apple，蘋果)
+  // is the same separator (desktop mirror).
+  for (const candidate of ["\t", ",", ";", "|", "，", "；", "｜"]) {
     if (candidate === fallback) continue;
     const hits = sample.filter((l) => l.includes(candidate)).length;
     if (sample[0].includes(candidate) &&
@@ -7114,16 +7683,18 @@ function parseImportText(text, fmt, existing) {
   let headerBlock = true;  // v3.10.14: # headers only up top
   for (const line of stripBom(text).replace(/\r\n?/g, "\n").split("\n")) {
     const stripped = line.trim();
-    if (headerBlock && stripped.startsWith("#")) {
-      const low = stripped.toLowerCase();
+    // v3.10.504: directives match on the folded spelling
+    // (＃separator：ｔａｂ is the same header; desktop mirror).
+    const low = importFold(stripped);
+    if (headerBlock && low.startsWith("#")) {
       // v3.10.384: directive / data / comment precedence
       // (mirrors desktop): a real Anki directive is a
       // header, a # line carrying a tab/comma is a
       // #-initial card (was silently dropped), any other
       // # line is a comment.  Directive values must be
       // exact tokens so a directive-looking card stays data.
-      const sepValue = low.startsWith("#separator:")
-        ? low.split(":").slice(1).join(":").trim() : null;
+      const sepMatch = low.match(/^#\s*separator\s*:(.*)$/);
+      const sepValue = sepMatch ? sepMatch[1].trim() : null;
       if (sepValue !== null &&
           ["tab", "comma", "semicolon", "pipe", "space", "colon"]
             .includes(sepValue)) {
@@ -7133,27 +7704,33 @@ function parseImportText(text, fmt, existing) {
         continue;
       }
       const colMatch = low.match(
-        /^#(tags|notetype|deck|guid) column:(\d+)$/);
+        /^#\s*(tags|notetype|deck|guid) column\s*:\s*(\d+)$/);
       if (colMatch) {
         if (Number(colMatch[2]) <= 64) specialColumns[Number(colMatch[2]) - 1] =
           colMatch[1] === "tags" ? "tags" : "";
         continue;
       }
-      if (low === "#html:true" || low === "#html:false") {
-        htmlFields = low.endsWith("true");
+      const htmlMatch = low.match(/^#\s*html\s*:\s*(true|false)$/);
+      if (htmlMatch) {
+        htmlFields = htmlMatch[1] === "true";
         continue;
       }
-      if (low.startsWith("#tags:") && !stripped.includes("\t")) {
-        globalTags = stripped.split(":").slice(1).join(":")
-          .split(/[;,\s]+/).map((x) =>
-            x.replace(/^#/, "").toLowerCase()).filter(Boolean);
+      const tagsMatch = low.match(/^#\s*tags\s*:(.*)$/);
+      if (tagsMatch && !stripped.includes("\t")) {
+        // parseTagInput folds look-alike tags and splits
+        // full-width separators (desktop _parse_import_tags).
+        globalTags = parseTagInput(tagsMatch[1]);
         continue;
       }
-      if (low.startsWith("#columns:")) {
+      if (/^#\s*(deck|notetype)\s*:/.test(low) &&
+          !stripped.includes("\t")) {
+        continue;  // Anki metadata header, not a card
+      }
+      const columnsMatch = low.match(/^#\s*columns\s*:(.*)$/);
+      if (columnsMatch) {
         const mapped = fillCustomColumns(
-          stripped.split(":").slice(1).join(":")
-            .split(/[\t,;]/)
-            .map((n) => IMPORT_HEADERS[n.trim().toLowerCase()] || ""));
+          columnsMatch[1].split(/[\t,;]/)
+            .map((n) => IMPORT_HEADERS[importHeaderKey(n)] || ""));
         // Unknown column names (Deck/GUID/source in real Anki
         // exports) map to "" and are skipped, mirroring
         // desktop; requiring every name known turned the
@@ -7164,7 +7741,7 @@ function parseImportText(text, fmt, existing) {
           continue;
         }
       }
-      if (stripped.includes("\t") || stripped.includes(",")) {
+      if (low.includes("\t") || low.includes(",")) {
         headerBlock = false;
         body.push(line);
         continue;
@@ -7174,7 +7751,8 @@ function parseImportText(text, fmt, existing) {
     if (stripped) headerBlock = false;
     body.push(line);
   }
-  fmt = String(fmt || "").toLowerCase().replace(/^\./, "");
+  // v3.10.504: ＣＳＶ / ．ｃｓｖ / csv. is the same format.
+  fmt = importFold(fmt).trim().replace(/^\.+|\.+$/g, "").trim();
   if (!separator) {
     if (["tsv", "anki", "txt"].includes(fmt)) separator = "\t";
     else if (fmt === "csv") separator = ",";
@@ -7185,7 +7763,7 @@ function parseImportText(text, fmt, existing) {
   let rows = parseCsvRows(body.join("\n"), separator);
   if (rows.length && !columns) {
     const header = rows[0].map(
-      (c) => IMPORT_HEADERS[c.trim().toLowerCase()] || "");
+      (c) => IMPORT_HEADERS[importHeaderKey(c)] || "");
     // v3.10.16: 2-column question,answer is a card, not header
     if (header.includes("q") && header.includes("a")
         && header.filter(Boolean).length >= 3) {
@@ -7219,7 +7797,8 @@ function parseImportText(text, fmt, existing) {
   rows.forEach((row, index) => {
     // v3.10.384: mid-file # comment rows skip silently
     // (desktop); they used to warn empty-answer.
-    if (row.length === 1 && row[0].trim().startsWith("#")) return;
+    if (row.length === 1 &&
+        importFold(row[0].trim()).startsWith("#")) return;
     const fields = { q: "", a: "", tags: "", hint: "" };
     row.forEach((cell, i) => {
       const key = columns[i];
@@ -7397,6 +7976,9 @@ const OCCLUSION_RE =
   /\{\{occ:\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)(?:\s*:\s*([^{}]*?))?\s*\}\}/g;
 function parseOcclusions(text) {
   const out = [];
+  // v3.10.500 perf: no "{{" can mean no cover; the regex
+  // used to scan a photo card's whole data URI per render.
+  if (!String(text || "").includes("{{")) return out;
   for (const m of String(text || "").matchAll(OCCLUSION_RE)) {
     let [x, y, w, h] = m.slice(1, 5).map(Number);
     x = Math.min(99, Math.max(0, x)); y = Math.min(99, Math.max(0, y));
@@ -7458,15 +8040,20 @@ function extractCardImages(text) {
              .replace(/\n{3,}/g, "\n\n").trim(), images };
 }
 function stripOcclusions(text) {
-  return String(text || "").replace(OCCLUSION_RE, "").trim();
+  const raw = String(text || "");
+  // v3.10.500 perf: see parseOcclusions — skip the regex
+  // scan over a photo data URI when no cover can exist.
+  if (!raw.includes("{{")) return raw.trim();
+  return raw.replace(OCCLUSION_RE, "").trim();
 }
 // v3.10.411: editors keep occlusion syntax out of the
 // question box (it read as gibberish and could be deleted
 // by accident); covers are shown on the photo instead and
 // the syntax is re-attached on save.
 function extractOcclusions(text) {
-  const syntax = [...String(text || "").matchAll(OCCLUSION_RE)]
-    .map((m) => m[0]);
+  const syntax = String(text || "").includes("{{")
+    ? [...String(text || "").matchAll(OCCLUSION_RE)]
+        .map((m) => m[0]) : [];
   return { text: stripOcclusions(text)
              .replace(/[ \t]{2,}/g, " ").trim(), syntax };
 }
@@ -7543,7 +8130,10 @@ function renderMarkdownImages(html) {
     budget -= k - bracket;
     if (budget < 0) break;
     if (k < n && html[k] === ")") {
-      const alt = html.slice(start + 2, bracket);
+      // v3.10.499: a photo card's image usually carries no alt
+      // text, so a screen reader heard nothing for that side.
+      const altRaw = html.slice(start + 2, bracket);
+      const alt = altRaw.trim() ? altRaw : "照片 / photo";
       const cleanSrc = src.replace(/ /g, "%20");
       const rawSrc = cleanSrc.replace(/&amp;/g, "&");
       out += html.slice(pos, start);
@@ -7712,6 +8302,51 @@ function printText(text) {
       .map((part, i) => i % 2 ? part : words(part)).join("");
   }).join("\n");
 }
+
+function printProse(text) {
+  // v3.10.501: mirror of desktop _print_prose — an image
+  // inside code is the lesson itself, not a picture on
+  // the sheet, so it must not count as a linked image.
+  let inFence = false;
+  const out = [];
+  for (const line of String(text ?? "").split("\n")) {
+    const stripped = line.replace(/^\s+/, "");
+    if (/^(```|~~~)/.test(stripped) &&
+        !stripped.slice(3).includes(stripped.slice(0, 3))) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence) continue;
+    out.push(line.replace(/`[^`]+`/g, ""));
+  }
+  return out.join("\n");
+}
+function printLinkUrls(html) {
+  // v3.10.501: mirror of desktop _print_link_urls — on
+  // paper only the link word printed and the address was
+  // lost; the sheet prints it in plain parentheses unless
+  // the label already is the address / e-mail address.
+  if (!html.includes("<a href=")) return html;
+  return html.replace(
+    /<a href="([^"]+)"([^>]*)>([\s\S]*?)<\/a>/g,
+    (whole, hrefEsc, attrs, labelHtml) => {
+      const unesc = (t) => t.replace(/&quot;/g, '"')
+        .replace(/&#39;/g, "'").replace(/&lt;/g, "<")
+        .replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+      const href = unesc(hrefEsc);
+      const label = unesc(labelHtml.replace(/<[^>]+>/g, ""))
+        .trim();
+      const shown = /^mailto:/i.test(href) ? href.slice(7)
+        : href;
+      if (label === href || label === shown) return whole;
+      return whole + ' <span class="link-url">(' +
+        escapeHtml(shown) + ")</span>";
+    });
+}
+function printSideVisible(html) {
+  return html.includes("<img ") ||
+    Boolean(html.replace(/<[^>]+>/g, "").trim());
+}
 function printLinkedImages(cards) {
   // v3.10.471: mirror of desktop _print_linked_images —
   // embedded data: photos travel with the sheet; a
@@ -7720,7 +8355,8 @@ function printLinkedImages(cards) {
   let count = 0;
   for (const c of cards) {
     for (const text of [c.q, c.a, c.hint]) {
-      const raw = String(text ?? "");
+      // v3.10.501: code is the lesson, not a picture.
+      const raw = printProse(text);
       if (!raw.includes("![")) continue;
       for (const span of imageSpans(raw)) {
         const src = displaySafe(span.path);
@@ -7745,27 +8381,66 @@ function printableHtml(cards, title = "CardMark", lang = "zh") {
   // had drifted.  Empty deck is blocked by the caller.
   const list = Array.isArray(cards)
     ? cards.filter((c) => c && typeof c === "object") : [];
-  const cleanTitle = displaySafe(String(title ?? ""))
-    .replace(/\s+/g, " ").trim().slice(0, 200) || "CardMark";
+  // v3.10.501: slice by character, not UTF-16 unit — a
+  // 200-unit cut through an emoji left a lone surrogate
+  // in the title.
+  const cleanTitle = [...displaySafe(String(title ?? ""))
+    .replace(/\s+/g, " ").trim()].slice(0, 200).join("")
+    || "CardMark";
   const zh = String(lang || "").trim().toLowerCase()
     .replace(/_/g, "-").split("-")[0] === "zh";
   const rows = list.length ? list.map((c, i) => {
+    // v3.10.501: look-alike tags are one tag (v3.10.472)
+    // — the sheet printed #Food #food #Ｆｏｏｄ thrice.
+    const seenTags = new Set();
     const tags = (Array.isArray(c.tags) ? c.tags : [])
       .map((t) => displaySafe(String(t ?? ""))
         .replace(/\s+/g, " ").trim())
-      .filter(Boolean).map((t) => "#" + t).join(" ");
+      .filter((t) => {
+        if (!t) return false;
+        const key = cleanTagName(t);
+        if (seenTags.has(key)) return false;
+        seenTags.add(key);
+        return true;
+      }).map((t) => "#" + t).join(" ");
     // v3.10.471: a whitespace-only hint printed an empty
     // "提示 / Hint:" line.
     const hintHtml = String(c.hint ?? "").trim()
-      ? markdownToHtml(printText(c.hint)) : "";
-    return `<tr><th scope="row" class="num" ` +
+      ? printLinkUrls(markdownToHtml(printText(c.hint))) : "";
+    let questionHtml = printLinkUrls(
+      markdownToHtml(printText(c.q)));
+    let answerHtml = printLinkUrls(
+      markdownToHtml(printText(c.a)));
+    // v3.10.501: a blank cell read as a printing mistake;
+    // an empty side says so in plain words, and a cloze
+    // card's answer is already in the question cell.
+    if (!printSideVisible(questionHtml)) {
+      questionHtml = '<span class="empty">' +
+        "（沒有題目 / no question）</span>";
+    }
+    if (!printSideVisible(answerHtml)) {
+      const cloze = c.cloze || clozeSpans(String(c.q ?? ""))
+        .some((span) => !/^occ:/i.test(span.content.trim()));
+      answerHtml = '<span class="empty">' + (cloze
+        ? "（答案在題目裡 / answer is in the question）"
+        : "（沒有答案 / no answer）") + "</span>";
+    }
+    // A row taller than a page cannot honour
+    // break-inside:avoid; long rows may break.
+    const longRow = String(c.q ?? "").length +
+        String(c.a ?? "").length +
+        String(c.hint ?? "").length > 1200 ||
+      (String(c.q ?? "").match(/\n/g) || []).length +
+        (String(c.a ?? "").match(/\n/g) || []).length > 24;
+    return `<tr${longRow ? ' class="long"' : ""}>` +
+      `<th scope="row" class="num" ` +
       `aria-label="第 ${i + 1} 張 / Card ${i + 1}">${i + 1}</th>` +
-      `<td dir="auto">${markdownToHtml(printText(c.q))}` +
+      `<td dir="auto">${questionHtml}` +
       (hintHtml.trim() ? `<div class="hint">提示 / Hint: ` +
         `${hintHtml}</div>` : "") +
       (tags ? `<div class="tags"><span class="sr-only">` +
         `標籤 / Tags: </span>${escapeHtml(tags)}</div>` : "") +
-      `</td><td dir="auto">${markdownToHtml(printText(c.a))}</td></tr>`;
+      `</td><td dir="auto">${answerHtml}</td></tr>`;
   }).join("") :
     `<tr><td colspan="3">尚無字卡 / No flashcards yet.</td></tr>`;
   const linked = printLinkedImages(list);
@@ -7798,6 +8473,8 @@ function printableHtml(cards, title = "CardMark", lang = "zh") {
     `.tags{color:#595959;font-size:12px;margin-top:6px}` +
     `.hint{color:#444444;font-size:13px;margin-top:6px}` +
     `.linked{color:#444444;font-size:13px}` +
+    `.link-url{color:#444444;font-size:13px;overflow-wrap:anywhere}` +
+    `.empty{color:#595959}` +
     `ul{list-style:none;margin:4px 0;padding-left:2px}` +
     `li{margin:2px 0;overflow-wrap:anywhere}` +
     `code{background:#f0f0f2;padding:1px 5px;border-radius:5px;` +
@@ -7814,7 +8491,7 @@ function printableHtml(cards, title = "CardMark", lang = "zh") {
     `@media (forced-colors:active){th,td{border-color:CanvasText}` +
     `a:focus-visible{outline-color:Highlight}}` +
     `@media print{@page{margin:12mm}body{margin:0}` +
-    `tr{break-inside:avoid}}` +
+    `tr{break-inside:avoid}tr.long{break-inside:auto}}` +
     `</style></head><body><main><h1>CARDMARK · ${escapeHtml(cleanTitle)}</h1>` +
     `<p>字卡列印版 / Printable flashcards · ${list.length} ` +
     `張 / cards</p>${linkedNote}<table><caption class="sr-only">字卡清單：題目與答案 / ` +
@@ -7910,6 +8587,68 @@ function planQuotaInputProblem(value, cap) {
   // defaults and over-cap values clamped silently.
   return typedIntProblem(value, 0, cap);
 }
+// v3.10.502: mirror of _plan_reminder — the reminder
+// switch under a look-alike key (Reminder / full-width /
+// remind / notify / 提醒) is the same switch.  It read
+// only "reminder", so a plan with the switch off under
+// any other spelling healed to the missing-key default
+// (on) and reminders the user turned off came back.
+// Canonical spelling wins, then aliases in order; within
+// one spelling an explicit off wins over a twin.
+const REMINDER_KEYS = ["reminder", "remind", "notify", "提醒"];
+function isReminderKey(key) {
+  if (typeof key !== "string") return null;
+  if (REMINDER_KEYS.includes(key)) return key;
+  const text = key.trim()
+    .replace(/[\u200b-\u200d\ufeff]/g, "")
+    .replace(/[\uff01-\uff5e]/g,
+             (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0))
+    .toLowerCase();
+  return REMINDER_KEYS.includes(text) ? text : null;
+}
+function planReminderValue(raw) {
+  const found = {};
+  for (const key of Object.keys(raw || {})) {
+    const canon = isReminderKey(key);
+    if (!canon) continue;
+    const on = cleanBool(raw[key]);
+    found[canon] = (canon in found ? found[canon] : true) && on;
+  }
+  for (const canon of REMINDER_KEYS) {
+    if (canon in found) return found[canon];
+  }
+  return true;
+}
+// v3.10.502: mirror of clean_reminded_day — the
+// once-a-day stamp compared exact strings, so today
+// written compact (20261231), with a time, in full-width
+// digits, or as a number never matched and the reminder
+// fired again the same day.  Look-alike days are one day.
+function cleanRemindedDay(value) {
+  if (typeof value === "boolean") return "";
+  if (typeof value === "number") {
+    if (!Number.isInteger(value)) return "";
+    value = String(value);
+  }
+  if (typeof value !== "string") return "";
+  const text = value
+    .replace(/[\u200b-\u200d\ufeff]/g, "")
+    .replace(/[\uff01-\uff5e]/g,
+             (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0))
+    .replace(/\p{Nd}/gu, (ch) => ch.normalize("NFKC"))
+    .trim();
+  return parseDayValue(text) || "";
+}
+const PLAN_REMINDER_TOAST_CODES =
+  ["streak_risk", "behind", "due_today"];
+function planReminderDue(plan, code, reminded,
+                         todayKey = localDayKey()) {
+  if (!plan || typeof plan !== "object") return false;
+  if (!planReminderValue(plan)) return false;
+  if (!PLAN_REMINDER_TOAST_CODES.includes(code)) return false;
+  return cleanRemindedDay(reminded) !==
+    (cleanRemindedDay(todayKey) || todayKey);
+}
 function cleanStudyPlan(raw) {
   if (!raw || typeof raw !== "object") return null;
   // v3.10.384: normalize like desktop clean_study_plan —
@@ -7932,8 +8671,8 @@ function cleanStudyPlan(raw) {
     // to on.  v3.10.469: cleanBool, so a stored
     // "false"/"off" reminder is off too (truthiness turned
     // it back on), matching desktop _clean_bool.
-    reminder: "reminder" in raw ? cleanBool(raw.reminder)
-                                : true,
+    // v3.10.502: any spelling of the switch counts.
+    reminder: planReminderValue(raw),
   };
 }
 function ceilDiv(total, per) {
@@ -8059,7 +8798,10 @@ function studyPlanForecast(cards, stats, daily, plan,
     dailyReview: cleaned ? cleaned.daily_review : 0,
     requiredNew: 0, requiredReview: 0,
     newQuota: 0, reviewQuota: 0, todayTarget: 0,
-    todayDone: dailyEntry(daily, localDayKey(todayDate)).reviewed,
+    // v3.10.508: cleaned map, like the goal (look-alike
+    // spelling of today is today).
+    todayDone: dailyEntry(cleanDaily(daily),
+      localDayKey(todayDate)).reviewed,
     todayRemaining: 0, todayRatio: 0, todayPercent: 0,
     projectedFinish: "", slackDays: null,
     status: "none", forecast: [],
@@ -8224,15 +8966,20 @@ function shareSliceField(text) {
 function shareCardFieldsChecked(card) {
   const fields = shareCardFields(card);
   const src = card || {};
-  const raw = [src.question ?? src.q ?? "", src.answer ?? src.a ?? "",
+  // v3.10.506: Question/Answer spellings are the same card.
+  const textOk = (v) => !!shareScalar(v).trim();
+  const raw = [aliasField(src, ["question", "q"], textOk)[1] ?? "",
+               aliasField(src, ["answer", "a"], textOk)[1] ?? "",
                cardHint(src)];
   const truncated = raw.some((v) => {
     const text = displaySafe(shareScalar(v));
     return text.length > SHARE_MAX_FIELD &&
       [...text].length > SHARE_MAX_FIELD;
   }) ||
-    (Array.isArray(src.tags) && (src.tags.length > 32 ||
-      src.tags.some((t) => [...String(t)].length > 64)));
+    (() => { const t = aliasField(src, ["tags"],
+        Array.isArray)[1];
+      return Array.isArray(t) && (t.length > 32 ||
+        t.some((x) => [...String(x)].length > 64)); })();
   return [fields, truncated];
 }
 function shareScalar(v) {
@@ -8241,11 +8988,18 @@ function shareScalar(v) {
 }
 function shareCardFields(card) {
   const src = card || {};
-  const question = src.question ?? src.q ?? "";
-  const answer = src.answer ?? src.a ?? "";
+  // v3.10.506: Question/Answer/Tags/Cloze spellings are the
+  // same card (backup v3.10.505 rule); a blank canonical
+  // side falls through to a usable twin.
+  const textOk = (v) => !!shareScalar(v).trim();
+  const question =
+    aliasField(src, ["question", "q"], textOk)[1] ?? "";
+  const answer =
+    aliasField(src, ["answer", "a"], textOk)[1] ?? "";
+  const srcTags = aliasField(src, ["tags"], Array.isArray)[1];
   const tags = [];
-  for (const raw of (Array.isArray(src.tags)
-      ? src.tags.slice(0, 1000) : [])) {
+  for (const raw of (Array.isArray(srcTags)
+      ? srcTags.slice(0, 1000) : [])) {
     if (tags.length >= 32) break;
     const tag = cleanTagName(displaySafe(shareScalar(raw)));
     const capped = [...tag].slice(0, 64).join("");
@@ -8260,7 +9014,7 @@ function shareCardFields(card) {
       displaySafe(shareScalar(answer))),
     tags: tags.slice(0, 32),
     hint: shareSliceField(displaySafe(shareScalar(cardHint(src)))),
-    cloze: cleanBool(src.cloze),
+    cloze: cleanBool(aliasField(src, ["cloze"])[1]),
   };
 }
 function extractImageRefs(text) {
@@ -8298,7 +9052,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   const cleanName = shareSingleLine(name);
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.495",
+    share_version: SHARE_VERSION, app_version: "3.10.510",
     name: [...cleanName].slice(0, 120).join("") ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -8322,14 +9076,45 @@ function parseSharePack(data) {
     }
   }
   if (!data || typeof data !== "object" ||
-      data.kind !== SHARE_KIND) {
+      Array.isArray(data)) {
     throw new Error("not a CardMark share pack file");
   }
-  // v3.7.2 QA: strict version — "1abc" / 1.5 / "1" / missing
-  // are damaged packs, not silently version 1.
-  const version = data.share_version;
-  if (typeof version !== "number" || !Number.isInteger(version) ||
-      version < 1) {
+  // v3.10.506: top-level fields under look-alike keys
+  // (Cards, Name, shareVersion, full-width spellings) are
+  // the same fields; the canonical spelling wins over a
+  // twin.  A newer shareVersion: 2 used to read as missing
+  // here and as version 0 (accepted) on desktop.
+  data = { ...data };
+  for (const canon of ["kind", "share_version",
+                       "app_version", "exported_at", "name",
+                       "cards", "images", "image_note",
+                       "truncated", "dropped_cards",
+                       "truncated_cards", "card_count",
+                       "original_card_count", "app"]) {
+    if (!(canon in data)) {
+      const [found, value] = aliasField(data, [canon]);
+      if (found) data[canon] = value;
+    }
+  }
+  if (backupFold(data.kind) !== backupFold(SHARE_KIND)) {
+    throw new Error("not a CardMark share pack file");
+  }
+  // One version reading, phone and desktop: a whole number
+  // from 1 up, plain or full-width digits ("１" = "1" = 1);
+  // "1abc" / 1.5 / 0 / missing / True are damaged packs.
+  const rawVersion = data.share_version;
+  let version = NaN;
+  if (typeof rawVersion === "number" &&
+      Number.isInteger(rawVersion)) {
+    version = rawVersion;
+  } else if (typeof rawVersion === "string") {
+    const digits = rawVersion
+      .replace(/[\u200b-\u200d\ufeff]/g, "")
+      .replace(/\p{Nd}/gu, (ch) => ch.normalize("NFKC"))
+      .trim();
+    if (/^[+-]?\d+$/.test(digits)) version = Number(digits);
+  }
+  if (!Number.isInteger(version) || version < 1) {
     throw new Error("share pack is damaged (bad version)");
   }
   if (version > SHARE_VERSION) {
@@ -8364,13 +9149,19 @@ function parseSharePack(data) {
     // 50,000 image references and the preview repeated the
     // inflated count (and held them all in memory).
     if (images.length >= 2 * SHARE_MAX_CARDS) break;
-    if (entry && typeof entry === "object" &&
-        typeof entry.reference === "string" && entry.reference) {
+    // v3.10.506: Reference/Side/Alt/CardIndex spellings are
+    // the same image note.
+    const ref = entry && typeof entry === "object"
+      ? aliasField(entry, ["reference"])[1] : null;
+    if (typeof ref === "string" && ref) {
       images.push({
-        card_index: safeNum(entry.card_index),
-        side: String(entry.side || "question"),
-        alt: displaySafe(String(entry.alt || "")),
-        reference: displaySafe(String(entry.reference)).slice(0, 2000),
+        card_index: safeNum(
+          aliasField(entry, ["card_index"])[1]),
+        side: String(
+          aliasField(entry, ["side"])[1] || "question"),
+        alt: displaySafe(String(
+          aliasField(entry, ["alt"])[1] || "")),
+        reference: displaySafe(String(ref)).slice(0, 2000),
       });
     }
   }
@@ -8450,18 +9241,27 @@ function sharePackTextFloor(pack) {
   // to throw the result away.
   let floor = 0;
   for (const card of (pack && pack.cards) || []) {
-    floor += String(card.question ?? card.q ?? "").length +
-      String(card.answer ?? card.a ?? "").length +
-      String(card.hint || "").length;
+    const textOk = (v) => !!shareScalar(v).trim();
+    floor += String(aliasField(card || {},
+      ["question", "q"], textOk)[1] ?? "").length +
+      String(aliasField(card || {},
+        ["answer", "a"], textOk)[1] ?? "").length +
+      String(cardHint(card || {}) || "").length;
     if (floor > SHARE_CODE_MAX_CHARS) break;
   }
   return floor;
+}
+function sharePackOut(pack) {
+  // v3.10.506: a Gemini key under any spelling at the top
+  // level never rides in a share code (backup rule).
+  if (!pack || typeof pack !== "object") return pack;
+  return stripBackupSecrets({ ...pack });
 }
 function encodeShareCode(pack) {
   // v3.10.458: symmetric with decode like desktop — this
   // used to happily produce a 240k code decodeShareCode
   // then rejects as too large.
-  const json = JSON.stringify(pack);
+  const json = JSON.stringify(sharePackOut(pack));
   if (json.length > SHARE_CODE_MAX_CHARS * 3 / 4) {
     throw new Error("share code is too large");
   }
@@ -8471,27 +9271,67 @@ function encodeShareCode(pack) {
   }
   return SHARE_CODE_PREFIX + token;
 }
+function shareTokenFold(token) {
+  return token.replace(/[！-～]/g,
+    (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0));
+}
 function decodeShareCode(text) {
   // v3.10.424: try every CM1. candidate like desktop — a
   // stray/truncated code earlier in the paste used to hide
   // the real one after it.
+  // v3.10.506: a code copied through a chat app arrives
+  // wrapped across lines (or full-width ＣＭ１．…, or
+  // lower-cased cm1.…); look-alike prefixes/token chars are
+  // the same code, and a whitespace-split code is rejoined
+  // segment by segment — full join first, then shortest
+  // joins, so prose after an unwrapped code is never glued
+  // on and a second code is never swallowed.
+  const src = String(text || "");
+  const tokenChars =
+    "A-Za-z0-9_Ａ-Ｚａ-ｚ" +
+    "０-９＿－-";
   const re = new RegExp(
-    SHARE_CODE_PREFIX.replace(".", "\\.") +
-    "[A-Za-z0-9_\\-]+", "g");
+    "[Cc\uFF23\uFF43][Mm\uFF2D\uFF4D][1\uFF11]" +
+    "[.\uFF0E\u3002]([" + tokenChars + "]+)", "g");
+  const contRe = new RegExp(
+    "^\\s+([" + tokenChars + "]+)");
   let match, lastError = null, found = false;
-  while ((match = re.exec(String(text || ""))) !== null) {
+  while ((match = re.exec(src)) !== null) {
     found = true;
-    const token = match[0].slice(SHARE_CODE_PREFIX.length);
-    if (token.length > SHARE_CODE_MAX_CHARS) {
-      lastError = new Error("share code is too large");
-      continue;
+    const segments = [shareTokenFold(match[1])];
+    let pos = match.index + match[0].length;
+    let total = segments[0].length;
+    while (total <= SHARE_CODE_MAX_CHARS) {
+      const cont = contRe.exec(src.slice(pos));
+      if (!cont) break;
+      const seg = shareTokenFold(cont[1]);
+      const after = src[pos + cont[0].length] || "";
+      if (seg.toUpperCase() === "CM1" &&
+          ".\uFF0E\u3002".includes(after)) break;
+      segments.push(seg);
+      total += seg.length;
+      pos += cont[0].length;
     }
-    try {
-      return parseSharePack(base64UrlToUtf8(token));
-    } catch (e) {
-      lastError = /share/.test(String(e && e.message || ""))
-        ? e : new Error(
-          "share code is damaged (" + e.message + ")");
+    const joins = [segments.join("")];
+    if (segments.length > 1) {
+      let joined = "";
+      for (const seg of segments.slice(0, -1)) {
+        joined += seg;
+        joins.push(joined);
+      }
+    }
+    for (const token of joins) {
+      if (token.length > SHARE_CODE_MAX_CHARS) {
+        lastError = new Error("share code is too large");
+        continue;
+      }
+      try {
+        return parseSharePack(base64UrlToUtf8(token));
+      } catch (e) {
+        lastError = /share/.test(String(e && e.message || ""))
+          ? e : new Error(
+            "share code is damaged (" + e.message + ")");
+      }
     }
   }
   if (!found) {
@@ -8499,14 +9339,19 @@ function decodeShareCode(text) {
   }
   throw lastError || new Error("share code is damaged");
 }
+
 function shareText(pack, language = "zh", includeCode = true) {
-  const name = shareSingleLine(pack.name) || "CardMark deck";
+  // v3.10.506: Name/Cards/Images spellings are the same pack.
+  const field = (n) => aliasField(pack || {}, [n])[1];
+  const name = shareSingleLine(field("name")) ||
+    "CardMark deck";
   // The actual card list outranks a hand-written card_count
   // (desktop parity): a lying count printed "999 cards".
-  const count = Array.isArray(pack.cards)
-    ? pack.cards.length
-    : Math.max(0, safeNum(pack.card_count));
-  const imageCount = (pack.images || []).length;
+  const rawCards = field("cards");
+  const count = Array.isArray(rawCards)
+    ? rawCards.length
+    : Math.max(0, safeNum(field("card_count")));
+  const imageCount = (field("images") || []).length;
   let code = "";
   if (includeCode && sharePackTextFloor(pack) <= 6000) {
     try { code = encodeShareCode(pack); }
@@ -8533,9 +9378,10 @@ function shareText(pack, language = "zh", includeCode = true) {
   }
   // v3.10.424: same truncation disclosure + code label as
   // desktop share_text (mobile silently omitted both).
-  const dropped = Math.max(0, safeNum(pack.dropped_cards));
-  const shortened = Math.max(0, safeNum(pack.truncated_cards));
-  if (pack.truncated || dropped > 0 || shortened > 0) {
+  const dropped = Math.max(0, safeNum(field("dropped_cards")));
+  const shortened =
+    Math.max(0, safeNum(field("truncated_cards")));
+  if (field("truncated") || dropped > 0 || shortened > 0) {
     // Say which limit bit: "0 cards left out" when only a
     // long card was shortened reads as a contradiction.
     const detail = dropped > 0 && shortened > 0
@@ -9192,11 +10038,21 @@ function parseAssessmentLockRecord(raw, now = Date.now(),
     return null;
   }
   const expiresAt = Number(data.expiresAt);
-  if (!Number.isFinite(expiresAt) || expiresAt <= Number(now)) {
+  const at = Number(now);
+  if (!Number.isFinite(expiresAt) || !Number.isFinite(at) ||
+      expiresAt <= at) {
     return null;
   }
-  return { kind: data.kind, tabId: String(data.tabId),
-           expiresAt };
+  // v3.10.496: a lock lives at most one TTL from the last
+  // heartbeat we can see.  A tab whose clock runs ahead (or
+  // a damaged record) used to publish an expiry hours or
+  // years out, locking every other tab long after it died;
+  // the owner's 5s heartbeat re-extends a live lock, so
+  // clamping to now + TTL never unlocks a running exam.
+  return { kind: data.kind,
+           tabId: String(data.tabId).slice(0, 200),
+           expiresAt: Math.min(expiresAt,
+                               at + ASSESSMENT_LOCK_TTL_MS) };
 }
 // v3.10.25: per-tab lock records — any unexpired foreign
 // record locks; one tab finishing removes only its own.
@@ -9689,7 +10545,16 @@ function parseDayValue(value) {
   return _parseDayValue(value);
 }
 function _parseDayValue(value) {
-  const text = String(value).trim();
+  // v3.10.508: a day typed full-width (２０２６-１２-３１),
+  // glued with a zero-width character, or separated
+  // from its time by a look-alike space is the same
+  // day, like desktop _parse_day.
+  const text = String(value)
+    .replace(/[\u200b\u200c\u200d\ufeff]/g, "")
+    .replace(/[\uff01-\uff5e]/g, (ch) =>
+      String.fromCharCode(ch.charCodeAt(0) - 0xFEE0))
+    .replace(/[\u00a0\u2000-\u200a\u202f\u205f\u3000]/g, " ")
+    .trim();
   if (!text) return null;
   let m = /^(\d{4})-(\d{2})-(\d{2})(?:[Tt ].*)?$/.exec(text) ||
           /^(\d{4})(\d{2})(\d{2})$/.exec(text);
@@ -9968,6 +10833,51 @@ function resultNavIndex(key, index, count) {
     return Math.min(count - 1, Math.max(0, index) + 1);
   }
   if (key === "ArrowUp") return index <= 0 ? -1 : index - 1;
+  // v3.10.498: Home/End/Page keys jump like every other list
+  // (desktop menu, palette); 30 results were arrow-only.
+  if (key === "Home") return 0;
+  if (key === "End") return count - 1;
+  if (key === "PageDown")
+    return Math.min(count - 1, Math.max(0, index) + 10);
+  if (key === "PageUp") return Math.max(0, index - 10);
+  return null;
+}
+// v3.10.498: arrow navigation for the plain lists (deck rows,
+// folder rows, card-browser checkboxes).  They were Tab-only:
+// reaching the 100th browser checkbox or the last deck took
+// a hundred Tabs, and arrows just scrolled the sheet.  Same
+// arithmetic as the result list, clamped, no wrap; -1 means
+// "before the first row" so a caller can hand focus back to
+// its search box.  Null leaves the key alone.
+function listNavIndex(key, index, count) {
+  if (!count || count < 1) return null;
+  const at = Math.min(count - 1, Math.max(0, index));
+  if (key === "ArrowDown") return Math.min(count - 1, at + 1);
+  if (key === "ArrowUp") return index <= 0 ? -1 : at - 1;
+  if (key === "Home") return 0;
+  if (key === "End") return count - 1;
+  if (key === "PageDown") return Math.min(count - 1, at + 10);
+  if (key === "PageUp") return Math.max(0, at - 10);
+  return null;
+}
+// v3.10.498: the same for grids (theme cards, match tiles):
+// Left/Right step one, Up/Down step a row.  Clamped, so Up
+// from the first row stays in the first row instead of
+// wrapping to the bottom.
+function gridNavIndex(key, index, count, cols) {
+  if (!count || count < 1) return null;
+  const width = Math.max(1, Math.floor(Number(cols)) || 1);
+  const at = Math.min(count - 1, Math.max(0, index));
+  if (key === "ArrowRight") return Math.min(count - 1, at + 1);
+  if (key === "ArrowLeft") return Math.max(0, at - 1);
+  if (key === "ArrowDown")
+    return Math.min(count - 1, at + width);
+  if (key === "ArrowUp") return Math.max(0, at - width);
+  if (key === "Home") return 0;
+  if (key === "End") return count - 1;
+  if (key === "PageDown")
+    return Math.min(count - 1, at + width * 3);
+  if (key === "PageUp") return Math.max(0, at - width * 3);
   return null;
 }
 // One empty-state design everywhere: icon chip + title + hint.
@@ -11027,22 +11937,25 @@ if (typeof module !== "undefined" && module.exports) {
                      searchCards, searchTokens, searchText,
                      filterCards, formatDeck, streakDays, hintFor,
                      visibleTags, tagLeaksAnswer, contentBands, parseGeminiCards, geminiErrorKind, THEMES,
-                     speechText, detectSpeechLanguage, makeMultipleChoice,
+                     speechText, resultRowText, heatmapSummary, detectSpeechLanguage, makeMultipleChoice,
                      mcEquivKey, mcContainsAnswer, normalizeChoice,
                      mcBuildableCards,
-                     examReport, examElapsedLabel, examTimeUp, makeBackup, parseBackup, mergeBackupData, suspendedCards, THEME_IDS, cleanTheme, cleanThemeSide, cleanThemeMemory, toggleThemeChoice, formatClockTenths, clozeSpans,
+                     examReport, examElapsedLabel, examTimeUp, makeBackup, parseBackup, mergeBackupData, backupFold, aliasField, canonicalSettings,
+                     cleanLanguage, suspendedCards, THEME_IDS, cleanTheme, themeIdOrNull, cleanThemeSide, cleanThemeMemory, toggleThemeChoice, formatClockTenths, clozeSpans,
                      deckSummary, deckMetaKind, classifyCardGesture, swipeThreshold,
                      swipeDragOffset, gestureVelocity,
                      primaryGesturePointer, gesturePointerHeld,
                      cardTextTier, numberTier, isLeech, cleanDailyGoal, dailyGoalSettingOk, goalInputProblem, goalSheetMerge,
-                     dailyGoalProgress, heatmapData, statsSummary, statsChartState, updateCheckDue, UPDATE_CHECK_MS, dueForecast, normalizeQuestion,
+                     dailyGoalProgress, heatmapData, statsSummary, statsChartState, updateCheckDue, UPDATE_CHECK_MS, UPDATE_RETRY_MS,
+                     updateRetryAt, updateTellPlan, dueForecast, normalizeQuestion,
                      duplicateQuestions, removeCardOccurrences,
                      cardAccuracy, sortCards,
-                     parseImportText, sniffImportSeparator, exportCardsCsv, exportCardsAnki, decodeTextBytes,
+                     parseImportText, sniffImportSeparator, importFold, exportCardsCsv, exportCardsAnki, decodeTextBytes,
                      exportTags,
-                     isFormulaCell, csvEscapeCell,
+                     isFormulaCell, csvEscapeCell, csvUnescapeCell,
                      csvUnescapeCell, escapeHtml, markdownToHtml,
-                     printableHtml, printText, printLinkedImages, parseTagInput, masteryLevel, learnQueue, cleanTagName,
+                     printableHtml, printText, printLinkedImages, printProse,
+                     printLinkUrls, printSideVisible, parseTagInput, masteryLevel, learnQueue, cleanTagName,
                      createLearnSession, matchBoard, createMatchGame,
                      LEARN_TARGET, LEARN_ROUND_SIZE, MATCH_PAIRS,
                      stripBom, normalizeTypedAnswer, editDistance,
@@ -11052,7 +11965,8 @@ if (typeof module !== "undefined" && module.exports) {
                      DICTATION_NORMAL_RATE, DICTATION_SLOW_RATE,
                      cleanSpeechRate, dictationPlan, dictationHint,
                      KEYBOARD_SHORTCUTS, shortcutAction,
-                     paletteFilter, paletteNavIndex, dropRoute, planDrop,
+                     paletteFilter, paletteNavIndex, listNavIndex,
+                     gridNavIndex, dropRoute, planDrop,
                      BACKUP_KIND,
                      deckCoverLabel, cleanTestKinds, cleanTestCount, testKindCounts,
                      falseStatement,
@@ -11079,6 +11993,8 @@ if (typeof module !== "undefined" && module.exports) {
                      cleanStats, cleanDaily,
                      dailyEntry, localDayKey, parseDayKey,
                      isIsoDay, cleanStudyPlan, planQuotaInputProblem,
+                     planReminderValue, cleanRemindedDay,
+                     planReminderDue,
                      studyPlanForecast, SHARE_KIND,
                      makeSharePack, parseSharePack,
                      sharePackPreview, encodeShareCode,
@@ -11235,6 +12151,9 @@ if (typeof document !== "undefined") {
       matchDone: "🎉 配對完成！用時 {time} · 配錯 {x} 次",
       matchBest: "最佳成績 {time}",
       matchAnnounceMatched: "配對成功，已配對 {m}/{n}",
+      matchTileMatched: "已配對", mcOptionRight: "正確答案",
+      mcOptionPicked: "你選的",
+      heatmapSummary: "近 12 週共複習 {total} 張，有複習 {active} 天，今天 {today} 張",
       matchAnnounceWrong: "配錯了，目前配錯 {x} 次",
       matchSameKind: "這兩張都是同一邊 — 要一張題目配一張答案，已經幫你改選這張",
       matchRecord: "🏆 新紀錄！",
@@ -11748,6 +12667,9 @@ if (typeof document !== "undefined") {
       matchDone: "🎉 Matched! Time {time} · {x} mistakes",
       matchBest: "Best {time}",
       matchAnnounceMatched: "Matched — {m} of {n} pairs",
+      matchTileMatched: "matched", mcOptionRight: "correct answer",
+      mcOptionPicked: "your pick",
+      heatmapSummary: "{total} reviews in the last 12 weeks, studied on {active} days, {today} today",
       matchAnnounceWrong: "Not a pair. Mistakes so far: {x}",
       matchSameKind: "Those are both on the same side — pair one question with one answer. Switched your pick to this tile.",
       matchRecord: "🏆 New record!",
@@ -12699,21 +13621,62 @@ if (typeof document !== "undefined") {
   let toastTimer = null;
   let toastHasAction = false;
   let toastPending = null;
-  function toast(msg, actionLabel, actionFn, holdMs) {
+  // v3.10.497: kind/current/pending-action so the update
+  // toast queues behind whatever is showing (it used to
+  // erase an Undo) and is re-queued when a newer button
+  // toast replaces it, instead of vanishing for good.
+  let toastKind = null;
+  let toastCurrentAction = null;
+  let toastPendingAction = null;
+  function showPendingToast() {
+    if (toastPendingAction) {
+      const next = toastPendingAction;
+      toastPendingAction = null;
+      showToastNow(next.msg, next.actionLabel, next.actionFn,
+                   next.holdMs, next.kind);
+      return;
+    }
+    if (toastPending != null) {
+      const next = toastPending;
+      toastPending = null;
+      showToastNow(next);
+    }
+  }
+  function toast(msg, actionLabel, actionFn, holdMs, kind) {
+    const showing = $("toast").classList.contains("show");
+    // The update notice waits its turn behind any toast
+    // already up; it is not more urgent than an Undo.
+    if (kind === "update" && showing &&
+        toastKind !== "update") {
+      toastPendingAction = { msg, actionLabel, actionFn,
+                             holdMs, kind };
+      return;
+    }
     // v3.10.449: never let a plain toast erase a button
     // toast (Undo / Update now) before it can be tapped;
     // the plain message shows right after it instead.
     if (toastShouldQueue(toastHasAction,
-        Boolean(actionLabel && actionFn)) &&
-        $("toast").classList.contains("show")) {
+        Boolean(actionLabel && actionFn)) && showing) {
       toastPending = msg;
       return;
     }
-    showToastNow(msg, actionLabel, actionFn, holdMs);
+    showToastNow(msg, actionLabel, actionFn, holdMs, kind);
   }
-  function showToastNow(msg, actionLabel, actionFn, holdMs) {
+  function showToastNow(msg, actionLabel, actionFn, holdMs,
+                        kind) {
     const el = $("toast");
+    // A newer button toast replacing the update toast
+    // re-queues the update behind it.
+    if (el.classList.contains("show") &&
+        toastKind === "update" && kind !== "update" &&
+        toastCurrentAction) {
+      toastPendingAction = toastCurrentAction;
+    }
     toastHasAction = Boolean(actionLabel && actionFn);
+    toastKind = kind || (toastHasAction ? "action" : "plain");
+    toastCurrentAction = toastHasAction
+      ? { msg, actionLabel, actionFn, holdMs,
+          kind: toastKind } : null;
     // v3.10.384: morph width/height when the message changes
     // while visible (import progress re-toasts repeatedly);
     // width:max-content snapped the pill and its centred
@@ -12721,6 +13684,14 @@ if (typeof document !== "undefined") {
     // layout animation worth paying for.  Reduced motion:
     // instant swap.
     const wasShowing = el.classList.contains("show");
+    // v3.10.499: the same message toasted again while showing
+    // set identical text into the live region, so a screen
+    // reader stayed silent.  Empty it first; the text below
+    // lands as a change and is announced again.
+    if (wasShowing && el.firstChild &&
+        el.firstChild.nodeValue === msg) {
+      el.textContent = "";
+    }
     const fromW = wasShowing ? el.offsetWidth : 0;
     const fromH = wasShowing ? el.offsetHeight : 0;
     el.textContent = msg;
@@ -12731,17 +13702,16 @@ if (typeof document !== "undefined") {
       btn.addEventListener("click", () => {
         el.classList.remove("show");
         toastHasAction = false;
+        toastKind = null;
+        toastCurrentAction = null;
         clearTimeout(toastTimer);
         actionFn();
         // A message queued behind this button toast shows
-        // now, unless the action already toasted its own.
-        if (toastPending != null &&
-            !el.classList.contains("show")) {
-          const next = toastPending;
-          toastPending = null;
-          showToastNow(next);
-        } else {
-          toastPending = null;
+        // now, unless the action already toasted its own
+        // (then the queued one follows that toast instead
+        // of being dropped).
+        if (!el.classList.contains("show")) {
+          showPendingToast();
         }
       });
       el.appendChild(btn);
@@ -12763,11 +13733,9 @@ if (typeof document !== "undefined") {
     toastTimer = setTimeout(() => {
       $("toast").classList.remove("show");
       toastHasAction = false;
-      if (toastPending != null) {
-        const next = toastPending;
-        toastPending = null;
-        showToastNow(next);
-      }
+      toastKind = null;
+      toastCurrentAction = null;
+      showPendingToast();
     }, toastHoldMs(msg, holdMs));
   }
   // Screen-reader-only announcements for results that have
@@ -13219,10 +14187,124 @@ if (typeof document !== "undefined") {
     return [...root.querySelectorAll(
       'button, input, textarea, select, a[href], ' +
       '[tabindex]:not([tabindex="-1"])')]
+      // v3.10.498: tabindex=-1 buttons (the unchecked cover
+      // radios, roving-tabindex style) are not in Tab order,
+      // but they were counted here, so the trap arithmetic
+      // thought focus was mid-list at the first reachable
+      // control and Shift+Tab escaped the sheet to the inert
+      // page behind instead of wrapping.
       .filter((el) => !el.disabled && el.type !== "hidden" &&
+              el.tabIndex >= 0 &&
               !el.closest("[hidden]") &&
               !el.closest(".closing") && !el.closest("[inert]"));
   }
+  /* v3.10.498 keyboard navigation for the plain lists/grids.
+     Deck rows, folder rows, browser checkboxes, theme cards
+     and match tiles were Tab-only (arrows scrolled the sheet),
+     so the last of 100 checkboxes took 100 Tabs.  One wiring
+     helper: arrows/Home/End/Page move focus among the same
+     kind of row; nothing is selected or run by moving. */
+  function listArrowKeys(container, selectors, opts) {
+    if (!container) return;
+    const o = opts || {};
+    container.addEventListener("keydown", (e) => {
+      if (imeKey(e)) return;
+      const keys = o.grid
+        ? ["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight",
+           "Home", "End", "PageDown", "PageUp"]
+        : ["ArrowDown", "ArrowUp", "Home", "End",
+           "PageDown", "PageUp"];
+      if (e.key === "Escape" && o.onEscape &&
+          e.target && container.contains(e.target)) {
+        e.preventDefault();
+        e.stopPropagation();
+        o.onEscape();
+        return;
+      }
+      if (!keys.includes(e.key)) return;
+      const item = e.target && e.target.closest
+        ? selectors.map((sel) => e.target.closest(sel))
+            .find((el) => el && container.contains(el))
+        : null;
+      if (!item) return;
+      const sel = selectors.find((s) => item.matches(s));
+      const items = [...container.querySelectorAll(sel)]
+        .filter((el) => !el.disabled && el.tabIndex >= 0 &&
+                !el.closest("[hidden]"));
+      const at = items.indexOf(item);
+      if (at < 0) return;
+      const cols = o.grid
+        ? (getComputedStyle(container)
+             .gridTemplateColumns.split(" ").length || 1)
+        : 1;
+      const next = o.grid
+        ? gridNavIndex(e.key, at, items.length, cols)
+        : listNavIndex(e.key, at, items.length);
+      if (next === null) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (next === -1) {
+        if (o.beforeFirst) o.beforeFirst();
+        return;
+      }
+      items[next].focus();
+    });
+  }
+  /* v3.10.498: rebuilding a list (cross-tab sync, bulk star/
+     tag) removed the focused row and dropped keyboard focus
+     to <body>; the next Tab restarted at the sheet's first
+     control.  Remember which row had focus and put it back
+     on the rebuilt twin (theme picker already did this);
+     opening a sheet (focus elsewhere) never steals focus. */
+  const focusPeerKey = (el) => el.tagName + "|" +
+    String(el.className || "").split(/\s+/)
+      .filter((c) => c && !["on", "selected", "matched",
+                            "wrong", "current"].includes(c))
+      .join(" ");
+  function captureListFocus(list) {
+    const ae = document.activeElement;
+    if (!list || !ae || !list.contains(ae)) return null;
+    const key = focusPeerKey(ae);
+    const peers = [...list.querySelectorAll(
+      "button, input, [tabindex]")]
+      .filter((el) => focusPeerKey(el) === key);
+    return { key, at: peers.indexOf(ae),
+             deckId: ae.dataset ? ae.dataset.deckId : null,
+             folderId: ae.dataset ? ae.dataset.folderId : null,
+             action: ae.dataset ? ae.dataset.action : null,
+             idx: ae.dataset ? ae.dataset.idx : null };
+  }
+  function restoreListFocus(list, saved) {
+    if (!list || !saved) return false;
+    const peers = [...list.querySelectorAll(
+      "button, input, [tabindex]")]
+      .filter((el) => focusPeerKey(el) === saved.key &&
+              !el.disabled && el.tabIndex >= 0);
+    if (!peers.length) return false;
+    const target =
+      peers.find((el) => saved.deckId &&
+                  el.dataset.deckId === saved.deckId) ||
+      peers.find((el) => saved.folderId &&
+                  el.dataset.folderId === saved.folderId &&
+                  el.dataset.action === saved.action) ||
+      peers.find((el) => saved.idx != null &&
+                  el.dataset.idx === saved.idx) ||
+      peers[Math.min(Math.max(0, saved.at), peers.length - 1)];
+    target.focus({ preventScroll: true });
+    return true;
+  }
+  listArrowKeys($("deck-list"),
+    [".deck-item-main", ".deck-item-cover", ".deck-item-star"]);
+  listArrowKeys($("folder-list"), [".folder-actions button"]);
+  listArrowKeys($("folder-edit-list"), [".folder-deck-row"]);
+  listArrowKeys($("browser-list"), [".browser-item input"], {
+    beforeFirst: () => $("browser-search").focus(),
+    onEscape: () => $("browser-search").focus(),
+  });
+  listArrowKeys($("theme-grid"), [".theme-swatch"],
+                { grid: true });
+  listArrowKeys($("match-grid"), [".match-tile"],
+                { grid: true });
   function focusIntoSheet(id) {
     const sheet = $(id);
     if (!sheet || sheet.hidden) return;
@@ -14075,16 +15157,42 @@ if (typeof document !== "undefined") {
   const OWN_ASSESSMENT_KEY = ASSESSMENT_KEY + "." + tabId;
   let remoteAssessmentLock = null;
   let publishedLockKind = null;
+  let lastLockPublishAt = 0;
   let lockHeartbeat = null;
   function readRemoteAssessmentLock() {
     const records = [];
     try {
+      const keys = [];
       for (let i = 0; i < localStorage.length; i++) {
         const key = localStorage.key(i);
         if (key === ASSESSMENT_KEY ||
             (key && key.startsWith(ASSESSMENT_KEY + "."))) {
-          records.push(localStorage.getItem(key));
+          keys.push(key);
         }
+      }
+      for (const key of keys) {
+        const raw = localStorage.getItem(key);
+        // v3.10.496: a crashed tab's per-tab key used to sit
+        // in storage forever, one more dead record per crash
+        // for every future read to walk.  Expired or
+        // unreadable foreign records are removed here (never
+        // our own key); a live owner heartbeats every 5s and
+        // would simply republish.
+        if (key !== OWN_ASSESSMENT_KEY &&
+            !parseAssessmentLockRecord(raw, Date.now(), tabId)) {
+          let dead = true;
+          try {
+            const data = JSON.parse(raw);
+            if (data && String(data.tabId) === String(tabId)) {
+              dead = false;
+            }
+          } catch (e) { /* unreadable: dead */ }
+          if (dead) {
+            try { localStorage.removeItem(key); } catch (e) {}
+            continue;
+          }
+        }
+        records.push(raw);
       }
     } catch (e) { /* blocked storage: local lock only */ }
     return pickRemoteAssessmentLock(records, Date.now(), tabId);
@@ -14120,13 +15228,24 @@ if (typeof document !== "undefined") {
   function publishAssessmentLock() {
     const kind = localAssessmentLock().kind;
     if (kind === publishedLockKind && !kind) return;
+    // v3.10.496: refreshExamLock runs on every render, and
+    // republishing the same kind each time wrote storage
+    // (waking every other tab to re-read and re-render) on
+    // every tap.  The 5s heartbeat is the cadence a live
+    // lock needs; a kind change or unlock still goes out
+    // at once, and a failed write retries next render
+    // because lastLockPublishAt only moves on success.
+    if (kind && kind === publishedLockKind &&
+        Date.now() - lastLockPublishAt < 5000) return;
     publishedLockKind = kind;
     try {
       if (kind) {
         localStorage.setItem(OWN_ASSESSMENT_KEY, JSON.stringify(
           makeAssessmentLockRecord(kind, tabId)));
+        lastLockPublishAt = Date.now();
       } else {
         localStorage.removeItem(OWN_ASSESSMENT_KEY);
+        lastLockPublishAt = 0;
       }
     } catch (e) { /* blocked storage: local lock only */ }
     if (kind && !lockHeartbeat) {
@@ -14151,6 +15270,20 @@ if (typeof document !== "undefined") {
     try {
       localStorage.removeItem(OWN_ASSESSMENT_KEY);
     } catch (e) { /* expiry bounds it */ }
+    publishedLockKind = null;
+    lastLockPublishAt = 0;
+  });
+  // v3.10.496: restored from the back/forward cache, this
+  // tab's lock was removed on pagehide and other tabs may
+  // have locked or unlocked while it was frozen (storage
+  // events do not reach a frozen page).  Republish ours and
+  // re-read theirs at once instead of waiting for the
+  // heartbeat to notice.
+  window.addEventListener("pageshow", (e) => {
+    if (!e.persisted) return;
+    remoteAssessmentLock = readRemoteAssessmentLock();
+    publishAssessmentLock();
+    refreshExamLock();
   });
   // Handler guard: true (and a lock toast) when the action
   // must not run during an assessment.
@@ -15203,6 +16336,11 @@ if (typeof document !== "undefined") {
       (data.forecast || []).map((d) => d.due).join(","),
       badges.map((b) => b.current + (b.unlocked ? "u" : ""))
         .join(",")].join("|");
+    // v3.10.499: set before the memo return (and no
+    // data-i18n-aria on the node) so the summary label is
+    // never overwritten by the generic chart name.
+    $("heatmap").setAttribute("aria-label",
+      t("heatmapSummary", heatmapSummary(data.heatmap)));
     if (statsDomKey === lastStatsDomKey) return;
     lastStatsDomKey = statsDomKey;
     const heat = $("heatmap");
@@ -15230,6 +16368,10 @@ if (typeof document !== "undefined") {
       col.className = "week-col" + (day.isToday ? " today" : "");
       col.title = t("weekDayTitle",
         { date: day.date, n: day.reviewed });
+      // v3.10.499: count + weekday as loose text read as
+      // unrelated fragments; name the column as one fact.
+      col.setAttribute("role", "img");
+      col.setAttribute("aria-label", col.title);
       const pct = Math.round(100 * day.reviewed / peak);
       col.innerHTML = `<span class="week-count">${day.reviewed}</span>` +
         `<div class="week-bar-track"><div class="week-bar" ` +
@@ -15252,6 +16394,8 @@ if (typeof document !== "undefined") {
         col.className = "week-col" + (day.isToday ? " today" : "");
         col.title = t("forecastDayTitle",
           { date: day.date, n: day.due });
+        col.setAttribute("role", "img");
+        col.setAttribute("aria-label", col.title);
         const pct = Math.round(100 * day.due / fcPeak);
         col.innerHTML = `<span class="week-count">${day.due}</span>` +
           `<div class="week-bar-track"><div class="week-bar forecast-bar" ` +
@@ -15467,6 +16611,7 @@ if (typeof document !== "undefined") {
       return;
     }
     const list = $("deck-list");
+    const savedFocus = captureListFocus(list);
     list.innerHTML = "";
     const deckFrag = document.createDocumentFragment();
     const order = state.decks.map((d, i) => i)
@@ -15578,6 +16723,7 @@ if (typeof document !== "undefined") {
       deckFrag.appendChild(row);
     }
     list.appendChild(deckFrag);
+    restoreListFocus(list, savedFocus);
     deckListMemo = { sig, lang: state.lang, header,
                      built: true };
   }
@@ -15610,6 +16756,7 @@ if (typeof document !== "undefined") {
     ensureDeckIds(state);
     setPlaceholder($("folder-name"), t("folderNamePh"));
     const list = $("folder-list");
+    const savedFocus = captureListFocus(list);
     list.innerHTML = "";
     const summaries = folderSummaries(
       state.folders, deckEntries(), state.stats);
@@ -15635,16 +16782,22 @@ if (typeof document !== "undefined") {
       actions.className = "folder-actions";
       const practice = document.createElement("button");
       practice.className = "pill black";
+      practice.dataset.folderId = folder.id;
+      practice.dataset.action = "practice";
       practice.textContent = t("folderPractice");
       practice.addEventListener("click", () =>
         practiceFolder(folder));
       const edit = document.createElement("button");
       edit.className = "pill ghost";
+      edit.dataset.folderId = folder.id;
+      edit.dataset.action = "edit";
       edit.textContent = t("folderEdit");
       edit.addEventListener("click", () =>
         openFolderEdit(folder.id));
       const del = document.createElement("button");
       del.className = "pill ghost";
+      del.dataset.folderId = folder.id;
+      del.dataset.action = "delete";
       del.textContent = t("folderDelete");
       del.addEventListener("click", () => {
         // v3.7.2 QA (M10): in-app confirm sheet, never a
@@ -15668,6 +16821,10 @@ if (typeof document !== "undefined") {
       folderFrag.appendChild(item);
     });
     list.appendChild(folderFrag);
+    if (savedFocus && !restoreListFocus(list, savedFocus) &&
+        !$("folder-sheet").hidden) {
+      $("folder-name").focus({ preventScroll: true });
+    }
   }
   function openFolders() {
     renderFolders();
@@ -16012,7 +17169,17 @@ if (typeof document !== "undefined") {
         if (mcAnswered) btn.setAttribute("aria-disabled", "true");
         const badgeText = mcCurrent.testKind === "truefalse"
           ? "✓✗"[i] : "ABCD"[i];
-        btn.setAttribute("aria-label", badgeText + ". " + option);
+        // v3.10.499: right/wrong was colour + feedback line
+        // only; revisiting the options read them all alike.
+        const resultNote = mcAnswered &&
+            currentAssessmentLock().showAnswers
+          ? (i === mcCurrent.correctIndex
+              ? "（" + t("mcOptionRight") + "）"
+              : i === mcAnsweredIndex
+                ? "（" + t("mcOptionPicked") + "）" : "")
+          : "";
+        btn.setAttribute("aria-label",
+          badgeText + ". " + option + resultNote);
         const badge = document.createElement("span");
         badge.className = "mc-badge";
         badge.textContent = badgeText;
@@ -16066,6 +17233,12 @@ if (typeof document !== "undefined") {
       btn.setAttribute("aria-disabled", "true");
       if (j === mcCurrent.correctIndex) btn.classList.add("right");
       else if (j === i) btn.classList.add("wrong");
+      if (j === mcCurrent.correctIndex || j === i) {
+        btn.setAttribute("aria-label",
+          (btn.getAttribute("aria-label") || "") + "（" +
+          t(j === mcCurrent.correctIndex
+            ? "mcOptionRight" : "mcOptionPicked") + "）");
+      }
     });
     const fb = $("mc-feedback");
     fb.hidden = false;
@@ -16349,6 +17522,11 @@ if (typeof document !== "undefined") {
           // focused tile dropped keyboard focus to <body>
           // and every match restarted Tab from the top.
           el.setAttribute("aria-disabled", "true");
+          // v3.10.499: matched was colour only when browsing
+          // the board; say it in the tile's name.
+          el.setAttribute("aria-label",
+            (el.getAttribute("aria-label") || "") + "（" +
+            t("matchTileMatched") + "）");
         }
       }
       haptic(event.done ? "gradeEasy" : "correct");
@@ -17031,22 +18209,33 @@ if (typeof document !== "undefined") {
     // Local reminder only: toast on open, plus a Notification
     // when the user already granted permission via the plan
     // sheet button.  Permission is never requested here.
+    // v3.10.502: the dashboard re-renders under sheets and
+    // during an assessment too — the toast fired over the
+    // exam/sheet, expired unseen, and the day was stamped
+    // reminded anyway.  Defer (unstamped) until the app is
+    // in front with nothing covering it; the next render
+    // after the sheet/exam closes fires it.
+    if (document.hidden || anySheetOpen() ||
+        currentAssessmentLock().locked) return;
     const plan = state.studyPlan;
-    if (!plan || plan.reminder === false) return;
     const code = (info.reminder || {}).code;
-    if (!["streak_risk", "behind", "due_today"].includes(code)) {
+    const today = localDayKey();
+    if (!planReminderDue(plan, code,
+                         state.planRemindedDate, today)) {
       return;
     }
-    const today = localDayKey();
-    if (state.planRemindedDate === today) return;
     state.planRemindedDate = today;
     save();
     const text = reminderText(info);
     toast(text);
     if (state.planNotify && "Notification" in window &&
         Notification.permission === "granted") {
-      try { new Notification("CardMark", { body: text }); }
-      catch (e) { /* in-app toast already shown */ }
+      try {
+        // One tag per day: a second tab firing in the same
+        // save window replaces, not stacks, the notice.
+        new Notification("CardMark",
+          { body: text, tag: "cardmark-plan-" + today });
+      } catch (e) { /* in-app toast already shown */ }
     }
   }
   let planReminderOn = true;
@@ -19164,10 +20353,7 @@ if (typeof document !== "undefined") {
     shown.forEach((card) => {
       const div = document.createElement("button");
       div.className = "result";
-      div.textContent = card.q.replace(/!\[[^\]]*\]\([^)]*\)/g, "\u{1F5BC}")
-        .replace(/\n/g, " ") + " \u2192 " +
-        card.a.replace(/\n/g, " ") +
-        (card.tags.length ? "  " + card.tags.map((x) => "#" + x).join(" ") : "");
+      div.textContent = resultRowText(card);
       div.addEventListener("click", () => {
         if (currentAssessmentLock().locked) {
           showExamLockResults(); return;
@@ -20966,6 +22152,7 @@ if (typeof document !== "undefined") {
   let browserSort = "added", browserCards = [];
   let browserMastery = "";
   function renderBrowser() {
+    const savedFocus = captureListFocus($("browser-list"));
     document.querySelectorAll("[data-sort]").forEach((b) => {
       const on = b.dataset.sort === browserSort;
       b.classList.toggle("on", on);
@@ -20993,6 +22180,8 @@ if (typeof document !== "undefined") {
       row.className = "browser-item exam-locked";
       row.textContent = t("examLocked");
       list.appendChild(row);
+      if (savedFocus) $("browser-close").focus(
+        { preventScroll: true });
       return;
     }
     // v3.10.398: opening the browser on a 20,000-card deck
@@ -21031,6 +22220,8 @@ if (typeof document !== "undefined") {
       list.appendChild(makeEmptyState(browserEmptyKind(
         state.cards.length, $("browser-search").value,
         browserMastery, searched.length), true));
+      if (savedFocus) $("browser-search").focus(
+        { preventScroll: true });
       return;
     }
     const frag = document.createDocumentFragment();
@@ -21053,9 +22244,13 @@ if (typeof document !== "undefined") {
       const main = document.createElement("span");
       main.className = "browser-text";
       main.dir = "auto";
+      // v3.10.500 perf: cardSpeech caches per card; calling
+      // speechText directly re-scanned a photo card's data
+      // URI for every row on every browser keystroke.
+      const rowSpeech = cardSpeech(card);
       main.textContent =
         (recordFavorite(rec) ? "★ " : "") + (isLeech(rec) ? "⚠ " : "") +
-        speechText(card.q) + " → " + speechText(card.a);
+        rowSpeech.qSpeech + " → " + rowSpeech.aSpeech;
       const meta = document.createElement("span");
       meta.className = "browser-meta";
       meta.textContent =
@@ -21077,6 +22272,9 @@ if (typeof document !== "undefined") {
       frag.appendChild(more);
     }
     list.appendChild(frag);
+    if (savedFocus && !restoreListFocus(list, savedFocus)) {
+      $("browser-search").focus({ preventScroll: true });
+    }
   }
   function browserSelected() {
     return [...document.querySelectorAll(
@@ -21487,8 +22685,8 @@ if (typeof document !== "undefined") {
   });
   $("palette-input").addEventListener("keydown", (e) => {
     if (imeKey(e)) return;
-    if (["ArrowDown", "ArrowUp", "Home", "End"]
-        .includes(e.key)) {
+    if (["ArrowDown", "ArrowUp", "Home", "End",
+         "PageDown", "PageUp"].includes(e.key)) {
       e.preventDefault();
       paletteAt = paletteNavIndex(
         e.key, paletteAt, paletteShown.length);
@@ -22558,17 +23756,23 @@ if (typeof document !== "undefined") {
   if ("serviceWorker" in navigator &&
       location.protocol.startsWith("http")) {
     let hadController = !!navigator.serviceWorker.controller;
-    // v3.10.415: waiting + installed + controllerchange can
-    // all fire for one update — say it once, with a button
-    // that actually reloads (reopening a resumed PWA often
-    // just brings the old page back).  Reloading is the
-    // user's tap, never forced mid-card.
-    let updateTold = false;
+    // v3.10.497: the update notice used to fire exactly
+    // once and then expire with its toast — miss it and
+    // the resumed PWA stayed on the old version with no
+    // way to update, and a second newer version was never
+    // announced.  It stays pending now: it queues behind
+    // whatever toast is showing, and coming back to the
+    // front re-shows it.  Reloading is still the user's
+    // tap, never forced mid-card.
+    let updatePending = false;
     const tellUpdate = () => {
-      if (updateTold) return;
-      updateTold = true;
+      updatePending = true;
+      const showing = $("toast").classList.contains("show")
+        ? (toastKind || "plain") : null;
+      if (updateTellPlan(updatePending, showing) ===
+          "already") return;
       toast(t("updateReady"), t("updateNow"),
-            () => location.reload());
+            () => location.reload(), undefined, "update");
     };
     navigator.serviceWorker.addEventListener(
       "controllerchange", () => {
@@ -22577,43 +23781,78 @@ if (typeof document !== "undefined") {
         if (hadController) tellUpdate();
         hadController = true;
       });
-    navigator.serviceWorker.register("sw.js").then((reg) => {
-      if (reg.waiting && navigator.serviceWorker.controller) {
-        tellUpdate();
-      }
-      reg.addEventListener("updatefound", () => {
-        const worker = reg.installing;
-        if (!worker) return;
-        worker.addEventListener("statechange", () => {
-          if (worker.state === "installed" &&
-              navigator.serviceWorker.controller) {
-            tellUpdate();
-          } else if (worker.state === "activated" &&
-                     !hadController) {
-            // First install: clients.claim() may already have
-            // set a controller, so gate on hadController (the
-            // state at register time), not the live value —
-            // the old check could never fire.
-            toast(t("offlineReady"));
-          }
-        });
-      });
-      // v3.10.415: check for a new version when the app
-      // returns to the front or the network returns
-      // (throttled by updateCheckDue), so a PWA resumed
-      // from memory for days still learns about updates.
-      let lastCheck = Date.now();
-      const maybeCheck = () => {
-        if (!updateCheckDue(lastCheck, Date.now(),
-                            navigator.onLine)) return;
+    // v3.10.497: registration used to be one shot — a
+    // transient failure (server hiccup fetching sw.js)
+    // meant no offline shell and no update checks for the
+    // whole session, because the retry listeners were only
+    // attached after it succeeded.  Listeners attach now;
+    // registration and failed checks retry in five minutes
+    // (updateRetryAt) instead of an hour or never.
+    let swReg = null;
+    let swRegistering = false;
+    let lastCheck = 0;
+    const retryLater = () => {
+      lastCheck = updateRetryAt(Date.now());
+      setTimeout(maybeCheck, UPDATE_RETRY_MS);
+    };
+    const maybeCheck = () => {
+      if (!updateCheckDue(lastCheck, Date.now(),
+                          navigator.onLine)) return;
+      lastCheck = Date.now();
+      if (!swReg) { tryRegister(); return; }
+      swReg.update().catch(retryLater);
+    };
+    const tryRegister = () => {
+      if (swReg || swRegistering) return;
+      swRegistering = true;
+      navigator.serviceWorker.register("sw.js").then((reg) => {
+        swRegistering = false;
+        swReg = reg;
         lastCheck = Date.now();
-        reg.update().catch(() => {});
-      };
-      document.addEventListener("visibilitychange", () => {
-        if (document.visibilityState === "visible") maybeCheck();
+        if (reg.waiting && navigator.serviceWorker.controller) {
+          tellUpdate();
+        }
+        reg.addEventListener("updatefound", () => {
+          const worker = reg.installing;
+          if (!worker) return;
+          worker.addEventListener("statechange", () => {
+            if (worker.state === "installed" &&
+                navigator.serviceWorker.controller) {
+              tellUpdate();
+            } else if (worker.state === "activated" &&
+                       !hadController) {
+              // First install: clients.claim() may already have
+              // set a controller, so gate on hadController (the
+              // state at register time), not the live value —
+              // the old check could never fire.
+              toast(t("offlineReady"));
+            } else if (worker.state === "redundant") {
+              // Precache came up short and the old worker
+              // kept serving; retry soon instead of waiting
+              // the full hour in silence.
+              retryLater();
+            }
+          });
+        });
+      }).catch(() => {
+        swRegistering = false;
+        retryLater();
       });
-      window.addEventListener("online", maybeCheck);
-    }).catch(() => {});
+    };
+    // v3.10.415: check for a new version when the app
+    // returns to the front or the network returns
+    // (throttled by updateCheckDue), so a PWA resumed
+    // from memory for days still learns about updates.
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState !== "visible") return;
+      maybeCheck();
+      if (updatePending) tellUpdate();
+    });
+    window.addEventListener("online", () => {
+      maybeCheck();
+      if (updatePending) tellUpdate();
+    });
+    maybeCheck();
   }
   try {
     if (!restoreSession()) start();

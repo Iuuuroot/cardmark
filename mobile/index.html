@@ -22,6 +22,22 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
   // below remains as the one-time pre-upgrade fallback.
   var bgMap = {light:"#ffffff",night:"#0b0b0f",sakura:"#fff7f9",matcha:"#f6f8f0",apricot:"#fff8f1",lagoon:"#f2f9fb",lavender:"#f8f6fd",butter:"#fffaf0",aurora:"#0a1210",peach:"#fff6f3",mint:"#f2fbf7",lemon:"#fffdf2",blueberry:"#f5f7fe",rose:"#fbf5f2",ocean:"#08131d",coral:"#1d100e",nebula:"#120e1f",caramel:"#fbf6ec",mist:"#f4f6f8",sage:"#f5f7f2",sand:"#faf7f0",plum:"#f8f4f7",forest:"#0b1410",cocoa:"#171009"};
   var darkThemes = {night:1,aurora:1,ocean:1,coral:1,nebula:1,forest:1,cocoa:1};
+  // v3.10.510: a theme stored under its displayed name
+  // ("櫻吹雪粉" / "Sakura Pink" / "夜晚" / "dark") paints
+  // as itself on first load, not a light flash.
+  var themeAliases = {"淺色": "light", "夜晚": "night", "櫻吹雪粉": "sakura", "sakurapink": "sakura", "宇治抹茶": "matcha", "ujimatcha": "matcha", "杏桃晚霞": "apricot", "apricotdusk": "apricot", "晴空潟湖": "lagoon", "skylagoon": "lagoon", "薰衣草雲": "lavender", "lavendercloud": "lavender", "香草奶油": "butter", "vanillabutter": "butter", "極光午夜": "aurora", "auroramidnight": "aurora", "蜜桃汽水": "peach", "peachsoda": "peach", "薄荷蘇打": "mint", "mintsoda": "mint", "檸檬雪酪": "lemon", "lemonsorbet": "lemon", "藍莓優格": "blueberry", "blueberryyogurt": "blueberry", "玫瑰拿鐵": "rose", "roselatte": "rose", "深海藍調": "ocean", "deepocean": "ocean", "落日珊瑚": "coral", "sunsetcoral": "coral", "霧紫星雲": "nebula", "nebulaviolet": "nebula", "焦糖布丁": "caramel", "caramelpudding": "caramel", "霧灰藍": "mist", "mistgreyblue": "mist", "鼠尾草": "sage", "燕麥沙": "sand", "oatsand": "sand", "梅灰紫": "plum", "plumgrey": "plum", "松林夜": "forest", "pinenight": "forest", "可可夜": "cocoa", "cocoanight": "cocoa", "dark": "night", "深色": "night"};
+  var themeId = function (v) {
+    if (typeof v !== "string") return null;
+    var folded = v.replace(/[\u200b-\u200d\ufeff]/g, "")
+      .replace(/[！-～]/g, function (ch) {
+        return String.fromCharCode(ch.charCodeAt(0) - 0xFEE0);
+      }).toLowerCase().replace(/[\s_-]+/g, "");
+    if (Object.prototype.hasOwnProperty.call(bgMap, folded)) {
+      return folded;
+    }
+    return Object.prototype.hasOwnProperty.call(
+      themeAliases, folded) ? themeAliases[folded] : null;
+  };
   try {
     var cached = localStorage.getItem("cardmark.theme.v1");
     // v3.10.468: own keys only — a junk side key like
@@ -30,6 +46,7 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
     var known = function (id) {
       return Object.prototype.hasOwnProperty.call(bgMap, id);
     };
+    cached = themeId(cached);
     if (cached && known(cached)) {
       if (cached !== "light") {
         document.documentElement.dataset.theme = cached;
@@ -51,6 +68,7 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
       saved = JSON.parse(raw);
     } catch (e) { continue; }  // blocked/corrupt: try next key
     if (!saved || typeof saved !== "object") continue;
+    saved.theme = themeId(saved.theme);
     if (saved.theme && known(saved.theme) &&
         saved.theme !== "light") {
       document.documentElement.dataset.theme = saved.theme;
@@ -581,7 +599,7 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
   <div class="stats-panel">
     <div class="heat-label" data-i18n="heatmap">近 12 週每天複習多少</div>
     <p class="heat-legend" data-i18n="heatmapLegend">顏色越深 = 當天複習越多（0 / 1–4 / 5–9 / 10–19 / 20+ 張），黑框是今天</p>
-    <div id="heatmap" class="heatmap" role="img" data-i18n-aria="ariaHeatmap"><span class="skeleton-line w85" aria-hidden="true"></span></div>
+    <div id="heatmap" class="heatmap" role="img"><span class="skeleton-line w85" aria-hidden="true"></span></div>
     <div class="heat-scale" aria-hidden="true">
       <span data-i18n="heatLess">少</span>
       <i class="heat-cell"></i><i class="heat-cell l1"></i><i class="heat-cell l2"></i><i class="heat-cell l3"></i><i class="heat-cell l4"></i>
