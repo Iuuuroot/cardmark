@@ -512,6 +512,8 @@ async function run(W,H,dark,forced){
      fillBg:cs('#bar-fill').backgroundColor,
      bodyBg:cs('body').backgroundColor,
      heat0:heat('l0'),heat3:heat('l3')}})()`);
+ report['learned-ui-geometry']=await ev(`(()=>{const cs=s=>getComputedStyle(document.querySelector(s));const card=document.querySelector('#card');const before=getComputedStyle(card,'::before');const root=getComputedStyle(document.documentElement);return{open:root.getPropertyValue('--motion-open').trim(),close:root.getPropertyValue('--motion-close').trim(),grainOpacity:before.opacity,grainPointer:before.pointerEvents,cardShadow:cs('#card').boxShadow,forced:matchMedia('(forced-colors: active)').matches,grainDisplay:before.display}})()`);
+ report['advance-geometry']=await ev(`(()=>{const r=getComputedStyle(document.documentElement);const o=document.querySelector('.mc-option');return{enter:r.getPropertyValue('--advance-in').trim(),exit:r.getPropertyValue('--advance-out').trim(),spring:r.getPropertyValue('--spring-ios').trim()}})()`);
  // stats page if openable
  const statsBtn=await ev(`(()=>{const b=[...document.querySelectorAll('button')].find(x=>/stats|統計/i.test(x.id+' '+x.textContent));return b?b.id||b.textContent.trim():null})()`);
  report['stats-btn']=statsBtn;
@@ -557,6 +559,8 @@ for(const [w,h,d,f] of [[390,844,false],[360,740,true],[412,915,true],[360,640,t
     if(k==='landscape-geometry'&&v.innerW>v.innerH&&v.innerH<=500&&(v.cols!==4||v.dashH>130||v.todayH>120||v.matchCols!==4||v.statsCols!==4||v.sheetW<700||v.modeCols!==4||v.moreCols!==2)){console.log('LANDSCAPE HOME TALL',v);failures++}
     if(k==='body-geometry'&&v.innerW>600&&v.innerH>500&&v.bodyW>560){console.log('BODY CAP DEFEATED',v);failures++}
     if(k==='palette-hint-geometry'&&(v.count<1||v.maxH>30||v.wrap!=='nowrap')){console.log('PALETTE HINT WRAPPED',v);failures++}
+    if(k==='learned-ui-geometry'&&(!v.open||!v.close||parseFloat(v.open)<=parseFloat(v.close)||v.grainPointer!=='none'||(!v.forced&&(parseFloat(v.grainOpacity)<=0||parseFloat(v.grainOpacity)>0.08||!v.cardShadow.includes('inset')))||(v.forced&&v.grainDisplay!=='none'))){console.log('LEARNED UI PRINCIPLES LOST',v);failures++}
+    if(k==='advance-geometry'&&(v.enter!=='420ms'||v.exit!=='200ms'||!v.spring.includes('cubic-bezier'))){console.log('ADVANCE RHYTHM LOST',v);failures++}
     if(k==='forced-geometry'&&(!v.match||v.pill.bw==='0px'||v.grade.bw==='0px'||v.black.bg===v.pill.bg||v.segBg===v.bodyBg||v.fillBg===v.bodyBg||v.heat0===v.heat3||v.right.bs===v.wrong.bs)){console.log('FORCED COLORS STATE LOST',v);failures++}
     if(k==='seg-geometry'){for(const [step,g] of Object.entries(v)){
       if(g.err||g.fallback||g.dx>2||g.dy>2||g.dw>2||g.dh>2){

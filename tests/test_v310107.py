@@ -1,4 +1,4 @@
-"""v3.10.107: forced-colors (Windows High Contrast) state."""
+"""v3.10.109: forced-colors (Windows High Contrast) state."""
 import pathlib, unittest
 import flashdrill as f
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -20,6 +20,6 @@ class ForcedColorsTests(unittest.TestCase):
         self.assertIn("FORCED COLORS STATE LOST", audit)
         self.assertIn("[390,844,false,true]", audit)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.107")
+        self.assertEqual(f.__version__, "3.10.109")
 if __name__ == "__main__":
     unittest.main()

@@ -1,4 +1,4 @@
-"""v3.10.107: foldable filter-chip rows."""
+"""v3.10.109: foldable filter-chip rows."""
 import pathlib, unittest
 import flashdrill as f
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -15,6 +15,6 @@ class FoldableChipTests(unittest.TestCase):
         self.assertIn("chip-geometry'&&v.innerW<=430&&(v.maxH>46||v.rows>4)", audit)
         self.assertIn("inHScroll", audit)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.107")
+        self.assertEqual(f.__version__, "3.10.109")
 if __name__ == "__main__":
     unittest.main()
