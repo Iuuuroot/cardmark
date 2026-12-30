@@ -127,7 +127,7 @@ async function run(W,H,dark,forced){
    window.dispatchEvent(new Event('resize'));
    await sleep(300);
    return out})()`);
- // v3.10.165 FSRS schedule guard: in-page Good-only
+ // v3.10.249 FSRS schedule guard: in-page Good-only
  // intervals must match the FSRS-4.5 desktop sequence
  // (D0(G)=w4-(G-3)*w5; the old (g-1) form gave
  // 4/20/83/302/971).
@@ -139,7 +139,7 @@ async function run(W,H,dark,forced){
      day=new Date(day.getTime()+rec.interval*864e5);}
    return{seq,diff:rec.fsrs_difficulty};
  }catch(e){return{err:String(e)}}})()`);
- // v3.10.165 search-fold guard: full-width / decomposed /
+ // v3.10.249 search-fold guard: full-width / decomposed /
  // ß queries must find their cards in-page, with no NFKC
  // false positives.
  report['search-fold']=await ev(`(()=>{try{
@@ -151,7 +151,7 @@ async function run(W,H,dark,forced){
    return{fw:n('ａｐｐｌｅ'),dec:n('café'),
      ss:n('strasse'),circled:n('1')};
  }catch(e){return{err:String(e)}}})()`);
- // v3.10.165 suspended guard: scope counts and forecast
+ // v3.10.249 suspended guard: scope counts and forecast
  // must not count a suspended due card in-page.
  report['suspended-counts']=await ev(`(()=>{try{
    const cards=[0,1,2].map(i=>({q:'q'+i,a:'a',tags:[],hint:''}));
@@ -162,7 +162,7 @@ async function run(W,H,dark,forced){
    return{all:scope.all,due:scope.due,
      fc:dueForecast(cards,stats,14,today)[0].due};
  }catch(e){return{err:String(e)}}})()`);
- // v3.10.165 match-cross guard: no duplicate tile text.
+ // v3.10.249 match-cross guard: no duplicate tile text.
  report['match-cross']=await ev(`(()=>{try{
    const cards=[{q:'apple',a:'fruit',tags:[],hint:''},
      {q:'fruit',a:'食物',tags:[],hint:''},
@@ -172,14 +172,14 @@ async function run(W,H,dark,forced){
    return{pairs:b.pairs,unique:new Set(texts).size,
      tiles:texts.length};
  }catch(e){return{err:String(e)}}})()`);
- // v3.10.165 deck-escape guard: multiline answer with
+ // v3.10.249 deck-escape guard: multiline answer with
  // blank/marker lines round-trips in-page.
  report['deck-escape']=await ev(`(()=>{try{
    const cards=[{q:'multi',a:'ans\\n\\nblank\\n---',hint:'',tags:[]}];
    const back=parseDeck(formatDeck(cards));
    return{n:back.length,a:back[0]&&back[0].a};
  }catch(e){return{err:String(e)}}})()`);
- // v3.10.165 half-up guard: SM-2 .5 products round up.
+ // v3.10.249 half-up guard: SM-2 .5 products round up.
  report['half-up']=await ev(`(()=>{try{
    const today=new Date('2026-12-30T12:00:00');
    const r1={reps:2,interval:1,ease:2.5};
@@ -188,7 +188,7 @@ async function run(W,H,dark,forced){
    sm2Update(r2,3,today);
    return{a:r1.interval,b:r2.interval};
  }catch(e){return{err:String(e)}}})()`);
- // v3.10.165 mc-buildable guard: linear counting pass —
+ // v3.10.249 mc-buildable guard: linear counting pass —
  // same-answer deck builds nothing, distinct answers build,
  // and 4,000 cards stay far under the old quadratic 2.9s.
  report['mc-buildable']=await ev(`(()=>{try{
@@ -204,7 +204,7 @@ async function run(W,H,dark,forced){
      diff:mcBuildableCards(diff,diff).length,
      big:n,ms:Math.round(performance.now()-t0)};
  }catch(e){return{err:String(e)}}})()`);
- // v3.10.165 plan-projection guard: reviews due just
+ // v3.10.249 plan-projection guard: reviews due just
  // before the target push the finish to their due date,
  // and the plan is resting (on_track), not done.
  report['plan-projection']=await ev(`(()=>{try{
@@ -219,12 +219,12 @@ async function run(W,H,dark,forced){
    return{finish:info.projectedFinish,slack:info.slackDays,
      status:info.status};
  }catch(e){return{err:String(e)}}})()`);
- // v3.10.165 score-rounding guard: exam 1/8 is 13
+ // v3.10.249 score-rounding guard: exam 1/8 is 13
  // (half-up), matching desktop after its banker's fix.
  report['score-rounding']=await ev(`(()=>{try{
    return{score:examReport(8,{a:true},60,600).score};
  }catch(e){return{err:String(e)}}})()`);
- // v3.10.165 day-parser guard: basic/datetime/week-date
+ // v3.10.249 day-parser guard: basic/datetime/week-date
  // dues are not due-now; impossible days still heal to due.
  report['day-parser']=await ev(`(()=>{try{
    const today=new Date(2026,11,30,12);
@@ -234,7 +234,7 @@ async function run(W,H,dark,forced){
      junk:isDue({due:'2027-02-31'},today),
      w53:validDayKey('2027-W53-1')};
  }catch(e){return{err:String(e)}}})()`);
- // v3.10.165 bool-healing guard: "false" strings neither
+ // v3.10.249 bool-healing guard: "false" strings neither
  // star nor suspend; ease null heals to 2.5, not 1.3.
  report['bool-healing']=await ev(`(()=>{try{
    const cards=[{q:'a',a:'x',tags:[],hint:''},
@@ -246,7 +246,7 @@ async function run(W,H,dark,forced){
      fav:cleanBool('false'),yes:cleanBool('yes'),
      ease:cleanStats({k:{ease:null}}).k.ease};
  }catch(e){return{err:String(e)}}})()`);
- // v3.10.165 cached-key guard: duplicate scan is
+ // v3.10.249 cached-key guard: duplicate scan is
  // null-safe, edit-aware, and warm-fast on 4,000 cards.
  report['cached-key']=await ev(`(()=>{try{
    const big=Array.from({length:4000},(_,i)=>
@@ -263,7 +263,7 @@ async function run(W,H,dark,forced){
      [c,{q:'HELLO',a:'y',tags:[],hint:''}]).length;
    return{n,ms,before,after};
  }catch(e){return{err:String(e)}}})()`);
- // v3.10.165 scheduling-day guard: basic-format last day
+ // v3.10.249 scheduling-day guard: basic-format last day
  // still freezes same-day SM-2 and yields FSRS elapsed.
  report['scheduling-day']=await ev(`(()=>{try{
    const today=new Date(2026,11,30,12);
@@ -277,14 +277,14 @@ async function run(W,H,dark,forced){
      target:cleanStudyPlan(
        {target_date:'20270110',daily_new:5}).target_date};
  }catch(e){return{err:String(e)}}})()`);
- // v3.10.165 edit-distance guard: symmetric raw distance.
+ // v3.10.249 edit-distance guard: symmetric raw distance.
  report['edit-distance']=await ev(`(()=>{try{
    return{long:editDistance('a'.repeat(10),'aa'),
      swap:editDistance('aa','a'.repeat(10)),
      trans:editDistance('appel','apple'),
      limited:editDistance('kitten','sitting',1)};
  }catch(e){return{err:String(e)}}})()`);
- // v3.10.165 count-cap guard: corrupt huge counts heal
+ // v3.10.249 count-cap guard: corrupt huge counts heal
  // to the desktop MAX_SAFE_COUNT.
  report['count-cap']=await ev(`(()=>{try{
    const rec=cleanStats({k:{right:1e20,wrong:-5}}).k;
@@ -292,20 +292,20 @@ async function run(W,H,dark,forced){
      daily:cleanDaily({'2026-12-30':
        {reviewed:1e20,correct:5}})['2026-12-30'].reviewed};
  }catch(e){return{err:String(e)}}})()`);
- // v3.10.165 retention/scale guard: null heals to default.
+ // v3.10.249 retention/scale guard: null heals to default.
  report['retention-scale']=await ev(`(()=>{try{
    return{ret:cleanRetention(null),scale:cleanFsrsScale(null),
      retArr:cleanRetention([0.9]),scaleArr:cleanFsrsScale([0.9]),
      ret90:cleanRetention(90),ret85:cleanRetention(0.85)};
  }catch(e){return{err:String(e)}}})()`);
- // v3.10.165 reminder/goal guard: explicit off stays off.
+ // v3.10.249 reminder/goal guard: explicit off stays off.
  report['reminder-goal']=await ev(`(()=>{try{
    return{zero:cleanStudyPlan({daily_new:5,reminder:0}).reminder,
      nul:cleanStudyPlan({daily_new:5,reminder:null}).reminder,
      missing:cleanStudyPlan({daily_new:5}).reminder,
      goal:cleanDailyGoal(true)};
  }catch(e){return{err:String(e)}}})()`);
- // v3.10.165 import-hash guard: comment/data/tag rules.
+ // v3.10.249 import-hash guard: comment/data/tag rules.
  report['import-hash']=await ev(`(()=>{try{
    const a=parseImportText('# comment\\nq\\ta\\nq2\\ta2\\n');
    const b=parseImportText('#hashtag question\\tanswer\\n');
@@ -313,7 +313,7 @@ async function run(W,H,dark,forced){
    return{comment:a.cards.length,hash:b.cards[0]?.q,
      mid:c.cards[0]?.q,warn:a.warnings.length};
  }catch(e){return{err:String(e)}}})()`);
- // v3.10.165 fsrs-optimize guard: fractional grade lapses.
+ // v3.10.249 fsrs-optimize guard: fractional grade lapses.
  report['fsrs-optimize']=await ev(`(()=>{try{
    const a=fsrsOptimize([{fsrs_log:Array(60).fill([10,1.5,20])}]);
    const b=fsrsOptimize([{fsrs_log:Array(60).fill([10,3,20,99])}]);
@@ -707,7 +707,7 @@ async function run(W,H,dark,forced){
  report['learned-ui-geometry']=await ev(`(()=>{const cs=s=>getComputedStyle(document.querySelector(s));const card=document.querySelector('#card');const before=getComputedStyle(card,'::before');const root=getComputedStyle(document.documentElement);return{open:root.getPropertyValue('--motion-open').trim(),close:root.getPropertyValue('--motion-close').trim(),grainOpacity:before.opacity,grainPointer:before.pointerEvents,cardShadow:cs('#card').boxShadow,forced:matchMedia('(forced-colors: active)').matches,grainDisplay:before.display}})()`);
  report['motion-geometry']=await ev(`(()=>{const r=getComputedStyle(document.documentElement);const card=document.querySelector('#mode-sheet .sheet-card');const stats=document.getElementById('stats-page');const cs=getComputedStyle(card);const ss=getComputedStyle(stats);return{open:r.getPropertyValue('--motion-open').trim(),close:r.getPropertyValue('--motion-close').trim(),sheetCurve:r.getPropertyValue('--ease-sheet').trim(),cardTrans:cs.transitionDuration,cardProp:cs.transitionProperty,statsAnim:ss.animationName,statsDur:ss.animationDuration}})()`);
  report['micro-geometry']=await ev(`(()=>{const t=document.getElementById('toast');const seg=document.querySelector('.seg-indicator');const grade=document.querySelector('.grade');return{toastDur:getComputedStyle(t).transitionDuration,segDur:getComputedStyle(seg).transitionDuration,gradeDur:getComputedStyle(grade).transitionDuration}})()`);
- // v3.10.165 keyboard/search guard: shown sheet lifts by
+ // v3.10.249 keyboard/search guard: shown sheet lifts by
  // --kb (bottom aligns visual viewport), browser filter
  // re-renders do not replay row entrance, empty rises.
  report['kb-geometry']=await ev(`(async()=>{const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -733,7 +733,7 @@ async function run(W,H,dark,forced){
    inp.value='';inp.dispatchEvent(new Event('input',{bubbles:true}));await sleep(400);
    document.getElementById('browser-close').click();await sleep(500);
    return{kb,replay,op,emptyAnim,innerH:innerHeight}})()`);
- // v3.10.165 theme/stats guard: surfaces crossfade together,
+ // v3.10.249 theme/stats guard: surfaces crossfade together,
  // stats sections/badge cells rise, badge bar grows, drop
  // overlay fades, shake unified.
  report['theme-geometry']=await ev(`(async()=>{const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -755,7 +755,7 @@ async function run(W,H,dark,forced){
    const typed=document.getElementById('typed-input');typed.classList.add('shake');await sleep(30);
    const shake=getComputedStyle(typed).animationDuration;typed.classList.remove('shake');
    return{mid,settled,stats,dropAnim,shake}})()`);
- // v3.10.165 gesture guard: swipe follows without the
+ // v3.10.249 gesture guard: swipe follows without the
  // dead-zone jump, sheet drag anchors at intent (no ~7px
  // jump), chrome is long-press non-selectable.
  report['gesture-geometry']=await ev(`(async()=>{const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -778,14 +778,14 @@ async function run(W,H,dark,forced){
    pe(grab,'pointerdown',gx,gy,22);
    const drag=[];
    for(const dy of [8,20,44]){pe(grab,'pointermove',gx,gy+dy,22);await sleep(20);
-     drag.push(parseFloat(scard.style.transform.split(',')[1])||0);}
+     drag.push(parseFloat(scard.style.transform.split('calc(')[1])||0);}
    pe(grab,'pointerup',gx,gy+44,22);await sleep(900);
    const settled=scard.style.transform;
    document.getElementById('mode-close').click();await sleep(600);
    const sel=q=>{const e=document.querySelector(q);return e?getComputedStyle(e).userSelect:null};
    return{swipe,drag,settled,gradeSel:sel('.grade'),
      headerSel:sel('header'),inputSel:sel('#search')}})()`);
- // v3.10.165 scroll/edge guard: sheet grabber+head stick
+ // v3.10.249 scroll/edge guard: sheet grabber+head stick
  // while content scrolls under, stats back sticks, and a
  // left-edge drag follows then pops the page.
  report['scroll-geometry']=await ev(`(async()=>{const sleep=ms=>new Promise(r=>setTimeout(r,ms));
