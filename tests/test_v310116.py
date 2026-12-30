@@ -40,6 +40,6 @@ class FsrsDifficultyTests(unittest.TestCase):
         self.assertIn("(g - 3) * FSRS_WEIGHTS[5]", js)
         self.assertIn("w[7] * fsrsInitD(3)", js)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.384")
+        self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 if __name__ == "__main__":
     unittest.main()

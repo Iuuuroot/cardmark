@@ -1,17 +1,18 @@
 import json, math, os, pathlib, tempfile, unittest
 from unittest import mock
 import flashdrill, flashdrill_app as app
+_V = flashdrill.__version__
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 def read(*p): return ROOT.joinpath(*p).read_text(encoding="utf-8")
 
 class V31012(unittest.TestCase):
     def test_version(self):
-        self.assertIn('__version__ = "3.10.384"', read("flashdrill.py"))
-        self.assertIn("cardmark-v3.10.384", read("mobile/sw.js"))
-        self.assertIn('app_version: "3.10.384"', read("mobile/app.js"))
+        self.assertIn(f'__version__ = "{_V}"', read("flashdrill.py"))
+        self.assertIn(f"cardmark-v{_V}", read("mobile/sw.js"))
+        self.assertIn(f'app_version: "{_V}"', read("mobile/app.js"))
         for wf in ("build-apk.yml", "build-exe.yml"):
             first = read(".github", "workflows", wf).split("- **v", 1)[1]
-            self.assertTrue(first.startswith("3.10.384"), wf)
+            self.assertTrue(first.startswith(_V), wf)
             self.assertIn("牌組封面＋今日推薦", first.split("\n")[0])
 
     def test_debounce_reload_keeps_progress(self):

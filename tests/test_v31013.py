@@ -2,18 +2,19 @@ import ast, json, os, pathlib, re, tempfile, threading, time
 import unittest
 from unittest import mock
 import flashdrill, flashdrill_app as app
+_V = flashdrill.__version__
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 def read(*p): return ROOT.joinpath(*p).read_text(encoding="utf-8")
 
 class V31013(unittest.TestCase):
     def test_version_and_notes_trimmed(self):
-        self.assertIn('__version__ = "3.10.384"', read("flashdrill.py"))
-        self.assertIn("cardmark-v3.10.384", read("mobile/sw.js"))
-        self.assertIn('app_version: "3.10.384"', read("mobile/app.js"))
+        self.assertIn(f'__version__ = "{_V}"', read("flashdrill.py"))
+        self.assertIn(f"cardmark-v{_V}", read("mobile/sw.js"))
+        self.assertIn(f'app_version: "{_V}"', read("mobile/app.js"))
         for wf in ("build-apk.yml", "build-exe.yml"):
             body = read(".github", "workflows", wf)
             notes = re.findall(r"- \*\*v(\d+\.\d+\.\d+) —", body)
-            self.assertEqual(notes[0], "3.10.384", wf)
+            self.assertEqual(notes[0], _V, wf)
             self.assertLessEqual(len(notes), 8, wf)
             self.assertIn("CHANGELOG.md", body)
             first = body.split("- **v", 1)[1].split("\n")[0]

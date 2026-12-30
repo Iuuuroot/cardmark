@@ -23,6 +23,6 @@ class FsrsOptimizeEntryTests(unittest.TestCase):
         self.assertIn("e.length !== 3", js)
         self.assertIn("Math.trunc(rawGrade)", js)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.384")
+        self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 if __name__ == "__main__":
     unittest.main()

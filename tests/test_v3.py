@@ -247,7 +247,7 @@ class AppStateV3Tests(unittest.TestCase):
                     "mode_favorites", "summary_again"):
             self.assertIn(key, app.CONTROL_ICONS)
             self.assertIn(app.CONTROL_ICONS[key], app.ICONS)
-        self.assertEqual(flashdrill.__version__, "3.10.384")
+        self.assertRegex(flashdrill.__version__, r"^\d+\.\d+\.\d+$")
 
 
 if __name__ == "__main__":

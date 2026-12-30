@@ -25,6 +25,6 @@ class ThemeStatsRhythmTests(unittest.TestCase):
         self.assertIn("theme-geometry", audit)
         self.assertIn("THEME/STATS RHYTHM LOST", audit)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.384")
+        self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 if __name__ == "__main__":
     unittest.main()

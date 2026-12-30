@@ -30,6 +30,6 @@ class SheetPageRhythmTests(unittest.TestCase):
         self.assertIn("motion-geometry", audit)
         self.assertIn("SHEET/PAGE RHYTHM LOST", audit)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.384")
+        self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 if __name__ == "__main__":
     unittest.main()

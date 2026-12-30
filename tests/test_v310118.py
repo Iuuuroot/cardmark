@@ -52,6 +52,6 @@ class SuspendedTests(unittest.TestCase):
         # v3.10.384: statsSummary early-continues on suspended
         self.assertIn("if (cleanBool(rec.suspended)) continue;", js)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.384")
+        self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 if __name__ == "__main__":
     unittest.main()

@@ -7,6 +7,8 @@ on Windows too (the v3.2.0 EXE workflow failure).
 """
 
 import tempfile
+import flashdrill as _fd
+_V = _fd.__version__
 import unittest
 from pathlib import Path
 
@@ -79,7 +81,7 @@ class TestHuninnMobile(unittest.TestCase):
         self.assertIn('"jf open huninn"', question)
         sw = (ROOT / "mobile" / "sw.js").read_text(encoding="utf-8")
         self.assertIn("fonts/jf-openhuninn-2.1.woff2", sw)
-        self.assertIn("cardmark-v3.10.384", sw)
+        self.assertIn(f"cardmark-v{_V}", sw)
 
 
 class TestMigrationPosixPaths(unittest.TestCase):

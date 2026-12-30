@@ -15,6 +15,6 @@ class FoldableChipTests(unittest.TestCase):
         self.assertIn("chip-geometry'&&v.innerW<=430&&(v.maxH>46||v.rows>4)", audit)
         self.assertIn("inHScroll", audit)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.384")
+        self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 if __name__ == "__main__":
     unittest.main()

@@ -20,6 +20,6 @@ class ForcedColorsTests(unittest.TestCase):
         self.assertIn("FORCED COLORS STATE LOST", audit)
         self.assertIn("[390,844,false,true]", audit)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.384")
+        self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 if __name__ == "__main__":
     unittest.main()

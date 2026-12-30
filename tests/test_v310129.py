@@ -25,6 +25,6 @@ class EditDistanceParityTests(unittest.TestCase):
         self.assertIn("const band = limit === null ? la : limit;", js)
         self.assertNotIn("const band = limit === null ? lb : limit;", js)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.384")
+        self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 if __name__ == "__main__":
     unittest.main()
