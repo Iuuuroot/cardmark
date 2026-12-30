@@ -2,6 +2,90 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.276] - 2026-12-30
+
+v3.10.276 — Paint-only UI polish: iOS landscape text inflation is off (pinch zoom untouched), text selection uses a restrained accent tint instead of browser blue (Highlight in forced-colors), and optical sizing is enabled for the system face. No layout moves. 橫向文字膨脹關閉、選取色克制、光學字級開啟。 Local headless checks only; real-device unverified.
+
+## [3.10.275] - 2026-12-30
+
+v3.10.275 — MC/Learn entry is leaner at 20,000 cards (measured locally, throttled CPU: makeMultipleChoice ~19→12ms, mcBuildableCards ~43→33ms, learnQueue ~30→20ms per call). Distractor selection keeps a bounded sorted list instead of an entry object plus closure per pool card, Learn ranking uses flat fields (junk wrong counters heal instead of NaN), speech keys self-replace their lazy getters, and the buildable check sweeps the pool once. Selection semantics and rng draw order are unchanged. 選擇題與學習模式入口更快，選擇結果不變。 Local headless checks only; real-device unverified.
+
+## [3.10.274] - 2026-12-30
+
+v3.10.274 — CSV export tags are export-shaped on mobile like desktop. A raw "my tag" or "x;y" cell re-imported as two tags each and "#hash" kept its hash; the CSV writer now uses the same exportTags cleaning as the Anki export, so tags round-trip exactly. CSV 匯出標籤與桌面一致，可完整再匯入。 Local headless checks only; real-device unverified.
+
+## [3.10.273] - 2026-12-30
+
+v3.10.273 — Mobile exports Anki plain text like desktop. The More menu (and palette) gain Export Anki: tab-separated question/answer/tags with desktop-identical field escaping (HTML entities, <br> newlines, formula-apostrophe protection, export-shaped tags), re-importable in CardMark and Anki, and locked during assessments like the other exports. 行動版可匯出 Anki，與桌面格式完全一致。 Local headless checks only; real-device unverified.
+
+## [3.10.272] - 2026-12-30
+
+v3.10.272 — Command palette covers the whole More menu. Export .md, backup export, print HTML, Quizlet import, image, edit card, restore suspended, sample deck and haptics were only reachable by scrolling the More sheet; every non-destructive More action is now searchable in the palette (destructive deletes and file-picker labels stay in the menu). 命令面板可搜尋全部非破壞性功能。 Local headless checks only; real-device unverified.
+
+## [3.10.271] - 2026-12-30
+
+v3.10.271 — Leech detection clamps corrupt negative counters on desktop like mobile. right=-1 subtracted from the review total, so wrong=3 with ease 1.6 was a leech on the phone but not on desktop (dashboard and stats report inlined the same raw sum); all three now clamp counts at zero. 困難卡判斷與行動版一致，負計數不再扣減。 Local headless checks only; real-device unverified.
+
+## [3.10.270] - 2026-12-30
+
+v3.10.270 — Export filenames survive Windows and emoji. A deck named CON/AUX/LPT1 (any extension) produced a download Windows refuses to save, a leading dot made a hidden file, and the 80-character cut could split an emoji into a lone surrogate; reserved names get a "_" prefix, leading dots strip, and truncation is by code point. 匯出檔名避開 Windows 保留名與 emoji 截斷。 Local headless checks only; real-device unverified.
+
+## [3.10.269] - 2026-12-30
+
+v3.10.269 — Pathological markdown no longer freezes the card. Bracket floods ("![a](" × 20000, "[" × 50000) made the image/link regexes and scanners quadratic (seconds to tens of seconds in render, TTS and duplicate checks, desktop included); path/title scans are now charged to the scanner budget and links use linear scanners on both platforms, with identical output on ordinary cards. 病態 markdown 不再凍結，桌面與行動版皆線性。 Local headless checks only; real-device unverified.
+
+## [3.10.268] - 2026-12-30
+
+v3.10.268 — Card images with nested parentheses or single-quoted titles render on mobile. The renderer regex truncated x(y(z)).png at the second ")" (broken src plus literal tail) and showed ![a](x.png 'title') as raw text; a scanner with the desktop grammar (balanced parens, angle destinations, both title quotes, scheme allowlist unchanged) replaces it. 巢狀括號與單引號 title 的圖片正確顯示。 Local headless checks only; real-device unverified.
+
+## [3.10.267] - 2026-12-30
+
+v3.10.267 — Duplicate detection ignores occlusion and image markup on mobile like desktop. Two photo cards differing only in occlusion rect/label were distinct questions here (the cloze unwrap keyed on "occ … lab"), so imports kept both; normalizeQuestion now strips occlusions and images (real grammar) before keying. 重複偵測與桌面一致，遮擋標記不再算題目差異。 Local headless checks only; real-device unverified.
+
+## [3.10.266] - 2026-12-30
+
+v3.10.266 — Speech text uses the real image grammar. A parenthesised photo filename (photo(1).jpg) leaked ".png)" into TTS, MC options and typed answers, and a spaced bare path was stripped even though the renderer shows it as literal text; a scanner mirroring desktop _image_spans (balanced parens, angle destinations, single/double-quoted titles) now decides. 朗讀文字的圖片判斷與桌面一致，括號檔名不再殘留。 Local headless checks only; real-device unverified.
+
+## [3.10.265] - 2026-12-30
+
+v3.10.265 — Typed answers with emoji before a math symbol no longer lose a character. The shield array was code points while every index was UTF-16, so "😀 a|b" normalised to "a|" on mobile (desktop: "a|b"); C#, a>b, 2*3 and |x| after astral characters all match desktop now. 打字作答在 emoji 後的數學符號不再吃字，與桌面一致。 Local headless checks only; real-device unverified.
+
+## [3.10.264] - 2026-12-30
+
+v3.10.264 — Sheet blur is single-layer (container only) and dashboard numbers clamp on narrow screens. 毛玻璃單層、數字不溢出。 Local headless checks only; real-device unverified.
+
+## [3.10.263] - 2026-12-30
+
+v3.10.263 — Desktop .apkg import caps decompressed collection size and notes read; archive always closed. .apkg 匯入加上限。 Local headless checks only; real-device unverified.
+
+## [3.10.262] - 2026-12-30
+
+v3.10.262 — Share pack parity: single-sided cards excluded at make time; parse scans past blanks to fill the cap. 分享包與桌面一致。 Local headless checks only; real-device unverified.
+
+## [3.10.261] - 2026-12-30
+
+v3.10.261 — Mobile import caps at 10,000 cards and 100 warnings like desktop, with truncation disclosed. 匯入上限與桌面一致。 Local headless checks only; real-device unverified.
+
+## [3.10.260] - 2026-12-30
+
+v3.10.260 — Mobile deck writer cleans tags like desktop (comma/space/case/dupes), so exports round-trip. 標籤寫入與桌面一致。 Local headless checks only; real-device unverified.
+
+## [3.10.259] - 2026-12-30
+
+v3.10.259 — Mobile parseDeck no longer copies the tail for every bullet (quadratic on large list decks). 大牌組解析加速。 Local headless checks only; real-device unverified.
+
+## [3.10.258] - 2026-12-30
+
+v3.10.258 — Suspended cards no longer count as due anywhere (mobile dashboard, desktop stats, deck list); suspended flag heals like favorite. 暫停卡不再計入到期數。 Local headless checks only; real-device unverified.
+
+## [3.10.257] - 2026-12-30
+
+v3.10.257 — Browser bulk actions explain themselves when nothing is selected instead of silently doing nothing. 批量按鈕未選取時提示先勾選。 Local headless checks only; real-device unverified.
+
+## [3.10.256] - 2026-12-30
+
+v3.10.256 — Deck rename sheet overlay fixed (it shipped without fixed positioning, so Rename looked dead); generic sheet overlay prevents recurrence. 改名 sheet 定位修復。 Local headless checks only; real-device unverified.
+
 ## [3.10.255] - 2026-12-30
 
 v3.10.255 — Command palette gains Rename deck and Export CSV, so the new actions are searchable like every other feature. 命令面板可搜尋改名與匯出 CSV。 Local headless checks only; real-device unverified.

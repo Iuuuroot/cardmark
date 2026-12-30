@@ -122,7 +122,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import unquote as _url_unquote
 
-__version__ = "3.10.255"
+__version__ = "3.10.276"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 
@@ -297,6 +297,9 @@ def _image_spans(text: str) -> list[tuple[int, int, str, str]]:
         path = None
         if i < n and text[i] == "<":
             close = text.find(">", i + 1)
+            budget -= (n if close < 0 else close) - bracket
+            if budget < 0:
+                break
             if close > i + 1:
                 path = text[i + 1:close]
                 i = close + 1
@@ -315,6 +318,13 @@ def _image_spans(text: str) -> list[tuple[int, int, str, str]]:
                         break
                     depth -= 1
                 j += 1
+            # Charge the path scan to the budget too:
+            # "![a](" repeated rescanned to end-of-text per
+            # opener (quadratic) when only bracket distance
+            # was charged.
+            budget -= j - bracket
+            if budget < 0:
+                break
             if j > i and depth == 0:
                 path = text[i:j]
                 i = j
@@ -327,6 +337,9 @@ def _image_spans(text: str) -> list[tuple[int, int, str, str]]:
             k += 1
         if k > i and k < n and text[k] in "\"'":
             quote = text.find(text[k], k + 1)
+            budget -= (n if quote < 0 else quote) - k
+            if budget < 0:
+                break
             if quote >= 0:
                 k = quote + 1
                 while k < n and text[k].isspace():
@@ -1966,7 +1979,7 @@ def _clean_bool(value) -> bool:
 
 
 def _is_suspended(rec) -> bool:
-    """Suspended = will not appear (v3.10.255): excluded from
+    """Suspended = will not appear (v3.10.276): excluded from
     every practice scope, due/forecast count and plan pool,
     like mobile filterCards since v3.10.58.  Lifetime totals
     and the card browser still see the card."""
@@ -2178,7 +2191,7 @@ def _clean_record(rec) -> dict | None:
                         and _SURROGATE_RE.search(key)):
                 clean = False
                 break
-            if key == "favorite":
+            if key in ("favorite", "suspended"):
                 # The star heals to True-or-absent whatever
                 # shape it arrived in (desktop/mobile write
                 # favorite:false explicitly); that one field
@@ -3192,7 +3205,7 @@ _FULLWIDTH[0x3000] = 0x20
 
 
 def _search_fold(text: str) -> str:
-    """Fold text for search matching (v3.10.255).
+    """Fold text for search matching (v3.10.276).
 
     NFC composes decomposed accents (a pasted cafe + combining
     acute finds the composed café card) and full-width ASCII
@@ -3312,11 +3325,11 @@ def dashboard_stats(cards: list[Card], stats: dict[str, dict],
             fav = rec.get("favorite")
             if fav and (fav is True or _clean_bool(fav)):
                 favorites += 1
-            # is_leech(rec), reusing the counters above (raw,
-            # unclamped, exactly as is_leech reads them).
+            # is_leech(rec), reusing the counters above
+            # (clamped >= 0, exactly as is_leech reads them).
             ease = rec.get("ease", DEFAULT_EASE)
             if raw_wrong >= LEECH_WRONG_THRESHOLD \
-                    or (raw_right + raw_wrong >= 3
+                    or (max(0, raw_right) + max(0, raw_wrong) >= 3
                         and (ease if type(ease) is float
                              and ease == ease
                              else _safe_float(ease, DEFAULT_EASE))
@@ -3474,7 +3487,7 @@ def _fsrs_init_stability(grade: int) -> float:
 
 def _fsrs_init_difficulty(grade: int) -> float:
     # FSRS-4.5: D0(G) = w4 - (G-3)*w5, so a first "Good"
-    # lands on w4 (5.1618).  v3.10.255: this read (grade-1)
+    # lands on w4 (5.1618).  v3.10.276: this read (grade-1)
     # until now, putting every new card 2*w5 (2.46) too easy
     # and stretching intervals ~2.5x by the fifth Good review
     # (measured 4/20/83/302/971d vs the correct
@@ -3491,7 +3504,7 @@ def fsrs_retrievability(elapsed_days: float, stability: float) -> float:
 
 
 def _round_half_up(value: float) -> int:
-    """Math.round for positive values (v3.10.255).
+    """Math.round for positive values (v3.10.276).
 
     Python round() is banker's rounding: interval 1 x ease
     2.5 gave 2 days on desktop and 3 on mobile (47/2000
@@ -3513,7 +3526,7 @@ def fsrs_interval(stability: float, retention=DEFAULT_RETENTION) -> int:
 def _fsrs_next_difficulty(difficulty: float, grade: int) -> float:
     w = FSRS_WEIGHTS
     moved = difficulty - w[6] * (grade - 3)
-    # FSRS-4.5 mean reversion targets D0(3) = w4 (v3.10.255;
+    # FSRS-4.5 mean reversion targets D0(3) = w4 (v3.10.276;
     # D0(4) is the FSRS-5 target and does not pair with these
     # 4.5 weights).
     reverted = w[7] * _fsrs_init_difficulty(3) + (1 - w[7]) * moved
@@ -3789,10 +3802,14 @@ def is_leech(rec: dict | None) -> bool:
     """
     if not isinstance(rec, dict) or not rec:
         return False
-    if _safe_int(rec.get("wrong", 0)) >= LEECH_WRONG_THRESHOLD:
+    # Counts clamp at 0 like mobile safeNum: a corrupt
+    # right=-1 must not subtract from the review total
+    # (wrong=3, ease=1.6 is a leech on the phone).
+    if max(0, _safe_int(rec.get("wrong", 0))) \
+            >= LEECH_WRONG_THRESHOLD:
         return True
-    reviews = (_safe_int(rec.get("right", 0))
-               + _safe_int(rec.get("wrong", 0)))
+    reviews = (max(0, _safe_int(rec.get("right", 0)))
+               + max(0, _safe_int(rec.get("wrong", 0))))
     ease = _safe_float(rec.get("ease", DEFAULT_EASE), DEFAULT_EASE)
     return reviews >= 3 and ease <= LEECH_EASE_THRESHOLD
 
@@ -3905,7 +3922,7 @@ def statistics_page_data(cards: list[Card], stats: dict[str, dict],
         _daily_entry(daily, day)["reviewed"] for day in daily
         if _is_iso_day(day))
     # Half-up percents/scores like mobile Math.round
-    # (v3.10.255): bankers rounding read exam 1/8 as 12
+    # (v3.10.276): bankers rounding read exam 1/8 as 12
     # on desktop and 13 on the phone.
     percent = (_round_half_up(100 * goal_info["today"] / goal_info["goal"])
                if goal_info["goal"] else 100)
@@ -4294,7 +4311,8 @@ def stats_report(cards: list[Card], stats: dict[str, dict],
         wrong += raw_wrong if raw_wrong > 0 else 0
         if record.get("last_reviewed"):
             reviewed += 1
-        if _is_due(rec, today, today_iso):
+        if not _clean_bool(record.get("suspended")) \
+                and _is_due(rec, today, today_iso):
             due += 1
         if _mastery_level_from_counts(
                 max(0, raw_right), max(0, raw_wrong),
@@ -4305,7 +4323,8 @@ def stats_report(cards: list[Card], stats: dict[str, dict],
             favourites += 1
         ease = record.get("ease", DEFAULT_EASE)
         if record and (raw_wrong >= LEECH_WRONG_THRESHOLD
-                       or (raw_right + raw_wrong >= 3
+                       or (max(0, raw_right)
+                           + max(0, raw_wrong) >= 3
                            and (ease if type(ease) is float
                                 and ease == ease
                                 else _safe_float(
@@ -7345,7 +7364,7 @@ def study_plan_forecast(cards: list[Card], stats: dict[str, dict],
     if base["today_target"]:
         base["today_ratio"] = min(
             1.0, today_done / base["today_target"])
-        # Half-up like mobile Math.round (v3.10.255): Python
+        # Half-up like mobile Math.round (v3.10.276): Python
         # round() is banker's, so 112.5% read 112 on desktop
         # and 113 on the phone for the same plan.
         base["today_percent"] = _round_half_up(
@@ -8424,7 +8443,7 @@ def deck_summaries(cards: list[Card], stats: dict[str, dict],
         entry["cards"] += 1
         card_id = card.id
         rec = stats.get(card_id)
-        # v3.10.255: suspended never counts as due here either
+        # v3.10.276: suspended never counts as due here either
         # (dashboard already excluded it; the deck list showed
         # a due count that could never be cleared).
         if _is_due(rec, today, today_iso) \
@@ -9310,20 +9329,35 @@ def parse_apkg(path) -> tuple[list[Card], list[str]]:
              and not n.endswith("/")]
     tmp = None
     try:
+        info = archive.getinfo(db_name)
+        if info.file_size > 512 * 1024 * 1024:
+            return [], ["apkg collection too large "
+                        "（.apkg 資料庫過大）"]
         with tempfile.NamedTemporaryFile(
                 suffix=".anki2", delete=False) as handle:
-            handle.write(archive.read(db_name))
+            with archive.open(db_name) as src:
+                remaining = 512 * 1024 * 1024
+                while True:
+                    chunk = src.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    remaining -= len(chunk)
+                    if remaining < 0:
+                        raise OSError("apkg collection too large")
+                    handle.write(chunk)
             tmp = handle.name
         conn = sqlite3.connect(f"file:{tmp}?mode=ro", uri=True)
         try:
             rows = conn.execute(
-                "SELECT flds, tags FROM notes").fetchall()
+                "SELECT flds, tags FROM notes LIMIT ?",
+                (IMPORT_MAX_CARDS * 4,)).fetchall()
         finally:
             conn.close()
     except (OSError, sqlite3.Error, KeyError) as exc:
         return [], [f"cannot read .apkg collection: {exc} "
                     "（讀不到 .apkg 資料庫）"]
     finally:
+        archive.close()
         if tmp:
             try:
                 os.unlink(tmp)
@@ -9410,7 +9444,7 @@ def parse_import_text(text: str, fmt: str | None = None,
             continue
         directive = directive_re.match(stripped)
         if not directive:
-            # v3.10.255: a leading # comment (no delimiter) is
+            # v3.10.276: a leading # comment (no delimiter) is
             # skipped, not data — it used to stop the scan and
             # poison separator detection ("# comment" + TSV
             # rows imported zero cards).  A # line carrying a
