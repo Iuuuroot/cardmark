@@ -24,7 +24,13 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
   var darkThemes = {night:1,aurora:1,ocean:1,coral:1,nebula:1,forest:1,cocoa:1};
   try {
     var cached = localStorage.getItem("cardmark.theme.v1");
-    if (cached && bgMap[cached]) {
+    // v3.10.468: own keys only — a junk side key like
+    // "constructor" read bgMap[cached] as truthy (inherited)
+    // and painted a bogus theme before the app healed it.
+    var known = function (id) {
+      return Object.prototype.hasOwnProperty.call(bgMap, id);
+    };
+    if (cached && known(cached)) {
       if (cached !== "light") {
         document.documentElement.dataset.theme = cached;
         document.documentElement.style.background = bgMap[cached];
@@ -45,7 +51,7 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
       saved = JSON.parse(raw);
     } catch (e) { continue; }  // blocked/corrupt: try next key
     if (!saved || typeof saved !== "object") continue;
-    if (saved.theme && bgMap[saved.theme] &&
+    if (saved.theme && known(saved.theme) &&
         saved.theme !== "light") {
       document.documentElement.dataset.theme = saved.theme;
       if (document.documentElement.style) {
@@ -731,7 +737,7 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
     <label for="plan-daily-review" data-i18n="planDailyReview">每日複習（張，0–1000）</label>
     <input id="plan-daily-review" type="number" min="0" max="1000" value="50">
     <button id="plan-reminder-switch" class="pill ghost plan-switch" role="switch" aria-checked="true"></button>
-    <button id="plan-notify" class="pill ghost" data-i18n="planNotify">開啟通知提醒</button>
+    <button id="plan-notify" class="pill ghost plan-switch" role="switch" aria-checked="false">開啟 App 時通知提醒</button>
     <p id="plan-preview" class="plan-preview"></p>
     <div class="sheet-actions">
       <button id="plan-cancel" class="pill ghost" data-i18n="cancel">取消</button>

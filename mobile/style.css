@@ -4511,3 +4511,25 @@ html.theme-switching #toast{transition:none}
 .mode-tile-title,.mode-tile-sub,.match-status,
 .match-done,.note{min-width:0;max-width:100%;
   overflow-wrap:anywhere}
+
+/* v3.10.474 accessibility re-check (not colour alone):
+   a matched/wrong match tile and a right/wrong MC option
+   differed only by green vs red fill (plus a shake that
+   reduced-motion removes), so red-green colour vision
+   could not tell them apart at a glance.  A check/cross
+   glyph now carries the same fact.  The glyph is
+   decorative for assistive tech (feedback text and the
+   new announcements already say it), so it lives in
+   ::after content, never in the accessible name. */
+.match-tile{position:relative}
+.match-tile.matched::after,.match-tile.wrong::after{
+  position:absolute;top:8px;inset-inline-end:12px;
+  font-size:17px;font-weight:700;line-height:1;
+  pointer-events:none}
+.match-tile.matched::after{content:"✓"}
+.match-tile.wrong::after{content:"✗"}
+.mc-option.right::after,.mc-option.wrong::after{
+  margin-inline-start:auto;padding-inline-start:10px;
+  font-weight:700;line-height:1.55;flex:0 0 auto}
+.mc-option.right::after{content:"✓"}
+.mc-option.wrong::after{content:"✗"}
