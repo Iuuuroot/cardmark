@@ -2017,6 +2017,12 @@ select:focus-visible,a:focus-visible,[tabindex]:focus-visible,
      the per-frame blur cost with no visible change. */
   backdrop-filter:none;-webkit-backdrop-filter:none}
 .sheet-dragging{user-select:none;-webkit-user-select:none}
+/* Stacked sheets: only the top sheet blurs (JS syncBodyScrollLock
+   marks lower open sheets .sheet-under); the top backdrop
+   already blurs everything beneath it. */
+[id$="-sheet"].sheet-under,#sheet.sheet-under{
+  backdrop-filter:none!important;
+  -webkit-backdrop-filter:none!important}
 /* Every sheet carries the same grabber; its hit area is
    taller/wider than the pill, and the header zone owns the
    gesture (touch-action:none) so a pull-down never turns
@@ -3865,7 +3871,7 @@ body.kb-open #sheet.show .sheet-card{
   #browser-list .empty-state,#results .empty-state,
   .palette-empty,#results:not([hidden]){animation:none}}
 
-/* v3.10.165 theme/stats/drop rhythm (measured v112):
+/* v3.10.236 theme/stats/drop rhythm (measured v112):
    theme toggle crossfaded body/pills (250-300ms) while
    card/dashboard/today/sheet/toast snapped instantly —
    mid-frame grey body, dark cards, light pills.  A
@@ -3882,7 +3888,7 @@ body.kb-open #sheet.show .sheet-card{
    vs match 320ms.  Transform/opacity (toast width morph is
    the one layout exception, single centred pill);
    reduced motion instant. */
-/* v3.10.165: colours only.  box-shadow on every element
+/* v3.10.236: colours only.  box-shadow on every element
    was a full-DOM paint storm, and the !important transform
    hijacked in-flight springs (sheet rise, seg capsule,
    press rebound) into a .34s press curve mid-toggle. */
@@ -3901,7 +3907,7 @@ html.theme-switching *::after{
   animation:list-rise .46s var(--spring-ios) 40ms backwards}
 #stats-page .stats-metrics{
   animation:list-rise .46s var(--spring-ios) 80ms backwards}
-/* v3.10.165: panels reveal on scroll (IO adds .in), not on
+/* v3.10.236: panels reveal on scroll (IO adds .in), not on
    page open where below-fold panels animated unseen. */
 #stats-page .stats-panel.scroll-reveal{
   opacity:0;transform:translate3d(0,14px,0)}
@@ -3945,7 +3951,7 @@ html.theme-switching *::after{
   #drop-overlay:not([hidden]),.drop-card{animation:none}
   #toast,#toast.show{transition:none}}
 
-/* v3.10.165 gesture follow (measured v113, 390x844):
+/* v3.10.236 gesture follow (measured v113, 390x844):
    swipe card jumped 0 -> 8px when the drag locked and
    8 -> 0 -> -8 back through centre; sheet jumped ~7px at
    drag intent; hold-then-flick never graded (350ms total
@@ -3974,7 +3980,7 @@ input,textarea,select,[contenteditable="true"]{
   -webkit-touch-callout:default}
 img{-webkit-user-drag:none}
 
-/* v3.10.165 scroll/edge (measured v114): sheet grabber +
+/* v3.10.236 scroll/edge (measured v114): sheet grabber +
    title and the stats back header scrolled away inside
    their scrollers (more-sheet 1631px content: grabber at
    y=-474 after scrolling 600, so drag-dismiss and title
@@ -4017,13 +4023,13 @@ img{-webkit-user-drag:none}
   .sheet-card>.deck-sheet-head::before,
   .sheet-card>h2::before,.stats-head::before,
   .match-head::before{transition:none}}
-/* v3.10.165 mode bars: Learn/MC end buttons share the exam
+/* v3.10.236 mode bars: Learn/MC end buttons share the exam
    bar layout (status text + end pill, 44px touch floor). */
 .mode-bar{display:flex;align-items:center;gap:var(--space-3);
   justify-content:space-between;text-align:left}
 .mode-bar[hidden]{display:none}
 .mode-exit{flex:0 0 auto;min-height:44px;white-space:nowrap}
-/* v3.10.165: hover feedback only where hover exists (Emil
+/* v3.10.236: hover feedback only where hover exists (Emil
    design-engineering principle, native).  Desktop/PWA with
    a fine pointer gets a whisper tint; touch never sticks
    a hover state after tap.  Answered MC options and
@@ -4040,7 +4046,7 @@ img{-webkit-user-drag:none}
   .grade:not(:disabled):hover{
     background:color-mix(in srgb,var(--fg) 6%,var(--panel))}
 }
-/* v3.10.165: Taste typography pass (native).  Headings
+/* v3.10.236: Taste typography pass (native).  Headings
    balance instead of orphaning a last word/character;
    insight/empty/panel prose wraps pretty.  Card Q/A already
    did this; the chrome around it did not. */
@@ -4050,7 +4056,7 @@ img{-webkit-user-drag:none}
 .stats-insight p,.empty-state p,.stats-panel p,.hint-text,
 .more-row small,.deck-item-main small{
   text-wrap:pretty}
-/* v3.10.165: Paper Shaders principle, restrained native:
+/* v3.10.236: Paper Shaders principle, restrained native:
    one soft light sweep across the stats hero as it rises,
    transform-only, no WebGL/canvas, no loop.  Replays when
    the page is shown again (display toggle restarts it). */
@@ -4068,7 +4074,7 @@ img{-webkit-user-drag:none}
   .stats-hero::after{animation:none;opacity:0}}
 @media (forced-colors:active){
   .stats-hero::after{display:none}}
-/* v3.10.165: selected match tile ring without layout shift.
+/* v3.10.236: selected match tile ring without layout shift.
    border-width 1px->2px shrank the content box on select
    (text reflow inside a scaling tile); an inset shadow
    ring reads the same and moves nothing. */
@@ -4078,7 +4084,7 @@ img{-webkit-user-drag:none}
 @media (forced-colors:active){
   .match-tile.selected{border:2px solid Highlight;
     box-shadow:none}}
-/* v3.10.165: current deck ring without layout shift, same
+/* v3.10.236: current deck ring without layout shift, same
    fix as the match tile: border-width 2px shrank the row's
    content box and nudged every label 1px on switch. */
 .deck-item.current{border-width:1px;
