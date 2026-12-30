@@ -4213,3 +4213,34 @@ body{font-optical-sizing:auto}
 /* v3.10.385 icon clipping guard: icons never shrink or clip */
 .svg-icon,button svg{flex:none;overflow:visible}
 .icon-btn{overflow:visible}
+
+/* v3.10.386 theme menu + photo card breathing room */
+.theme-grid{gap:var(--space-4);padding:10px 2px 20px}
+.theme-swatch{padding:16px;gap:var(--space-3);min-height:132px;border-radius:22px}
+.theme-preview{padding:14px;gap:var(--space-3);border-radius:16px}
+.theme-name{font-size:15px;padding:0 2px}
+.photo-tools{gap:var(--space-3);margin:12px 0}
+#photo-hint{line-height:1.6;margin:10px 2px 4px}
+
+/* v3.10.388 stats empty hierarchy: today + guidance only,
+   no wall of zero metrics/panels before the first review */
+#stats-page.stats-is-empty .stats-insight,
+#stats-page.stats-is-empty .stats-metrics,
+#stats-page.stats-is-empty .stats-panel{display:none}
+
+/* v3.10.394 home hierarchy + deck-list breathing room:
+   one spacing rhythm down the home stack (dashboard ->
+   plan -> today -> modes -> deck), roomier deck rows,
+   and empty slots take no space — the non-current deck
+   check and an empty deck's mastery line used to squeeze
+   every deck name for nothing. */
+.dashboard{margin-top:var(--space-4)}
+.plan-card,.today-card,.modes-open,.deck-row{
+  margin-top:var(--space-3)}
+#deck-list{gap:var(--space-3);padding:2px 2px var(--space-2)}
+.deck-item{padding:var(--space-3) var(--space-4);
+  gap:var(--space-3)}
+.deck-item-name{line-height:1.45}
+.deck-item-meta{margin-top:3px;line-height:1.55}
+.deck-item-meta:empty,.deck-check:empty{display:none}
+.deck-item-main .mastery-bar{margin-top:var(--space-2)}

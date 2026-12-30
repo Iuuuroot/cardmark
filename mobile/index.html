@@ -74,7 +74,7 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
 <header>
   <div class="header-top">
     <div class="masthead">
-      <div class="kicker">FLASHCARDS · SM-2</div>
+      <div class="kicker">FLASHCARDS</div>
       <h1>CARDMARK</h1>
     </div>
     <button id="stats-open" class="pill ghost stats-pill" data-i18n="statsPage">統計</button>
@@ -86,7 +86,7 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
 </header>
 
 <section class="dashboard" data-i18n-aria="ariaDashboard">
-  <div><strong id="m-due">–</strong><span data-i18n="due">今日到期</span></div>
+  <div><strong id="m-due">–</strong><span data-i18n="due">今天要複習</span></div>
   <div><strong id="m-total">–</strong><span data-i18n="total">總卡數</span></div>
   <div><strong id="m-acc">—</strong><span data-i18n="acc">正確率</span></div>
   <div><strong id="m-streak">–</strong><span data-i18n="streak">連續學習</span></div>
@@ -164,10 +164,10 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
      the main screen keeps one single Modes button. -->
 <nav class="modes" data-i18n-aria="ariaScope">
   <button class="mode scope on" data-mode="all" aria-pressed="true" data-i18n="all">全部</button>
-  <button class="mode scope" data-mode="due" aria-pressed="false" data-i18n="dueM">到期</button>
+  <button class="mode scope" data-mode="due" aria-pressed="false" data-i18n="dueM">今天要複習</button>
   <button class="mode scope" data-mode="missed" aria-pressed="false" data-i18n="missed">錯題</button>
   <button class="mode scope" data-mode="favorites" aria-pressed="false" ><span aria-hidden="true"><svg class="svg-icon btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3.6l2.6 5.4 5.9.8-4.3 4.1 1 5.8L12 17l-5.2 2.7 1-5.8L3.5 9.8l5.9-.8z"/></svg></span> <span data-i18n="fav">收藏</span></button>
-  <button class="mode scope" data-mode="leeches" aria-pressed="false" data-i18n="leeches">困難卡</button>
+  <button class="mode scope" data-mode="leeches" aria-pressed="false" data-i18n="leeches">常答錯</button>
   <button class="mode scope" data-mode="mistakes" aria-pressed="false" data-i18n="mistakes">錯題本</button>
   <button id="shuffle" class="mode" role="switch" aria-checked="false" data-i18n="shuffle">洗牌</button>
 </nav>
@@ -295,7 +295,7 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
       <h2 data-i18n="moreTitle">更多</h2>
       <button id="more-close" class="pill ghost" ><svg class="svg-icon btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 12H5M10.5 5.5L4 12l6.5 6.5"/></svg> <span data-i18n="statsBack">返回</span></button>
     </div>
-    <p class="more-group-title" data-i18n="moreGroupAdd">新增與匯入</p>
+    <p class="more-group-title" data-i18n="moreGroupAdd">新增卡片</p>
     <div class="more-group" style="--i:0">
       <label class="more-row" tabindex="0" role="button" for="import-file" data-icon="import" data-i18n="import">匯入 .md</label>
       <input id="import-file" type="file" accept=".md,.markdown,.txt,text/markdown" multiple hidden>
@@ -327,9 +327,10 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
       <button id="share-open" class="more-row" data-icon="link" data-i18n="share">分享包</button>
       <button id="print-export" class="more-row" data-icon="printer" data-i18n="printExport">列印 HTML</button>
     </div>
-    <p class="more-group-title" data-i18n="moreGroupOther">其他</p>
+    <p class="more-group-title" data-i18n="moreGroupOther">設定與外觀</p>
     <div class="more-group" style="--i:3">
       <button id="haptics-toggle" class="more-row" data-icon="vibrate" role="switch" aria-checked="true">觸感回饋 <svg class="svg-icon btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 12.5l5 5L20 6.5"/></svg></button>
+      <p class="folder-hint" data-i18n="hapticsHint">答對／答錯時手機輕震一下；不支援震動的手機開了也沒效果。</p>
       <p class="more-group-title" data-i18n="themePick">主題（點選即時預覽）</p><div id="theme-grid" class="theme-grid" role="group" aria-label="theme"></div>
       <label class="gemini-key-row" for="gemini-key" data-i18n="geminiKey">Gemini API Key（拍照自動做卡，只存這台裝置）</label><input id="gemini-key" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-i18n-aria="geminiKey">
       <button id="palette-open" class="more-row" data-icon="palette" data-i18n="paletteTitle">命令面板</button>
@@ -368,7 +369,7 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
     <div class="photo-tools" id="crop-tools" hidden>
       <button type="button" id="crop-apply" class="pill black" data-i18n="cropApply">套用裁切</button>
     </div>
-    <p class="folder-hint" id="photo-hint" data-i18n="occHint">在圖片上拖曳框選要遮住的區域，揭曉前會蓋住。</p></div>
+    <p class="folder-hint" id="photo-hint" data-i18n="occHint">在照片上拖曳框住答案，測驗時會先蓋住，翻面才看得到。</p></div>
     <textarea id="f-q" rows="3" data-autofocus data-i18n-aria="qPh"></textarea>
     <textarea id="f-a" rows="3" data-i18n-aria="aPh"></textarea>
     <textarea id="f-hint" rows="2" data-i18n-aria="hintPh"></textarea>
@@ -412,16 +413,16 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
     <h2 id="browser-title" data-i18n="browserTitle">卡片瀏覽器</h2>
     <input id="browser-search" type="search" autocomplete="off" enterkeyhint="search" data-i18n-aria="ariaSearch">
     <div class="browser-sort browser-mastery">
-      <button class="pill ghost on" data-mastery="" aria-pressed="true" data-i18n="masteryAll">全部掌握度</button>
-      <button class="pill ghost" data-mastery="unseen" aria-pressed="false" data-i18n="masteryUnseen">未學</button>
+      <button class="pill ghost on" data-mastery="" aria-pressed="true" data-i18n="masteryAll">全部（不篩選）</button>
+      <button class="pill ghost" data-mastery="unseen" aria-pressed="false" data-i18n="masteryUnseen">還沒學過</button>
       <button class="pill ghost" data-mastery="learning" aria-pressed="false" data-i18n="masteryLearning">學習中</button>
-      <button class="pill ghost" data-mastery="mastered" aria-pressed="false" data-i18n="masteryMastered">已掌握</button>
+      <button class="pill ghost" data-mastery="mastered" aria-pressed="false" data-i18n="masteryMastered">已學會</button>
     </div>
     <div class="browser-sort">
-      <button class="pill ghost" data-sort="due" aria-pressed="false" data-i18n="sortDue">排序：到期</button>
-      <button class="pill ghost" data-sort="accuracy" aria-pressed="false" data-i18n="sortAccuracy">排序：正確率</button>
-      <button class="pill ghost" data-sort="added" aria-pressed="true" data-i18n="sortAdded">排序：新增</button>
-      <button class="pill ghost" data-sort="question" aria-pressed="false" data-i18n="sortQuestion">排序：題目</button>
+      <button class="pill ghost" data-sort="due" aria-pressed="false" data-i18n="sortDue">排序：先複習的在前</button>
+      <button class="pill ghost" data-sort="accuracy" aria-pressed="false" data-i18n="sortAccuracy">排序：最弱的在前</button>
+      <button class="pill ghost" data-sort="added" aria-pressed="true" data-i18n="sortAdded">排序：最新加入在前</button>
+      <button class="pill ghost" data-sort="question" aria-pressed="false" data-i18n="sortQuestion">排序：題目 A→Z</button>
     </div>
     <div id="browser-list"></div>
     <input id="browser-tag" type="text" data-i18n-aria="bulkTagHint">
@@ -438,14 +439,15 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
     <div class="sheet-grabber" aria-hidden="true"></div>
     <h2 id="goal-title" data-i18n="dailyGoalTitle">每日目標（張）</h2>
     <input id="goal-input" type="number" min="1" max="500" value="20" data-i18n-aria="dailyGoalTitle">
-    <label data-i18n="schedulerTitle">排程演算法</label>
+    <label data-i18n="schedulerTitle">複習排程（決定下次何時複習）</label>
     <div class="test-kind-grid" role="group" data-i18n-aria="schedulerTitle">
       <button id="scheduler-sm2" class="test-kind" aria-pressed="true">SM-2</button>
       <button id="scheduler-fsrs" class="test-kind" aria-pressed="false">FSRS</button>
     </div>
-    <label for="scheduler-retention" data-i18n="retentionTitle">FSRS 目標保留率（%）</label>
+    <p class="folder-hint" data-i18n="schedulerHint">SM-2 是經典排程，不用調；FSRS 會依你的記憶調整間隔，下面的設定只在選 FSRS 時有用。</p>
+    <label for="scheduler-retention" data-i18n="retentionTitle">想記住多少（%）— 越高複習越勤</label>
     <input id="scheduler-retention" type="number" min="80" max="97" step="1" value="90" data-i18n-aria="retentionTitle">
-    <button id="fsrs-optimize" class="pill ghost" data-i18n="fsrsOptimize">依我的複習紀錄優化 FSRS</button>
+    <button id="fsrs-optimize" class="pill ghost" data-i18n="fsrsOptimize">依我的紀錄調整複習間隔</button>
     <p id="fsrs-optimize-status" class="folder-hint"></p>
     <div class="sheet-actions">
       <button id="goal-cancel" class="pill ghost" data-i18n="cancel">取消</button>
@@ -545,7 +547,7 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
     <div><strong id="s-streak">0</strong><span data-i18n="statsStreak">連續學習</span><small id="s-streak-detail" class="stats-metric-detail"></small></div>
     <div><strong id="s-total-reviewed">0</strong><span data-i18n="statsTotalReviewed">總複習數</span><small id="s-total-detail" class="stats-metric-detail"></small></div>
     <div><strong id="s-acc">—</strong><span data-i18n="acc">正確率</span><small id="s-acc-detail" class="stats-metric-detail"></small></div>
-    <div><strong id="s-due">0</strong><span data-i18n="due">今日到期</span><small id="s-due-detail" class="stats-metric-detail"></small></div>
+    <div><strong id="s-due">0</strong><span data-i18n="due">今天要複習</span><small id="s-due-detail" class="stats-metric-detail"></small></div>
   </div>
   <div class="stats-panel">
     <div class="badges-head">
@@ -569,7 +571,7 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
     <div id="stats-week" class="stats-week"><span class="skeleton-line w65" aria-hidden="true"></span></div>
   </div>
   <div class="stats-panel">
-    <div class="heat-label" data-i18n="statsForecast">未來 14 天到期</div>
+    <div class="heat-label" data-i18n="statsForecast">未來 14 天要複習</div>
     <div id="stats-forecast" class="stats-week stats-forecast"><span class="skeleton-line w65" aria-hidden="true"></span></div>
   </div>
 </section>
