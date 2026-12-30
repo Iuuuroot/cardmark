@@ -130,6 +130,16 @@ assert.equal(m.isLeech({ wrong: 1, right: 5 }), false);
 assert.equal(m.filterCards(pool, { [m.cardId(pool[0])]: { wrong: 9 } },
   "leeches").length, 1);
 assert.equal(m.cleanDailyGoal("junk"), 20);
+// v3.10.487: look-alike goal spellings heal like desktop;
+// partial junk is not a goal on either side.
+assert.equal(m.cleanDailyGoal("３０"), 30);
+assert.equal(m.cleanDailyGoal("30abc"), 20);
+assert.equal(m.cleanDailyGoal("30.5"), 20);
+assert.equal(m.dailyGoalSettingOk("３０"), true);
+assert.equal(m.dailyGoalSettingOk("30.5"), false);
+assert.equal(m.dailyGoalSettingOk("1e2"), false);
+assert.equal(m.goalInputProblem("３０"), null);
+assert.equal(m.goalInputProblem("０２０"), "invalid");
 // v3.10.404: typed goal input is checked, not silently healed.
 assert.equal(m.goalInputProblem(""), "empty");
 assert.equal(m.goalInputProblem("abc"), "invalid");
@@ -4882,8 +4892,8 @@ console.log("mobile v3.10.25 tests OK");
   assert.ok(deckStar.indexOf("flushOrWarn()") <
             deckStar.indexOf('"deckStarred"'));
   const listStar = appJs.slice(
-    appJs.indexOf("d.favorite = !d.favorite;"),
-    appJs.indexOf("d.favorite = !d.favorite;") + 400);
+    appJs.indexOf("d.favorite = !wasStarred;"),
+    appJs.indexOf("d.favorite = !wasStarred;") + 400);
   assert.ok(listStar.indexOf("flushOrWarn()") <
             listStar.indexOf('"deckStarred"'));
 }
@@ -6679,3 +6689,321 @@ console.log("mobile v3.10.484 scheduling tests OK");
   assert.notEqual(m.deckNameKey("英文!"), m.deckNameKey("英文"));
 }
 console.log("mobile v3.10.485 folder tests OK");
+
+{
+  // v3.10.488: Study plan — look-alike quotas/dates heal
+  // like desktop; camelCase spellings count on both.
+  assert.equal(m.cleanStudyPlan({ daily_new: "３０" }).daily_new, 30);
+  assert.equal(m.cleanStudyPlan({ daily_new: "30abc" }).daily_new, 10);
+  assert.equal(m.cleanStudyPlan({ daily_new: "1e2" }).daily_new, 10);
+  assert.equal(m.cleanStudyPlan({ dailyNew: 30 }).daily_new, 30);
+  assert.equal(m.cleanStudyPlan(
+    { daily_new: "junk", dailyNew: 30 }).daily_new, 30);
+  assert.equal(m.cleanStudyPlan(
+    { daily_new: 0, dailyNew: 30 }).daily_new, 0);
+  assert.equal(m.cleanStudyPlan(
+    { targetDate: "2027-01-01" }).target_date, "2027-01-01");
+  assert.equal(m.cleanStudyPlan(
+    { target_date: "junk", targetDate: "2027-01-01" })
+    .target_date, "2027-01-01");
+  assert.equal(m.cleanStudyPlan(
+    { target_date: "２０２７-０１-０１" }).target_date,
+    "2027-01-01");
+  assert.equal(m.cleanStudyPlan(
+    { target_date: ["2027-01-01"] }), null);
+  assert.equal(m.cleanStudyPlan(
+    { daily_review: "９".repeat(5000) }).daily_review, 1000);
+  assert.equal(m.planQuotaInputProblem("３０", 500), null);
+  assert.equal(m.planQuotaInputProblem("０３０", 500), "invalid");
+}
+console.log("mobile v3.10.488 study plan tests OK");
+
+{
+  // v3.10.489: Badges — two spellings of one day are
+  // one day; the match best heals like desktop.
+  const today = new Date(2026, 11, 31);
+  const dup = { "2026-12-31": { reviewed: 600, correct: 600 },
+                "20261231": { reviewed: 600, correct: 0 } };
+  const top = m.achievementBadges([], {}, dup, null, today)
+    .find((b) => b.id === "answers_1000");
+  assert.equal(top.current, 600);
+  assert.equal(top.unlocked, false);
+  assert.equal(
+    m.statsSummary([], {}, { "20261231": { reviewed: 600 } },
+                   20, today).totalReviewed, 600);
+  assert.equal(m.streakDays(
+    { "20261230": { reviewed: 1 },
+      "20261231": { reviewed: 1 } }, today), 2);
+  const match30 = (v) => m.achievementBadges(
+    [], {}, {}, v, today)
+    .find((b) => b.id === "match_30").unlocked;
+  assert.equal(match30("２５"), true);
+  assert.equal(match30("0x10"), false);
+  assert.equal(match30([25]), false);
+}
+console.log("mobile v3.10.489 badge tests OK");
+
+{
+  // v3.10.490: Stars — look-alike spellings are the
+  // same star; un-starring removes every spelling.
+  const card = { q: "q", a: "a", tags: [], hint: "" };
+  const id = m.cardId(card);
+  for (const key of ["favourite", "starred", "star",
+                     "Favorite", "ｆａｖｏｒｉｔｅ"]) {
+    const stats = { [id]: { [key]: true } };
+    assert.equal(m.recordFavorite(stats[id]), true, key);
+    assert.equal(m.starredCards([card], stats).length, 1);
+    assert.equal(
+      m.practiceScopeCards([card], stats, "favorites")
+        .length, 1);
+    assert.equal(m.starredSummary([card], stats).starred, 1);
+    assert.equal(m.cleanStats(stats)[id].favorite, true);
+  }
+  for (const v of ["ｔｒｕｅ", "１", "ｙｅｓ", "ｏｎ"])
+    assert.equal(m.cleanBool(v), true, v);
+  for (const v of ["ｆａｌｓｅ", "０", "ｏｆｆ", "false"])
+    assert.equal(m.cleanBool(v), false, v);
+  assert.equal(m.cleanDeck(
+    { name: "d", favourite: "１", cards: [] }).favorite,
+    true);
+  assert.equal(m.cleanDeck(
+    { name: "d", favorite: "false", cards: [] }).favorite,
+    false);
+}
+console.log("mobile v3.10.490 star tests OK");
+
+{
+  // v3.10.491: Hints — look-alike spellings are the same
+  // hint; a look-alike answer in the hint does not leak.
+  for (const [a, hint] of [["Paris", "Ｐａｒｉｓ"],
+      ["café", "café"], ["straße", "STRASSE"]]) {
+    assert.notEqual(
+      m.hintFor({ q: "q?", a, tags: [], hint }), hint);
+  }
+  assert.equal(m.hintFor({ q: "q?", a: "café", tags: [],
+    hint: "cafe" }), "cafe");
+  const blank = m.hintFor({ q: "capital?", a: "Paris",
+    tags: [], hint: "   " });
+  assert.ok(blank.trim() && blank !== "   ");
+  for (const key of ["提示", "Hint", "example", "例句",
+                     "ｈｉｎｔ"])
+    assert.equal(m.cardHint({ [key]: "h" }), "h", key);
+  assert.equal(m.cardHint({ hint: "keep", "提示": "drop" }),
+    "keep");
+  assert.equal(m.cardHint({ hint: " ", "例句": "h" }), "h");
+  const cleaned = m.cleanCard(
+    { q: "a", a: "b", "提示": "h", tags: [] });
+  assert.equal(cleaned.hint, "h");
+  assert.ok(!("提示" in cleaned));
+  const cards = m.parseDeck("Q: a\nA: b\nＨｉｎｔ： think\n");
+  assert.equal(cards[0].a, "b");
+  assert.equal(cards[0].hint, "think");
+  assert.ok(!m.formatDeck([{ q: "q", a: "a", tags: [],
+    hint: "   " }]).includes("Hint:"));
+}
+console.log("mobile v3.10.491 hint tests OK");
+{
+  // v3.10.492: Copy/paste — pasted look-alikes are the
+  // same text; the Copy button copies.
+  const fw = m.parseDeck("Ｑ：apple\nＡ：蘋果\nＴａｇｓ：geo\n");
+  assert.equal(fw.length, 1);
+  assert.equal(fw[0].q, "apple");
+  assert.equal(fw[0].a, "蘋果");
+  assert.deepEqual(fw[0].tags, ["geo"]);
+  const head = m.parseDeck("## Ｑ\napple\n## Ａ\n蘋果\n");
+  assert.equal(head.length, 1);
+  assert.equal(head[0].a, "蘋果");
+  for (const [text, q, a] of [
+      ["apple\u00a0-\u00a0蘋果", "apple", "蘋果"],
+      ["apple\u3000-\u3000蘋果", "apple", "蘋果"],
+      ["Ｑ：apple\nＡ：蘋果", "apple", "蘋果"],
+      ["• apple - 蘋果", "apple", "蘋果"],
+      ["1、apple - 蘋果", "apple", "蘋果"],
+      ["(1) apple - 蘋果", "apple", "蘋果"],
+      ["① apple - 蘋果", "apple", "蘋果"],
+      ["\ufeffapple\u200b - 蘋果", "apple", "蘋果"]]) {
+    const { cards, skipped } = m.textToCards(text);
+    assert.equal(cards.length, 1, text);
+    assert.equal(cards[0].q, q, text);
+    assert.equal(cards[0].a, a, text);
+    assert.equal(skipped, 0, text);
+  }
+  const cloze = m.textToCards("＊＊apple＊＊ is a fruit");
+  assert.equal(cloze.cards.length, 1);
+  assert.equal(cloze.cards[0].a, "apple");
+  assert.ok(cloze.cards[0].q.includes("[...]"));
+  const src = _rfs(new URL("../mobile/app.js", import.meta.url),
+                   "utf8");
+  const copyFn = src.slice(src.indexOf("async function copyShareText"),
+                           src.indexOf("function openSharePreview"));
+  assert.ok(copyFn.includes("navigator.clipboard.writeText"));
+  assert.ok(!copyFn.includes("navigator.share({"));
+}
+console.log("mobile v3.10.492 copy/paste tests OK");
+{
+  // v3.10.493 drag-and-drop: look-alike names route, every
+  // dropped file is accounted for.
+  assert.equal(m.dropRoute("deck．ＭＤ"), "import-file");
+  assert.equal(m.dropRoute("deck。csv"), "import-csv-file");
+  assert.equal(m.dropRoute("deck.md "), "import-file");
+  assert.equal(m.dropRoute("deck.csv."), "import-csv-file");
+  assert.equal(m.dropRoute("deck\u200b.txt"), "import-file");
+  assert.equal(m.dropRoute("pack．ｃａｒｄｍａｒｋ．ｊｓｏｎ"),
+               "share-file");
+  assert.equal(m.dropRoute("photo．ＪＰＧ"), "album-file");
+  assert.equal(m.dropRoute("deck", "text/csv"),
+               "import-csv-file");
+  assert.equal(m.dropRoute("deck", "image/png"), "album-file");
+  assert.equal(m.dropRoute("deck", "application/json"),
+               "backup-file");
+  assert.equal(m.dropRoute("deck.exe",
+               "application/x-msdownload"), null);
+  assert.equal(m.dropRoute("deck.apkg"), "import-csv-file");
+  const plan = m.planDrop([
+    { name: "a.csv", type: "text/csv" },
+    { name: "b.tsv", type: "" },
+    { name: "c.md", type: "" },
+    { name: "d.md", type: "" },
+    { name: "one.png", type: "image/png" },
+    { name: "two.png", type: "image/png" },
+    { name: "bak1.json", type: "" },
+    { name: "bak2.json", type: "" },
+    { name: "decks", type: "", isDirectory: true },
+    { name: "decks.md", type: "", isDirectory: true },
+    { name: "song.mp3", type: "audio/mpeg" },
+  ]);
+  const grouped = Object.fromEntries(plan.groups.map(
+    ([route, files]) => [route, files.map((f) => f.name)]));
+  assert.deepEqual(grouped["import-csv-file"], ["a.csv", "b.tsv"]);
+  assert.deepEqual(grouped["import-file"], ["c.md", "d.md"]);
+  assert.deepEqual(grouped["album-file"], ["one.png"]);
+  assert.deepEqual(grouped["backup-file"], ["bak1.json"]);
+  assert.deepEqual(plan.skipped, ["two.png", "bak2.json"]);
+  assert.deepEqual(plan.folders, ["decks", "decks.md"]);
+  assert.deepEqual(plan.unknown, ["song.mp3"]);
+  const src = _rfs(new URL("../mobile/app.js", import.meta.url),
+                   "utf8");
+  assert.ok(src.includes("webkitGetAsEntry"));
+  assert.ok(src.includes('t("dropOnlyFirst"'));
+  assert.ok(src.includes('t("dropNotFile")'));
+  assert.ok(src.includes("if (!e.relatedTarget)"));
+  const html = _rfs(new URL("../mobile/index.html",
+                    import.meta.url), "utf8");
+  assert.ok(html.includes(
+    'id="import-csv-file" type="file" ' +
+    'accept=".csv,.tsv,.txt,text/csv" multiple'));
+}
+console.log("mobile v3.10.493 drag-and-drop tests OK");
+{
+  // v3.10.494 command palette: the file-picker import rows
+  // are findable in both languages, and the open palette
+  // refreshes / locks / runs each row once.
+  const pal = [
+    { id: "feature:import-md", label: "匯入 .md", hint: "功能",
+      keywords: "feature 功能 import markdown md txt 匯入" },
+    { id: "feature:import-csv", label: "匯入 CSV／Anki",
+      hint: "功能",
+      keywords: "feature 功能 import csv tsv anki apkg 匯入" },
+    { id: "feature:backup-import", label: "匯入備份",
+      hint: "功能",
+      keywords: "feature 功能 import backup restore 匯入備份 還原備份" }];
+  assert.deepEqual(
+    m.paletteFilter(pal, "restore").map((i) => i.id),
+    ["feature:backup-import"]);
+  assert.deepEqual(
+    m.paletteFilter(pal, "還原").map((i) => i.id),
+    ["feature:backup-import"]);
+  assert.equal(m.paletteFilter(pal, "匯入").length, 3);
+  assert.deepEqual(
+    m.paletteFilter(pal, "anki").map((i) => i.id),
+    ["feature:import-csv"]);
+  const src = _rfs(new URL("../mobile/app.js", import.meta.url),
+                   "utf8");
+  const catalog = src.slice(src.indexOf("function paletteCatalog()"),
+                            src.indexOf("function syncPaletteSelection"));
+  for (const target of ["import-file", "import-csv-file",
+                        "backup-file"])
+    assert.ok(catalog.includes('$("' + target + '").click()'),
+              target);
+  assert.ok(src.includes("function refreshPaletteCatalog()"));
+  const sync = src.slice(src.indexOf('window.addEventListener("storage"'));
+  assert.ok(sync.includes("refreshPaletteCatalog();"));
+  const run = src.slice(src.indexOf("function runPaletteItem(i)"),
+                        src.indexOf('$("palette-input")',
+                                    src.indexOf("function runPaletteItem(i)")));
+  assert.ok(run.includes("assessmentBlocked()"));
+  assert.ok(run.includes('classList.contains("closing")'));
+  const keys = src.slice(
+    src.indexOf('$("palette-input").addEventListener("keydown"'),
+    src.indexOf('$("palette-open")'));
+  assert.ok(keys.includes("if (e.repeat) return;"));
+}
+console.log("mobile v3.10.494 command-palette tests OK");
+// v3.10.495: cross-tab counts merge by delta; open sheets refresh
+{
+  const base = { decks: [{ id: "d1", name: "A",
+      cards: [{ q: "q", a: "a" }] }], activeDeck: 0,
+    stats: { x: { right: 5, wrong: 1, recent_results: [1, 0] } },
+    daily: { "2026-12-31": { reviewed: 5, correct: 4 } },
+    folders: [], deckCovers: {}, studyPlan: null };
+  const clone = (o) => JSON.parse(JSON.stringify(o));
+  // Both tabs graded the same card and day: neither grade
+  // vanishes from card or daily counts; recents merge.
+  const local = clone(base);
+  local.stats.x = { right: 6, wrong: 1, recent_results: [1, 0, 1] };
+  local.daily["2026-12-31"] = { reviewed: 6, correct: 5 };
+  const healed = clone(base);
+  healed.stats.x = { right: 5, wrong: 2, recent_results: [1, 0, 0] };
+  healed.daily["2026-12-31"] = { reviewed: 7, correct: 4 };
+  const both = m.mergePendingProgress(local, healed, base);
+  assert.equal(both.stats.x.right, 6);
+  assert.equal(both.stats.x.wrong, 2);
+  assert.deepEqual(both.stats.x.recent_results, [1, 0, 0, 1]);
+  assert.deepEqual(both.daily["2026-12-31"],
+                   { reviewed: 8, correct: 5 });
+  // Remote undo (a reduction) is not resurrected by an
+  // unrelated pending write in this tab.
+  const local2 = clone(base); local2.theme = "night";
+  const healed2 = clone(base);
+  healed2.stats.x = { right: 4, wrong: 1, recent_results: [1] };
+  healed2.daily["2026-12-31"] = { reviewed: 4, correct: 3 };
+  const undo = m.mergePendingProgress(local2, healed2, base);
+  assert.equal(undo.stats.x.right, 4);
+  assert.deepEqual(undo.daily["2026-12-31"],
+                   { reviewed: 4, correct: 3 });
+  // Local undo removed the day while the other tab graded:
+  // only the base counts come off.
+  const local3 = clone(base); local3.daily = {};
+  const healed3 = clone(base);
+  healed3.daily["2026-12-31"] = { reviewed: 7, correct: 6 };
+  assert.deepEqual(
+    m.mergePendingProgress(local3, healed3, base)
+      .daily["2026-12-31"], { reviewed: 2, correct: 2 });
+  // Both tabs created the same new record/day; a remote
+  // star survives this tab's grade.
+  const local4 = clone(base);
+  local4.stats.y = { right: 1, wrong: 0 };
+  local4.daily["2027-01-01"] = { reviewed: 1, correct: 1 };
+  const healed4 = clone(base);
+  healed4.stats.y = { right: 0, wrong: 1, favorite: true };
+  healed4.daily["2027-01-01"] = { reviewed: 1, correct: 0 };
+  const fresh = m.mergePendingProgress(local4, healed4, base);
+  assert.equal(fresh.stats.y.right, 1);
+  assert.equal(fresh.stats.y.wrong, 1);
+  assert.equal(fresh.stats.y.favorite, true);
+  assert.deepEqual(fresh.daily["2027-01-01"],
+                   { reviewed: 2, correct: 1 });
+  // Open surfaces refresh on sync (render defers under a
+  // sheet, so these used to stay stale until closed).
+  const src = _rfs(new URL("../mobile/app.js", import.meta.url),
+                   "utf8");
+  const sync = src.slice(
+    src.indexOf('window.addEventListener("storage"'));
+  for (const call of ['if (!$("mode-sheet").hidden) refreshModeSheet();',
+                      'if (!$("stats-page").hidden) renderStats();',
+                      "refreshHapticsRow();",
+                      'if (!$("share-sheet").hidden) refreshShareSheet();',
+                      'if (!$("exam-sheet").hidden) refreshExamHint();'])
+    assert.ok(sync.includes(call), call);
+}
+console.log("mobile v3.10.495 cross-tab tests OK");

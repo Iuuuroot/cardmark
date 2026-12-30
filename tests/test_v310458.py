@@ -91,7 +91,7 @@ class ShareRecheck(unittest.TestCase):
         block = block[:block.index("def close()")]
         self.assertIn('"share_dropped"', block)
         self.assertIn('"share_truncated"', block)
-        sheet = JS[JS.index("function openShareSheet"):]
+        sheet = JS[JS.index("function refreshShareSheet"):]
         sheet = sheet[:sheet.index("function closeShareSheet")]
         self.assertIn('t("shareTruncated"', sheet)
 

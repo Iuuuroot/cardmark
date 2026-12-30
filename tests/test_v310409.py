@@ -59,7 +59,8 @@ class MobileImportGuidance(unittest.TestCase):
         self.assertIn("cannot import .apkg directly", JS)
         self.assertIn("save it as CSV first", JS)
         # both handlers consult it before reading as text
-        self.assertEqual(JS.count("importUnsupportedKind("), 3)
+        # (definition + md + csv single + csv multi, v493)
+        self.assertEqual(JS.count("importUnsupportedKind("), 4)
         self.assertIn('importCsv: "匯入 CSV／Anki"', JS)
         self.assertIn('data-i18n="importCsv">匯入 CSV／Anki<', HTML)
 

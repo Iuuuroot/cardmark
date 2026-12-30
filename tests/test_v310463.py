@@ -100,8 +100,8 @@ class CliReportPlain(unittest.TestCase):
 
 class MobileMirror(unittest.TestCase):
     def test_mobile_mirror(self):
-        self.assertIn("longestStreakDays(daily, today)", JS)
-        self.assertIn("normalized > todayKey", JS)
+        self.assertIn("longestStreakDays(cleanedDaily, today)", JS)
+        self.assertIn("day > todayKey", JS)
         self.assertIn("Math.min(reviewed,", JS)
         self.assertIn("per-field stronger counts", JS)
 
