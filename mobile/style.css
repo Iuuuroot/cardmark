@@ -3516,3 +3516,91 @@ body.stats-open #toast{top:auto;
   a:focus-visible,[tabindex]:focus-visible{
     outline-color:Highlight}
 }
+
+/* v3.10.109 learned UI principles (native, zero deps):
+   Transitions.dev asymmetric motion (enter slower/softer
+   than exit), Grainient whisper grain on hero surfaces,
+   Affect/BoardUI tray-and-card layering (inset top
+   highlight + hairline over one elevation scale).
+   HorizonX monochrome chrome and Arc semantic tokens
+   already match the existing system; Bencho sounds and
+   playful drag blocks were skipped (sound off-by-default
+   principle noted, no new interaction model). */
+:root{--motion-open:250ms;--motion-close:160ms;
+  --ease-enter:cubic-bezier(.22,1,.36,1);
+  --ease-exit:cubic-bezier(.4,0,1,1);
+  --grain-opacity:.035;--surface-highlight:rgba(255,255,255,.55)}
+:root[data-theme="night"]{--grain-opacity:.05;
+  --surface-highlight:rgba(255,255,255,.07)}
+/* Asymmetric sheet motion: fade-only sheets enter in
+   250ms; every closing sheet exits in 160ms (container)
+   with the card settling 14px down at .995 scale.
+   Drag inline transforms still win while dragging;
+   hideSheet's 220ms tap-block window is unchanged. */
+#backup-sheet .sheet-card,#browser-sheet .sheet-card,
+#exam-sheet .sheet-card,#goal-sheet .sheet-card,
+#sheet .sheet-card,#share-preview-sheet .sheet-card{
+  transition:transform var(--motion-open) var(--ease-enter),
+    opacity var(--motion-open) var(--ease-enter)}
+[id$="-sheet"].closing,#sheet.closing{
+  transition:opacity var(--motion-close) var(--ease-exit)}
+[id$="-sheet"].closing .sheet-card,#sheet.closing .sheet-card{
+  transform:translate3d(0,14px,0) scale(.995);
+  transform-origin:50% 100%;
+  transition:transform 180ms var(--ease-exit)}
+.sheet-dragging .sheet-card,.sheet-settling .sheet-card{
+  transition:none;opacity:inherit}
+/* Tray-and-card layering: one inset top highlight on
+   raised surfaces so cards read as lit from above in
+   both themes, over the existing elevation shadows. */
+.dashboard,.plan-card,.today-card,.stats-hero,
+.stats-panel,.goal-heat,.more-group{
+  box-shadow:inset 0 1px 0 var(--surface-highlight),
+    var(--elev-2)}
+#card,.today-card.has-resume{
+  box-shadow:inset 0 1px 0 var(--surface-highlight),
+    var(--elev-3)}
+.more-group,.match-tile{
+  box-shadow:inset 0 1px 0 var(--surface-highlight),
+    var(--elev-1)}
+/* Whisper grain (Grainient principle, static SVG noise,
+   no image asset): hero surfaces only, pointer-events
+   none, below content via isolation + negative z-index
+   inside the card's stacking context. */
+#card,.today-card,.stats-hero{position:relative;isolation:isolate}
+#card::before,.today-card::before,.stats-hero::before{
+  content:"";position:absolute;inset:0;z-index:-1;
+  border-radius:inherit;pointer-events:none;
+  opacity:var(--grain-opacity);
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E")}
+@media (prefers-reduced-motion:reduce){
+  [id$="-sheet"].closing,#sheet.closing,
+  [id$="-sheet"].closing .sheet-card,
+  #sheet.closing .sheet-card{transition:none;transform:none}}
+@media (forced-colors:active){
+  #card::before,.today-card::before,
+  .stats-hero::before{display:none}
+  .dashboard,.plan-card,.today-card,.stats-hero,
+  .stats-panel,.goal-heat,.more-group,#card,
+  .match-tile{box-shadow:none}}
+
+/* v3.10.109 iOS rhythm (real-device feedback): MC
+   feedback dwell 900ms correct / 1200ms wrong (JS),
+   answered screen exits left 200ms, next pushes in
+   420ms spring (WAAPI, transform/opacity only).
+   Option state colors cross-fade instead of snapping;
+   feedback text rises in.  Reduced motion: JS plan
+   is 0/0 and these animations are disabled. */
+:root{--advance-in:420ms;--advance-out:200ms;
+  --spring-ios:cubic-bezier(.22,1.15,.36,1)}
+.mc-option{transition:background .35s var(--ease-enter),
+  color .35s var(--ease-enter),
+  border-color .35s var(--ease-enter),
+  transform .22s var(--fluid-switch)}
+.mc-feedback{animation:feedback-rise .38s var(--spring-ios)}
+@keyframes feedback-rise{
+  from{opacity:0;transform:translate3d(0,6px,0)}
+  to{opacity:1;transform:translate3d(0,0,0)}}
+@media (prefers-reduced-motion:reduce){
+  .mc-option{transition:none}
+  .mc-feedback{animation:none}}

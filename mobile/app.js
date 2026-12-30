@@ -2953,7 +2953,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.107",
+    app_version: "3.10.109",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -4880,7 +4880,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   }
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.107",
+    share_version: SHARE_VERSION, app_version: "3.10.109",
     name: displaySafe(String(name || "")).trim().slice(0, 120) ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -6403,6 +6403,24 @@ function afterFeedbackPause(ms, isBlocked, commit, timers) {
   };
   setT(tick, ms);
 }
+// v3.10.109 real-device feedback: MC feedback dwell is
+// asymmetric (correct 900ms, wrong 1200ms so the correct
+// answer can be read), then a 200ms exit slide and a
+// 420ms spring entrance -- iOS push rhythm, transform/
+// opacity only.  The dwell includes the exit slide.
+const MC_FEEDBACK_OK_MS = 900;
+const MC_FEEDBACK_WRONG_MS = 1200;
+const CARD_ADVANCE_EXIT_MS = 200;
+const CARD_ADVANCE_ENTER_MS = 420;
+function mcFeedbackPauseMs(ok) {
+  return ok ? MC_FEEDBACK_OK_MS : MC_FEEDBACK_WRONG_MS;
+}
+function cardAdvancePlan(reducedMotion) {
+  return reducedMotion
+    ? { exitMs: 0, enterMs: 0 }
+    : { exitMs: CARD_ADVANCE_EXIT_MS,
+        enterMs: CARD_ADVANCE_ENTER_MS };
+}
 // v3.9.6 (B): the More-menu recovery entry exists exactly
 // while damaged data is held — dismissing the banner must
 // not strand export/reset for the rest of the session.
@@ -6803,6 +6821,9 @@ if (typeof module !== "undefined" && module.exports) {
                      PHOTO_MAX_BYTES, PHOTO_MAX_PIXELS, photoDecodePlan,
                      recoveryAutoDismissMs,
                      afterFeedbackPause, anySheetOpenFrom,
+                     MC_FEEDBACK_OK_MS, MC_FEEDBACK_WRONG_MS,
+                     CARD_ADVANCE_EXIT_MS, CARD_ADVANCE_ENTER_MS,
+                     mcFeedbackPauseMs, cardAdvancePlan,
                      recoveryEntryVisible, storageSyncPendingActions,
                      mergePendingProgress, removeOneCard,
                      pickRemoteAssessmentLock,
@@ -9442,6 +9463,58 @@ if (typeof document !== "undefined") {
     anim.onfinish = done;
     anim.oncancel = done;
   }
+  // v3.10.109 card advance: next question/card pushes in
+  // from the right with a spring settle (420ms); the
+  // answered screen exits left (200ms) before commit.
+  // Interruptible: a new advance cancels the old one.
+  let cardAdvanceAnim = null;
+  function animateNextCardIn() {
+    const plan = cardAdvancePlan(prefersReducedMotion());
+    if (!plan.enterMs || !MAIN_NODE ||
+        typeof MAIN_NODE.animate !== "function") return;
+    if (cardAdvanceAnim) cardAdvanceAnim.cancel();
+    MAIN_NODE.style.willChange = "transform, opacity";
+    const anim = MAIN_NODE.animate([
+      { transform: "translate3d(28px,0,0) scale(.99)",
+        opacity: 0 },
+      { transform: "translate3d(0,0,0) scale(1)",
+        opacity: 1 },
+    ], { duration: plan.enterMs,
+         easing: "cubic-bezier(.22,1.15,.36,1)" });
+    cardAdvanceAnim = anim;
+    const done = () => {
+      if (cardAdvanceAnim !== anim) return;
+      cardAdvanceAnim = null;
+      MAIN_NODE.style.willChange = "";
+    };
+    anim.onfinish = done; anim.oncancel = done;
+  }
+  function transitionAdvance(commit) {
+    const plan = cardAdvancePlan(prefersReducedMotion());
+    if (!plan.exitMs || !MAIN_NODE ||
+        typeof MAIN_NODE.animate !== "function") {
+      commit(); return;
+    }
+    if (cardAdvanceAnim) cardAdvanceAnim.cancel();
+    MAIN_NODE.style.willChange = "transform, opacity";
+    const anim = MAIN_NODE.animate([
+      { transform: "translate3d(0,0,0) scale(1)",
+        opacity: 1 },
+      { transform: "translate3d(-20px,0,0) scale(.995)",
+        opacity: 0 },
+    ], { duration: plan.exitMs,
+         easing: "cubic-bezier(.4,0,1,1)" });
+    cardAdvanceAnim = anim;
+    let committed = false;
+    const finish = () => {
+      if (committed) return; committed = true;
+      if (cardAdvanceAnim === anim) cardAdvanceAnim = null;
+      MAIN_NODE.style.willChange = "";
+      commit();
+    };
+    anim.onfinish = finish;
+    anim.oncancel = finish;
+  }
   // iOS segmented control: one sliding capsule indicator,
   // retargetable mid-flight (transition re-aims, never queues).
   // v3.10.51 root-cause fix: render() used to reset scope
@@ -9899,6 +9972,7 @@ if (typeof document !== "undefined") {
     mcCurrent = null; mcAnswered = false; mcAnsweredIndex = null; mcFeedback = "";
     if (exam && index >= queue.length) { finishExam(false); return; }
     render();
+    animateNextCardIn();
   }
   function undoGrade() {
     // v3.10.12: no undo inside MC/exam/learn/typed/test
@@ -10758,7 +10832,9 @@ if (typeof document !== "undefined") {
     // v3.9.6 (D): defer while a non-game overlay is open;
     // the token/kind/card guards above still cancel a
     // commit made stale by a mode switch during the wait.
-    afterFeedbackPause(950, anySheetOpen, () => {
+    afterFeedbackPause(
+      Math.max(0, mcFeedbackPauseMs(ok) -
+        CARD_ADVANCE_EXIT_MS), anySheetOpen, () => {
       if (tokenAtAnswer !== sessionToken) return;
       if (practiceKind !== kindAtAnswer ||
           current() !== cardAtAnswer) return;  // switched away
@@ -10775,13 +10851,18 @@ if (typeof document !== "undefined") {
         render();
         return;
       }
-      if (practiceKind === "learn" && learn) { commitLearn(ok); return; }
-      if (practiceKind === "test" && test) {
-        commitTestChoice(i); return;
-      }
-      pendingExamAnswer = null;
-      revealed = true;
-      grade(ok ? 3 : 1, { silentHaptic: true });
+      transitionAdvance(() => {
+        if (tokenAtAnswer !== sessionToken) return;
+        if (practiceKind === "learn" && learn) {
+          commitLearn(ok); return;
+        }
+        if (practiceKind === "test" && test) {
+          commitTestChoice(i); return;
+        }
+        pendingExamAnswer = null;
+        revealed = true;
+        grade(ok ? 3 : 1, { silentHaptic: true });
+      });
     });
   }
   // v3.10.25: typed/test-written grade at submit time, but
@@ -10858,6 +10939,7 @@ if (typeof document !== "undefined") {
     queue = [learn.current];
     index = 0; revealed = false; hintShown = false;
     render();
+    animateNextCardIn();
   }
   function finishLearn() {
     const report = learn ? learn.report() : null;
@@ -11248,6 +11330,7 @@ if (typeof document !== "undefined") {
     mcCurrent = null; mcAnswered = false; mcAnsweredIndex = null; mcFeedback = "";
     if (test.done) { finishTest(); return; }
     showTestItem();
+    animateNextCardIn();
   }
   function submitTestWritten() {
     if (!test || testBusy || !test.current ||
