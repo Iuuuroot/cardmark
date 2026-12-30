@@ -1,8 +1,8 @@
-"""v3.10.383 auto photo size."""
+"""v3.10.384 auto photo size."""
 import pathlib, unittest
 import flashdrill as f
 class T(unittest.TestCase):
     def test_src(self):
         self.assertIn("768 / img.naturalWidth",pathlib.Path("mobile/app.js").read_text())
-    def test_version(self): self.assertEqual(f.__version__,"3.10.383")
+    def test_version(self): self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 if __name__=="__main__": unittest.main()

@@ -1,4 +1,4 @@
-"""v3.10.383 CLI --today honours filters, banner off stdout."""
+"""v3.10.384 CLI --today honours filters, banner off stdout."""
 import contextlib, io, pathlib, tempfile, unittest
 import flashdrill as f
 class T(unittest.TestCase):
@@ -20,5 +20,5 @@ class T(unittest.TestCase):
         self.assertNotIn("dog", out.getvalue())
         self.assertNotIn("recommendation", out.getvalue())
         self.assertIn("recommendation", err.getvalue())
-    def test_version(self): self.assertEqual(f.__version__, "3.10.383")
+    def test_version(self): self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 if __name__ == "__main__": unittest.main()

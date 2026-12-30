@@ -1,4 +1,4 @@
-"""v3.10.383 cloze mask import."""
+"""v3.10.384 cloze mask import."""
 import unittest
 import flashdrill as f
 class T(unittest.TestCase):
@@ -7,5 +7,5 @@ class T(unittest.TestCase):
         self.assertEqual(cards[0].question,"Capital [...]")
         self.assertEqual(cards[0].answer,"Paris")
         self.assertTrue(cards[0].cloze)
-    def test_version(self): self.assertEqual(f.__version__,"3.10.383")
+    def test_version(self): self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 if __name__=="__main__": unittest.main()

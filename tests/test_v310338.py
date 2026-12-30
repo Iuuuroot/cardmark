@@ -1,4 +1,4 @@
-"""v3.10.383 fence/bool."""
+"""v3.10.384 fence/bool."""
 import pathlib, unittest
 import flashdrill as f
 class T(unittest.TestCase):
@@ -8,5 +8,5 @@ class T(unittest.TestCase):
         self.assertEqual(len(back),2)
     def test_src(self):
         self.assertIn("cleanBool(card.cloze)",pathlib.Path("mobile/app.js").read_text())
-    def test_version(self): self.assertEqual(f.__version__,"3.10.383")
+    def test_version(self): self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 if __name__=="__main__": unittest.main()

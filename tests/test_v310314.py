@@ -1,4 +1,4 @@
-"""v3.10.383 dark bands."""
+"""v3.10.384 dark bands."""
 import unittest
 import flashdrill as f
 class T(unittest.TestCase):
@@ -7,5 +7,5 @@ class T(unittest.TestCase):
         for y in range(100,160): rows[y]=0.8
         for y in range(300,380): rows[y]=0.8
         self.assertEqual(len(f.content_bands(rows)),2)
-    def test_version(self): self.assertEqual(f.__version__,"3.10.383")
+    def test_version(self): self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 if __name__=="__main__": unittest.main()

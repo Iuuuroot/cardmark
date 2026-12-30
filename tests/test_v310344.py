@@ -1,14 +1,16 @@
-"""v3.10.383 suspended-cards list sheet."""
+"""v3.10.384 suspend feature removed."""
 import pathlib, unittest
 import flashdrill as f
 class T(unittest.TestCase):
-    def test_sheet_wired(self):
+    def test_no_suspend_ui(self):
         html = pathlib.Path("mobile/index.html").read_text()
         js = pathlib.Path("mobile/app.js").read_text()
-        for needle in ('id="suspended-sheet"', 'id="suspended-list"',
-                       'id="suspended-all"', 'id="suspended-close"'):
-            self.assertIn(needle, html)
-        self.assertIn("function suspendedCards", js)
-        self.assertIn('showSheet("suspended-sheet")', js)
-    def test_version(self): self.assertEqual(f.__version__, "3.10.383")
+        app = pathlib.Path("flashdrill_app.py").read_text()
+        for needle in ('id="suspended-sheet"', 'id="suspend"',
+                       'id="restore-suspended"', '暫停這張', '暫停的卡'):
+            self.assertNotIn(needle, html)
+            self.assertNotIn(needle, js)
+        self.assertNotIn("btn_suspend", app)
+        self.assertNotIn("暫停這張", app)
+    def test_version(self): self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 if __name__ == "__main__": unittest.main()

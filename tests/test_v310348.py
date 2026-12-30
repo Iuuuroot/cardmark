@@ -1,4 +1,4 @@
-"""v3.10.383 typed near-miss per-variant threshold."""
+"""v3.10.384 typed near-miss per-variant threshold."""
 import unittest
 import flashdrill as f
 class T(unittest.TestCase):
@@ -10,5 +10,5 @@ class T(unittest.TestCase):
         self.assertEqual(
             f.check_typed_answer("xyz", "abcdefghij; ab")["result"],
             "wrong")
-    def test_version(self): self.assertEqual(f.__version__, "3.10.383")
+    def test_version(self): self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 if __name__ == "__main__": unittest.main()

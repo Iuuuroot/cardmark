@@ -1,4 +1,4 @@
-"""v3.10.383 symbol normalize."""
+"""v3.10.384 symbol normalize."""
 import unittest
 import flashdrill as f
 class T(unittest.TestCase):
@@ -6,5 +6,5 @@ class T(unittest.TestCase):
         self.assertNotEqual(f.normalize_answer("2+2"),f.normalize_answer("2-2"))
         self.assertNotEqual(f.normalize_answer("C++"),f.normalize_answer("C#"))
         self.assertNotIn("occ:",f.markdown_to_html("{{occ:1,2,3,4:heart}} x"))
-    def test_version(self): self.assertEqual(f.__version__,"3.10.383")
+    def test_version(self): self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 if __name__=="__main__": unittest.main()

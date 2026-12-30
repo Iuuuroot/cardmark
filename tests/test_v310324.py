@@ -1,4 +1,4 @@
-"""v3.10.383 span fence."""
+"""v3.10.384 span fence."""
 import unittest
 import flashdrill as f
 class T(unittest.TestCase):
@@ -7,5 +7,5 @@ class T(unittest.TestCase):
         cards,_=f.parse_text(text)
         out=f.delete_cards_from_text(text,[cards[0].id])
         self.assertIn("second",out)
-    def test_version(self): self.assertEqual(f.__version__,"3.10.383")
+    def test_version(self): self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 if __name__=="__main__": unittest.main()

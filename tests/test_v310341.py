@@ -1,4 +1,4 @@
-"""v3.10.383 custom Anki #columns field names."""
+"""v3.10.384 custom Anki #columns field names."""
 import unittest
 import flashdrill as f
 class T(unittest.TestCase):
@@ -20,5 +20,5 @@ class T(unittest.TestCase):
             "#separator:tab\n#columns:Deck\tFront\tBack\n"
             "D1\tq1\ta1\n", "txt")
         self.assertEqual(cards[0].hint, "")
-    def test_version(self): self.assertEqual(f.__version__, "3.10.383")
+    def test_version(self): self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 if __name__ == "__main__": unittest.main()

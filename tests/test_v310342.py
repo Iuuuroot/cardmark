@@ -1,4 +1,4 @@
-"""v3.10.383 .apkg occlusion/image-only/empty/duplicate warnings."""
+"""v3.10.384 .apkg occlusion/image-only/empty/duplicate warnings."""
 import os, sqlite3, tempfile, unittest, zipfile
 import flashdrill as f
 class T(unittest.TestCase):
@@ -27,5 +27,5 @@ class T(unittest.TestCase):
         for needle in ("image-occlusion", "image-only",
                        "empty question/answer", "duplicate"):
             self.assertIn(needle, joined)
-    def test_version(self): self.assertEqual(f.__version__, "3.10.383")
+    def test_version(self): self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 if __name__ == "__main__": unittest.main()

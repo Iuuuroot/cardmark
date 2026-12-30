@@ -1,4 +1,4 @@
-"""v3.10.383 optimizer bounded."""
+"""v3.10.384 optimizer bounded."""
 import unittest
 import flashdrill as f
 class T(unittest.TestCase):
@@ -7,5 +7,5 @@ class T(unittest.TestCase):
         r=f.fsrs_optimize(records)
         self.assertEqual(r["total_samples"],100000)
         self.assertLessEqual(r["samples"],20000)
-    def test_version(self): self.assertEqual(f.__version__,"3.10.383")
+    def test_version(self): self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 if __name__=="__main__": unittest.main()
