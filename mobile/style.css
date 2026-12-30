@@ -1198,6 +1198,7 @@ input[type=range]:active::-webkit-slider-thumb{transform:scale(1.18)}
 .more-row[data-icon="tag"]{--chip:#a15c00;--glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27white%27%20stroke-width%3D%271.9%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Cpath%20d%3D%27M3.5%2012.5v-9h9L21%2012l-8.5%208.5z%27%2F%3E%3Ccircle%20cx%3D%278%27%20cy%3D%278%27%20r%3D%271.4%27%2F%3E%3C%2Fsvg%3E")}
 .more-row[data-icon="decktrash"]{--chip:#d70015;--glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27white%27%20stroke-width%3D%271.9%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Crect%20x%3D%277.5%27%20y%3D%274%27%20width%3D%2712.5%27%20height%3D%2715.5%27%20rx%3D%272.5%27%2F%3E%3Cpath%20d%3D%27M4%207v10.5A2.5%202.5%200%200%200%206.5%2020H17%27%2F%3E%3Cpath%20d%3D%27M10.5%209.5l5%205M15.5%209.5l-5%205%27%2F%3E%3C%2Fsvg%3E")}
 .more-row[data-icon="sheet"]{--chip:#1d7a3a;--glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27white%27%20stroke-width%3D%271.9%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Crect%20x%3D%273.5%27%20y%3D%274.5%27%20width%3D%2717%27%20height%3D%2715%27%20rx%3D%272%27%2F%3E%3Cpath%20d%3D%27M3.5%209.5h17M9.2%204.5v15%27%2F%3E%3Cpath%20d%3D%27M12%2017.5v-5M9.8%2014.8L12%2012.6l2.2%202.2%27%2F%3E%3C%2Fsvg%3E")}
+.more-row[data-icon="anki"]{--chip:#b0006d;--glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27white%27%20stroke-width%3D%271.9%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Crect%20x%3D%273.5%27%20y%3D%275%27%20width%3D%2717%27%20height%3D%2714%27%20rx%3D%272.5%27%2F%3E%3Cpath%20d%3D%27M3.5%2012h17M12%205v14%27%2F%3E%3C%2Fsvg%3E")}
 
 /* v3.7.5 audit fixes: one sheet layer system, inert closing
    sheets, unified card height + body scroll lock, locked
@@ -1208,7 +1209,12 @@ input[type=range]:active::-webkit-slider-thumb{transform:scale(1.18)}
 #test-report-sheet,#folder-sheet,#quizlet-sheet,#plan-sheet,
 #share-sheet,#palette-sheet,#split-sheet{--sheet-z:20;z-index:var(--sheet-z)}
 #confirm-sheet,#shortcuts-sheet,#cover-sheet,#folder-edit-sheet,
-#share-preview-sheet,#goal-sheet{--sheet-z:30;z-index:var(--sheet-z)}
+#share-preview-sheet,#goal-sheet,#deck-rename-sheet{--sheet-z:30;z-index:var(--sheet-z)}
+/* v3.10.276: generic sheet overlay so a new sheet can never
+   miss positioning (deck-rename shipped without it). */
+[id$="-sheet"]{position:fixed;inset:0;background:var(--scrim);
+  display:flex;align-items:flex-end;justify-content:center}
+[id$="-sheet"][hidden]{display:none}
 [id$="-sheet"],#sheet{transition:opacity .22s var(--fluid)}
 /* Fading out (v3.10.5): the closing container INTERCEPTS
    taps for its 220ms exit — pointer-events:none let taps
@@ -3800,6 +3806,7 @@ button:disabled:active,.more-row:disabled:active,
 #browser-sheet.show .sheet-card,
 #confirm-sheet.show .sheet-card,
 #cover-sheet.show .sheet-card,
+#deck-rename-sheet.show .sheet-card,
 #deck-sheet.show .sheet-card,
 #exam-sheet.show .sheet-card,
 #folder-edit-sheet.show .sheet-card,
@@ -3823,7 +3830,8 @@ body.kb-open #backup-sheet.show .sheet-card,
 body.kb-open #browser-sheet.show .sheet-card,
 body.kb-open #confirm-sheet.show .sheet-card,
 body.kb-open #cover-sheet.show .sheet-card,
-body.kb-open #deck-sheet.show .sheet-card,
+body.kb-open #deck-rename-sheet.show .sheet-card,
+#deck-sheet.show .sheet-card,
 body.kb-open #exam-sheet.show .sheet-card,
 body.kb-open #folder-edit-sheet.show .sheet-card,
 body.kb-open #folder-sheet.show .sheet-card,
@@ -3853,7 +3861,8 @@ body.kb-open #sheet.show .sheet-card{
   body.kb-open #browser-sheet.show .sheet-card,
   body.kb-open #confirm-sheet.show .sheet-card,
   body.kb-open #cover-sheet.show .sheet-card,
-  body.kb-open #deck-sheet.show .sheet-card,
+  body.kb-open #deck-rename-sheet.show .sheet-card,
+#deck-sheet.show .sheet-card,
   body.kb-open #exam-sheet.show .sheet-card,
   body.kb-open #folder-edit-sheet.show .sheet-card,
   body.kb-open #folder-sheet.show .sheet-card,
@@ -3874,7 +3883,7 @@ body.kb-open #sheet.show .sheet-card{
   #browser-list .empty-state,#results .empty-state,
   .palette-empty,#results:not([hidden]){animation:none}}
 
-/* v3.10.255 theme/stats/drop rhythm (measured v112):
+/* v3.10.276 theme/stats/drop rhythm (measured v112):
    theme toggle crossfaded body/pills (250-300ms) while
    card/dashboard/today/sheet/toast snapped instantly —
    mid-frame grey body, dark cards, light pills.  A
@@ -3891,7 +3900,7 @@ body.kb-open #sheet.show .sheet-card{
    vs match 320ms.  Transform/opacity (toast width morph is
    the one layout exception, single centred pill);
    reduced motion instant. */
-/* v3.10.255: colours only.  box-shadow on every element
+/* v3.10.276: colours only.  box-shadow on every element
    was a full-DOM paint storm, and the !important transform
    hijacked in-flight springs (sheet rise, seg capsule,
    press rebound) into a .34s press curve mid-toggle. */
@@ -3936,7 +3945,7 @@ html.theme-switching button:active:not(:disabled){
   animation:list-rise .46s var(--spring-ios) 40ms backwards}
 #stats-page .stats-metrics{
   animation:list-rise .46s var(--spring-ios) 80ms backwards}
-/* v3.10.255: panels reveal on scroll (IO adds .in), not on
+/* v3.10.276: panels reveal on scroll (IO adds .in), not on
    page open where below-fold panels animated unseen. */
 #stats-page .stats-panel.scroll-reveal{
   opacity:0;transform:translate3d(0,14px,0)}
@@ -3980,7 +3989,7 @@ html.theme-switching button:active:not(:disabled){
   #drop-overlay:not([hidden]),.drop-card{animation:none}
   #toast,#toast.show{transition:none}}
 
-/* v3.10.255 gesture follow (measured v113, 390x844):
+/* v3.10.276 gesture follow (measured v113, 390x844):
    swipe card jumped 0 -> 8px when the drag locked and
    8 -> 0 -> -8 back through centre; sheet jumped ~7px at
    drag intent; hold-then-flick never graded (350ms total
@@ -4009,7 +4018,7 @@ input,textarea,select,[contenteditable="true"]{
   -webkit-touch-callout:default}
 img{-webkit-user-drag:none}
 
-/* v3.10.255 scroll/edge (measured v114): sheet grabber +
+/* v3.10.276 scroll/edge (measured v114): sheet grabber +
    title and the stats back header scrolled away inside
    their scrollers (more-sheet 1631px content: grabber at
    y=-474 after scrolling 600, so drag-dismiss and title
@@ -4052,13 +4061,13 @@ img{-webkit-user-drag:none}
   .sheet-card>.deck-sheet-head::before,
   .sheet-card>h2::before,.stats-head::before,
   .match-head::before{transition:none}}
-/* v3.10.255 mode bars: Learn/MC end buttons share the exam
+/* v3.10.276 mode bars: Learn/MC end buttons share the exam
    bar layout (status text + end pill, 44px touch floor). */
 .mode-bar{display:flex;align-items:center;gap:var(--space-3);
   justify-content:space-between;text-align:left}
 .mode-bar[hidden]{display:none}
 .mode-exit{flex:0 0 auto;min-height:44px;white-space:nowrap}
-/* v3.10.255: hover feedback only where hover exists (Emil
+/* v3.10.276: hover feedback only where hover exists (Emil
    design-engineering principle, native).  Desktop/PWA with
    a fine pointer gets a whisper tint; touch never sticks
    a hover state after tap.  Answered MC options and
@@ -4075,7 +4084,7 @@ img{-webkit-user-drag:none}
   .grade:not(:disabled):hover{
     background:color-mix(in srgb,var(--fg) 6%,var(--panel))}
 }
-/* v3.10.255: Taste typography pass (native).  Headings
+/* v3.10.276: Taste typography pass (native).  Headings
    balance instead of orphaning a last word/character;
    insight/empty/panel prose wraps pretty.  Card Q/A already
    did this; the chrome around it did not. */
@@ -4085,7 +4094,7 @@ img{-webkit-user-drag:none}
 .stats-insight p,.empty-state p,.stats-panel p,.hint-text,
 .more-row small,.deck-item-main small{
   text-wrap:pretty}
-/* v3.10.255: Paper Shaders principle, restrained native:
+/* v3.10.276: Paper Shaders principle, restrained native:
    one soft light sweep across the stats hero as it rises,
    transform-only, no WebGL/canvas, no loop.  Replays when
    the page is shown again (display toggle restarts it). */
@@ -4103,7 +4112,7 @@ img{-webkit-user-drag:none}
   .stats-hero::after{animation:none;opacity:0}}
 @media (forced-colors:active){
   .stats-hero::after{display:none}}
-/* v3.10.255: selected match tile ring without layout shift.
+/* v3.10.276: selected match tile ring without layout shift.
    border-width 1px->2px shrank the content box on select
    (text reflow inside a scaling tile); an inset shadow
    ring reads the same and moves nothing. */
@@ -4113,7 +4122,7 @@ img{-webkit-user-drag:none}
 @media (forced-colors:active){
   .match-tile.selected{border:2px solid Highlight;
     box-shadow:none}}
-/* v3.10.255: current deck ring without layout shift, same
+/* v3.10.276: current deck ring without layout shift, same
    fix as the match tile: border-width 2px shrank the row's
    content box and nudged every label 1px on switch. */
 .deck-item.current{border-width:1px;
@@ -4121,3 +4130,18 @@ img{-webkit-user-drag:none}
 @media (forced-colors:active){
   .deck-item.current{border:2px solid Highlight;
     box-shadow:none}}
+/* v3.10.276: single-layer sheet blur (container only);
+   dashboard numbers clamp so five digits fit narrow cells. */
+.sheet-card{backdrop-filter:none;-webkit-backdrop-filter:none}
+.dashboard strong{font-size:clamp(24px,8vw,34px)}
+.stats-metrics strong{font-size:clamp(26px,9vw,40px)}
+/* v3.10.276: iOS landscape text inflation off (pinch zoom
+   stays — no maximum-scale), selection tint follows the
+   accent instead of the browser default blue, and optical
+   sizing lets the system face tighten at display sizes.
+   All paint-only; no layout moves. */
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+body{font-optical-sizing:auto}
+::selection{background:color-mix(in srgb,var(--fg) 16%,transparent)}
+@media (forced-colors:active){
+  ::selection{background:Highlight;color:HighlightText}}
