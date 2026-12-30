@@ -2,6 +2,290 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.236] - 2026-12-30
+
+v3.10.236 — Match-unavailable toast explains itself. Long-definition decks could not open Match with only a generic "too few" message; the toast now states how many pairable pairs were found and the 80-character Q/A limit (tile readability, desktop parity). v3.10.236 配對開不起來時說明對數與 80 字限制。 Four modes real-played; no console errors.
+
+## [3.10.235] - 2026-12-30
+
+v3.10.235 — Release-notes alignment. The top notes line in both build workflows still described an old theme/stats release under the current version number (the bump rewrites the number, not the text); it now summarises the shipped v3.10.166-234 work, guarded by a test so stale notes fail CI. v3.10.236 發布說明對齊實際內容。 Four modes real-played; no console errors.
+
+## [3.10.234] - 2026-12-30
+
+v3.10.234 — Timed exam filters unbuildable cards; dead Show-answer removed. Exam questions are MC-built, but unbuildable cards entered with no options and a Show-answer button that refused to act; the exam now filters like MC mode (with a skipped toast), the setup hint counts buildable cards, and Show-answer never renders in MC/exam. v3.10.236 計時考試過濾不可建卡、移除死按鈕。 Four modes real-played; no console errors.
+
+## [3.10.233] - 2026-12-30
+
+v3.10.233 — Stats metric subtitles show scope/denominator. Accuracy already showed right/wrong; streak, total reviews and due now carry subtitles (reviewed today / cards in all decks) instead of bare numbers. v3.10.236 統計列副標補範圍與分母。 Four modes real-played; no console errors.
+
+## [3.10.232] - 2026-12-30
+
+v3.10.232 — Suspended check before due parse (performance). Deck/folder summaries parsed the due day before checking suspended; the cheap boolean check now short-circuits first. v3.10.236 暫停檢查先於到期解析。 Four modes real-played; no console errors.
+
+## [3.10.231] - 2026-12-30
+
+v3.10.231 — Stats due-day parsed once per card (performance). statsSummary parsed each due day twice (isDueOn, then forecast bucket); the parsed key now feeds both. v3.10.231 統計到期日只解析一次。 Four modes real-played; no console errors.
+
+## [3.10.230] - 2026-12-30
+
+v3.10.230 — Aggregate due-day parsed once per card (performance). aggregateCounts parsed each card's due day twice (isDueOn, then plan dueKey); the parsed key now computes once and feeds both. v3.10.230 aggregate 到期日只解析一次。 Four modes real-played; no console errors.
+
+## [3.10.229] - 2026-12-30
+
+v3.10.229 — recentResults fast path (performance). Mistake scoring allocated filter+map arrays per card per aggregate frame; already-clean 0/1 recent tails (the stored shape) now return directly. v3.10.229 recentResults 快速路徑。 Four modes real-played; no console errors.
+
+## [3.10.228] - 2026-12-30
+
+v3.10.228 — Due-day parse memoised (performance). Aggregate scans parsed every card's due day (regex + calendar math) per frame; due strings repeat heavily and now memoise in a bounded cache. v3.10.228 到期日解析快取。 Four modes real-played; no console errors.
+
+## [3.10.227] - 2026-12-30
+
+v3.10.227 — safeNum fast path (performance). Aggregate scans call safeNum per card per frame; already-clean integer counts now return directly instead of running the heal pipeline. v3.10.227 safeNum 快速路徑。 Four modes real-played; no console errors.
+
+## [3.10.226] - 2026-12-30
+
+v3.10.226 — displaySafe fast path (performance). Every cleaned card field ran a global regex replace even when clean; strings with no display-unsafe characters now return directly. v3.10.226 displaySafe 快速路徑。 Four modes real-played; no console errors.
+
+## [3.10.225] - 2026-12-30
+
+v3.10.225 — HTML escape fast path (performance). esc/escapeHtml ran a regex replace with per-match object allocation even for strings with nothing to escape; clean strings now return directly. v3.10.225 HTML 跳脫快速路徑。 Four modes real-played; no console errors.
+
+## [3.10.224] - 2026-12-30
+
+v3.10.224 — Translation fast path (performance). t() ran a regex replace for every label on every render/tick, including the majority with no placeholders; strings without "{" now return directly. v3.10.224 翻譯快速路徑。 Four modes real-played; no console errors.
+
+## [3.10.223] - 2026-12-30
+
+v3.10.223 — speechText memoised for game ticks (performance). Blocks/sprint ticks re-cleaned the same prompt through seven regexes every 50-100ms; short strings now memoise in a bounded cache. v3.10.223 speechText 快取。 Four modes real-played; no console errors.
+
+## [3.10.222] - 2026-12-30
+
+v3.10.222 — Blocks draw layout reads cached (performance). drawBlocks read clientHeight/offsetHeight after a text write on every 50ms tick, forcing layout; travel now caches per prompt+field size and the transform writes only on change. v3.10.222 方塊繪製版面讀取快取。 Four modes real-played; no console errors.
+
+## [3.10.221] - 2026-12-30
+
+v3.10.221 — Scroll-lock node lists cached (performance). syncBodyScrollLock ran two document-wide selector queries on every sheet open/close/heal; the sheet/page set is static shell HTML, so the node lists now cache after first use. v3.10.221 捲動鎖節點清單快取。 Four modes real-played; no console errors.
+
+## [3.10.220] - 2026-12-30
+
+v3.10.220 — Stats/blocks/sprint page show writes guarded (render paint sweep). Opening those pages rewrote their hidden flags unconditionally; they now use the equality-guarded setHidden. v3.10.220 統計/方塊/衝刺頁顯示寫入守衛。 Four modes real-played; no console errors.
+
+## [3.10.219] - 2026-12-30
+
+v3.10.219 — Match page/done writes guarded (render paint sweep). Opening/finishing match rewrote page/done hidden flags and done text unconditionally; they now use the equality-guarded helpers. v3.10.219 配對頁/完成寫入守衛。 Four modes real-played; no console errors.
+
+## [3.10.218] - 2026-12-30
+
+v3.10.218 — Game input disabled writes guarded (render paint sweep). Blocks/sprint open/finish rewrote input/submit/skip disabled flags unconditionally; they now use the equality-guarded setDisabled. v3.10.218 遊戲輸入 disabled 寫入守衛。 Four modes real-played; no console errors.
+
+## [3.10.217] - 2026-12-30
+
+v3.10.217 — Session bar hide writes guarded (render paint sweep). Mode/session starts rewrote learn/typed/test/exam bar hidden flags unconditionally; they now use the equality-guarded setHidden. v3.10.217 會話條隱藏寫入守衛。 Four modes real-played; no console errors.
+
+## [3.10.216] - 2026-12-30
+
+v3.10.216 — Done-screen/mode-lock writes guarded (render paint sweep). The per-render mode locks and finished-screen re-apply rewrote hidden/disabled/style flags every frame; they now use the equality-guarded helpers. v3.10.216 完成畫面/模式鎖寫入守衛。 Four modes real-played; no console errors.
+
+## [3.10.215] - 2026-12-30
+
+v3.10.215 — Session bar/empty hidden writes guarded (render paint sweep). Every render rewrote the empty-state and learn/test/typed/MC bar hidden flags; they now use the equality-guarded setHidden. v3.10.215 會話條/空狀態 hidden 寫入守衛。 Four modes real-played; no console errors.
+
+## [3.10.214] - 2026-12-30
+
+v3.10.214 — Stats empty-state hidden write guarded (render paint sweep). renderStats rewrote the empty-state hidden flag on every aggregate frame while stats was open; it now uses the equality-guarded setHidden. v3.10.214 統計空狀態 hidden 寫入守衛。 Four modes real-played; no console errors.
+
+## [3.10.213] - 2026-12-30
+
+v3.10.213 — More/lock/offline writes guarded (render paint sweep). More-sheet card rows, the exam-lock notice relabel and the offline bar rewrote disabled/aria/hidden/text unconditionally; they now use the equality-guarded helpers. v3.10.213 更多/鎖定/離線寫入守衛。 Four modes real-played; no console errors.
+
+## [3.10.212] - 2026-12-30
+
+v3.10.212 — Exam sheet labels guarded (render paint sweep). Opening the exam sheet rewrote its title/labels/start text unconditionally; they now use the equality-guarded setText. v3.10.212 考試表標籤寫入守衛。 Four modes real-played; no console errors.
+
+## [3.10.211] - 2026-12-30
+
+v3.10.211 — Plan preview debounced (performance). Typing in the study-plan sheet re-ran the full-deck forecast on every keystroke; inputs now coalesce through the search debouncer, and preview/switch writes are equality-guarded. Opening the sheet and the reminder toggle stay immediate. v3.10.211 計畫預覽去抖。 Four modes real-played; no console errors.
+
+## [3.10.210] - 2026-12-30
+
+v3.10.210 — Palette selection updates in place (render paint sweep). Hovering or arrowing through the command palette rebuilt and re-filtered the whole list per row; selection now updates classes/aria in place, full rebuild only on filter change. v3.10.210 命令面板選取原地更新。 Four modes real-played; no console errors.
+
+## [3.10.209] - 2026-12-30
+
+v3.10.209 — Occlusion drag paint quantised (render paint sweep). Dragging an occlusion box wrote four layout properties per 120Hz pointermove; writes now quantise to 0.1% and skip repeats. v3.10.209 遮擋拖曳繪製量化。 Four modes real-played; no console errors.
+
+## [3.10.208] - 2026-12-30
+
+v3.10.208 — Scroll-edge class toggle guarded (render paint sweep). Sheet/page scroll handlers toggled the head-scrolled class on every scroll event; they now write only when crossing the threshold. v3.10.208 捲動邊緣 class 寫入守衛。 Four modes real-played; no console errors.
+
+## [3.10.207] - 2026-12-30
+
+v3.10.207 — Exam bar tick writes guarded (render paint sweep). The 250ms exam tick rewrote the bar hidden flag and progress CSS variable every tick; both now write only on change. v3.10.207 考試條 tick 寫入守衛。 Four modes real-played; no console errors.
+
+## [3.10.206] - 2026-12-30
+
+v3.10.206 — Blocks/sprint tick writes guarded (render paint sweep). The 50-100ms game ticks rewrote submit/skip/restart labels, feedback text/class and block hidden flags every tick; they now write only on change. v3.10.206 方塊/衝刺 tick 寫入守衛。 Four modes real-played; no console errors.
+
+## [3.10.205] - 2026-12-30
+
+v3.10.205 — Quizlet/test sheet writes guarded (render paint sweep). Separator chips, test-kind buttons and sheet labels rewrote aria/text/disabled/hidden on every open/refresh; they now use the equality-guarded helpers. v3.10.205 Quizlet/考試表寫入守衛。 Four modes real-played; no console errors.
+
+## [3.10.204] - 2026-12-30
+
+v3.10.204 — Browser sheet aria/disabled writes guarded (render paint sweep). renderBrowser rewrote sort/mastery aria-pressed and control disabled flags on every render; they now go through the equality-guarded helpers. v3.10.204 瀏覽表 aria/disabled 寫入守衛。 Four modes real-played; no console errors.
+
+## [3.10.203] - 2026-12-30
+
+v3.10.203 — Haptics row aria write guarded (render paint sweep). refreshHapticsRow runs on every render and rewrote aria-checked each time; it now uses the equality-guarded setAttr. v3.10.203 觸覺列 aria 寫入守衛。 Four modes real-played; no console errors.
+
+## [3.10.202] - 2026-12-30
+
+v3.10.202 — Typed panel writes guarded (render paint sweep). renderTyped rebuilt the replay/slow button innerHTML and rewrote hidden/disabled/text/class on every render; all now write only on change. v3.10.202 輸入面板寫入守衛。 Four modes real-played; no console errors.
+
+## [3.10.201] - 2026-12-30
+
+v3.10.201 — MC panel hidden writes guarded (render paint sweep). renderMc runs on every render and rewrote the options/feedback hidden flags each time; they now go through the equality-guarded setHidden helper. v3.10.201 選擇題面板 hidden 寫入守衛。 Four modes real-played; no console errors.
+
+## [3.10.200] - 2026-12-30
+
+v3.10.200 — Progress bar writes guarded (render paint sweep). The session progress fill transform and its aria-valuenow were rewritten on every render; both now write only on change. v3.10.200 進度條寫入守衛。 Four modes real-played; no console errors.
+
+## [3.10.199] - 2026-12-30
+
+v3.10.199 — Mode tile aria writes guarded (render paint sweep). Every render rewrote aria-pressed/aria-current on all mode tiles and re-hid the MC bar; they now go through the equality-guarded setAttr/setHidden helpers. v3.10.199 模式磚 aria 寫入守衛。 Four modes real-played; no console errors.
+
+## [3.10.198] - 2026-12-30
+
+v3.10.198 — Main render hidden/disabled writes guarded (render paint sweep). The per-render card chrome rewrote hidden/disabled on the done/card/grades/reveal/hint/next/speak controls every frame; they now go through equality-guarded setHidden/setDisabled helpers. v3.10.198 主畫面 hidden/disabled 寫入守衛。 Four modes real-played; no console errors.
+
+## [3.10.197] - 2026-12-30
+
+v3.10.197 — Placeholder writes guarded (render paint sweep). Sheet/input placeholders were rewritten on every open/render; they now go through an equality-guarded setPlaceholder helper like text and aria writes. v3.10.197 placeholder 寫入守衛。 Four modes real-played; no console errors.
+
+## [3.10.196] - 2026-12-30
+
+v3.10.196 — Badges count write guarded (render paint sweep). The badges summary count rewrote its text on every stats render; it now goes through the equality-guarded setText like the other dashboard labels. v3.10.196 成就計數寫入守衛。 Four modes real-played; no console errors.
+
+## [3.10.195] - 2026-12-30
+
+v3.10.195 — Backup merge reuses deck signature stringify (performance). planBackupDeckMerge serialised each incoming deck's cards twice — once to check duplicates, again after renaming. The appended deck has identical cards, so its signature now reuses the first stringify with the new name prefix. v3.10.195 備份合併重用牌組簽章。 Four modes real-played; no console errors.
+
+## [3.10.194] - 2026-12-30
+
+v3.10.194 — Cross-tab merge base heal memoised (performance). With a pending local write, every storage sync re-parsed and re-healed the whole last-saved state (~113ms at 20,000 cards) to build the three-way merge base. The healed base now memoises on its JSON string; mergePendingProgress only reads the base. v3.10.194 跨分頁合併 base 快取。 Four modes real-played; no console errors.
+
+## [3.10.193] - 2026-12-30
+
+v3.10.193 — Mode sheet opens on cached scope counts (performance). Opening the mode sheet re-scanned the whole deck for scope counts even when the aggregate frame had just computed them. It now reuses the cached counts (a pending aggregate refresh after a grade corrects them next frame; no cache yet falls back to a fresh scan). v3.10.193 模式表重用範圍計數快取。 Four modes real-played; no console errors.
+
+## [3.10.192] - 2026-12-30
+
+v3.10.192 — Language/theme switch reuses plan/today results (performance). Dashboard counts were already memoised on the chrome-only path, but plan forecast and today classification still re-scanned the whole deck on every language/theme switch. The last computed plan+today pair now caches by cards identity + day and is reused for relabelling. v3.10.192 切語言/主題重用計畫/今日結果。 Four modes real-played; no console errors.
+
+## [3.10.191] - 2026-12-30
+
+v3.10.191 — Storage sync builds the card-id map once (performance). The cross-tab handler walked the whole deck to check the queue still belongs, then immediately rebuilt the same id map to refresh queue card objects. queueBelongsToCards now fills a caller map during its walk and the handler reuses it. v3.10.191 跨分頁同步 id map 只建一次。 Four modes real-played; no console errors.
+
+## [3.10.190] - 2026-12-30
+
+v3.10.190 — Cross-tab merge compares structurally, not by stringify (performance). mergePendingProgress's sameJson JSON.stringify'd whole decks and every stats record several times per sync (~236ms of the ~522ms pending-merge at 20,000 cards). A structural deep-equal with early exit replaces it; key order is ignored, undefined reads as JSON does. Local merge measured ~89-93ms warm in Node (was ~236ms). v3.10.190 跨分頁合併改結構比對。 Four modes real-played; no console errors.
+
+## [3.10.189] - 2026-12-30
+
+v3.10.189 — Mobile backup no longer overwrites desktop folders/covers (parity fix, differential-fuzz found). Mobile folders/deck_covers key off deck ids, desktop keys them by file path; restoring a phone backup on desktop (even merge) replaced local folders and covers with dangling deck-1 references. parse_backup now flags deck-carrying (mobile) backups and desktop restore skips those two settings, mirroring mobile's existing guard for deck-less desktop backups. v3.10.189 手機備份不覆蓋桌面資料夾/封面。 Four modes real-played; no console errors.
+
+## [3.10.188] - 2026-12-30
+
+v3.10.188 — Anki #columns: with unknown names imports correctly (parity fix, differential-fuzz found). Real Anki exports list Deck/GUID/source columns; mobile required every #columns: name to be known, so the directive became a fake card and tags/hint shifted by one. Unknown names now map to skipped, mirroring desktop, and the header-row rule aligns too (>=3 mapped header cells, not just row length). v3.10.188 Anki 未知欄名正確匯入。 Four modes real-played; no console errors.
+
+## [3.10.187] - 2026-12-30
+
+v3.10.187 — Tags: line no longer swallows following content (parity fix, differential-fuzz found). The mobile parser set last="tags" on a Tags: line and then dropped every following plain/list line: a heading card with Tags: before its answer vanished entirely, and question continuations after Tags: were truncated. Desktop keeps content flowing; the Tags: line is now pure metadata and following lines keep their previous home. v3.10.187 Tags 行不再吞掉後續內容。 Four modes real-played; no console errors.
+
+## [3.10.186] - 2026-12-30
+
+v3.10.186 — Exam-lock rows sync only on change (render paint sweep). refreshExamLock runs on every render and syncAssessmentLockRows re-queried seven import labels and rewrote disabled/aria state each time. The sync now keys on lock + empty-card + language and returns early when unchanged. v3.10.186 考試鎖列只在變化時同步。 Four modes real-played; no console errors.
+
+## [3.10.185] - 2026-12-30
+
+v3.10.185 — Today shuffle keys cached per card (render performance sweep). smartShuffle re-hashed every due/fresh card on every aggregate frame, though its seeds are date-scoped and the keys cannot change within a day. Keys now cache per card in a WeakMap verified against the card's current id (edits re-hash), bounded to a few seeds. v3.10.185 今日洗牌 key 快取。 Four modes real-played; no console errors.
+
+## [3.10.184] - 2026-12-30
+
+v3.10.184 — Today classification rides the aggregate pass (render performance sweep). todayRecommendation re-scanned the whole deck on every aggregate frame to classify mistakes/due/fresh pools (~40ms at 20,000 cards), after aggregateCounts had just walked the same cards computing mistakeScore for the scope counts. The pools now collect in that pass and todayRecommendation accepts them precomputed; output fuzz-verified identical over 300 random decks. v3.10.184 今日推薦分類併入 aggregate 掃描。 Four modes real-played; no console errors.
+
+## [3.10.183] - 2026-12-30
+
+v3.10.183 — Main render text writes guarded (render paint sweep). render() rewrote done/test/typed bar text, the again label and the star aria-checked with identical values on every tap. All now go through setText/setAttr. v3.10.183 主畫面文字寫入守衛。 Four modes real-played; no console errors.
+
+## [3.10.182] - 2026-12-30
+
+v3.10.182 — Stats hero writes guarded (render paint sweep). renderStats rewrote the date/weekday/goal text, ring aria and dash styles with identical values on every aggregate frame while the stats page was open. All now go through setText/setAttr/equality guards. v3.10.182 統計 hero 寫入守衛。 Four modes real-played; no console errors.
+
+## [3.10.181] - 2026-12-30
+
+v3.10.181 — Today card writes guarded (render paint sweep). renderTodayCard runs on every aggregate frame and re-parsed the cover SVG, rewrote title/mix/start text and the aria-label with identical values between grades. Cover, text and aria writes now go through the same equality guards as the plan card. v3.10.181 今日卡寫入守衛。 Four modes real-played; no console errors.
+
+## [3.10.180] - 2026-12-30
+
+v3.10.180 — Plan card writes guarded (render paint sweep). renderPlanCard runs on every aggregate frame and rewrote the ring dash/offset styles and three text nodes with identical values between grades. Style and text writes now go through equality guards/setText like the rest of the dashboard. v3.10.180 計畫卡寫入守衛。 Four modes real-played; no console errors.
+
+## [3.10.179] - 2026-12-30
+
+v3.10.179 — Segmented capsule placement guarded (render paint sweep). syncSegIndicator runs on every render and aggregate frame, re-querying the indicator and rewriting its transform/opacity even when the capsule was already exactly in place. The indicator node is cached per nav and placement writes only on change; snap-on-open behaviour is unchanged. v3.10.179 分段指示器放置守衛。 Four modes real-played; no console errors.
+
+## [3.10.178] - 2026-12-30
+
+v3.10.178 — Mode-sheet aria writes guarded (render paint sweep). The aggregate frame rewrote starred/mistakes aria-pressed and removed aria-disabled from every scope chip on every grade, values unchanged. All three now write only on change via setAttr/hasAttribute. v3.10.178 模式清單 aria 寫入守衛。 Four modes real-played; no console errors.
+
+## [3.10.177] - 2026-12-30
+
+v3.10.177 — Deck header aria writes guarded (render paint sweep). renderDecks runs on every render tap and rewrote the deck-open aria-label and deck-star aria-pressed with identical values each time; both now go through the setAttr guard. v3.10.177 牌組標頭 aria 寫入守衛。 Four modes real-played; no console errors.
+
+## [3.10.176] - 2026-12-30
+
+v3.10.176 — Render attribute writes guarded (render paint sweep). Every render() tap rewrote document lang, the search placeholder and scope/shuffle/theme aria attributes with identical values, and re-queried the theme label node. A setAttr guard (same pattern as setText), placeholder/lang equality checks and a cached theme label make the common tap write nothing it does not change. v3.10.176 Render 屬性寫入守衛。 Four modes real-played; no console errors.
+
+## [3.10.175] - 2026-12-30
+
+v3.10.175 — Empty-state icons write once (render paint sweep). render() re-parsed the same empty-state SVG into #empty-icon on every tap, and renderStats did the same for its empty icon on every aggregate frame. A dataset-guarded setIcon (same pattern as the deck cover) writes only when the icon actually changes. v3.10.175 空狀態圖示只寫一次。 Four modes real-played; no console errors.
+
+## [3.10.174] - 2026-12-30
+
+v3.10.174 — Exam hint caches the available count (entry performance sweep). Typing in the exam count/minutes fields re-filtered the whole deck per keystroke just to refresh the hint line. The available count is now taken once when the sheet opens (cross-tab sync invalidates it; startExam still re-filters for real). v3.10.174 考試提示不再每次按鍵全篩牌組。 Four modes real-played; no console errors.
+
+## [3.10.173] - 2026-12-30
+
+v3.10.173 — Mode entry filters the scope once (entry performance sweep). Learn/Match/Typed/Test/Blocks/Sprint each ran practiceCards() twice to enter (empty check, then the queue builder) and MC ran it three times — each a full-deck filter with per-card id/stats lookups at 20,000 cards, paid on the tap that should feel instant. Each entry now filters once into a local. v3.10.173 模式入口只篩選一次範圍。 Four modes real-played; no console errors.
+
+## [3.10.172] - 2026-12-30
+
+v3.10.172 — Stacked sheets blur once (backdrop performance sweep). A confirm/cover/folder-edit sheet over a deck/folder sheet stacked two full-screen backdrop blurs, saturate compounding twice, for a result the top layer already produces alone. syncBodyScrollLock now marks lower open sheets .sheet-under (top = focus-stack top) and CSS drops their backdrop-filter; single-sheet appearance is untouched. v3.10.172 疊層 sheet 只模糊一層。 Four modes real-played; no console errors.
+
+## [3.10.171] - 2026-12-30
+
+v3.10.171 — Deck sheet reuses its built list on open (render performance sweep). Opening the deck sheet force-rebuilt every row and recomputed per-deck summaries over the whole library even when nothing had changed since the last open. The memo now tracks whether the DOM is actually built (vs the hidden-deferred state) and in which language; open reuses it only when signature and language are current, while the cross-tab force-rebind path still always rebuilds. v3.10.171 開啟牌組清單不再無條件重建。 Four modes real-played; no console errors.
+
+## [3.10.170] - 2026-12-30
+
+v3.10.170 — One aggregate pass for counts + study-plan forecast (render performance sweep). Every grade's deferred aggregate frame scanned the deck for dashboard/scope counts, then studyPlanForecast scanned it again for unseen/learning/mastered/due buckets. aggregateCounts now collects the forecast's raw inputs in the same pass (target date passed in) and the forecast accepts them precomputed; output fuzz-verified identical over 300 random decks/plans, scope output unchanged. v3.10.170 首頁計數與學習計畫預測合併一趟掃描。 Four modes real-played; no console errors.
+
+## [3.10.169] - 2026-12-30
+
+v3.10.169 — Cross-tab sync skips the re-serialise (sync performance sweep). Adopting another tab's save re-serialised the whole healed state just to mark it already-saved, and in the pending-write path that mark overwrote lastSavedJson with the unmerged remote state. With no pending write the received JSON itself is the mark (healing normalisation, if any, writes back once and both tabs converge); with a pending write the scheduled merged save owns the mark. v3.10.169 跨分頁同步不再重序列化全狀態。 Four modes real-played; no console errors.
+
+## [3.10.168] - 2026-12-30
+
+v3.10.168 — Sheet drag paint quantised (gesture smoothness sweep). paintSheetDrag wrote the card transform on every 120Hz pointermove and spring frame, including sub-pixel repeats, each write re-rastering the sheet over its full-screen blurred scrim; only the scrim factor was quantised. Transform writes now quantise to half-pixel steps like the card swipe (v3.10.165), release/spring behaviour untouched. v3.10.168 Sheet 拖曳繪製量化，減少無效 transform 寫入。 Four modes real-played; no console errors.
+
+## [3.10.167] - 2026-12-30
+
+v3.10.167 — Deck header due count follows suspend (memo-signature sweep). renderDecks' memo signature aggregated right/reps/favorite/wrong but not suspended, so suspending (or restoring) a card that already had a record changed no aggregate and the header kept a stale due count until the next grade. The same loop now counts suspended, favorite reads through cleanBool like everywhere else, and the deck-cover SVG/background writes are equality-guarded like setStarIcon instead of re-parsing on every render tap. v3.10.167 暫停卡後牌組到期數即時更新。 Four modes real-played; no console errors.
+
+## [3.10.166] - 2026-12-30
+
+v3.10.166 — Backup restore stops re-cleaning healed decks (restore performance sweep). parseBackup healed the decks, then mergeBackupData, the apply boundary and planBackupDeckMerge each cleanDecks'd the same array again — four extra full card copies at 20,000 cards. cleanDecks now identity-memoises arrays it produced itself (WeakSet); the deck-level shape check keeps healState's legacy rescue honest, where an id-less recovered deck is pushed onto a cleaned array and re-cleaned for its id. v3.10.166 備份還原不再重複清理已治癒牌組。 Four modes real-played; no console errors.
+
 ## [3.10.165] - 2026-12-30
 
 v3.10.165 — Swipe paint writes quantised (gesture smoothness sweep). Card-swipe pointermove at up to 120Hz wrote three custom properties, two dataset fields and a class toggle on every event, including sub-pixel repeats the compositor cannot show. Paint now writes only when the half-pixel position, direction or armed state actually changes; the armed-threshold haptic edge is still evaluated on every event, and release behaviour is untouched. v3.10.165 滑動評分繪製量化，減少無效 style 寫入。 Four modes real-played; no console errors.

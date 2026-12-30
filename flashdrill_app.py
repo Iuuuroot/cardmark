@@ -643,7 +643,7 @@ def clean_settings(data) -> dict:
     for key in ("recent_decks", "deck_history", "favorite_decks"):
         if key in cleaned:
             cleaned[key] = _clean_str_list(cleaned[key])
-    # v3.10.165: phone backups carry match bests as one
+    # v3.10.236: phone backups carry match bests as one
     # match_best object ({matchBest6: seconds}); flatten to
     # the desktop match_best_<pairs> keys before validating.
     match_best_obj = cleaned.pop("match_best", None)
@@ -14997,7 +14997,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
     def _backup_settings(self) -> dict:
         keep = ("language", "theme", "reduce_motion", "daily_goal",
                 "scheduler_algorithm", "fsrs_retention",
-                # v3.10.165: optimizer scale rides along too
+                # v3.10.236: optimizer scale rides along too
                 # (phone already exported it; desktop dropped).
                 "fsrs_scale",
                 "deck_history", "favorite_decks", "folders",
@@ -15078,12 +15078,20 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             settings = clean_settings(raw_settings)
             present = set(raw_settings) if isinstance(
                 raw_settings, dict) else set()
+            # Mobile backups key folders/covers by deck id;
+            # desktop keys them by file path.  Adopting them
+            # replaced local folders/covers with dangling
+            # references (mobile already guards the reverse).
+            mobile_backup = bool(backup.get("decks_present"))
             for key in ("language", "theme", "reduce_motion",
                         "daily_goal", "scheduler_algorithm",
                         "fsrs_retention", "fsrs_scale",
                         "deck_history",
                         "favorite_decks", "folders",
                         "study_plan", "sprint_best", "deck_covers"):
+                if mobile_backup and key in (
+                        "folders", "deck_covers"):
+                    continue
                 if key in present and key in settings:
                     self.settings[key] = settings[key]
             # v3.10.25: blocks/match bests exported by
@@ -15094,7 +15102,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                         or str(key).startswith("match_best_")) \
                         and key in settings:
                     self.settings[key] = settings[key]
-            # v3.10.165: phone match_best object flattened by
+            # v3.10.236: phone match_best object flattened by
             # clean_settings into match_best_<pairs> keys.
             if "match_best" in present:
                 for key, value in settings.items():
