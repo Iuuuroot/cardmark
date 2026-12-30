@@ -4,12 +4,12 @@ def read(*p): return ROOT.joinpath(*p).read_text(encoding="utf-8")
 
 class V31011(unittest.TestCase):
     def test_version(self):
-        self.assertIn('__version__ = "3.10.165"', read("flashdrill.py"))
-        self.assertIn("cardmark-v3.10.165", read("mobile/sw.js"))
-        self.assertIn('app_version: "3.10.165"', read("mobile/app.js"))
+        self.assertIn('__version__ = "3.10.236"', read("flashdrill.py"))
+        self.assertIn("cardmark-v3.10.236", read("mobile/sw.js"))
+        self.assertIn('app_version: "3.10.236"', read("mobile/app.js"))
         for wf in ("build-apk.yml", "build-exe.yml"):
             first = read(".github", "workflows", wf).split("- **v", 1)[1]
-            self.assertTrue(first.startswith("3.10.165"), wf)
+            self.assertTrue(first.startswith("3.10.236"), wf)
             self.assertIn("牌組封面＋今日推薦", first.split("\n")[0])
     def test_chip_no_emoji_prefix(self):
         js = read("mobile/app.js"); app = read("flashdrill_app.py")

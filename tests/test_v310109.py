@@ -23,6 +23,6 @@ class AdvanceTests(unittest.TestCase):
         self.assertIn("advance-geometry", audit)
         self.assertIn("ADVANCE RHYTHM LOST", audit)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.165")
+        self.assertEqual(f.__version__, "3.10.236")
 if __name__ == "__main__":
     unittest.main()
