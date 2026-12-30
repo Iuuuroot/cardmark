@@ -18,6 +18,6 @@ class TabletBodyCapTests(unittest.TestCase):
         self.assertIn("[768,1024,false]", audit)
         self.assertIn("BODY CAP DEFEATED", audit)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.276")
+        self.assertEqual(f.__version__, "3.10.383")
 if __name__ == "__main__":
     unittest.main()
