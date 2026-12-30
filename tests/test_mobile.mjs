@@ -125,6 +125,14 @@ assert.equal(m.isLeech({ wrong: 1, right: 5 }), false);
 assert.equal(m.filterCards(pool, { [m.cardId(pool[0])]: { wrong: 9 } },
   "leeches").length, 1);
 assert.equal(m.cleanDailyGoal("junk"), 20);
+// v3.10.404: typed goal input is checked, not silently healed.
+assert.equal(m.goalInputProblem(""), "empty");
+assert.equal(m.goalInputProblem("abc"), "invalid");
+assert.equal(m.goalInputProblem("20.5"), "invalid");
+assert.equal(m.goalInputProblem("0"), "range");
+assert.equal(m.goalInputProblem("501"), "range");
+assert.equal(m.goalInputProblem("20"), null);
+assert.equal(m.goalInputProblem(" 500 "), null);
 const goal = m.dailyGoalProgress(
   { "2026-12-25": { reviewed: 20, correct: 18 } }, 20,
   new Date("2026-12-25T12:00:00Z"));
@@ -177,6 +185,14 @@ const printHtml = m.printableHtml(
 assert.ok(printHtml.includes("Printable flashcards"));
 assert.ok(printHtml.includes("&lt;b&gt;Q&lt;/b&gt;"));
 assert.ok(printHtml.includes("<strong>A</strong>"));
+// v3.10.406: mobile print page matches desktop (contrast, scope,
+// empty row, labelled hint/tags).
+assert.ok(printHtml.includes('scope="row"'));
+assert.ok(printHtml.includes("提示 / Hint:"));
+assert.ok(printHtml.includes("標籤 / Tags:"));
+assert.ok(!printHtml.includes("#888"));
+assert.ok(m.printableHtml([], "Mine")
+  .includes("尚無字卡 / No flashcards yet."));
 console.log("mobile v3.5 tests OK");
 
 // v3.5.1: statistics page summary (mirrors desktop page data).
@@ -598,6 +614,12 @@ console.log("mobile v3.5.7 test/blocks tests OK");
   assert.equal(m.cleanFolders([{ name: "" }, "junk"])[0].name, "Folder");
   const made = m.createFolder([], "英文", ["deck-1", "deck-2", "deck-1"]);
   assert.deepEqual(made.folder.decks, ["deck-1", "deck-2"]);
+  // v3.10.402: blank/duplicate folder names refused in UI.
+  assert.equal(m.folderNameProblem(made.folders, "  "), "blank");
+  assert.equal(m.folderNameProblem(made.folders, "英文"), "duplicate");
+  assert.equal(m.folderNameProblem(
+    made.folders, "英文", made.folder.id), null);
+  assert.equal(m.folderNameProblem(made.folders, "數學"), null);
   let folders = m.renameFolder(made.folders, made.folder.id, "英文單字");
   assert.equal(folders[0].name, "英文單字");
   const toggled = m.toggleDeckInFolder(folders, made.folder.id, "deck-3");
@@ -2971,6 +2993,14 @@ console.log("mobile consistency audit tests OK");
     "share code is too large")), "big");
   assert.equal(m.importErrorKind(new Error(
     "no CardMark share code found in text")), "nocode");
+  assert.equal(m.importUnsupportedKind("deck.apkg"), "apkg");
+  assert.equal(m.importUnsupportedKind("Deck.APKG"), "apkg");
+  assert.equal(m.importUnsupportedKind("words.xlsx"), "sheet");
+  assert.equal(m.importUnsupportedKind("notes.pdf"), "binary");
+  assert.equal(m.importUnsupportedKind("deck.csv"), null);
+  assert.equal(m.importUnsupportedKind("deck.md"), null);
+  assert.equal(m.importUnsupportedKind(""), null);
+  assert.equal(m.dropRoute("deck.apkg"), "import-csv-file");
 
   // Recovery notice priority: corrupt > storage > runtime.
   assert.equal(m.recoveryNoticeKind({ stateRecovered: true,
@@ -4026,7 +4056,7 @@ console.log("mobile v3.8.4 accessibility tests OK");
   assert.equal(appJs.split("distinctAnswers(card").length - 1, 1);
   // Deck star updates in place; sheet-open + cross-tab
   // sync rebuild (v3.10.17 stale deck rows).
-  assert.equal(appJs.split("renderDecks(true)").length - 1, 3);
+  assert.equal(appJs.split("renderDecks(true)").length - 1, 4); // +v3.10.401 create deck
   assert.ok(layer.includes(
     "contain-intrinsic-size:auto 56px"));
   // Rules/version untouched by the speed pass.
@@ -5095,3 +5125,145 @@ console.log("mobile v3.10.389 browser-empty tests OK");
   assert.equal(m.deckMetaKind(75, 4), "due");
 }
 console.log("mobile v3.10.394 deck-meta tests OK");
+{
+  // v3.10.398: cardAccuracy heals right once; values unchanged.
+  assert.equal(m.cardAccuracy({ right: 3, wrong: 1 }), 0.75);
+  assert.equal(m.cardAccuracy({ right: "3", wrong: 1 }), 0.75);
+  assert.equal(m.cardAccuracy({ right: 0, wrong: 0 }), null);
+  assert.equal(m.cardAccuracy(null), null);
+  assert.equal(m.cardAccuracy({ right: "x", wrong: 1 }), 0);
+}
+console.log("mobile v3.10.398 accuracy tests OK");
+{
+  // v3.10.401: first run = untouched sample only; creating
+  // your own deck refuses blank/duplicate names.
+  const sample = [{ name: "範例牌組",
+                    cards: m.parseDeck(m.SAMPLE_DECK) }];
+  assert.equal(m.isFirstRunSample(
+    { decks: sample, stats: {}, daily: {} }), true);
+  assert.equal(m.isFirstRunSample(
+    { decks: sample, stats: { x: {} }, daily: {} }), false);
+  assert.equal(m.isFirstRunSample(
+    { decks: [...sample, { name: "我的", cards: [] }],
+      stats: {}, daily: {} }), false);
+  const made = m.createDeck(sample, " 我的牌組 ");
+  assert.equal(made.created, true);
+  assert.equal(made.index, 1);
+  assert.equal(made.decks[1].cards.length, 0);
+  assert.equal(m.createDeck(sample, "範例牌組").duplicate, true);
+  assert.equal(m.createDeck(sample, "  ").created, false);
+}
+console.log("mobile v3.10.401 first-run tests OK");
+{
+  // v3.10.403: read-aloud failures speak up; our own cancel
+  // of the previous reading stays silent.
+  assert.equal(m.ttsErrorKind({ error: "canceled" }), "cancelled");
+  assert.equal(m.ttsErrorKind({ error: "interrupted" }), "cancelled");
+  assert.equal(m.ttsErrorKind({ error: "synthesis-failed" }), "failed");
+  assert.equal(m.ttsErrorKind({ error: "voice-unavailable" }), "failed");
+  assert.equal(m.ttsErrorKind(null), "failed");
+  assert.equal(m.ttsErrorKind("audio-busy"), "failed");
+  // Photo-only side: nothing speakable (caller now explains).
+  assert.equal(m.speakableText(
+    { card: { q: "![photo](x.jpg)", a: "蘋果" },
+      which: "question" }), "");
+}
+console.log("mobile v3.10.403 read-aloud tests OK");
+{
+  // v3.10.410: paste-split preview state.
+  assert.equal(m.splitPreviewState("").kind, "empty");
+  assert.equal(m.splitPreviewState("  \n ").kind, "empty");
+  assert.equal(m.splitPreviewState("hello world").kind, "none");
+  const ok = m.splitPreviewState(
+    "apple - 蘋果\nbanana - 香蕉\ncat - 貓\ndog - 狗\napple - 蘋果");
+  assert.equal(ok.kind, "ok");
+  assert.equal(ok.total, 4);
+  assert.equal(ok.skipped, 1);
+  assert.equal(ok.samples.length, 3);
+  assert.equal(ok.samples[0].q, "apple");
+  assert.equal(ok.truncated, false);
+  const many = Array.from({ length: m.SPLIT_MAX_CARDS + 1 },
+    (_, i) => `w${i} - d${i}`).join("\n");
+  assert.equal(m.splitPreviewState(many).truncated, true);
+}
+console.log("mobile v3.10.410 split-preview tests OK");
+{
+  // v3.10.411: occlusion syntax kept out of the editor box.
+  const ex = m.extractOcclusions(
+    "![photo](x.jpg) {{occ:10,10,20,20:蘋果}} 這是什麼");
+  assert.equal(ex.text, "![photo](x.jpg) 這是什麼");
+  assert.deepEqual(ex.syntax, ["{{occ:10,10,20,20:蘋果}}"]);
+  assert.equal(m.withOcclusions(ex.text, ex.syntax),
+    "![photo](x.jpg) 這是什麼 {{occ:10,10,20,20:蘋果}}");
+  // Re-attaching twice never duplicates a cover.
+  assert.equal(m.withOcclusions(
+    m.withOcclusions("q", ex.syntax), ex.syntax),
+    "q {{occ:10,10,20,20:蘋果}}");
+  assert.deepEqual(m.extractOcclusions("plain"),
+    { text: "plain", syntax: [] });
+  assert.equal(m.withOcclusions("q", []), "q");
+  assert.equal(m.parseOcclusions(
+    m.withOcclusions("q", ex.syntax)).length, 1);
+}
+console.log("mobile v3.10.411 occlusion-editor tests OK");
+{
+  // v3.10.412: grade buttons preview when the card returns.
+  assert.equal(m.nextReviewLabel(1, "zh"), "明天");
+  assert.equal(m.nextReviewLabel(6, "zh"), "6 天後");
+  assert.equal(m.nextReviewLabel(90, "zh"), "約 3 個月後");
+  assert.equal(m.nextReviewLabel(730, "zh"), "約 2 年後");
+  assert.equal(m.nextReviewLabel(1, "en"), "tomorrow");
+  assert.equal(m.nextReviewLabel(60, "en"), "in about 2 months");
+  const rec = { right: 5, wrong: 0, reps: 3, interval: 16,
+                ease: 2.5, due: "2026-12-31", last: "2026-12-15" };
+  const before = JSON.stringify(rec);
+  assert.equal(m.previewInterval(rec, 1, "sm2", 0.9, 1), 1);
+  assert.ok(m.previewInterval(rec, 4, "sm2", 0.9, 1) > 16);
+  assert.equal(JSON.stringify(rec), before);  // preview never mutates
+  assert.equal(m.previewInterval({}, 4, "fsrs", 0.9, 1), 14);
+}
+console.log("mobile v3.10.412 next-review preview tests OK");
+{
+  // v3.10.413: all-zero stats charts explain themselves.
+  assert.deepEqual(m.statsChartState([], []),
+    { weekTotal: 0, forecastTotal: 0,
+      weekEmpty: true, forecastEmpty: true });
+  assert.deepEqual(
+    m.statsChartState([{ reviewed: 0 }, { reviewed: 3 }, null,
+                       { reviewed: "junk" }],
+                      [{ due: 2 }, { due: -5 }]),
+    { weekTotal: 3, forecastTotal: 2,
+      weekEmpty: false, forecastEmpty: false });
+  assert.equal(m.statsChartState(null, undefined).weekEmpty, true);
+}
+console.log("mobile v3.10.413 stats-chart empty-state tests OK");
+{
+  // v3.10.414: flipping light/night remembers colour picks.
+  assert.deepEqual(m.toggleThemeChoice({ theme: "sakura" }),
+    { theme: "night", themeLight: "sakura", themeDark: "night" });
+  assert.deepEqual(m.toggleThemeChoice(
+    { theme: "night", themeLight: "sakura", themeDark: "ocean" }),
+    { theme: "sakura", themeLight: "sakura", themeDark: "ocean" });
+  assert.deepEqual(m.toggleThemeChoice(
+    { theme: "ocean", themeLight: "rose", themeDark: "ocean" }),
+    { theme: "rose", themeLight: "rose", themeDark: "ocean" });
+  // Junk / wrong-side memories heal, never crash.
+  assert.deepEqual(m.cleanThemeMemory(
+    { theme: "ocean", themeLight: "night", themeDark: "junk" }),
+    { theme: "ocean", themeLight: "light", themeDark: "ocean" });
+  assert.equal(m.cleanThemeSide("sakura", true), "night");
+  assert.equal(m.cleanThemeSide("ocean", true), "ocean");
+}
+console.log("mobile v3.10.414 theme-memory tests OK");
+{
+  // v3.10.415: update checks throttled, never offline.
+  const H = m.UPDATE_CHECK_MS;
+  assert.equal(H, 60 * 60 * 1000);
+  assert.equal(m.updateCheckDue(0, 1000, true), true);
+  assert.equal(m.updateCheckDue("junk", 1000, true), true);
+  assert.equal(m.updateCheckDue(1000, 1000 + H - 1, true), false);
+  assert.equal(m.updateCheckDue(1000, 1000 + H, true), true);
+  assert.equal(m.updateCheckDue(0, 1000, false), false);
+  assert.equal(m.updateCheckDue(1000, "junk", true), false);
+}
+console.log("mobile v3.10.415 offline/update tests OK");

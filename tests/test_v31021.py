@@ -31,9 +31,9 @@ class V31021(unittest.TestCase):
         js = read("mobile", "app.js")
         for m in re.finditer(r'reminder\w+: "([^"]*)"', js):
             first = m.group(1)[:1]
-            self.assertTrue(first.isalnum() or first in "{一今連學",
+            self.assertTrue(first.isalnum() or first in "{一今連學已照",
                             m.group(0))
-        self.assertIn('reminderStreakRisk: "{streak}-day', js)
+        self.assertIn('reminderStreakRisk: "{streak} days', js)
         self.assertIn('reminderDueToday: "{due} cards', js)
 
     def test_save_delete_flush_before_success(self):
@@ -71,7 +71,7 @@ class V31021(unittest.TestCase):
         glyphs = set(re.findall(
             r'\[data-icon="([a-z]+)"\][^{]*\{[^}]*--glyph', css,
             re.S))
-        self.assertEqual(len(data_icons), 26)
+        self.assertEqual(len(data_icons), 27)
         self.assertEqual(data_icons, glyphs)
         js = read("mobile", "app.js")
         registry = re.search(

@@ -31,7 +31,7 @@ class V310389(unittest.TestCase):
             self.assertGreaterEqual(app.count(key), 3, key)
     def test_empty_deck_export_guard_mobile(self):
         js = read("mobile", "app.js")
-        self.assertEqual(js.count('toast(t("exportEmptyDeck"))'), 3)
+        self.assertEqual(js.count('toast(t("exportEmptyDeck"))'), 4)  # +print v406
         self.assertGreaterEqual(js.count("exportEmptyDeck"), 5)
     def test_version(self):
         self.assertTrue(f.__version__.startswith("3.10."))

@@ -265,9 +265,11 @@ class OfflinePwaTests(unittest.TestCase):
                       't("offlineReady")', 't("updateReady")',
                       "refreshOfflineBar()"):
             self.assertIn(token, js)
-        for text in ("目前離線", "已回到線上", "已可離線使用",
-                     "有新版本可用", "You are offline",
-                     "Back online", "Ready to use offline",
+        # v3.10.415: plain offline/update wording.
+        for text in ("現在沒網路", "網路回來了", "沒網路也能練了",
+                     "有新版本", "No network right now",
+                     "Network is back",
+                     "practise with no network",
                      "A new version is ready"):
             self.assertIn(text, js)
 
@@ -337,7 +339,7 @@ class VersionTests(unittest.TestCase):
                       read("mobile", "app.js"))
         changelog = read("CHANGELOG.md")
         self.assertIn("## [3.6.1]", changelog)
-        self.assertIn("星號專練", changelog)
+        self.assertIn("收藏專練", changelog)
         self.assertIn("離線", changelog)
         for workflow in ("build-apk.yml", "build-exe.yml"):
             text = read(".github", "workflows", workflow)

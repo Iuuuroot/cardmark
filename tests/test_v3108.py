@@ -35,7 +35,7 @@ class V3108(unittest.TestCase):
     def test_icons_reaudited(self):
         html = read("mobile/index.html"); css = read("mobile/style.css")
         used = set(re.findall(r'data-icon="([^"]+)"', html))
-        self.assertEqual(len(used), 26)
+        self.assertEqual(len(used), 27)
         for name in used:
             self.assertRegex(
                 css, rf'\[data-icon="{name}"\][^}}]*--glyph:url\("data:image/svg')

@@ -66,8 +66,10 @@ console.log(JSON.stringify({
     { ...backup, daily: [] })),
   badDecks: throws(() => m.parseBackup(
     { ...backup, decks: "junk" })),
-  emptyDecks: throws(() => m.parseBackup(
-    { ...backup, decks: [] })),
+  // v3.10.399: decks: [] is legal (no-decks backup); it
+  // parses to an empty list and restore keeps local decks.
+  emptyDecks: m.parseBackup(
+    { ...backup, decks: [] }).decks,
   lostCards: throws(() => m.parseBackup({ ...backup,
     decks: [{ name: "x", cards: [{ q: "", a: "" }] }] })),
   desktopBackup: m.parseBackup({ kind: "cardmark-backup",
@@ -120,8 +122,9 @@ console.log(JSON.stringify({
 
     def test_3_backup_strict_and_rename(self):
         for key in ("badStats", "badDaily", "badDecks",
-                    "emptyDecks", "lostCards"):
+                    "lostCards"):
             self.assertTrue(self.r[key], key)
+        self.assertEqual(self.r["emptyDecks"], [])
         self.assertIsNone(self.r["desktopBackup"])
         names = [d["name"] for d in self.r["mergePlan"]["decks"]]
         self.assertEqual(names, ["英文 (3)", "數學"])

@@ -18,7 +18,7 @@ class StatsHeroTests(unittest.TestCase):
         js = (ROOT / "mobile/app.js").read_text(
             encoding="utf-8")
         self.assertIn(
-            'palettePh: "Search decks or modes…"', js)
+            'palettePh: "Search decks, modes or features…"', js)
         self.assertIn(
             'search: "Search cards / #tag"', js)
         self.assertIn('shareTitle: "Share pack"', js)

@@ -70,28 +70,30 @@ class ReadmeTests(unittest.TestCase):
     def test_mode_overview_both_languages(self):
         self.assertIn("## Study Modes", self.en)
         self.assertIn("學習模式總覽", self.zh)
-        for token in ("Learn", "Match", "Write", "Spell", "Test",
-                      "Blocks"):
+        # v3.10.400: only the four modes remain in the app;
+        # Write/Spell/Test/Blocks were deleted from the UI.
+        for token in ("Learn", "Match", "Multiple choice",
+                      "Timed exam"):
             self.assertIn(token, self.en)
+        for token in ("Learn", "Match", "選擇題", "計時考試"):
             self.assertIn(token, self.zh)
         for token in ("Starred-only", "Folders", "Mastery",
                       "Quizlet-format import", "Offline"):
             self.assertIn(token, self.en)
-        for token in ("星號專練", "資料夾", "掌握度",
+        for token in ("收藏專練", "資料夾", "掌握度",
                       "匯入 Quizlet 格式", "離線"):
             self.assertIn(token, self.zh)
 
     def test_feature_tables_cover_new_modes(self):
-        for token in ("Adaptive Learn", "Match game", "Write mode",
-                      "Spell mode", "Test generator", "Blocks game",
+        for token in ("Adaptive Learn", "Match game",
+                      "Multiple choice (v3.4)", "Timed exam (v3.4)",
                       "Starred-only practice", "Folders (v3.5.8)",
                       "Mastery overview", "Quizlet-format import",
                       "Offline / PWA"):
             self.assertIn(token, self.en, token)
         for token in ("適應性學習 Learn", "配對遊戲 Match",
-                      "書寫模式 Write", "拼字模式 Spell",
-                      "測驗產生器 Test", "方塊遊戲 Blocks",
-                      "星號專練（v3.5.9）", "資料夾（v3.5.8）",
+                      "選擇題模式（v3.4）", "計時考試（v3.4）",
+                      "收藏專練（v3.5.9）", "資料夾（v3.5.8）",
                       "掌握度總覽（v3.5.8）", "匯入 Quizlet 格式",
                       "離線／PWA"):
             self.assertIn(token, self.zh, token)

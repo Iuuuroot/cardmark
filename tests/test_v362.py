@@ -340,8 +340,10 @@ class VersionTests(unittest.TestCase):
                         changelog.index("## [3.6.1]"))
         self.assertIn("聽寫模式", changelog)
         readme = read("README.md")
-        self.assertIn("Dictation (v3.6.2)", readme)
-        self.assertIn("聽寫模式（v3.6.2）", readme)
+        # v3.10.400: Dictation mode was deleted from the app;
+        # README no longer advertises it (history in CHANGELOG).
+        self.assertNotIn("Dictation (v3.6.2)", readme)
+        self.assertNotIn("聽寫模式（v3.6.2）", readme)
         self.assertIn("Mistake book (v3.6.1)", readme)
         for workflow in ("build-exe.yml", "build-apk.yml"):
             text = read(".github", "workflows", workflow)

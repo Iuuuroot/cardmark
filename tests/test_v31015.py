@@ -119,7 +119,7 @@ class V31015(unittest.TestCase):
         self.assertEqual(len(names), 34, names)
         icons = re.findall(r'data-icon="([^"]+)"',
                            read("mobile", "index.html"))
-        self.assertEqual(len(set(icons)), 26)
+        self.assertEqual(len(set(icons)), 27)
         for wf in ("build-apk.yml", "build-exe.yml"):
             body = read(".github", "workflows", wf)
             notes = re.findall(r"- \*\*v(\d+\.\d+\.\d+) —", body)

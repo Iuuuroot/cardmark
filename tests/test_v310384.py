@@ -45,7 +45,9 @@ class T(unittest.TestCase):
         css, js, html = read("mobile/style.css"), read("mobile/app.js"), read("mobile/index.html")
         self.assertIn("grid-template-columns:repeat(2,1fr)", css)
         self.assertIn("theme-preview", js)
-        self.assertIn('themeInfo(state.theme).dark ? "light" : "night"', js)
+        # v3.10.414: main button flips side but returns to
+        # the remembered colour pick for that side.
+        self.assertIn("toggleThemeChoice(state)", js)
         for needle in ("照片放題目面", "照片放答案面",
                        "本機做卡（不用 Key、不用網路）",
                        "Gemini 自動做卡（需 Key）",
