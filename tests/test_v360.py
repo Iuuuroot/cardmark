@@ -271,10 +271,12 @@ class MobilePolishTests(unittest.TestCase):
         self.assertIn("function serializeState(", js)
         self.assertIn("lastSavedJson", js)
         self.assertIn("json !== lastSavedJson", js)
-        # dashboard(): single pass.
+        # dashboard(): single pass (v3.10.165: the pass lives
+        # in aggregateCounts, shared with scope counts).
         dash = js.split("function dashboard(", 1)[1] \
                  .split("function practiceCards", 1)[0]
-        self.assertEqual(dash.count("cardId(c)"), 1)
+        self.assertEqual(dash.count("cardId(c)"), 0)
+        self.assertIn("aggregateCounts(state.cards", dash)
         # Static node lists cached, not re-queried per render.
         for token in ("I18N_NODES", "SCOPE_NODES", "GRADE_NODES"):
             self.assertIn(token, js)
@@ -299,14 +301,14 @@ class MobilePolishTests(unittest.TestCase):
 
 class VersionTests(unittest.TestCase):
     def test_version_everywhere(self):
-        self.assertEqual(flashdrill.__version__, "3.10.134")
-        self.assertEqual(app.__version__, "3.10.134")
-        self.assertIn('version = "3.10.134"', read("pyproject.toml"))
+        self.assertEqual(flashdrill.__version__, "3.10.165")
+        self.assertEqual(app.__version__, "3.10.165")
+        self.assertIn('version = "3.10.165"', read("pyproject.toml"))
         package = json.loads(read("package.json"))
-        self.assertEqual(package["version"], "3.10.134")
-        self.assertIn('const CACHE = "cardmark-v3.10.134"',
+        self.assertEqual(package["version"], "3.10.165")
+        self.assertIn('const CACHE = "cardmark-v3.10.165"',
                       read("mobile", "sw.js"))
-        self.assertIn('app_version: "3.10.134"',
+        self.assertIn('app_version: "3.10.165"',
                       read("mobile", "app.js"))
         changelog = read("CHANGELOG.md")
         self.assertIn("## [3.6.1]", changelog)
