@@ -28,7 +28,7 @@ class MobileToolbarTests(unittest.TestCase):
     def test_minimal_card_actions(self):
         js = read("mobile", "app.js")
         # Grades take no space until the answer is shown.
-        self.assertIn('$("grades").hidden = !card || !revealed', js)
+        self.assertIn('setHidden($("grades"), !card || !revealed)', js)
         # Icon-only hint/speak/next row with aria labels.
         self.assertIn('class="hint-next icon-row"', self.html)
         for token in ('data-i18n-aria="hint"', 'data-i18n-aria="next"',
@@ -58,9 +58,9 @@ class MobileToolbarTests(unittest.TestCase):
         self.assertEqual(len(ids), len(set(ids)))
 
     def test_version_374(self):
-        self.assertIn('const CACHE = "cardmark-v3.10.165"',
+        self.assertIn('const CACHE = "cardmark-v3.10.249"',
                       read("mobile", "sw.js"))
-        self.assertIn('app_version: "3.10.165"', read("mobile", "app.js"))
+        self.assertIn('app_version: "3.10.249"', read("mobile", "app.js"))
 
 
 class DesktopToolbarTests(unittest.TestCase):

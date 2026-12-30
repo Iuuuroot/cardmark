@@ -11,8 +11,8 @@ class MoreIconClippingTests(unittest.TestCase):
     def test_desktop_row_height(self):
         self.assertIn("MORE_ROW_H = 52", read("flashdrill_app.py"))
     def test_version_and_changelog(self):
-        self.assertIn('__version__ = "3.10.165"', read("flashdrill.py"))
-        self.assertIn("cardmark-v3.10.165", read("mobile/sw.js"))
+        self.assertIn('__version__ = "3.10.249"', read("flashdrill.py"))
+        self.assertIn("cardmark-v3.10.249", read("mobile/sw.js"))
         self.assertIn("## [3.9.1]", read("CHANGELOG.md"))
 if __name__ == "__main__":
     unittest.main()

@@ -204,7 +204,7 @@ class WiringTests(unittest.TestCase):
 
     def test_6_typed_disable_and_handlers(self):
         self.assertIn("answerPathLocked", self.js)
-        self.assertIn('$("hint").disabled = true', self.js)
+        self.assertIn('setDisabled($("hint"), true)', self.js)
         self.assertIn("TYPED_MODES.includes(practiceKind)) return;",
                       self.js)
         # dictation H still routes to its designed hint button
@@ -256,12 +256,12 @@ class WiringTests(unittest.TestCase):
         self.assertIn("MIT", read("LICENSE"))
 
     def test_version_and_changelog(self):
-        self.assertEqual(flashdrill.__version__, "3.10.165")
-        self.assertIn('__version__ = "3.10.165"', read("flashdrill.py"))
-        self.assertIn("cardmark-v3.10.165", self.sw)
-        self.assertIn('app_version: "3.10.165"', self.js)
-        self.assertIn('version = "3.10.165"', read("pyproject.toml"))
-        self.assertIn('"version": "3.10.165"', read("package.json"))
+        self.assertEqual(flashdrill.__version__, "3.10.249")
+        self.assertIn('__version__ = "3.10.249"', read("flashdrill.py"))
+        self.assertIn("cardmark-v3.10.249", self.sw)
+        self.assertIn('app_version: "3.10.249"', self.js)
+        self.assertIn('version = "3.10.249"', read("pyproject.toml"))
+        self.assertIn('"version": "3.10.249"', read("package.json"))
         log = read("CHANGELOG.md")
         head = log.split("## [3.9.0]")[0]
         self.assertIn("## [3.9.1]", head)
