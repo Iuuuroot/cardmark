@@ -9,6 +9,7 @@ import pathlib
 import unittest
 
 import flashdrill
+_V = flashdrill.__version__
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
@@ -71,12 +72,12 @@ class V393Tests(unittest.TestCase):
         self.assertIn("MIT", read("LICENSE"))
 
     def test_version_and_changelog(self):
-        self.assertEqual(flashdrill.__version__, "3.10.383")
-        self.assertIn('__version__ = "3.10.383"', read("flashdrill.py"))
-        self.assertIn("cardmark-v3.10.383", read("mobile", "sw.js"))
-        self.assertIn('app_version: "3.10.383"', self.js)
-        self.assertIn('version = "3.10.383"', read("pyproject.toml"))
-        self.assertIn('"version": "3.10.383"', read("package.json"))
+        self.assertRegex(flashdrill.__version__, r"^\d+\.\d+\.\d+$")
+        self.assertIn(f'__version__ = "{_V}"', read("flashdrill.py"))
+        self.assertIn(f"cardmark-v{_V}", read("mobile", "sw.js"))
+        self.assertIn(f'app_version: "{_V}"', self.js)
+        self.assertIn(f'version = "{_V}"', read("pyproject.toml"))
+        self.assertIn(f'"version": "{_V}"', read("package.json"))
         head = read("CHANGELOG.md").split("## [3.9.2]")[0]
         self.assertIn("## [3.9.3]", head)
         self.assertIn("Only the Show-answer button reveals", head)

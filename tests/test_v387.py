@@ -6,6 +6,8 @@ body a scroll container and Android WebView drops touch
 scrolling; a stale sheet/stats lock could also stick.
 """
 import unittest
+import flashdrill as _fd
+_V = _fd.__version__
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -47,9 +49,9 @@ class ScrollRepairTests(unittest.TestCase):
                       read("mobile/app.js"))
 
     def test_version_387(self):
-        self.assertIn('__version__ = "3.10.383"',
+        self.assertIn(f'__version__ = "{_V}"',
                       read("flashdrill.py"))
-        self.assertIn("cardmark-v3.10.383", read("mobile/sw.js"))
+        self.assertIn(f"cardmark-v{_V}", read("mobile/sw.js"))
         self.assertIn("## [3.8.7]", read("CHANGELOG.md"))
 
 

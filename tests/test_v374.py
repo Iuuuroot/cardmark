@@ -1,5 +1,7 @@
 """v3.7.4 simpler toolbar regression tests."""
 import pathlib
+import flashdrill as _fd
+_V = _fd.__version__
 import re
 import unittest
 
@@ -58,9 +60,9 @@ class MobileToolbarTests(unittest.TestCase):
         self.assertEqual(len(ids), len(set(ids)))
 
     def test_version_374(self):
-        self.assertIn('const CACHE = "cardmark-v3.10.383"',
+        self.assertIn(f'const CACHE = "cardmark-v{_V}"',
                       read("mobile", "sw.js"))
-        self.assertIn('app_version: "3.10.383"', read("mobile", "app.js"))
+        self.assertIn(f'app_version: "{_V}"', read("mobile", "app.js"))
 
 
 class DesktopToolbarTests(unittest.TestCase):
