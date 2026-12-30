@@ -5,11 +5,11 @@ def read(*p): return ROOT.joinpath(*p).read_text(encoding="utf-8")
 
 class V31014(unittest.TestCase):
     def test_version_global(self):
-        self.assertEqual(flashdrill.__version__, "3.10.165")
-        self.assertIn('version = "3.10.165"', read("pyproject.toml"))
-        self.assertIn('"version": "3.10.165"', read("package.json"))
-        self.assertIn("cardmark-v3.10.165", read("mobile", "sw.js"))
-        self.assertIn('app_version: "3.10.165"', read("mobile", "app.js"))
+        self.assertEqual(flashdrill.__version__, "3.10.236")
+        self.assertIn('version = "3.10.236"', read("pyproject.toml"))
+        self.assertIn('"version": "3.10.236"', read("package.json"))
+        self.assertIn("cardmark-v3.10.236", read("mobile", "sw.js"))
+        self.assertIn('app_version: "3.10.236"', read("mobile", "app.js"))
 
     def test_release_notes_dedupe_both_workflows(self):
         for wf, kind in (("build-apk.yml", "apk"), ("build-exe.yml", "exe")):
@@ -30,7 +30,7 @@ class V31014(unittest.TestCase):
             self.assertIn(": > release-notes.md", body, wf)
             # notes head is current version, capped, bilingual pointer
             notes = re.findall(r"- \*\*v(\d+\.\d+\.\d+) —", body)
-            self.assertEqual(notes[0], "3.10.165", wf)
+            self.assertEqual(notes[0], "3.10.236", wf)
             self.assertLessEqual(len(notes), 8, wf)
             first = body.split("- **v", 1)[1].split("\n")[0]
             self.assertIn("牌組封面＋今日推薦", first, wf)
@@ -56,7 +56,7 @@ class V31014(unittest.TestCase):
         self.assertIn("function remoteAssessmentBlocked()", js)
         # reveal/next/hint/mc/learn/switch/folder all guarded
         self.assertGreaterEqual(js.count("remoteAssessmentBlocked()"), 8)
-        self.assertIn('if (practiceKind === "exam") return;', js)
+        self.assertIn('practiceKind === "exam" || practiceKind === "mc") return;', js)
         self.assertIn("pendingExamAnswer = { card, ok, exam }", js)
         self.assertIn("pendingExamAnswer.exam === exam", js)
         self.assertIn("if (mcAnswered) return;", js)

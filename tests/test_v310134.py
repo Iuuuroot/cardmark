@@ -1,4 +1,4 @@
-"""v3.10.165: FSRS optimizer log-entry parity.
+"""v3.10.236: FSRS optimizer log-entry parity.
 
 Desktop fsrs_optimize unpacks exactly 3 fields and
 truncates grade with int().  Mobile accepted entries of
@@ -23,6 +23,6 @@ class FsrsOptimizeEntryTests(unittest.TestCase):
         self.assertIn("e.length !== 3", js)
         self.assertIn("Math.trunc(rawGrade)", js)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.165")
+        self.assertEqual(f.__version__, "3.10.236")
 if __name__ == "__main__":
     unittest.main()

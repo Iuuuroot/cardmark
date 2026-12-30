@@ -1,4 +1,4 @@
-"""v3.10.165: mobile stored-day parser parity.
+"""v3.10.236: mobile stored-day parser parity.
 
 Desktop _parse_day accepts the ISO shapes other ends /
 hand edits produce ("20270109", datetimes with the
@@ -33,6 +33,6 @@ class DayParserParityTests(unittest.TestCase):
         self.assertIn("function parseDayValue", js)
         self.assertIn("reviewFinishOffset", js)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.165")
+        self.assertEqual(f.__version__, "3.10.236")
 if __name__ == "__main__":
     unittest.main()

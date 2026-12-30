@@ -1,4 +1,4 @@
-"""v3.10.165: match-tile selected ring, no layout shift.
+"""v3.10.236: match-tile selected ring, no layout shift.
 
 .selected raised border-width 1px -> 2px, shrinking the
 content box and reflowing tile text mid-scale. The ring is
@@ -15,6 +15,6 @@ class MatchRingTests(unittest.TestCase):
         self.assertIn("inset 0 0 0 1px var(--accent)", seg)
         self.assertIn("forced-colors", seg)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.165")
+        self.assertEqual(f.__version__, "3.10.236")
 if __name__ == "__main__":
     unittest.main()

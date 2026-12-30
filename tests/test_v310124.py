@@ -1,4 +1,4 @@
-"""v3.10.165: score/percent rounding parity.
+"""v3.10.236: score/percent rounding parity.
 
 Desktop exam/test scores, daily-goal percent, blocks
 points, mastery percent and the FSRS retention entry used
@@ -34,6 +34,6 @@ class ScoreRoundingTests(unittest.TestCase):
             encoding="utf-8")
         self.assertNotIn("percent=round(", app)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.165")
+        self.assertEqual(f.__version__, "3.10.236")
 if __name__ == "__main__":
     unittest.main()
