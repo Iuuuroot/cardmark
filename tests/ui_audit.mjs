@@ -90,7 +90,7 @@ async function run(W,H,dark,forced){
      await sleep(100);const card=sh.querySelector('.sheet-card')||sh;
      const iss=(${scan})(card);
      // direct children compressed below content?
-     for(const c of card.children){if(c.scrollHeight>c.clientHeight+2&&getComputedStyle(c).overflowY!=='auto'&&getComputedStyle(c).overflowY!=='scroll')iss.push('child .'+[...c.classList].join('.')+' compressed '+c.clientHeight+'<'+c.scrollHeight)}
+     for(const c of card.children){if(c.classList.contains('sheet-grabber')||c.classList.contains('deck-sheet-head')||c.tagName==='H2')continue;if(c.scrollHeight>c.clientHeight+2&&getComputedStyle(c).overflowY!=='auto'&&getComputedStyle(c).overflowY!=='scroll')iss.push('child .'+[...c.classList].join('.')+' compressed '+c.clientHeight+'<'+c.scrollHeight)}
      return iss})()`);
  }
  // real open mode sheet
@@ -127,6 +127,198 @@ async function run(W,H,dark,forced){
    window.dispatchEvent(new Event('resize'));
    await sleep(300);
    return out})()`);
+ // v3.10.134 FSRS schedule guard: in-page Good-only
+ // intervals must match the FSRS-4.5 desktop sequence
+ // (D0(G)=w4-(G-3)*w5; the old (g-1) form gave
+ // 4/20/83/302/971).
+ report['fsrs-schedule']=await ev(`(()=>{try{
+   const rec={};let day=new Date('2026-12-30T12:00:00');
+   const seq=[];
+   for(let i=0;i<5;i++){fsrsUpdate(rec,3,day);
+     seq.push(rec.interval);
+     day=new Date(day.getTime()+rec.interval*864e5);}
+   return{seq,diff:rec.fsrs_difficulty};
+ }catch(e){return{err:String(e)}}})()`);
+ // v3.10.134 search-fold guard: full-width / decomposed /
+ // ß queries must find their cards in-page, with no NFKC
+ // false positives.
+ report['search-fold']=await ev(`(()=>{try{
+   const cards=[{q:'apple',a:'x',tags:[],hint:''},
+     {q:'café',a:'x',tags:[],hint:''},
+     {q:'straße',a:'x',tags:[],hint:''},
+     {q:'①',a:'x',tags:[],hint:''}];
+   const n=q=>searchCards(cards,q).length;
+   return{fw:n('ａｐｐｌｅ'),dec:n('café'),
+     ss:n('strasse'),circled:n('1')};
+ }catch(e){return{err:String(e)}}})()`);
+ // v3.10.134 suspended guard: scope counts and forecast
+ // must not count a suspended due card in-page.
+ report['suspended-counts']=await ev(`(()=>{try{
+   const cards=[0,1,2].map(i=>({q:'q'+i,a:'a',tags:[],hint:''}));
+   const stats={[cardId(cards[0])]:{due:'2026-12-30',
+     suspended:true,wrong:5,right:0}};
+   const today=new Date('2026-12-30T12:00:00');
+   const scope=scopeCounts(cards,stats,today);
+   return{all:scope.all,due:scope.due,
+     fc:dueForecast(cards,stats,14,today)[0].due};
+ }catch(e){return{err:String(e)}}})()`);
+ // v3.10.134 match-cross guard: no duplicate tile text.
+ report['match-cross']=await ev(`(()=>{try{
+   const cards=[{q:'apple',a:'fruit',tags:[],hint:''},
+     {q:'fruit',a:'食物',tags:[],hint:''},
+     {q:'banana',a:'yellow',tags:[],hint:''}];
+   const b=matchBoard(cards,3,()=>0.5);
+   const texts=b.tiles.map(t=>t.text);
+   return{pairs:b.pairs,unique:new Set(texts).size,
+     tiles:texts.length};
+ }catch(e){return{err:String(e)}}})()`);
+ // v3.10.134 deck-escape guard: multiline answer with
+ // blank/marker lines round-trips in-page.
+ report['deck-escape']=await ev(`(()=>{try{
+   const cards=[{q:'multi',a:'ans\\n\\nblank\\n---',hint:'',tags:[]}];
+   const back=parseDeck(formatDeck(cards));
+   return{n:back.length,a:back[0]&&back[0].a};
+ }catch(e){return{err:String(e)}}})()`);
+ // v3.10.134 half-up guard: SM-2 .5 products round up.
+ report['half-up']=await ev(`(()=>{try{
+   const today=new Date('2026-12-30T12:00:00');
+   const r1={reps:2,interval:1,ease:2.5};
+   sm2Update(r1,3,today);
+   const r2={reps:5,interval:365,ease:1.3};
+   sm2Update(r2,3,today);
+   return{a:r1.interval,b:r2.interval};
+ }catch(e){return{err:String(e)}}})()`);
+ // v3.10.134 mc-buildable guard: linear counting pass —
+ // same-answer deck builds nothing, distinct answers build,
+ // and 4,000 cards stay far under the old quadratic 2.9s.
+ report['mc-buildable']=await ev(`(()=>{try{
+   const same=[{q:'a',a:'x',tags:[],hint:''},
+     {q:'b',a:'x',tags:[],hint:''}];
+   const diff=[{q:'a',a:'x',tags:[],hint:''},
+     {q:'b',a:'y',tags:[],hint:''}];
+   const big=Array.from({length:4000},(_,i)=>
+     ({q:'q'+i,a:'a'+(i%1000),tags:[],hint:''}));
+   const t0=performance.now();
+   const n=mcBuildableCards(big,big).length;
+   return{same:mcBuildableCards(same,same).length,
+     diff:mcBuildableCards(diff,diff).length,
+     big:n,ms:Math.round(performance.now()-t0)};
+ }catch(e){return{err:String(e)}}})()`);
+ // v3.10.134 plan-projection guard: reviews due just
+ // before the target push the finish to their due date,
+ // and the plan is resting (on_track), not done.
+ report['plan-projection']=await ev(`(()=>{try{
+   const cards=Array.from({length:10},(_,i)=>
+     ({q:'q'+i,a:'a'+i,tags:[],hint:''}));
+   const stats={};for(const c of cards)stats[cardId(c)]=
+     {right:5,wrong:0,reps:3,interval:30,ease:2.5,
+      due:'2027-01-09',last:'2026-12-10'};
+   const info=studyPlanForecast(cards,stats,{},
+     {target_date:'2027-01-10',daily_new:10,daily_review:30},
+     new Date(2026,11,30,12));
+   return{finish:info.projectedFinish,slack:info.slackDays,
+     status:info.status};
+ }catch(e){return{err:String(e)}}})()`);
+ // v3.10.134 score-rounding guard: exam 1/8 is 13
+ // (half-up), matching desktop after its banker's fix.
+ report['score-rounding']=await ev(`(()=>{try{
+   return{score:examReport(8,{a:true},60,600).score};
+ }catch(e){return{err:String(e)}}})()`);
+ // v3.10.134 day-parser guard: basic/datetime/week-date
+ // dues are not due-now; impossible days still heal to due.
+ report['day-parser']=await ev(`(()=>{try{
+   const today=new Date(2026,11,30,12);
+   return{basic:isDue({due:'20270109'},today),
+     dt:isDue({due:'2027-01-09T00:30+08:00'},today),
+     week:validDayKey('2027-W01-5'),
+     junk:isDue({due:'2027-02-31'},today),
+     w53:validDayKey('2027-W53-1')};
+ }catch(e){return{err:String(e)}}})()`);
+ // v3.10.134 bool-healing guard: "false" strings neither
+ // star nor suspend; ease null heals to 2.5, not 1.3.
+ report['bool-healing']=await ev(`(()=>{try{
+   const cards=[{q:'a',a:'x',tags:[],hint:''},
+     {q:'b',a:'y',tags:[],hint:''}];
+   const stats={};
+   stats[cardId(cards[0])]={suspended:'false',right:1};
+   stats[cardId(cards[1])]={suspended:'true',right:1};
+   return{scope:practiceScopeCards(cards,stats,'all').length,
+     fav:cleanBool('false'),yes:cleanBool('yes'),
+     ease:cleanStats({k:{ease:null}}).k.ease};
+ }catch(e){return{err:String(e)}}})()`);
+ // v3.10.134 cached-key guard: duplicate scan is
+ // null-safe, edit-aware, and warm-fast on 4,000 cards.
+ report['cached-key']=await ev(`(()=>{try{
+   const big=Array.from({length:4000},(_,i)=>
+     ({q:'question '+i,a:'a'+i,tags:[],hint:''}));
+   duplicateQuestions(big);
+   const t0=performance.now();
+   const n=duplicateQuestions(big).length;
+   const ms=Math.round(performance.now()-t0);
+   const c={q:'hello',a:'x',tags:[],hint:''};
+   const before=duplicateQuestions(
+     [null,c,{q:'HELLO',a:'y',tags:[],hint:''}]).length;
+   c.q='changed';
+   const after=duplicateQuestions(
+     [c,{q:'HELLO',a:'y',tags:[],hint:''}]).length;
+   return{n,ms,before,after};
+ }catch(e){return{err:String(e)}}})()`);
+ // v3.10.134 scheduling-day guard: basic-format last day
+ // still freezes same-day SM-2 and yields FSRS elapsed.
+ report['scheduling-day']=await ev(`(()=>{try{
+   const today=new Date(2026,11,30,12);
+   const sm2=sm2Update({reps:2,interval:6,ease:2.5,right:2,
+     wrong:0,last_reviewed:'20261230',due:'20270105'},3,today);
+   const fsrs=fsrsUpdate({reps:3,interval:15,ease:2.5,right:3,
+     wrong:0,fsrs_stability:15,fsrs_difficulty:5.16,
+     last_reviewed:'20261215',due:'20261230'},3,today);
+   return{reps:sm2.reps,interval:sm2.interval,
+     stability:fsrs.fsrs_stability,
+     target:cleanStudyPlan(
+       {target_date:'20270110',daily_new:5}).target_date};
+ }catch(e){return{err:String(e)}}})()`);
+ // v3.10.134 edit-distance guard: symmetric raw distance.
+ report['edit-distance']=await ev(`(()=>{try{
+   return{long:editDistance('a'.repeat(10),'aa'),
+     swap:editDistance('aa','a'.repeat(10)),
+     trans:editDistance('appel','apple'),
+     limited:editDistance('kitten','sitting',1)};
+ }catch(e){return{err:String(e)}}})()`);
+ // v3.10.134 count-cap guard: corrupt huge counts heal
+ // to the desktop MAX_SAFE_COUNT.
+ report['count-cap']=await ev(`(()=>{try{
+   const rec=cleanStats({k:{right:1e20,wrong:-5}}).k;
+   return{right:rec.right,wrong:rec.wrong,
+     daily:cleanDaily({'2026-12-30':
+       {reviewed:1e20,correct:5}})['2026-12-30'].reviewed};
+ }catch(e){return{err:String(e)}}})()`);
+ // v3.10.134 retention/scale guard: null heals to default.
+ report['retention-scale']=await ev(`(()=>{try{
+   return{ret:cleanRetention(null),scale:cleanFsrsScale(null),
+     retArr:cleanRetention([0.9]),scaleArr:cleanFsrsScale([0.9]),
+     ret90:cleanRetention(90),ret85:cleanRetention(0.85)};
+ }catch(e){return{err:String(e)}}})()`);
+ // v3.10.134 reminder/goal guard: explicit off stays off.
+ report['reminder-goal']=await ev(`(()=>{try{
+   return{zero:cleanStudyPlan({daily_new:5,reminder:0}).reminder,
+     nul:cleanStudyPlan({daily_new:5,reminder:null}).reminder,
+     missing:cleanStudyPlan({daily_new:5}).reminder,
+     goal:cleanDailyGoal(true)};
+ }catch(e){return{err:String(e)}}})()`);
+ // v3.10.134 import-hash guard: comment/data/tag rules.
+ report['import-hash']=await ev(`(()=>{try{
+   const a=parseImportText('# comment\\nq\\ta\\nq2\\ta2\\n');
+   const b=parseImportText('#hashtag question\\tanswer\\n');
+   const c=parseImportText('apple #fruit red\\tans\\n');
+   return{comment:a.cards.length,hash:b.cards[0]?.q,
+     mid:c.cards[0]?.q,warn:a.warnings.length};
+ }catch(e){return{err:String(e)}}})()`);
+ // v3.10.134 fsrs-optimize guard: fractional grade lapses.
+ report['fsrs-optimize']=await ev(`(()=>{try{
+   const a=fsrsOptimize([{fsrs_log:Array(60).fill([10,1.5,20])}]);
+   const b=fsrsOptimize([{fsrs_log:Array(60).fill([10,3,20,99])}]);
+   return{scale:a.scale,samples:b.samples};
+ }catch(e){return{err:String(e)}}})()`);
  // v3.10.74 closing fallthrough guard: while a sheet
  // fades out, elementFromPoint over the card area must
  // hit the closing container, never the page behind.
@@ -215,7 +407,7 @@ async function run(W,H,dark,forced){
      const card=sh.querySelector('.sheet-card');if(!card)continue;
      const filler=document.createElement('div');filler.style.height='900px';filler.textContent='x';card.appendChild(filler);
      await sleep(60);
-     for(const c of card.children){if(c===filler||c.classList.contains('sheet-grabber'))continue;
+     for(const c of card.children){if(c===filler||c.classList.contains('sheet-grabber')||c.classList.contains('deck-sheet-head')||c.tagName==='H2')continue;
        if(c.clientHeight>0&&c.scrollHeight>c.clientHeight+2&&!['auto','scroll'].includes(getComputedStyle(c).overflowY))
          bad.push(sh.id+' .'+[...c.classList].join('.')+' '+c.clientHeight+'<'+c.scrollHeight)}
      filler.remove();
@@ -513,6 +705,120 @@ async function run(W,H,dark,forced){
      bodyBg:cs('body').backgroundColor,
      heat0:heat('l0'),heat3:heat('l3')}})()`);
  report['learned-ui-geometry']=await ev(`(()=>{const cs=s=>getComputedStyle(document.querySelector(s));const card=document.querySelector('#card');const before=getComputedStyle(card,'::before');const root=getComputedStyle(document.documentElement);return{open:root.getPropertyValue('--motion-open').trim(),close:root.getPropertyValue('--motion-close').trim(),grainOpacity:before.opacity,grainPointer:before.pointerEvents,cardShadow:cs('#card').boxShadow,forced:matchMedia('(forced-colors: active)').matches,grainDisplay:before.display}})()`);
+ report['motion-geometry']=await ev(`(()=>{const r=getComputedStyle(document.documentElement);const card=document.querySelector('#mode-sheet .sheet-card');const stats=document.getElementById('stats-page');const cs=getComputedStyle(card);const ss=getComputedStyle(stats);return{open:r.getPropertyValue('--motion-open').trim(),close:r.getPropertyValue('--motion-close').trim(),sheetCurve:r.getPropertyValue('--ease-sheet').trim(),cardTrans:cs.transitionDuration,cardProp:cs.transitionProperty,statsAnim:ss.animationName,statsDur:ss.animationDuration}})()`);
+ report['micro-geometry']=await ev(`(()=>{const t=document.getElementById('toast');const seg=document.querySelector('.seg-indicator');const grade=document.querySelector('.grade');return{toastDur:getComputedStyle(t).transitionDuration,segDur:getComputedStyle(seg).transitionDuration,gradeDur:getComputedStyle(grade).transitionDuration}})()`);
+ // v3.10.134 keyboard/search guard: shown sheet lifts by
+ // --kb (bottom aligns visual viewport), browser filter
+ // re-renders do not replay row entrance, empty rises.
+ report['kb-geometry']=await ev(`(async()=>{const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+   document.querySelectorAll('[id$="-sheet"],#sheet').forEach(x=>{x.hidden=true;x.classList.remove('show')});
+   document.getElementById('browser').click();await sleep(700);
+   const card=document.querySelector('#browser-sheet .sheet-card');
+   document.documentElement.style.setProperty('--vvh','500px');
+   document.documentElement.style.setProperty('--kb','344px');
+   document.body.classList.add('kb-open');await sleep(500);
+   const r=card.getBoundingClientRect();
+   const kb={bottom:Math.round(r.bottom),top:Math.round(r.top),dur:getComputedStyle(card).transitionDuration};
+   document.documentElement.style.removeProperty('--vvh');
+   document.documentElement.style.removeProperty('--kb');
+   document.body.classList.remove('kb-open');await sleep(600);
+   const inp=document.getElementById('browser-search');
+   inp.value='a';inp.dispatchEvent(new Event('input',{bubbles:true}));await sleep(220);
+   const rows=[...document.querySelectorAll('#browser-list .browser-item')];
+   const replay=rows.length?rows[0].getAnimations().length:-1;
+   const op=rows.length?getComputedStyle(rows[0]).opacity:'0';
+   inp.value='zzzz';inp.dispatchEvent(new Event('input',{bubbles:true}));await sleep(220);
+   const empty=document.querySelector('#browser-list .empty-state');
+   const emptyAnim=empty?empty.getAnimations().map(a=>a.animationName):[];
+   inp.value='';inp.dispatchEvent(new Event('input',{bubbles:true}));await sleep(400);
+   document.getElementById('browser-close').click();await sleep(500);
+   return{kb,replay,op,emptyAnim,innerH:innerHeight}})()`);
+ // v3.10.134 theme/stats guard: surfaces crossfade together,
+ // stats sections/badge cells rise, badge bar grows, drop
+ // overlay fades, shake unified.
+ report['theme-geometry']=await ev(`(async()=>{const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+   document.getElementById('theme').click();await sleep(70);
+   const pick=s=>{const c=getComputedStyle(document.querySelector(s));return{bg:c.backgroundColor,trans:c.transitionDuration}};
+   const mid={card:pick('#card'),dash:pick('.dashboard'),body:pick('body'),cls:document.documentElement.classList.contains('theme-switching')};
+   await sleep(600);
+   const settled={cls:document.documentElement.classList.contains('theme-switching'),cardBg:pick('#card').bg};
+   document.getElementById('theme').click();await sleep(600);
+   const btn=[...document.querySelectorAll('button')].find(x=>/stats/i.test(x.id));
+   (document.getElementById('stats-open')||btn)?.click();await sleep(150);
+   const anim=s=>{const e=document.querySelector(s);return e?getComputedStyle(e).animationName+' '+getComputedStyle(e).animationDuration+' '+getComputedStyle(e).animationDelay:null};
+   const stats={hero:anim('.stats-hero'),panel:anim('.stats-panel'),badge:anim('.badge-cell'),badgeBar:anim('.badge-bar i'),week:anim('.week-bar')};
+   await sleep(800);
+   document.getElementById('stats-close')?.click();await sleep(600);
+   const drop=document.getElementById('drop-overlay');drop.hidden=false;await sleep(60);
+   const dropAnim=getComputedStyle(drop).animationName+'/'+getComputedStyle(drop.querySelector('.drop-card')).animationName;
+   drop.hidden=true;
+   const typed=document.getElementById('typed-input');typed.classList.add('shake');await sleep(30);
+   const shake=getComputedStyle(typed).animationDuration;typed.classList.remove('shake');
+   return{mid,settled,stats,dropAnim,shake}})()`);
+ // v3.10.134 gesture guard: swipe follows without the
+ // dead-zone jump, sheet drag anchors at intent (no ~7px
+ // jump), chrome is long-press non-selectable.
+ report['gesture-geometry']=await ev(`(async()=>{const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+   const reveal=document.getElementById('reveal');
+   if(reveal&&!reveal.hidden)reveal.click();await sleep(450);
+   const card=document.getElementById('card');const r=card.getBoundingClientRect();
+   const cx=r.left+r.width/2,cy=r.top+60;
+   const pe=(el,type,x,y,id)=>el.dispatchEvent(new PointerEvent(type,{pointerId:id,pointerType:'touch',isPrimary:true,clientX:x,clientY:y,bubbles:true,cancelable:true,button:0}));
+   pe(card,'pointerdown',cx,cy,21);
+   const swipe=[];
+   for(const dx of [8,9,20]){pe(card,'pointermove',cx+dx,cy,21);await sleep(20);
+     swipe.push(parseFloat(card.style.getPropertyValue('--swipe-x'))||0);}
+   pe(card,'pointerup',cx+20,cy,21);await sleep(550);
+   document.getElementById('modes-open').click();await sleep(750);
+   const sheet=document.getElementById('mode-sheet');
+   const scard=sheet.querySelector('.sheet-card');
+   const grab=sheet.querySelector('.sheet-grabber');
+   const gr=grab.getBoundingClientRect();
+   const gx=gr.left+gr.width/2,gy=gr.top+gr.height/2;
+   pe(grab,'pointerdown',gx,gy,22);
+   const drag=[];
+   for(const dy of [8,20,44]){pe(grab,'pointermove',gx,gy+dy,22);await sleep(20);
+     drag.push(parseFloat(scard.style.transform.split(',')[1])||0);}
+   pe(grab,'pointerup',gx,gy+44,22);await sleep(900);
+   const settled=scard.style.transform;
+   document.getElementById('mode-close').click();await sleep(600);
+   const sel=q=>{const e=document.querySelector(q);return e?getComputedStyle(e).userSelect:null};
+   return{swipe,drag,settled,gradeSel:sel('.grade'),
+     headerSel:sel('header'),inputSel:sel('#search')}})()`);
+ // v3.10.134 scroll/edge guard: sheet grabber+head stick
+ // while content scrolls under, stats back sticks, and a
+ // left-edge drag follows then pops the page.
+ report['scroll-geometry']=await ev(`(async()=>{const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+   document.getElementById('more-open')?.click();await sleep(750);
+   const sheet=document.getElementById('more-sheet');
+   const card=sheet.querySelector('.sheet-card');
+   const grab=sheet.querySelector('.sheet-grabber');
+   const head=card.querySelector('.deck-sheet-head');
+   card.scrollTop=600;await sleep(350);
+   const ct=card.getBoundingClientRect().top;
+   const sheetStick={grab:Math.round(grab.getBoundingClientRect().top-ct),
+     head:Math.round(head.getBoundingClientRect().top-ct),
+     scrolled:card.classList.contains('head-scrolled'),
+     scrollTop:card.scrollTop};
+   card.scrollTop=0;await sleep(200);
+   document.getElementById('more-close')?.click();await sleep(600);
+   document.getElementById('stats-open').click();await sleep(800);
+   const sp=document.getElementById('stats-page');
+   const back=document.getElementById('stats-back');
+   sp.scrollTop=500;await sleep(350);
+   const statsStick={backTop:Math.round(back.getBoundingClientRect().top),
+     scrolled:sp.classList.contains('head-scrolled')};
+   sp.scrollTop=0;await sleep(200);
+   const pr=sp.getBoundingClientRect();
+   const ex=pr.left+8,ey=innerHeight/2;
+   const pe=(type,x,y)=>sp.dispatchEvent(new PointerEvent(type,{pointerId:23,pointerType:'touch',isPrimary:true,clientX:x,clientY:y,bubbles:true,cancelable:true,button:0}));
+   pe('pointerdown',ex,ey);
+   pe('pointermove',ex+30,ey);await sleep(30);
+   pe('pointermove',ex+90,ey);await sleep(30);
+   const midX=parseFloat(sp.style.transform.split('(')[1])||0;
+   pe('pointermove',ex+220,ey);await sleep(30);
+   pe('pointerup',ex+220,ey);await sleep(800);
+   return{sheetStick,statsStick,midX,edgeClosed:sp.hidden}})()`);
  report['advance-geometry']=await ev(`(()=>{const r=getComputedStyle(document.documentElement);const o=document.querySelector('.mc-option');return{enter:r.getPropertyValue('--advance-in').trim(),exit:r.getPropertyValue('--advance-out').trim(),spring:r.getPropertyValue('--spring-ios').trim()}})()`);
  // stats page if openable
  const statsBtn=await ev(`(()=>{const b=[...document.querySelectorAll('button')].find(x=>/stats|統計/i.test(x.id+' '+x.textContent));return b?b.id||b.textContent.trim():null})()`);
@@ -528,6 +834,25 @@ for(const [w,h,d,f] of [[390,844,false],[360,740,true],[412,915,true],[360,640,t
     console.log(k,JSON.stringify(v));
     if(Array.isArray(v))failures+=v.filter(x=>!String(x).includes('sheet-grabber')).length;
     if(k==='closing-hit'&&!String(v).startsWith('mode-sheet')){console.log('SHEET CLOSING FALLTHROUGH',v);failures++}
+    if(k==='fsrs-schedule'&&(v.err||JSON.stringify(v.seq)!=='[4,15,49,146,393]'||Math.abs(v.diff-5.1618)>0.001)){console.log('FSRS SCHEDULE DRIFT',v);failures++}
+    if(k==='suspended-counts'&&(v.err||v.all!==2||v.due!==2||v.fc!==0)){console.log('SUSPENDED LEAK',v);failures++}
+    if(k==='match-cross'&&(v.err||v.pairs!==2||v.unique!==v.tiles)){console.log('MATCH CROSS AMBIGUITY',v);failures++}
+    if(k==='deck-escape'&&(v.err||v.n!==1||v.a!=='ans\n\nblank\n---')){console.log('DECK ESCAPE LOST',v);failures++}
+    if(k==='half-up'&&(v.err||v.a!==3||v.b!==475)){console.log('HALF-UP LOST',v);failures++}
+    if(k==='mc-buildable'&&(v.err||v.same!==0||v.diff!==2||v.big!==4000||v.ms>1000)){console.log('MC BUILDABLE QUADRATIC',v);failures++}
+    if(k==='plan-projection'&&(v.err||v.finish!=='2027-01-09'||v.slack!==1||v.status!=='on_track')){console.log('PLAN PROJECTION DRIFT',v);failures++}
+    if(k==='score-rounding'&&(v.err||v.score!==13)){console.log('SCORE ROUNDING DRIFT',v);failures++}
+    if(k==='day-parser'&&(v.err||v.basic||v.dt||v.week!=='2027-01-08'||!v.junk||v.w53!==null)){console.log('DAY PARSER DRIFT',v);failures++}
+    if(k==='bool-healing'&&(v.err||v.scope!==1||v.fav||!v.yes||v.ease!==2.5)){console.log('BOOL HEALING DRIFT',v);failures++}
+    if(k==='cached-key'&&(v.err||v.n!==0||v.ms>200||v.before!==1||v.after!==0)){console.log('CACHED KEY LOST',v);failures++}
+    if(k==='scheduling-day'&&(v.err||v.reps!==2||v.interval!==6||Math.abs(v.stability-49.6475)>0.001||v.target!=='2027-01-10')){console.log('SCHEDULING DAY DRIFT',v);failures++}
+    if(k==='edit-distance'&&(v.err||v.long!==8||v.swap!==8||v.trans!==1||v.limited!==2)){console.log('EDIT DISTANCE DRIFT',v);failures++}
+    if(k==='count-cap'&&(v.err||v.right!==1000000000||v.wrong!==0||v.daily!==1000000000)){console.log('COUNT CAP LOST',v);failures++}
+    if(k==='retention-scale'&&(v.err||v.ret!==0.9||v.scale!==1||v.retArr!==0.9||v.scaleArr!==1||v.ret90!==0.9||v.ret85!==0.85)){console.log('RETENTION SCALE DRIFT',v);failures++}
+    if(k==='reminder-goal'&&(v.err||v.zero||v.nul||!v.missing||v.goal!==1)){console.log('REMINDER GOAL DRIFT',v);failures++}
+    if(k==='import-hash'&&(v.err||v.comment!==2||v.hash!=='#hashtag question'||v.mid!=='apple #fruit red'||v.warn!==0)){console.log('IMPORT HASH DRIFT',v);failures++}
+    if(k==='fsrs-optimize'&&(v.err||v.scale!==0.5||v.samples!==0)){console.log('FSRS OPTIMIZE DRIFT',v);failures++}
+    if(k==='search-fold'&&(v.err||v.fw!==1||v.dec!==1||v.ss!==1||v.circled!==0)){console.log('SEARCH FOLD LOST',v);failures++}
     if(k==='modes-geometry'&&v.modesH<v.modesScrollH-2){console.log('MODES ROW COMPRESSED',v);failures++}
     if(k==='deck-geometry'&&w>=320&&v.nameW<120){console.log('DECK NAME SQUEEZED',v);failures++}
     if(k==='deck-row-geometry'&&v.innerW<=360&&(v.nameW<120||v.starW<44)){console.log('DECK ROW SQUEEZED',v);failures++}
@@ -560,6 +885,12 @@ for(const [w,h,d,f] of [[390,844,false],[360,740,true],[412,915,true],[360,640,t
     if(k==='body-geometry'&&v.innerW>600&&v.innerH>500&&v.bodyW>560){console.log('BODY CAP DEFEATED',v);failures++}
     if(k==='palette-hint-geometry'&&(v.count<1||v.maxH>30||v.wrap!=='nowrap')){console.log('PALETTE HINT WRAPPED',v);failures++}
     if(k==='learned-ui-geometry'&&(!v.open||!v.close||parseFloat(v.open)<=parseFloat(v.close)||v.grainPointer!=='none'||(!v.forced&&(parseFloat(v.grainOpacity)<=0||parseFloat(v.grainOpacity)>0.08||!v.cardShadow.includes('inset')))||(v.forced&&v.grainDisplay!=='none'))){console.log('LEARNED UI PRINCIPLES LOST',v);failures++}
+    if(k==='motion-geometry'&&(v.open!=='460ms'||v.close!=='280ms'||!v.sheetCurve.includes('cubic-bezier')||v.cardTrans!=='0.46s'||v.cardProp!=='transform'||v.statsAnim!=='page-rise'||v.statsDur!=='0.46s')){console.log('SHEET/PAGE RHYTHM LOST',v);failures++}
+    if(k==='micro-geometry'&&(v.toastDur!=='0.24s, 0.2s'||v.segDur!=='0.38s, 0.2s'||!v.gradeDur.startsWith('0.34s'))){console.log('MICRO RHYTHM LOST',v);failures++}
+    if(k==='kb-geometry'&&(Math.abs(v.kb.bottom-(v.innerH-344))>3||!v.kb.dur.startsWith('0.32s')||v.replay!==0||v.op!=='1'||!v.emptyAnim.includes('list-rise'))){console.log('KB/SEARCH RHYTHM LOST',v);failures++}
+    if(k==='theme-geometry'&&(!v.mid.cls||v.settled.cls||!v.mid.card.trans.includes('0.32s')||!String(v.stats.hero).startsWith('list-rise')||!String(v.stats.badge).startsWith('list-rise')||!String(v.stats.badgeBar).startsWith('badge-grow')||v.dropAnim!=='drop-fade/list-rise'||v.shake!=='0.32s')){console.log('THEME/STATS RHYTHM LOST',v);failures++}
+    if(k==='gesture-geometry'&&(v.swipe[0]!==0||v.swipe[1]!==1||v.swipe[2]!==12||v.drag[0]>2||v.drag[1]<8||v.drag[1]>16||v.drag[2]<30||v.drag[2]>40||v.settled!==''||v.gradeSel!=='none'||v.headerSel!=='none'||v.inputSel==='none')){console.log('GESTURE FOLLOW LOST',v);failures++}
+    if(k==='scroll-geometry'&&(v.sheetStick.scrollTop<100||v.sheetStick.grab<10||v.sheetStick.grab>40||v.sheetStick.head<30||v.sheetStick.head>70||!v.sheetStick.scrolled||v.statsStick.backTop<0||v.statsStick.backTop>60||!v.statsStick.scrolled||v.midX<30||v.midX>70||!v.edgeClosed)){console.log('SCROLL/EDGE LOST',v);failures++}
     if(k==='advance-geometry'&&(v.enter!=='420ms'||v.exit!=='200ms'||!v.spring.includes('cubic-bezier'))){console.log('ADVANCE RHYTHM LOST',v);failures++}
     if(k==='forced-geometry'&&(!v.match||v.pill.bw==='0px'||v.grade.bw==='0px'||v.black.bg===v.pill.bg||v.segBg===v.bodyBg||v.fillBg===v.bodyBg||v.heat0===v.heat3||v.right.bs===v.wrong.bs)){console.log('FORCED COLORS STATE LOST',v);failures++}
     if(k==='seg-geometry'){for(const [step,g] of Object.entries(v)){

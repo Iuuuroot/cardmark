@@ -10,7 +10,7 @@ class FluidPassTests(unittest.TestCase):
         self.assertIn("#backup-sheet .sheet-card", css)
         self.assertIn("transform:translate3d(0,28px,0);opacity:0", css)
         self.assertIn("#backup-sheet.show .sheet-card", css)
-        self.assertNotIn('[id$="-sheet"] .sheet-card', css)
+        self.assertIn('[id$="-sheet"] .sheet-card', css)  # v3.10.110 unified
     def test_no_sheet_bypasses_show_hide(self):
         js = read("mobile/app.js")
         self.assertNotIn('sheet").hidden =', js)
@@ -30,8 +30,8 @@ class FluidPassTests(unittest.TestCase):
         self.assertIn("--bg:#ffffff", css)
         self.assertIn("jf open huninn", css)
     def test_version_and_changelog(self):
-        self.assertIn('__version__ = "3.10.109"', read("flashdrill.py"))
-        self.assertIn("cardmark-v3.10.109", read("mobile/sw.js"))
+        self.assertIn('__version__ = "3.10.134"', read("flashdrill.py"))
+        self.assertIn("cardmark-v3.10.134", read("mobile/sw.js"))
         log = read("CHANGELOG.md")
         self.assertIn("## [3.9.0]", log)
         self.assertIn("只有", log.split("## [3.8.9]")[0])

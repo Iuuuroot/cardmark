@@ -221,7 +221,7 @@ class WiringTests(unittest.TestCase):
 
     def test_p2_css_and_sw(self):
         # 10 scoped entrance + scrim fades
-        self.assertNotIn('[id$="-sheet"] .sheet-card', self.css)
+        self.assertIn('[id$="-sheet"] .sheet-card', self.css)  # v3.10.110 unified
         self.assertIn("#confirm-sheet{opacity:0}", self.css)
         self.assertIn("#confirm-sheet.show", self.css)
         # 11 transition properties + named classes
@@ -256,12 +256,12 @@ class WiringTests(unittest.TestCase):
         self.assertIn("MIT", read("LICENSE"))
 
     def test_version_and_changelog(self):
-        self.assertEqual(flashdrill.__version__, "3.10.109")
-        self.assertIn('__version__ = "3.10.109"', read("flashdrill.py"))
-        self.assertIn("cardmark-v3.10.109", self.sw)
-        self.assertIn('app_version: "3.10.109"', self.js)
-        self.assertIn('version = "3.10.109"', read("pyproject.toml"))
-        self.assertIn('"version": "3.10.109"', read("package.json"))
+        self.assertEqual(flashdrill.__version__, "3.10.134")
+        self.assertIn('__version__ = "3.10.134"', read("flashdrill.py"))
+        self.assertIn("cardmark-v3.10.134", self.sw)
+        self.assertIn('app_version: "3.10.134"', self.js)
+        self.assertIn('version = "3.10.134"', read("pyproject.toml"))
+        self.assertIn('"version": "3.10.134"', read("package.json"))
         log = read("CHANGELOG.md")
         head = log.split("## [3.9.0]")[0]
         self.assertIn("## [3.9.1]", head)
