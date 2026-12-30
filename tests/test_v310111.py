@@ -21,7 +21,7 @@ class MicroRhythmTests(unittest.TestCase):
         self.assertIn("gradeAdvanceBusy", js)
         self.assertIn("committed: true", js)
         self.assertIn('"#card .answer-label, #card .a"', js)
-        self.assertIn('btn.style.animationDelay = (i * 35) + "ms";', js)
+        self.assertIn("Math.min(i * 35, 140)", js)  # v453 capped
     def test_audit_guard(self):
         audit = (ROOT / "tests/ui_audit.mjs").read_text(encoding="utf-8")
         self.assertIn("micro-geometry", audit)

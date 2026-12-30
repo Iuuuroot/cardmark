@@ -8,7 +8,9 @@ class T(unittest.TestCase):
         self.assertIn('endsWith(".cardmark.json")) return "share-file"',JS)
         self.assertIn('parseImportText(text, "tsv", []).cards',JS)
         self.assertIn('safeFileName(pack.name, "cardmark")',JS)
-        self.assertIn('[...displaySafe(String(name || "")).trim()]',JS)
+        # v3.10.458: name is single-line (shareSingleLine),
+        # not just display-safe/trimmed.
+        self.assertIn('[...cleanName].slice(0, 120)',JS)
         self.assertIn('["favorite", "suspended"]',JS)
     def test_version(self): self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 if __name__=="__main__": unittest.main()

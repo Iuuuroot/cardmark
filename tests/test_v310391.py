@@ -13,7 +13,7 @@ class V310391(unittest.TestCase):
                      "不支援震動的手機",
                      "每次練習順序都打亂",
                      "複習排程（決定下次何時複習）",
-                     "SM-2 是經典排程，不用調",
+                     "經典排程（SM-2）不用調",
                      "How much you want to remember"):
             self.assertIn(text, js)
         self.assertIn('data-i18n="hapticsHint"', html)

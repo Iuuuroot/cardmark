@@ -13,7 +13,9 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 class ToastMorphTests(unittest.TestCase):
     def test_js(self):
         js = (ROOT / "mobile/app.js").read_text(encoding="utf-8")
-        i = js.index("function toast(msg, actionLabel, actionFn, holdMs)")
+        # v3.10.449: toast() queues behind button toasts;
+        # the morph lives in showToastNow.
+        i = js.index("function showToastNow(msg, actionLabel, actionFn, holdMs)")
         seg = js[i:i + 2000]
         self.assertIn("wasShowing", seg)
         self.assertIn("el.animate([", seg)

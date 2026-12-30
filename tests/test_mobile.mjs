@@ -1031,6 +1031,22 @@ console.log("mobile v3.6.1 mistake-book/badges tests OK");
                { optionsVisible: true }), "option_1");
   assert.equal(m.shortcutAction("2"), "grade_2");
   assert.ok(m.KEYBOARD_SHORTCUTS.length >= 25);
+  // v3.10.446: U undo + Ctrl+V paste photo, docs match keys.
+  assert.equal(m.shortcutAction("u"), "undo");
+  assert.equal(m.shortcutAction("U", { shift: true }), null);
+  assert.equal(m.shortcutAction("u", { typing: true }), null);
+  assert.equal(m.shortcutAction("v", { ctrl: true }),
+               "paste_photo");
+  assert.equal(m.shortcutAction("v",
+               { ctrl: true, typing: true }), null);
+  assert.equal(m.shortcutAction("f", { ctrl: true }),
+               "search");
+  assert.ok(m.KEYBOARD_SHORTCUTS.some(
+    ([a, k]) => a === "undo" && k === "Ctrl+Z / U"));
+  assert.ok(m.KEYBOARD_SHORTCUTS.some(
+    ([a, k]) => a === "search" && k === "/ / Ctrl+F"));
+  assert.ok(m.KEYBOARD_SHORTCUTS.some(
+    ([a, k]) => a === "paste_photo" && k === "Ctrl+V"));
   // legacy mistake demotes before graduating
   const rec = { right: 1, wrong: 3, reps: 0 };
   assert.ok(m.mistakeScore(rec) > 0);
@@ -1264,8 +1280,8 @@ console.log("mobile v3.7.0 plan/share/sprint tests OK");
     "mobile");
   const html = fs.readFileSync(
     path.join(mobileDir, "index.html"), "utf8");
-  const css = fs.readFileSync(
-    path.join(mobileDir, "style.css"), "utf8");
+  const css = _rfs(new URL(
+    "../mobile/style.css", import.meta.url), "utf8");
   const appJs = fs.readFileSync(
     path.join(mobileDir, "app.js"), "utf8");
   for (const token of ['class="today-card"', 'id="today-start"',
@@ -1478,8 +1494,8 @@ console.log("mobile v3.7.2 cover/today/perf tests OK");
     "mobile");
   const html = fs.readFileSync(
     path.join(mobileDir, "index.html"), "utf8");
-  const css = fs.readFileSync(
-    path.join(mobileDir, "style.css"), "utf8");
+  const css = _rfs(new URL(
+    "../mobile/style.css", import.meta.url), "utf8");
   const appJs = fs.readFileSync(
     path.join(mobileDir, "app.js"), "utf8");
   const sw = fs.readFileSync(
@@ -2675,6 +2691,21 @@ console.log("mobile v3.7.8 core-mirror tests OK");
   assert.equal(m.imeOwnsKey({ key: "Enter" }, 500), false);
   assert.equal(m.imeOwnsKey({ key: "a" }, 5), false);
   assert.equal(m.imeOwnsKey(null, 5), false);
+  // v3.10.455: held Enter repeats are not new submits; a
+  // fresh press still is, and held arrows still navigate.
+  assert.equal(m.imeOwnsKey(
+    { key: "Enter", repeat: true }, 9999), true);
+  assert.equal(m.imeOwnsKey(
+    { key: "Enter", repeat: false }, 9999), false);
+  assert.equal(m.imeOwnsKey(
+    { key: "ArrowDown", repeat: true }, 9999), false);
+  for (const pair of [["plan-target", "plan-save"],
+                      ["plan-daily-new", "plan-save"],
+                      ["plan-daily-review", "plan-save"],
+                      ["test-count", "test-start"]]) {
+    assert.ok(appJs.includes(
+      `enterConfirms("${pair[0]}", "${pair[1]}")`), pair[0]);
+  }
   assert.equal(m.resultNavIndex("ArrowDown", 0, 0), null);
   assert.ok(appJs.includes("createDebouncer(runSearch"));
   assert.ok(appJs.includes("debouncedSearch.flush()"));
@@ -5746,3 +5777,197 @@ console.log("mobile v3.10.443 tag tests OK");
       stats: {}, daily: {} }), false);
 }
 console.log("mobile v3.10.445 first-run tests OK");
+{
+  // v3.10.447: wide screens use the width (MC two
+  // columns, theme three, deck list two, shorter card).
+  const css = _rfs(new URL(
+    "../mobile/style.css", import.meta.url), "utf8");
+  const tail = css.slice(css.indexOf("v3.10.447"));
+  assert.ok(tail.includes(
+    "#mc-options{grid-template-columns:" +
+    "repeat(2,minmax(0,1fr))}"));
+  assert.ok(tail.includes(
+    ".theme-grid{grid-template-columns:" +
+    "repeat(3,minmax(0,1fr))}"));
+  assert.ok(tail.includes("#deck-list{display:grid;"));
+  assert.ok(tail.includes("#card{min-height:200px"));
+}
+console.log("mobile v3.10.447 landscape tests OK");
+{
+  // v3.10.448: empty today/folder name the real cause.
+  assert.equal(m.todayEmptyKind(0, 0), "deck");
+  assert.equal(m.todayEmptyKind(5, 0), "rest");
+  assert.equal(m.todayEmptyKind(0, 3), null);
+  const decks = [{ key: "a", cards: [] },
+                 { key: "b", cards: [{ q: "x", a: "y" }] }];
+  assert.equal(m.folderEmptyKind({ decks: [] }, decks),
+    "noDecks");
+  assert.equal(m.folderEmptyKind({ decks: ["zzz"] }, decks),
+    "noDecks");
+  assert.equal(m.folderEmptyKind({ decks: ["a"] }, decks),
+    "noCards");
+  assert.equal(m.folderEmptyKind({ decks: ["a", "b"] }, decks),
+    null);
+  assert.equal(m.folderEmptyKind(null, null), "noDecks");
+}
+console.log("mobile v3.10.448 empty-state tests OK");
+{
+  // v3.10.449: button toasts are tappable and not erased.
+  assert.equal(m.toastShouldQueue(true, false), true);
+  assert.equal(m.toastShouldQueue(true, true), false);
+  assert.equal(m.toastShouldQueue(false, false), false);
+  assert.equal(m.toastHoldMs("Saved"), 2600 + 5 * 70);
+  assert.equal(m.toastHoldMs("x".repeat(200)), 10000);
+  assert.equal(m.toastHoldMs("Saved", 8000), 8000);
+  assert.equal(m.toastHoldMs(null), 2600);
+  const css = _rfs(new URL(
+    "../mobile/style.css", import.meta.url), "utf8");
+  const tail = css.slice(css.indexOf("v3.10.449"));
+  assert.ok(tail.includes(
+    "#toast.show .toast-action{pointer-events:auto}"));
+  assert.ok(tail.includes("#toast{visibility:hidden;"));
+}
+console.log("mobile v3.10.449 toast tests OK");
+
+{
+  // v3.10.453: height morph budget (reveal / MC feedback).
+  assert.deepEqual(m.heightMorphPlan(200, 320, false),
+    { from: 200, to: 320 });
+  assert.deepEqual(m.heightMorphPlan(0, 180, false),
+    { from: 0, to: 180 });
+  assert.equal(m.heightMorphPlan(0, 181, false), null);
+  assert.equal(m.heightMorphPlan(200, 900, false), null);
+  assert.equal(m.heightMorphPlan(200, 201, false), null);
+  assert.equal(m.heightMorphPlan(200, 320, true), null);
+  assert.equal(m.heightMorphPlan("x", 320, false), null);
+  assert.equal(m.heightMorphPlan(200, NaN, false), null);
+  const css = _rfs(new URL(
+    "../mobile/style.css", import.meta.url), "utf8");
+  assert.ok(!css.includes("letter-spacing:.02em}to"));
+  assert.ok(!css.includes("background-position:180%"));
+}
+console.log("mobile v3.10.453 animation tests OK");
+
+{
+  // v3.10.454: only the primary contact starts a gesture.
+  const start = m.primaryGesturePointer;
+  assert.equal(start({ isPrimary: true, button: 0, buttons: 1 }), true);
+  assert.equal(start({ isPrimary: true, button: 0 }), true);
+  assert.equal(start({ button: 0, buttons: 1 }), true);
+  // Right/middle mouse, pen barrel (2) / eraser (5),
+  // chorded buttons and a non-primary finger never start.
+  assert.equal(start({ isPrimary: true, button: 2, buttons: 2 }), false);
+  assert.equal(start({ isPrimary: true, button: 1, buttons: 4 }), false);
+  assert.equal(start({ isPrimary: true, button: 2, buttons: 3 }), false);
+  assert.equal(start({ isPrimary: true, button: 5, buttons: 32 }), false);
+  assert.equal(start({ isPrimary: true, button: 0, buttons: 3 }), false);
+  assert.equal(start({ isPrimary: false, button: 0, buttons: 1 }), false);
+  assert.equal(start(null), false);
+  // Held check: exactly the primary button, or unreported.
+  assert.equal(m.gesturePointerHeld({ buttons: 1 }), true);
+  assert.equal(m.gesturePointerHeld({}), true);
+  assert.equal(m.gesturePointerHeld({ buttons: 0 }), false);
+  assert.equal(m.gesturePointerHeld({ buttons: 3 }), false);
+  assert.equal(m.gesturePointerHeld({ buttons: 2 }), false);
+  assert.equal(m.gesturePointerHeld(null), false);
+}
+console.log("mobile v3.10.454 gesture tests OK");
+
+{
+  // v3.10.457: the most important recovery notice keeps
+  // the one banner; lesser ones wait or drop.
+  assert.ok(m.recoveryNoticePriority("corrupt-held") >
+    m.recoveryNoticePriority("corrupt"));
+  assert.ok(m.recoveryNoticePriority("corrupt") >
+    m.recoveryNoticePriority("storage"));
+  assert.ok(m.recoveryNoticePriority("storage") >
+    m.recoveryNoticePriority("runtime"));
+  assert.equal(m.recoveryNoticePriority("junk"), 0);
+  assert.equal(m.recoveryNoticePriority(null), 0);
+  // A runtime hiccup never replaces an actionable banner.
+  assert.equal(m.recoveryNoticeWins("corrupt-held",
+    "runtime"), false);
+  assert.equal(m.recoveryNoticeWins("storage", "runtime"),
+    false);
+  assert.equal(m.recoveryNoticeWins("corrupt", "storage"),
+    false);
+  // A more important problem still takes over.
+  assert.equal(m.recoveryNoticeWins("runtime", "storage"),
+    true);
+  assert.equal(m.recoveryNoticeWins("storage",
+    "corrupt-held"), true);
+  assert.equal(m.recoveryNoticeWins(null, "runtime"), true);
+  assert.equal(m.recoveryNoticeWins("runtime", "junk"),
+    false);
+  // Blocked important notices queue; runtime does not
+  // pop up stale afterwards.
+  assert.equal(m.recoveryNoticeQueued("corrupt-held",
+    "storage"), true);
+  assert.equal(m.recoveryNoticeQueued("corrupt-held",
+    "runtime"), false);
+  assert.equal(m.recoveryNoticeQueued("runtime",
+    "storage"), false);
+  assert.equal(m.recoveryNoticeQueued("storage", "junk"),
+    false);
+}
+  // v3.10.458: share re-check.
+  const named = m.makeSharePack([{ q: "a", a: "b" }],
+    "Deck\n分享碼：\nCM1.fakefake");
+  assert.ok(!named.name.includes("\n"));
+  assert.ok(!m.shareText(named, "zh", false)
+    .includes("\n分享碼：\nCM1.fakefake"));
+  assert.equal(m.parseSharePack({ kind: "cardmark-share",
+    share_version: 1, name: "x\ny",
+    cards: [{ question: "![p](data:image/jpeg;base64,AAAA) ?",
+              answer: "cat" }] }).images.length, 0);
+  assert.equal(m.parseSharePack({ kind: "cardmark-share",
+    share_version: 1, name: "x",
+    cards: [{ question: "q", answer: "a" }],
+    images: Array.from({ length: 50000 },
+      (_, i) => ({ reference: "x" + i + ".png" })) })
+    .images.length, 20000);
+  const bigPack = m.makeSharePack(
+    [{ q: "x".repeat(90000), a: "y".repeat(90000) }], "big");
+  assert.throws(() => m.encodeShareCode(bigPack),
+    /share code is too large/);
+  assert.ok(m.sharePackTextFloor(bigPack) > 6000);
+  assert.ok(m.shareText({ name: "N\nfake", card_count: 999,
+    cards: [{ question: "q", answer: "a" }], images: [],
+    truncated: true, truncated_cards: 2 }, "en", false)
+    .includes("(1 cards)"));
+  assert.ok(m.shareText({ name: "N", card_count: 1,
+    cards: [{ question: "q", answer: "a" }], images: [],
+    truncated: true, truncated_cards: 2 }, "en", false)
+    .includes("2 long card(s) shortened"));
+  const emoji = m.makeSharePack(
+    [{ q: "\u{1F600}".repeat(60000), a: "b" }], "e");
+  assert.equal([...emoji.cards[0].question].length, 60000);
+  assert.equal(emoji.truncated_cards, 0);
+  const emojiCut = m.makeSharePack(
+    [{ q: "\u{1F600}".repeat(100001), a: "b" }], "e");
+  assert.equal([...emojiCut.cards[0].question].length, 100000);
+  assert.equal(emojiCut.truncated_cards, 1);
+console.log("mobile v3.10.458 share tests OK");
+{
+  // v3.10.459: four modes — switching settles the pending
+  // answer instead of dropping it (source-shape guard; the
+  // settle path lives in the UI closure).
+  const src = _rfs(new URL("../mobile/app.js", import.meta.url),
+                   "utf8");
+  const settle = src.slice(
+    src.indexOf("function settlePendingModeAnswers()"),
+    src.indexOf("function exitExam()"));
+  assert.ok(settle.includes("commitLearn(pendingLearn.ok)"));
+  assert.ok(settle.includes("recordMastered(pendingExam.card"));
+  assert.ok(settle.includes("grade(pendingMc.ok ? 3 : 1"));
+  assert.ok(settle.indexOf("bumpSession()") <
+            settle.indexOf("commitLearn(pendingLearn.ok)"));
+  const startBody = src.slice(
+    src.indexOf("function start(jumpTo, keepKind, cardsOverride)"),
+    src.indexOf("function current()"));
+  assert.ok(startBody.includes("settlePendingModeAnswers();"));
+  assert.ok(!startBody.includes("pendingMcAnswer = null;"));
+  assert.ok(src.split("settlePendingModeAnswers();").length - 1 >= 4);
+  assert.ok(src.split("collectLearnMissed();").length - 1 >= 4);
+}
+console.log("mobile v3.10.459 four-modes settle tests OK");
