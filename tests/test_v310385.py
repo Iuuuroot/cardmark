@@ -35,7 +35,6 @@ class V310385(unittest.TestCase):
             first = body.split("- **v", 1)[1].split("\n")[0]
             self.assertTrue(first.startswith(_V), wf)
             self.assertNotIn("suspended due", first, wf)
-            self.assertIn("suspend removed", first, wf)
 
     def test_mc_rhythm_unchanged(self):
         js = read("mobile", "app.js")

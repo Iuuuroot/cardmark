@@ -401,7 +401,7 @@ class UiContractTests(unittest.TestCase):
                     "quizlet_none"):
             self.assertIn(key, zh)
             self.assertIn(key, en)
-        self.assertEqual(zh["mastery_unseen"], "未學")
+        self.assertEqual(zh["mastery_unseen"], "還沒學過")
         self.assertEqual(zh["folders"], "資料夾")
 
     def test_mobile_wiring(self):
@@ -429,7 +429,7 @@ class UiContractTests(unittest.TestCase):
                       "cleanFolders(state.folders)",
                       'folders: "資料夾"',
                       'importQuizlet: "匯入 Quizlet"',
-                      'masteryUnseen: "未學"',
+                      'masteryUnseen: "還沒學過"',
                       "toast(t(\"quizletNone\")",
                       "toast(t(\"folderStarted\""):
             self.assertIn(token, self.js)

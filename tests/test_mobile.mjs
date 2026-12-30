@@ -277,6 +277,12 @@ console.log("mobile v3.5.4 import-format tests OK");
   assert.equal(m.mcBuildableCards(sameAns, sameAns).length, 0);
   assert.equal(m.mcBuildableCards(deck, deck).length, deck.length);
 
+  // v3.10.392: early-exit missed cards (unmastered + wrong).
+  const miss = m.createLearnSession(deck.slice(0, 2), deck);
+  miss.answer(false); miss.answer(true); miss.answer(true);
+  assert.deepEqual(miss.report().missedCards.map((c) => c.q),
+                   ["q0"]);
+
   const board = m.matchBoard(deck, 6, () => 0.42);
   assert.equal(board.pairs, 6);
   assert.equal(board.tiles.length, 12);
@@ -2495,11 +2501,19 @@ console.log("mobile v3.7.8 core-mirror tests OK");
     assert.ok(spec.icon && spec.titleKey, kind);
   }
   assert.equal(m.emptyStateSpec("bogus").titleKey, "empty");
+  // v3.10.388: cleared scopes name their own next step;
+  // no cards at all beats the scope.
+  assert.equal(m.emptyKindForScope("due", 0), "deck");
+  assert.equal(m.emptyKindForScope("due", 5), "due");
+  assert.equal(m.emptyKindForScope("missed", 5), "missed");
+  assert.equal(m.emptyKindForScope("all", 5), "scope");
+  assert.equal(m.emptyStateSpec("due").titleKey, "emptyDueTitle");
+  assert.equal(m.statsSummary([], {}, {}, 20).unseenCards, 0);
   assert.ok(html.includes('id="empty" class="empty-state"'));
   assert.ok(html.includes('id="stats-empty"'));
   assert.ok(html.includes('class="skeleton-card"'));
-  assert.ok(appJs.includes('makeEmptyState("search", true)'));
-  assert.ok(appJs.includes('makeEmptyState("browser", true)'));
+  assert.ok(appJs.includes('state.cards.length ? "search" : "deck"'));
+  assert.ok(appJs.includes('makeEmptyState(browserEmptyKind('));
   assert.ok(appJs.includes('makeEmptyState("folder", true)'));
   assert.ok(appJs.includes("setHidden(statsEmpty, " +
                            "data.totalReviewed > 0"));
@@ -2949,6 +2963,14 @@ console.log("mobile consistency audit tests OK");
     new Error("QuotaExceededError: storage full")), "storage");
   assert.equal(m.importErrorKind(new Error("boom")), "unknown");
   assert.equal(m.importErrorKind(null), "unknown");
+  assert.equal(m.importErrorKind(new Error(
+    "backup was made by a newer CardMark version")), "newer");
+  assert.equal(m.importErrorKind(new Error(
+    "backup is empty; overwrite blocked")), "empty");
+  assert.equal(m.importErrorKind(new Error(
+    "share code is too large")), "big");
+  assert.equal(m.importErrorKind(new Error(
+    "no CardMark share code found in text")), "nocode");
 
   // Recovery notice priority: corrupt > storage > runtime.
   assert.equal(m.recoveryNoticeKind({ stateRecovered: true,
@@ -5050,3 +5072,26 @@ console.log("mobile v3.10.384 literal-ellipsis tests OK");
   assert.equal(m.decodeTextBytes(le).text, text);
 }
 console.log("mobile v3.10.384 utf16-cjk tests OK");
+{
+  // v3.10.389: browser empty result names its cause.
+  assert.equal(m.browserEmptyKind(0, "", null, 0), "deck");
+  assert.equal(m.browserEmptyKind(0, "x", "mastered", 0), "deck");
+  assert.equal(m.browserEmptyKind(5, "", "mastered", 5),
+    "browserFilter");
+  assert.equal(m.browserEmptyKind(5, "apple", "mastered", 2),
+    "browserFilter");
+  assert.equal(m.browserEmptyKind(5, "apple", "mastered", 0),
+    "browser");
+  assert.equal(m.browserEmptyKind(5, "zzz", null, 0), "browser");
+  assert.equal(m.emptyStateSpec("browserFilter").hintKey,
+    "emptyFilterHint");
+}
+console.log("mobile v3.10.389 browser-empty tests OK");
+{
+  // v3.10.394: deck-list line kind in plain words.
+  assert.equal(m.deckMetaKind(0, 0), "empty");
+  assert.equal(m.deckMetaKind(0, 3), "empty");
+  assert.equal(m.deckMetaKind(75, 0), "none");
+  assert.equal(m.deckMetaKind(75, 4), "due");
+}
+console.log("mobile v3.10.394 deck-meta tests OK");

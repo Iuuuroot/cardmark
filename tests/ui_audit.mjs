@@ -517,7 +517,7 @@ async function run(W,H,dark,forced){
    const sh=document.getElementById('browser-sheet');sh.hidden=false;sh.classList.add('show');
    const chips=[...sh.querySelectorAll('.browser-sort .pill')];
    const old=chips.map(b=>b.textContent);
-   const labels=['All mastery','Unseen','Learning','Mastered','Sort: due','Sort: accuracy','Sort: newest','Sort: question'];
+   const labels=['All (no filter)','Not studied yet','Learning','Mastered','Sort: review first','Sort: weakest first','Sort: newest first','Sort: question A-Z'];
    chips.forEach((b,i)=>b.textContent=labels[i]||b.textContent);
    await sleep(150);
    const tops=[...new Set(chips.map(b=>Math.round(b.getBoundingClientRect().top)))];
