@@ -975,6 +975,10 @@ def parse_gemini_cards(text) -> list[dict]:
             except (KeyError, TypeError, ValueError):
                 x = y = w = h = float("nan")
             if all(math.isfinite(v) for v in (x, y, w, h)):
+                # v3.10.435: 0-1 fractions (despite the percent
+                # prompt) used to shrink under the 2% floor.
+                if max(x, y, w, h) <= 1:
+                    x, y, w, h = x * 100, y * 100, w * 100, h * 100
                 x = min(98.0, max(0.0, x))
                 y = min(98.0, max(0.0, y))
                 w = min(100.0 - x, max(0.0, w))
@@ -1002,6 +1006,12 @@ def gemini_error_kind(status: int, body_text) -> str:
             r"API_KEY_INVALID|API key not valid", body,
             re.IGNORECASE):
         return "auth"
+    # v3.10.435: busy/overloaded (503 is common on the free
+    # tier) is not "made no cards" — wait and retry, or
+    # make it on this device.
+    if status in (500, 502, 503, 504) or re.search(
+            r"UNAVAILABLE|overloaded", body, re.IGNORECASE):
+        return "busy"
     return "other"
 
 
@@ -1041,7 +1051,16 @@ def gemini_request_cards(image_bytes: bytes, mime_type: str,
             body = ""
         raise GeminiError(
             gemini_error_kind(error.code, body)) from None
-    except (urllib.error.URLError, TimeoutError, OSError):
+    except TimeoutError:
+        raise GeminiError("timeout") from None
+    except urllib.error.URLError as error:
+        # v3.10.435: a wrapped socket timeout is "waited too
+        # long", not "no network".
+        if isinstance(getattr(error, "reason", None),
+                      TimeoutError):
+            raise GeminiError("timeout") from None
+        raise GeminiError("network") from None
+    except OSError:
         raise GeminiError("network") from None
     except Exception:
         raise GeminiError("other") from None
@@ -1274,8 +1293,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "bulk_partial": "只完成一部分：{done}／{total} 張已改動，"
                         "其餘牌組寫入失敗（{error}）。畫面已重新"
                         "載入，請確認後再試。",
-        "photo_saved": "✓ 已加入圖片卡", "photo_auto": "Gemini 自動做卡（需 Key）", "photo_local": "本機做卡（不用 Key、不用網路）", "photo_local_hint": "自己填題目與意思，也可以先留空；用下方儲存。", "photo_gemini_hint": "需要 Gemini Key，自動填好題目與意思。", "photo_side_hint_q": "測驗時會先看到這張照片，再想答案。", "photo_side_hint_a": "測驗時先看題目，翻面才會看到這張照片。", "photo_auto_done": "✓ 已自動做成 {n} 張卡，開始測驗", "photo_auto_none": "這張照片找不到可以切成卡的內容。換一張清楚一點的，或自己填題目與意思",
-        "gemini_key": "Gemini API Key（拍照自動做卡，只存這台裝置）", "gemini_key_ph": "貼上你的 Gemini API Key", "gemini_need_key": "還沒貼 Gemini Key — 貼上才能自動做卡；不想用 Key 就自己填題目與意思", "gemini_working": "Gemini 辨識中…", "gemini_quota": "Gemini 額度用完了，已停止，不會自動付費。換一支 Key，或自己填題目與意思", "gemini_fail": "Gemini 沒做成卡，照片還在。可以再試一次，或自己填題目與意思", "gemini_offline": "連不上網路，Gemini 用不了。改用本機做卡（不用網路），或連上網路再試。", "gemini_auth": "Gemini Key 不能用（打錯或沒權限），已停止。檢查 Key，或自己填題目與意思",
+        "photo_saved": "✓ 已加入圖片卡", "photo_auto": "Gemini 自動做卡（需 Key）", "photo_local": "本機做卡（不用 Key、不用網路）", "photo_local_hint": "照片不會傳出去。自己填題目與意思，也可以先留空；用下方儲存。", "photo_gemini_hint": "照片會上傳給 Gemini（需要網路和 Key），自動填好題目與意思；不想上傳就用本機做卡。", "photo_save_fail": "卡片還沒存下來，照片還在這裡。清出磁碟空間或檢查檔案權限，再按一次儲存。", "photo_auto_save_fail": "Gemini 做好的卡還沒存下來，照片還在這裡。清出磁碟空間或檢查檔案權限，再按一次「Gemini 自動做卡」（會再辨識一次），或改用本機做卡自己填。", "photo_side_hint_q": "測驗時會先看到這張照片，再想答案。", "photo_side_hint_a": "測驗時先看題目，翻面才會看到這張照片。", "photo_auto_done": "✓ 已自動做成 {n} 張卡，開始測驗", "photo_auto_none": "這張照片找不到可以切成卡的內容。換一張清楚一點的，或自己填題目與意思",
+        "gemini_key": "Gemini API Key（拍照自動做卡，只存這台裝置）", "gemini_key_ph": "貼上你的 Gemini API Key", "gemini_need_key": "還沒貼 Gemini Key — 貼上才能自動做卡；不想用 Key 就自己填題目與意思", "gemini_working": "Gemini 辨識中…", "gemini_quota": "Gemini 額度用完了，已停止，不會自動付費。換一支 Key，或自己填題目與意思", "gemini_fail": "Gemini 沒做成卡，照片還在。可以再試一次，或自己填題目與意思", "gemini_busy": "Gemini 現在忙不過來（不是你的照片或 Key 的問題），照片還在。等一下再試，或自己填題目與意思", "gemini_timeout": "等 Gemini 等太久了，照片還在。可以再試一次，或自己填題目與意思", "gemini_offline": "連不上網路，Gemini 用不了。改用本機做卡（不用網路），或連上網路再試。", "gemini_auth": "Gemini Key 不能用（打錯或沒權限），已停止。檢查 Key，或自己填題目與意思",
         "images_saved": "✓ 已加入 {count} 張圖片卡",
         "photo_answer_required": "請先填寫答案",
         "photo_question_required_hint": "圖片放在答案時，請先填寫題目",
@@ -1365,7 +1384,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "search_title": "搜尋卡片",
         "assessment_locked": "練習／考試進行中，不能搜尋、瀏覽或編輯卡片",
         "search_hint": "輸入題目、答案或 #標籤",
-        "search_empty": "找不到符合的卡片，換個關鍵字，或用 #標籤搜尋。",
+        "search_empty": "找不到符合的卡片 — 換個關鍵字、用 #標籤搜尋，或清掉搜尋看全部。",
         "browser_empty_filter": "這個掌握度還沒有卡，換「全部（不篩選）」看看，或先練習幾張。",
         "browser_empty_deck": "這個牌組還沒有卡片，先新增卡片或開啟牌組。",
         "search_count": "共 {count} 張",
@@ -1555,7 +1574,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "backup_import": "匯入備份",
         "backup_title": "進度備份 / 還原",
         "backup_exported": "✓ 備份已匯出到 {path}",
-        "backup_choose_mode": "備份來自 {when}。合併會保留較新的進度；覆蓋會完全取代目前進度。",
+        "backup_choose_mode": "備份來自 {when}，含 {decks} 副牌組、{cards} 張卡、{stats} 筆進度、{daily} 天紀錄。合併還原不會刪掉你現在的牌組與進度，只把備份裡較新的進度併進來、牌組另外加入；覆蓋還原會用備份取代目前進度（現在的牌組檔案仍保留，備份牌組另外加入）。不確定就選合併。",
+        "backup_dropped": "⚠ 這份備份有 {n} 筆損壞資料已被略過，內容不完整；覆蓋會讓遺失變成永久的，選合併比較安全。",
+        "backup_no_decks": "這份備份沒有牌組：只還原進度，你現在的牌組不管選哪種都會保留。",
         "backup_merge": "合併還原",
         "backup_overwrite": "覆蓋還原",
         "backup_done": "✓ 已還原進度（{mode}）",
@@ -1571,8 +1592,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "edit_card_title": "編輯卡片",
         "edit_occ_kept": "這張卡有 {n} 個遮蓋（測驗時先蓋住、翻面才看得到），儲存時會保留，不用打任何語法。",
         "delete_card": "刪除卡",
-        "delete_confirm": "確定刪除這張卡？卡片會離開牌組且無法復原；學習進度紀錄會保留，重新加入同一張卡可恢復排程。",
-        "delete_many_confirm": "確定刪除選取的 {count} 張卡？卡片會離開牌組且無法復原；學習進度紀錄會保留，重新加入同一張卡可恢復排程。",
+        "delete_confirm": "確定刪除這張卡？卡片會離開牌組且無法復原（桌面版沒有復原按鈕）；學習進度紀錄會保留，重新加入同一張卡可恢復排程。想救回卡片，先匯出備份再刪。",
+        "delete_many_confirm": "確定刪除選取的 {count} 張卡？卡片會離開牌組且無法復原（桌面版沒有復原按鈕）；學習進度紀錄會保留，重新加入同一張卡可恢復排程。想救回卡片，先匯出備份再刪。",
         "card_saved": "✓ 卡片已更新",
         "card_deleted": "✓ 卡片已刪除",
         "cards_deleted": "✓ 已刪除 {count} 張卡",
@@ -1580,7 +1601,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "import_title": "匯入 CSV / TSV / Anki（.txt 或 .apkg）",
         "import_done": "✓ 已匯入 {count} 張卡到 {deck}",
         "import_none": "沒有可匯入的卡片（重複或空白列已跳過）。"
-                       "檢查檔案有題目／答案兩欄、不是全部重複後再匯入。",
+                       "每一列要有題目和答案，中間用逗號、分號或 Tab 分隔，"
+                       "例如「apple,蘋果」；確認不是全部重複後再匯入。",
         "import_failed": "匯入失敗：{error}\n\n檢查檔案是 CSV／TSV／Anki 匯出、"
                          "UTF-8 編碼，前兩欄是題目與答案後再試；目前牌組沒有被改動。",
         "print_export": "列印／存成 PDF",
@@ -1592,7 +1614,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "daily_goal_bad": "每日目標還沒填好 — 請填 1 到 500 的整數，原本的目標沒有改。",
         "scheduler_title": "複習排程（決定下次何時複習）",
         "scheduler_hint": "SM-2 是經典排程，不用調；FSRS 會依你的記憶調整間隔，下面的「想記住多少」和間隔調整只在選 FSRS 時有用。",
-        "retention_title": "想記住多少（%）— 越高複習越勤",
+        "retention_title": "想記住多少（80–97%，90 是一般建議）— 越高複習越勤",
+        "retention_bad": "「想記住多少」還沒填好 — 請填 80 到 97 的整數（90 是一般建議），原本的設定沒有改。",
         "fsrs_optimize": "依我的紀錄調整複習間隔",
         "fsrs_optimize_need": "需要至少 50 筆複習紀錄（目前 {samples} 筆）",
         "fsrs_optimize_done": "✓ 已依 {samples} 筆紀錄調整：之後複習間隔會{dir}一點，不用再設定。",
@@ -1661,7 +1684,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "folder_limit": "⚠ 資料夾已達上限（{n} 個），先刪除一個再新增",
         "folder_name_empty": "⚠ 先幫資料夾取個名字",
         "folder_name_duplicate": "⚠ 已有同名資料夾，換一個名稱",
-        "folder_delete_confirm": "刪除資料夾「{name}」？牌組與學習進度會保留。",
+        "folder_name_too_long": "⚠ 資料夾名稱太長 — 最多 60 個字，縮短一點再存，原本沒有改",
+        "folder_delete_confirm": "刪除資料夾「{name}」？裡面 {n} 副牌組只是不再歸在一起，牌組與學習進度會保留；資料夾本身刪掉不能復原（之後可重新建立）。",
         "folder_deck_limit": "⚠ 一個資料夾最多放 {n} 個牌組",
         "folder_decks_more": "還有 {n} 副牌組沒顯示（已在資料夾裡的排在前面）",
         "folder_saved": "✓ 資料夾已儲存",
@@ -1747,14 +1771,15 @@ STRINGS: dict[str, dict[str, str]] = {
         "plan_title": "學習計畫排程",
         "plan_hint": "設定目標日期（如考試日）與每天想學的新卡／複習量，CardMark 會自動算今天要做多少、預計何時完成。",
         "plan_target": "目標日期（YYYY-MM-DD，可留空）",
-        "plan_daily_new": "每日新卡（張）",
-        "plan_daily_review": "每日複習（張）",
+        "plan_daily_new": "每日新卡（張，0–500）",
+        "plan_daily_review": "每日複習（張，0–1000）",
         "plan_reminder": "提醒（開啟 App 時提示，一天最多一次）",
         "plan_save": "儲存計畫",
         "plan_clear": "清除計畫",
         "plan_saved": "✓ 學習計畫已儲存",
         "plan_cleared": "學習計畫已清除",
         "plan_bad_date": "日期格式不對，請用 YYYY-MM-DD（例如 2027-01-15），或留空只用每日配額。",
+        "plan_quota_bad": "每日張數還沒填好 — 新卡請填 0 到 500、複習請填 0 到 1000 的整數，原本的計畫沒有改。",
         "plan_today": "今日計畫 {done}/{target} 張 · 新卡 {new} · 複習 {review}",
         "plan_none": "尚未設定學習計畫 — 點這裡設定目標日期與每日配額",
         "plan_status_ahead": "超前進度",
@@ -1877,8 +1902,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "bulk_partial": "Only part finished: {done} of {total} cards "
                         "changed, the rest failed to write ({error}). "
                         "The view has reloaded — check and try again.",
-        "photo_saved": "✓ Image card added", "photo_auto": "Gemini auto-make cards (key needed)", "photo_local": "Make on this device (no key, no network)", "photo_local_hint": "Fill in question and meaning yourself, or leave blank; save below.", "photo_gemini_hint": "Needs a Gemini key; fills in question and meaning for you.", "photo_side_hint_q": "You see this photo first, then recall the answer.", "photo_side_hint_a": "You see the question first; the photo appears on reveal.", "photo_auto_done": "✓ Made {n} cards — quiz starts now", "photo_auto_none": "Nothing in this photo could be split into cards. Try a clearer photo, or fill in the card yourself",
-        "gemini_key": "Gemini API Key (photo auto-cards, this device only)", "gemini_key_ph": "Paste your Gemini API Key", "gemini_need_key": "No Gemini key yet — paste one for auto cards, or fill in the card yourself", "gemini_working": "Gemini is reading the photo…", "gemini_quota": "Gemini quota is used up — stopped, no auto payment. Use another key, or fill in the card yourself", "gemini_fail": "Gemini made no cards; your photo is still here. Retry, or fill in the card yourself", "gemini_offline": "Cannot reach the network, so Gemini cannot run. Make the card on this device instead, or reconnect and retry.", "gemini_auth": "That Gemini key does not work (typo or no permission) — stopped. Check the key, or fill in the card yourself",
+        "photo_saved": "✓ Image card added", "photo_auto": "Gemini auto-make cards (key needed)", "photo_local": "Make on this device (no key, no network)", "photo_local_hint": "The photo never leaves this device. Fill in question and meaning yourself, or leave blank; save below.", "photo_gemini_hint": "The photo is uploaded to Gemini (network and key needed); it fills in question and meaning. Use on-device making if you do not want to upload.", "photo_save_fail": "The card was not saved yet; your photo is still here. Free disk space or check file permissions, then save again.", "photo_auto_save_fail": "The cards Gemini made were not saved yet; your photo is still here. Free disk space or check file permissions, then tap Gemini auto-make again (it reads the photo again), or fill in the card yourself.", "photo_side_hint_q": "You see this photo first, then recall the answer.", "photo_side_hint_a": "You see the question first; the photo appears on reveal.", "photo_auto_done": "✓ Made {n} cards — quiz starts now", "photo_auto_none": "Nothing in this photo could be split into cards. Try a clearer photo, or fill in the card yourself",
+        "gemini_key": "Gemini API Key (photo auto-cards, this device only)", "gemini_key_ph": "Paste your Gemini API Key", "gemini_need_key": "No Gemini key yet — paste one for auto cards, or fill in the card yourself", "gemini_working": "Gemini is reading the photo…", "gemini_quota": "Gemini quota is used up — stopped, no auto payment. Use another key, or fill in the card yourself", "gemini_fail": "Gemini made no cards; your photo is still here. Retry, or fill in the card yourself", "gemini_busy": "Gemini is busy right now (not your photo or key); your photo is still here. Wait and retry, or fill in the card yourself", "gemini_timeout": "Gemini took too long; your photo is still here. Retry, or fill in the card yourself", "gemini_offline": "Cannot reach the network, so Gemini cannot run. Make the card on this device instead, or reconnect and retry.", "gemini_auth": "That Gemini key does not work (typo or no permission) — stopped. Check the key, or fill in the card yourself",
         "images_saved": "✓ {count} image cards added",
         "photo_answer_required": "Please fill in the answer first",
         "photo_question_required_hint":
@@ -1974,7 +1999,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "search_title": "Search cards",
         "assessment_locked": "Search, browse and edit are locked during practice/exam",
         "search_hint": "Type a question, answer or #tag",
-        "search_empty": "No cards match — try another keyword, or search by #tag.",
+        "search_empty": "No cards match — try another keyword, search by #tag, or clear the search to see everything.",
         "browser_empty_filter": "No cards at this level yet — switch to All (no filter), or practice a few first.",
         "browser_empty_deck": "This deck has no cards yet — add a card or open a deck first.",
         "search_count": "{count} card(s)",
@@ -2166,7 +2191,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "backup_import": "Import backup",
         "backup_title": "Progress backup / restore",
         "backup_exported": "✓ Backup exported to {path}",
-        "backup_choose_mode": "Backup from {when}. Merge keeps the newer progress; overwrite replaces it entirely.",
+        "backup_choose_mode": "Backup from {when}: {decks} decks, {cards} cards, {stats} progress records, {daily} daily entries. Merge restore never deletes your current decks or progress — it folds in the backup's newer progress and adds its decks alongside; overwrite restore replaces your current progress with the backup (your current deck files stay, backup decks are added alongside). If unsure, choose merge.",
+        "backup_dropped": "⚠ This backup had {n} damaged entries that were dropped — it is incomplete; overwriting makes the loss permanent. Merge is safer.",
+        "backup_no_decks": "This backup has no decks: only progress is restored; your current decks stay either way.",
         "backup_merge": "Merge restore",
         "backup_overwrite": "Overwrite restore",
         "backup_done": "✓ Progress restored ({mode})",
@@ -2182,12 +2209,16 @@ STRINGS: dict[str, dict[str, str]] = {
         "edit_card_title": "Edit card",
         "edit_occ_kept": "This card has {n} cover(s) (hidden until you flip it); they are kept when you save — no syntax to type.",
         "delete_card": "Delete card",
-        "delete_confirm": "Delete this card? It leaves the deck and cannot be undone; its learning-progress record is kept, so re-adding the same card restores its schedule.",
+        "delete_confirm": "Delete this card? It leaves the deck and cannot be undone (desktop has no Undo button); its learning-progress record is kept, so re-adding the same card restores its schedule. Export a backup first if you may want the card back.",
         "delete_many_confirm": "Delete the {count} selected cards? "
                                 "They leave the deck and cannot be "
-                                "undone; learning-progress records "
-                                "are kept, so re-adding the same "
-                                "card restores its schedule.",
+                                "undone (desktop has no Undo "
+                                "button); "
+                                "learning-progress records "
+                                "are kept, so re-adding "
+                                "the same card restores its "
+                                "schedule. Export a backup first "
+                                "if you may want the cards back.",
         "card_saved": "✓ Card updated",
         "card_deleted": "✓ Card deleted",
         "cards_deleted": "✓ {count} cards deleted",
@@ -2195,7 +2226,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "import_title": "Import CSV / TSV / Anki (.txt or .apkg)",
         "import_done": "✓ Imported {count} cards to {deck}",
         "import_none": "No importable cards (duplicates/blanks skipped). "
-                       "Check the file has question/answer columns and is not all duplicates, then import again.",
+                       "Each row needs a question and an answer separated by a comma, semicolon or tab, like \"apple,蘋果\"; check it is not all duplicates, then import again.",
         "import_failed": "Import failed: {error}\n\nCheck the file is a CSV/TSV/Anki "
                          "export in UTF-8 with question and answer in the first two columns; your decks were not changed.",
         "print_export": "Print / save as PDF",
@@ -2207,7 +2238,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "daily_goal_bad": "Daily goal not saved — enter a whole number from 1 to 500. Your current goal is unchanged.",
         "scheduler_title": "Review schedule (when cards come back)",
         "scheduler_hint": "SM-2 is the classic schedule, nothing to tune; FSRS adapts spacing to your memory, and the two settings below only apply with FSRS.",
-        "retention_title": "How much you want to remember (%) — higher means reviewing more often",
+        "retention_title": "How much you want to remember (80-97%, 90 is a good default) — higher means reviewing more often",
+        "retention_bad": "How much to remember is not saved — enter a whole number from 80 to 97 (90 is a good default). Your current setting is unchanged.",
         "fsrs_optimize": "Tune review spacing from my history",
         "fsrs_optimize_need": "Needs 50+ logged FSRS reviews (have {samples})",
         "fsrs_optimize_done": "✓ Adjusted from {samples} reviews: gaps between reviews will get a bit {dir}. Nothing else to set.",
@@ -2277,7 +2309,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "folder_limit": "⚠ Folder limit reached ({n}); delete one first",
         "folder_name_empty": "⚠ Give the folder a name first",
         "folder_name_duplicate": "⚠ A folder with that name exists",
-        "folder_delete_confirm": "Delete folder \u201c{name}\u201d? Decks and progress are kept.",
+        "folder_name_too_long": "⚠ Folder name is too long — 60 characters at most; shorten it and save again, nothing was changed",
+        "folder_delete_confirm": "Delete folder \u201c{name}\u201d? Its {n} decks just stop being grouped together — decks and progress are kept. The folder itself cannot be undone (you can create it again later).",
         "folder_deck_limit": "⚠ A folder holds at most {n} decks",
         "folder_decks_more": "{n} more decks not shown (folder members come first)",
         "folder_saved": "✓ Folder saved",
@@ -2363,14 +2396,15 @@ STRINGS: dict[str, dict[str, str]] = {
         "plan_title": "Study plan",
         "plan_hint": "Set a target date (e.g. exam day) and how many new/review cards per day; CardMark works out today's amount and when you will finish.",
         "plan_target": "Target date (YYYY-MM-DD, optional)",
-        "plan_daily_new": "New cards per day",
-        "plan_daily_review": "Reviews per day",
+        "plan_daily_new": "New cards per day (0-500)",
+        "plan_daily_review": "Reviews per day (0-1000)",
         "plan_reminder": "Reminder (on app open, at most once a day)",
         "plan_save": "Save plan",
         "plan_clear": "Clear plan",
         "plan_saved": "✓ Study plan saved",
         "plan_cleared": "Study plan cleared",
         "plan_bad_date": "Date must be YYYY-MM-DD (e.g. 2027-01-15), or empty for quota-only.",
+        "plan_quota_bad": "Daily amounts not saved — enter whole numbers: new cards 0 to 500, reviews 0 to 1000. Your current plan is unchanged.",
         "plan_today": "Today's plan {done}/{target} · new {new} · review {review}",
         "plan_none": "No study plan yet — tap to set a target date and daily quotas",
         "plan_status_ahead": "Ahead of schedule",
@@ -5275,9 +5309,15 @@ for _tid, _dark, _bg, _panel, _acc, _accfg in _COLOUR_THEMES:
         "pill_fg": "#f5f5f7" if _dark else "#23211f",
     })
     if not _dark:
+        # v3.10.436: ink-step semantics — the light base
+        # red/orange/green as text on a tinted panel fell to
+        # 4.38-4.48:1 (caramel/plum); these clear AA on
+        # every light colour panel, mobile parity.
         _base.update({"fg": "#23211f", "muted": "#4c4a47",
                       "faint": "#5c5a56", "hairline": "#e3ded8",
-                      "shadow": "#e8e2da", "specular": "#ffffff"})
+                      "shadow": "#e8e2da", "specular": "#ffffff",
+                      "red": "#8f4a44", "orange": "#75603f",
+                      "green": "#3d654b"})
     THEMES[_tid] = _base
 THEME_LABELS = {
     "light": ("淺色", "Light"), "night": ("夜晚", "Night"),
@@ -12354,6 +12394,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 self._photo_hint.configure(text=self._t(
                     "gemini_quota" if kind == "quota" else
                     "gemini_auth" if kind == "auth" else
+                    "gemini_busy" if kind == "busy" else
+                    "gemini_timeout" if kind == "timeout" else
                     "gemini_offline" if kind == "network"
                     else "gemini_fail"))
                 return
@@ -12433,8 +12475,11 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 self.state.load_paths(self.state.deck_paths)
             else:
                 self.state.load_paths([deck])
-        except Exception as exc:
-            self._photo_hint.configure(text=str(exc))
+        except Exception:
+            # v3.10.435: plain guidance, not a raw OS error
+            # with a file path the user cannot act on.
+            self._photo_hint.configure(
+                text=self._t("photo_auto_save_fail"))
             return
         self._close_photo_dialog()
         if self._image_queue is not None:
@@ -12533,8 +12578,9 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                  for path in queue.remaining]
         try:
             deck, cards = self.state.add_image_cards(items)
-        except OSError as error:
-            self._photo_hint.configure(text=str(error))
+        except OSError:
+            self._photo_hint.configure(
+                text=self._t("photo_save_fail"))
             return
         queue.saved.extend(cards)
         queue.deck = deck
@@ -12552,8 +12598,9 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             deck, card = self.state.add_photo_card(
                 self._photo_image_path, question, answer, tags,
                 placement=self._placement_name())
-        except OSError as error:
-            self._photo_hint.configure(text=str(error))
+        except OSError:
+            self._photo_hint.configure(
+                text=self._t("photo_save_fail"))
             return
         if self._image_queue is None:
             self._image_queue = ImageUploadQueue([self._photo_image_path])
@@ -16446,7 +16493,20 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                    before=window._sheet_title_label)
         when = str(backup.get("exported_at") or "?")[:19] \
             .replace("T", " ")
-        text = self._t("backup_choose_mode", when=when)
+        # v3.10.430: counts + dropped warning before choosing
+        # (mobile parity) — overwrite was chosen blind, and a
+        # partially damaged backup looked whole.
+        summary = flashdrill.backup_summary(backup)
+        text = self._t("backup_choose_mode", when=when,
+                       decks=summary["decks"],
+                       cards=summary["cards"],
+                       stats=summary["stats"],
+                       daily=summary["daily"])
+        if summary["dropped"]:
+            text += "\n\n" + self._t(
+                "backup_dropped", n=summary["dropped"])
+        if not summary["has_decks"]:
+            text += "\n\n" + self._t("backup_no_decks")
         tk.Label(body, text=text, bg=COLORS["panel"], fg=COLORS["fg"],
                  font=self._ui_font(text, 13), justify="left",
                  wraplength=460).pack(anchor="w", pady=(20, 22))
@@ -17271,8 +17331,10 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 fill=hex_value, fg=on_solid_color(hex_value),
                 bg=COLORS["panel"], height=44, min_width=52,
                 radius=RADIUS["pill"], bold=True,
-                tooltip=f"{self._t('cover_color')}: {name}",
-                accessible_name=f"{self._t('cover_color')}: {name}")
+                tooltip=f"{self._t('cover_color')}: "
+                        f"{flashdrill.deck_cover_label('color', name, self.language)}",
+                accessible_name=f"{self._t('cover_color')}: "
+                        f"{flashdrill.deck_cover_label('color', name, self.language)}")
             btn.pack(side="left", padx=(0, 8))
             color_btns[name] = btn
         label = self._t("cover_icon")
@@ -17289,8 +17351,10 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 fill=COLORS["badge"], bg=COLORS["panel"],
                 height=44, min_width=52, radius=RADIUS["pill"],
                 icon=name,
-                tooltip=f"{self._t('cover_icon')}: {name}",
-                accessible_name=f"{self._t('cover_icon')}: {name}")
+                tooltip=f"{self._t('cover_icon')}: "
+                        f"{flashdrill.deck_cover_label('icon', name, self.language)}",
+                accessible_name=f"{self._t('cover_icon')}: "
+                        f"{flashdrill.deck_cover_label('icon', name, self.language)}")
             btn.pack(side="left", padx=(0, 8))
             icon_btns[name] = btn
 
@@ -18835,7 +18899,10 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 self._folders(), name)
             if problem:
                 self._flash_summary(self._t(
-                    "folder_name_duplicate" if problem == "duplicate"
+                    "folder_name_duplicate"
+                    if problem == "duplicate"
+                    else "folder_name_too_long"
+                    if problem == "too_long"
                     else "folder_name_empty"), kind="warning")
                 return
             folders, folder = flashdrill.create_folder(
@@ -18907,7 +18974,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 close()
                 self._open_folder_edit(f["id"])
 
-            def delete(f=folder):
+            def delete(f=folder, summary=summary):
                 # v3.10.402: one tap used to delete the folder
                 # with no confirmation (mobile asks first).
                 def confirmed():
@@ -18921,7 +18988,9 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 self._confirm_sheet(
                     self._t("folder_delete"),
                     self._t("folder_delete_confirm",
-                            name=f["name"]), confirmed)
+                            name=f["name"],
+                            n=summary["deck_count"]),
+                    confirmed)
 
             AnimatedButton(
                 actions, self.animator,
@@ -19105,7 +19174,10 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                     self._flash_summary(self._t(
                         "folder_name_duplicate"
                         if problem == "duplicate"
-                        else "folder_name_empty"), kind="warning")
+                        else "folder_name_too_long"
+                        if problem == "too_long"
+                        else "folder_name_empty"),
+                        kind="warning")
                     return
             folders = flashdrill.rename_folder(
                 self._folders(), folder_id,
@@ -19603,6 +19675,26 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                         fg=COLORS["red"],
                         font=self._ui_font(
                             self._t("plan_bad_date"), 12))
+                    return
+            # v3.10.432: an empty quota box healed back to
+            # the 10/50 defaults and over-cap values
+            # clamped, closing as if saved as typed.
+            for key, cap in (
+                    ("plan_daily_new",
+                     flashdrill.PLAN_MAX_NEW),
+                    ("plan_daily_review",
+                     flashdrill.PLAN_MAX_REVIEW)):
+                if flashdrill.plan_quota_input_problem(
+                        entries[key].get(), cap):
+                    preview.configure(
+                        text=self._t("plan_quota_bad"),
+                        fg=COLORS["red"],
+                        font=self._ui_font(
+                            self._t("plan_quota_bad"), 12))
+                    try:
+                        entries[key].focus_set()
+                    except Exception:
+                        pass
                     return
             self.study_plan = draft_plan()
             if self.study_plan is None:
@@ -20230,6 +20322,18 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 except Exception:
                     pass
                 return
+            # v3.10.432: same for "how much to remember" —
+            # empty healed to 90, 10/999 clamped silently.
+            # Only checked with FSRS picked (greyed in SM-2).
+            if scheduler["value"] == "fsrs" and \
+                    flashdrill.retention_input_problem(
+                        retention_entry.get()):
+                self._flash_summary(self._t("retention_bad"))
+                try:
+                    retention_entry.focus_set()
+                except Exception:
+                    pass
+                return
             self.daily_goal = flashdrill.clean_daily_goal(entry.get())
             self.settings["daily_goal"] = self.daily_goal
             self.scheduler_algorithm = \
@@ -20453,7 +20557,9 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         inner_w = w - 2 * pad
         # v3.10.388: no history yet — guidance only, not a
         # wall of zero metrics/heatmap (mobile parity).
-        if not data["total_reviewed"]:
+        # v3.10.431: answers without daily entries (imported
+        # progress) are history too; daily alone hid them.
+        if not data["has_history"]:
             _round_rect(canvas, pad, 8, inner_w, 220,
                         RADIUS["panel"], fill=COLORS["panel"],
                         outline=COLORS["hairline"],
@@ -20543,8 +20649,11 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             # No reviews yet: an em dash, not a misleading 0%
             # (v3.8.1).
             (self._t("stats_accuracy"),
-             f"{data['accuracy']:.0%}"
-             if data["total_reviewed"] else "—"),
+             # v3.10.431: dash when no answers (daily-only
+             # history read 0%), and never a rounded 100/0
+             # for mixed results (mobile parity).
+             f"{data['accuracy_percent']}%"
+             if data["accuracy_percent"] is not None else "—"),
             (self._t("stats_due"), f"{data['due']}"),
         ]
         gap = 14

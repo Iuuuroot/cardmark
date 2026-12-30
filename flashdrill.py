@@ -123,7 +123,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import unquote as _url_unquote
 
-__version__ = "3.10.427"
+__version__ = "3.10.438"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 
@@ -3519,12 +3519,68 @@ def _search_fold(text: str) -> str:
         .translate(_FULLWIDTH).casefold()
 
 
+# Punctuation people wrap a word in when they copy it from a
+# sentence ("apple,", "「蘋果」", "#body,") — trimmed from the
+# edges of each search token (v3.10.428) so the word itself
+# still finds its card.  Internal punctuation stays ("3.14",
+# "don't", "12:30"), and "#" / "+" stay so #tag and C++ keep
+# their meaning.  Mobile searchTokens mirrors this set.
+_SEARCH_TOKEN_TRIM = (
+    ",.;:!?，。；：！？、·…\"'“”‘’「」『』《》〈〉"
+    "()[]{}<>|/\\-–—_~`")
+
+
+def _search_tokens(query: str) -> list[str]:
+    """Folded query tokens with edge punctuation trimmed."""
+    tokens = []
+    for raw in query.split():
+        token = _search_fold(raw).strip(_SEARCH_TOKEN_TRIM)
+        if token:
+            tokens.append(token)
+    return tokens
+
+
+def _search_text(text) -> str:
+    """Card text as a person sees it, for searching (v3.10.428).
+
+    Invisible syntax used to be searchable: "occ" or the
+    rectangle coordinates found every photo-cover card, "c1"
+    found every cloze card, and a link's URL matched even
+    though only its label shows.  Now the cover keeps only
+    its label, a cloze keeps its answer and hint words, and
+    a link keeps only its label — the words on the card are
+    what search matches.  Mobile searchText mirrors this.
+    """
+    text = _scalar_text(text)
+    if "{{" not in text and "![" not in text \
+            and "](" not in text:
+        return text
+    text = strip_images(text)
+    text = _OCCLUSION_RE.sub(
+        lambda m: f" {m.group(5) or ''} ", text)
+
+    def cloze_words(content: str) -> str:
+        content = content.strip()
+        if content.lower().startswith("occ:"):
+            return " "  # malformed cover syntax, not words
+        content = re.sub(r"^c\d+\s*::", "", content,
+                         flags=re.IGNORECASE)
+        return " " + content.replace("::", " ") + " "
+
+    text = _sub_cloze(text, cloze_words)
+    return _sub_md_links(text)
+
+
 def search_cards(cards: list[Card], query: str) -> list[Card]:
     """Cards whose question, answer, hint or tags match every token.
 
     Case-insensitive substring search; ``#tag`` tokens match tags,
-    image syntax is ignored so photo cards match their text.  An
-    empty query returns every card (browse mode).  ``cards=None``
+    and only the words a person sees are searched — image,
+    cover and cloze syntax and link URLs never match, while a
+    cover label and cloze answer still do (v3.10.428).  Edge
+    punctuation on a token ("apple,", "「蘋果」") is trimmed.
+    An empty query returns every card (browse mode); a query
+    of pure punctuation matches nothing.  ``cards=None``
     and a non-text query heal like the other filters (v3.7.9):
     no cards in, no cards out; junk query text is no query.
     The hint is searched too, matching the mobile browser —
@@ -3540,10 +3596,10 @@ def search_cards(cards: list[Card], query: str) -> list[Card]:
     cards = _only_cards(cards)
     if not isinstance(query, str):
         query = _scalar_text(query)
-    tokens = sorted({_search_fold(t) for t in query.split()},
+    tokens = sorted(set(_search_tokens(query)),
                     key=len, reverse=True)
     if not tokens:
-        return cards
+        return cards if not query.strip() else []
     result: list[Card] = []
     append = result.append
     single = tokens[0] if len(tokens) == 1 else None
@@ -3555,13 +3611,9 @@ def search_cards(cards: list[Card], query: str) -> list[Card]:
                 and cached[3] == card.tags:
             haystack = cached[4]
         else:
-            question, answer, hint = (card.question, card.answer,
-                                      card.hint or "")
-            if "![" in question or "![" in answer \
-                    or "![" in hint:
-                question = strip_images(question)
-                answer = strip_images(answer)
-                hint = strip_images(hint)
+            question = _search_text(card.question)
+            answer = _search_text(card.answer)
+            hint = _search_text(card.hint or "")
             tags = card.tags or []
             try:
                 haystack = (f"{question} {answer} {hint} "
@@ -3777,6 +3829,40 @@ def clean_retention(value) -> float:
     if number != number or number in (float("inf"), float("-inf")):
         return DEFAULT_RETENTION
     return min(MAX_RETENTION, max(MIN_RETENTION, number))
+
+
+def _typed_int_problem(value, low: int, high: int) -> str | None:
+    """v3.10.432: what the user typed in a settings box.
+
+    Healing (clean_*) is for stored/imported data.  Typed
+    input must not silently become a default or a clamped
+    value: the dialog stays open and says so instead.
+    Returns None when the typed value is usable as-is.
+    """
+    if isinstance(value, bool):
+        return "invalid"
+    text = str(value).strip() if value is not None else ""
+    if not text:
+        return "empty"
+    try:
+        number = int(text, 10)
+    except ValueError:
+        return "invalid"
+    if str(number) != text.lstrip("+"):
+        return "invalid"
+    return None if low <= number <= high else "range"
+
+
+def retention_input_problem(value) -> str | None:
+    """Typed \"how much to remember\" percent (80-97).
+
+    v3.10.432: clearing the box used to heal to 90 and
+    typing 10 or 999 silently clamped to 80/97 while the
+    dialog closed as if saved exactly as typed.
+    """
+    return _typed_int_problem(
+        value, round(MIN_RETENTION * 100),
+        round(MAX_RETENTION * 100))
 
 
 def _fsrs_clamp_difficulty(value: float) -> float:
@@ -4189,18 +4275,7 @@ def daily_goal_input_problem(value) -> str | None:
     500 (typed 9999): the dialog stays open and says so.
     Returns None when the typed goal is usable as-is.
     """
-    if isinstance(value, bool):
-        return "invalid"
-    text = str(value).strip() if value is not None else ""
-    if not text:
-        return "empty"
-    try:
-        goal = int(text, 10)
-    except ValueError:
-        return "invalid"
-    if str(goal) != text.lstrip("+"):
-        return "invalid"
-    return None if 1 <= goal <= 500 else "range"
+    return _typed_int_problem(value, 1, 500)
 
 
 def daily_goal_progress(daily: dict[str, dict], goal=DEFAULT_DAILY_GOAL,
@@ -4296,6 +4371,27 @@ def stats_chart_state(week, forecast) -> dict:
             "forecast_empty": forecast_total == 0}
 
 
+def accuracy_percent(right, wrong) -> int | None:
+    """Whole-percent accuracy that never lies at the edges.
+
+    v3.10.431: plain rounding read 199/200 as 100% (not all
+    correct) and 1/200 as 1% is fine but 1/1000 as 0% (not
+    none correct).  Mixed results clamp to 1-99; only a clean
+    sweep shows 100 and only no correct answers show 0.
+    No answers at all is None (show a dash, not 0%).
+    """
+    right = max(0, _safe_int(right))
+    wrong = max(0, _safe_int(wrong))
+    if not (right + wrong):
+        return None
+    if not wrong:
+        return 100
+    if not right:
+        return 0
+    return max(1, min(99, _round_half_up(
+        100 * right / (right + wrong))))
+
+
 def statistics_page_data(cards: list[Card], stats: dict[str, dict],
                          daily: dict[str, dict] | None = None,
                          goal=DEFAULT_DAILY_GOAL,
@@ -4314,9 +4410,13 @@ def statistics_page_data(cards: list[Card], stats: dict[str, dict],
     # v3.7.0 regression: junk daily keys (2026-13-99) used to
     # inflate the lifetime total even after badges stopped
     # counting them; only real ISO days count, healed.
+    # v3.10.431: future-dated daily entries (clock skew, a
+    # backup from another timezone) have not happened yet;
+    # they used to inflate the lifetime total and hide the
+    # empty state before any real review.
     total_reviewed = sum(
         _daily_entry(daily, day)["reviewed"] for day in daily
-        if _is_iso_day(day))
+        if _is_iso_day(day) and str(day) <= today.isoformat())
     # Half-up percents/scores like mobile Math.round
     # (v3.10.384): bankers rounding read exam 1/8 as 12
     # on desktop and 13 on the phone.
@@ -4336,6 +4436,15 @@ def statistics_page_data(cards: list[Card], stats: dict[str, dict],
         "total_reviewed": total_reviewed,
         "total_cards": dash["total"],
         "accuracy": dash["accuracy"],
+        "accuracy_percent": accuracy_percent(
+            dash["right"], dash["wrong"]),
+        # v3.10.431: history is daily reviews OR recorded
+        # answers.  Imported/restored progress can carry
+        # right/wrong with no daily entries; keying the
+        # empty state on daily alone hid real accuracy
+        # behind "no study history yet".
+        "has_history": bool(total_reviewed
+                            or dash["right"] + dash["wrong"]),
         "right": dash["right"], "wrong": dash["wrong"],
         "due": dash["due"],
         "favorites": dash["favorites"], "leeches": dash["leeches"],
@@ -5021,14 +5130,16 @@ def make_multiple_choice(card: Card, pool: list[Card], *,
     same_tag, other = [], []
     want = max(0, options - 1)
 
+    # Another card with the same prompt side is also a
+    # correct answer (reverse: same answer, two questions)
+    # — never use it as a distractor.  Hoisted (v3.10.438):
+    # this was recomputed for every candidate scanned.
+    prompt_key = _card_normalized(card, reverse)
+
     def collect(candidates) -> None:
         for other_card in candidates:
             if other_card.id == card.id:
                 continue
-            # Another card with the same prompt side is also
-            # a correct answer (reverse: same answer, two
-            # questions) — never use it as a distractor.
-            prompt_key = _card_normalized(card, reverse)
             if prompt_key and _card_normalized(
                     other_card, reverse) == prompt_key:
                 continue
@@ -5110,22 +5221,52 @@ def mc_buildable_cards(cards, pool=None, *,
     """
     entries = _only_cards(pool) if pool is not None \
         else _only_cards(cards)
-    valid = []
+    # v3.10.438 witness fast path (mirrors mobile): four
+    # valid entries pairwise differing in id and answer key
+    # (and prompt key, empty aside) prove every askable
+    # card buildable — a card blocks at most one witness
+    # per field, so one always remains as its distractor.
+    # A typical deck finds them in its first few cards,
+    # skipping the seven 20,000-entry counters below;
+    # constrained pools fall through to exact counting.
+    witnesses = []
     for cand in entries:
         clean, key = _card_speech_norm(cand, not reverse)
         if not clean or not key:
             continue
-        valid.append((cand.id, key,
-                      _card_normalized(cand, reverse)))
+        q_key = _card_normalized(cand, reverse)
+        if all(w[0] != cand.id and w[1] != key and
+               (not w[2] or not q_key or w[2] != q_key)
+               for w in witnesses):
+            witnesses.append((cand.id, key, q_key))
+            if len(witnesses) == 4:
+                break
+    if len(witnesses) == 4:
+        return [card for card in _only_cards(cards)
+                if _card_speech(card, not reverse)]
+    # v3.10.438: one pass fills every counter (mirrors
+    # mobile) — this used to build a 20,000-tuple valid
+    # list, then re-walk it seven times building Counters,
+    # on the tap that enters MC.
     from collections import Counter
-    by_id = Counter(e[0] for e in valid)
-    by_a = Counter(e[1] for e in valid)
-    by_q = Counter(e[2] for e in valid if e[2])
-    by_id_a = Counter(e[:2] for e in valid)
-    by_id_q = Counter((e[0], e[2]) for e in valid if e[2])
-    by_a_q = Counter((e[1], e[2]) for e in valid if e[2])
-    by_all = Counter(e for e in valid if e[2])
-    total = len(valid)
+    by_id, by_a, by_q = Counter(), Counter(), Counter()
+    by_id_a, by_id_q = Counter(), Counter()
+    by_a_q, by_all = Counter(), Counter()
+    total = 0
+    for cand in entries:
+        clean, key = _card_speech_norm(cand, not reverse)
+        if not clean or not key:
+            continue
+        q_key = _card_normalized(cand, reverse)
+        total += 1
+        by_id[cand.id] += 1
+        by_a[key] += 1
+        by_id_a[(cand.id, key)] += 1
+        if q_key:
+            by_q[q_key] += 1
+            by_id_q[(cand.id, q_key)] += 1
+            by_a_q[(key, q_key)] += 1
+            by_all[(cand.id, key, q_key)] += 1
     out = []
     for card in _only_cards(cards):
         if not _card_speech(card, not reverse):
@@ -7867,6 +8008,17 @@ def _plan_int(value, default: int, cap: int) -> int:
     return max(0, min(cap, number))
 
 
+def plan_quota_input_problem(value, cap: int) -> str | None:
+    """Typed daily new/review quota (0-cap).
+
+    v3.10.432: clearing a quota box used to heal back to
+    the 10/50 defaults and typing past the cap silently
+    clamped, while the dialog closed as if saved exactly
+    as typed (0 stays valid: no new cards is a real plan).
+    """
+    return _typed_int_problem(value, 0, cap)
+
+
 def clean_study_plan(raw) -> dict | None:
     """Normalize a stored study plan; ``None`` when there is none.
 
@@ -8841,6 +8993,37 @@ DECK_COVER_ICONS = ("book", "star", "flame", "globe",
                     "target", "cards", "bulb", "moon")
 DECK_COVER_MAX = 200
 _COVER_HEX = dict(DECK_COVER_COLORS)
+# v3.10.437: cover choices are icon/colour-only buttons, so
+# their accessible names are the whole label a screen reader
+# gets.  The stored ids ("ink", "book") are English code
+# names; speak them in the UI language instead.
+DECK_COVER_COLOR_LABELS = {
+    "ink": ("墨黑", "Ink black"), "coral": ("珊瑚紅", "Coral"),
+    "amber": ("琥珀黃", "Amber"), "mint": ("薄荷綠", "Mint"),
+    "sky": ("天空藍", "Sky blue"), "violet": ("紫羅蘭", "Violet"),
+    "rose": ("玫瑰粉", "Rose"), "teal": ("藍綠色", "Teal"),
+}
+DECK_COVER_ICON_LABELS = {
+    "book": ("書本", "Book"), "star": ("星星", "Star"),
+    "flame": ("火焰", "Flame"), "globe": ("地球", "Globe"),
+    "target": ("靶心", "Target"), "cards": ("字卡", "Cards"),
+    "bulb": ("燈泡", "Light bulb"), "moon": ("月亮", "Moon"),
+}
+
+
+def deck_cover_label(kind, name, language="zh") -> str:
+    """Spoken label for one cover colour/icon choice.
+
+    Unknown names heal to the name itself (never blank), and
+    any non-English language reads the Chinese label, like
+    the rest of the UI strings.
+    """
+    table = (DECK_COVER_COLOR_LABELS if kind == "color"
+             else DECK_COVER_ICON_LABELS)
+    pair = table.get(_scalar_text(name))
+    if pair is None:
+        return _scalar_text(name)
+    return pair[1] if language == "en" else pair[0]
 
 
 def _cover_default(deck_key: str) -> dict:
@@ -9248,7 +9431,12 @@ def create_folder(folders: list[dict], name: str,
 
 def folder_name_problem(folders: list[dict], name: str,
                         exclude_id: str | None = None) -> str | None:
-    """Why a folder name cannot be used: "blank"/"duplicate".
+    """Why a folder name cannot be used.
+
+    "blank"/"duplicate"/"too_long" (v3.10.434: a name over
+    60 characters used to be silently cut to 60 on save, so
+    the folder appeared under a name never typed — refuse
+    it and say so; healing stored folders still truncates).
 
     v3.10.402: creating a folder with no name silently made one
     called 資料夾/Folder, and duplicate names were allowed on
@@ -9257,9 +9445,11 @@ def folder_name_problem(folders: list[dict], name: str,
     one.  Same rules as deck names (blank/duplicate refused,
     case-insensitive); callers explain in plain words.
     """
-    cleaned_name = _single_line(name)[:60]
+    cleaned_name = _single_line(name)
     if not cleaned_name:
         return "blank"
+    if len(cleaned_name) > 60:
+        return "too_long"
     for folder in clean_folders(folders):
         if folder["id"] != exclude_id and \
                 folder["name"].casefold() == cleaned_name.casefold():
@@ -9590,7 +9780,38 @@ def parse_backup(data) -> dict:
             raise ValueError(_bilingual(
                 "backup decks are damaged",
                 "備份裡的牌組已損壞，請改用其他備份"))
+    # v3.10.430: partial damage is reported, not hidden
+    # (mobile parity since v3.10.13) — the desktop confirm
+    # sheet used to show only the date, so entries cleaning
+    # dropped were invisible and overwrite could be chosen
+    # believing the backup was whole.
+    raw_settings = data.get("settings") \
+        if isinstance(data.get("settings"), dict) else {}
+    raw_folders = raw_settings.get("folders")
+    raw_covers = raw_settings.get("deck_covers")
+    dropped = {
+        "decks": (len(raw_decks) - len(cleaned_decks))
+            if isinstance(data.get("decks"), list) else 0,
+        "cards": max(0, (sum(
+            len(deck["cards"]) for deck in raw_decks
+            if isinstance(deck, dict)
+            and isinstance(deck.get("cards"), list))
+            if isinstance(data.get("decks"), list) else 0)
+            - sum(len(deck["cards"])
+                  for deck in cleaned_decks)),
+        "stats": (len(raw_stats) - len(_clean_stats(raw_stats)))
+            if isinstance(raw_stats, dict) else 0,
+        "daily": (len(raw_daily) - len(_clean_daily(raw_daily)))
+            if isinstance(raw_daily, dict) else 0,
+        "folders": (len(raw_folders)
+                    - len(clean_folders(raw_folders)))
+            if isinstance(raw_folders, list) else 0,
+        "covers": (len(raw_covers)
+                   - len(clean_deck_covers(raw_covers)))
+            if isinstance(raw_covers, dict) else 0,
+    }
     return {
+        "dropped": dropped,
         # v3.10.25: remember which halves the backup actually
         # carries — an absent stats/daily (older/partial
         # backup) must not read as "present but empty" when
@@ -9616,6 +9837,33 @@ def parse_backup(data) -> dict:
             _scalar_text(data.get("exported_at"))),
         "app_version": _display_safe(
             _scalar_text(data.get("app_version"))),
+    }
+
+
+def backup_summary(backup) -> dict:
+    """Counts for the restore confirm sheet (v3.10.430,
+    mirrors mobile backupSummary) so overwrite is never
+    chosen blind on desktop either."""
+    b = backup if isinstance(backup, dict) else {}
+    decks = b.get("decks") if isinstance(b.get("decks"), list) else []
+    settings = b.get("settings") \
+        if isinstance(b.get("settings"), dict) else {}
+    dropped = b.get("dropped") \
+        if isinstance(b.get("dropped"), dict) else {}
+    return {
+        "decks": len(decks),
+        "cards": sum(len(deck["cards"]) for deck in decks
+                     if isinstance(deck, dict)
+                     and isinstance(deck.get("cards"), list)),
+        "stats": len(_clean_stats(b.get("stats"))),
+        "daily": len(_clean_daily(b.get("daily"))),
+        "folders": len(clean_folders(settings.get("folders"))),
+        "covers": len(clean_deck_covers(
+            settings.get("deck_covers"))),
+        "dropped": sum(max(0, _safe_int(dropped.get(key, 0)))
+                       for key in ("decks", "cards", "stats",
+                                   "daily", "folders", "covers")),
+        "has_decks": bool(decks),
     }
 
 
@@ -10354,6 +10602,30 @@ def parse_apkg(path) -> tuple[list[Card], list[str]]:
     return cards, warnings
 
 
+def _sniff_import_separator(body_lines, default: str) -> str:
+    """Separator actually used in the file (v3.10.429).
+
+    A .csv saved by Excel in many locales is semicolon-
+    separated, and some tools export pipe-separated text.
+    The extension alone forced comma/tab, so such a file
+    imported zero cards and every row was misreported as
+    "empty answer".  When the expected separator never
+    appears in the first data lines but ";" or "|" leads
+    them (first line, and at least half the sample), that
+    is the separator; a broken later row then warns on its
+    own instead of sinking the whole file.  A file that
+    really uses the expected separator is untouched, even
+    if answers contain semicolons."""
+    sample = [ln for ln in body_lines if ln.strip()][:5]
+    if not sample or any(default in ln for ln in sample):
+        return default
+    for candidate in (";", "|"):
+        hits = sum(candidate in ln for ln in sample)
+        if candidate in sample[0] and hits * 2 >= len(sample):
+            return candidate
+    return default
+
+
 def parse_import_text(text: str, fmt: str | None = None,
                       source: str = "<import>",
                       existing: list[Card] | None = None,
@@ -10464,6 +10736,9 @@ def parse_import_text(text: str, fmt: str | None = None,
         else:
             first = next((ln for ln in body_lines if ln.strip()), "")
             separator = "\t" if "\t" in first else ","
+        # v3.10.429: semicolon/pipe files (Excel locales)
+        # sniff past the extension's assumed separator.
+        separator = _sniff_import_separator(body_lines, separator)
     # v3.7.2: a field past csv's 128 KiB default used to raise
     # _csv.Error past every UI handler and crash the import.
     # Raise the cap for this parse, then restore it; a still-huge
