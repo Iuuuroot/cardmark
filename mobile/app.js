@@ -181,20 +181,22 @@ function stripBom(text) {
 // mobile export truncated multiline answers at the first
 // blank/marker line and a desktop-written deck showed
 // literal backslashes on the phone.
+// v3.10.492: full-width Ｑ／Ａ／Ｔａｇｓ markers are the
+// same markers (IME left in full-width mode), like Ｈｉｎｔ.
 const _DECK_Q_RE = new RegExp(
-  "^(?:(?:\\*\\*|__)\\s*(?:q|question|front|題目|問題|正面)" +
+  "^(?:(?:\\*\\*|__)\\s*(?:q|ｑ|question|ｑｕｅｓｔｉｏｎ|front|ｆｒｏｎｔ|題目|問題|正面)" +
   "\\s*[:：]?\\s*(?:\\*\\*|__)\\s*[:：]?\\s*|" +
-  "(?:q|question|front|題目|問題|正面)\\s*[:：]\\s*)(.*)$", "i");
+  "(?:q|ｑ|question|ｑｕｅｓｔｉｏｎ|front|ｆｒｏｎｔ|題目|問題|正面)\\s*[:：]\\s*)(.*)$", "i");
 const _DECK_A_RE = new RegExp(
-  "^(?:(?:\\*\\*|__)\\s*(?:a|answer|back|答案|背面)" +
+  "^(?:(?:\\*\\*|__)\\s*(?:a|ａ|answer|ａｎｓｗｅｒ|back|ｂａｃｋ|答案|背面)" +
   "\\s*[:：]?\\s*(?:\\*\\*|__)\\s*[:：]?\\s*|" +
-  "(?:a|answer|back|答案|背面)\\s*[:：]\\s*)(.*)$", "i");
+  "(?:a|ａ|answer|ａｎｓｗｅｒ|back|ｂａｃｋ|答案|背面)\\s*[:：]\\s*)(.*)$", "i");
 const _DECK_HINT_RE = new RegExp(
-  "^(?:(?:\\*\\*|__)\\s*(?:hint|提示)\\s*[:：]?\\s*(?:\\*\\*|__)" +
-  "\\s*[:：]?\\s*|(?:hint|提示)\\s*[:：]\\s*)(.*)$", "i");
+  "^(?:(?:\\*\\*|__)\\s*(?:hint|ｈｉｎｔ|提示)\\s*[:：]?\\s*(?:\\*\\*|__)" +
+  "\\s*[:：]?\\s*|(?:hint|ｈｉｎｔ|提示)\\s*[:：]\\s*)(.*)$", "i");
 const _DECK_TAGS_RE = new RegExp(
-  "^(?:(?:\\*\\*|__)\\s*(?:tags?|標籤)\\s*[:：]?\\s*(?:\\*\\*|__)" +
-  "\\s*[:：]?\\s*|(?:tags?|標籤)\\s*[:：]\\s*)(.*)$", "i");
+  "^(?:(?:\\*\\*|__)\\s*(?:tags?|ｔａｇｓ?|標籤)\\s*[:：]?\\s*(?:\\*\\*|__)" +
+  "\\s*[:：]?\\s*|(?:tags?|ｔａｇｓ?|標籤)\\s*[:：]\\s*)(.*)$", "i");
 /* v3.10.443: mirror of core parse_tag_input — full-width
    separators (數學，英文) split like spaces, and sentence
    punctuation after a tag (#數學。) is trimmed; inner
@@ -357,19 +359,19 @@ function parseDeck(text) {
   let q = null, a = null, hint = null, tags = [], inFence = false;
   let last = null, kind = null, pending = [], sawBlank = false;
   const Q_MARKER = new RegExp(
-    "^(?:(?:\\*\\*|__)\\s*(?:q|question|front|題目|問題|正面)" +
+    "^(?:(?:\\*\\*|__)\\s*(?:q|ｑ|question|ｑｕｅｓｔｉｏｎ|front|ｆｒｏｎｔ|題目|問題|正面)" +
     "\\s*[:：]?\\s*(?:\\*\\*|__)\\s*[:：]?\\s*|" +
-    "(?:q|question|front|題目|問題|正面)\\s*[:：]\\s*)(.*)$", "i");
+    "(?:q|ｑ|question|ｑｕｅｓｔｉｏｎ|front|ｆｒｏｎｔ|題目|問題|正面)\\s*[:：]\\s*)(.*)$", "i");
   const A_MARKER = new RegExp(
-    "^(?:(?:\\*\\*|__)\\s*(?:a|answer|back|答案|背面)" +
+    "^(?:(?:\\*\\*|__)\\s*(?:a|ａ|answer|ａｎｓｗｅｒ|back|ｂａｃｋ|答案|背面)" +
     "\\s*[:：]?\\s*(?:\\*\\*|__)\\s*[:：]?\\s*|" +
-    "(?:a|answer|back|答案|背面)\\s*[:：]\\s*)(.*)$", "i");
+    "(?:a|ａ|answer|ａｎｓｗｅｒ|back|ｂａｃｋ|答案|背面)\\s*[:：]\\s*)(.*)$", "i");
   const HINT_MARKER = new RegExp(
-    "^(?:(?:\\*\\*|__)\\s*(?:hint|提示)\\s*[:：]?\\s*(?:\\*\\*|__)" +
-    "\\s*[:：]?\\s*|(?:hint|提示)\\s*[:：]\\s*)(.*)$", "i");
+    "^(?:(?:\\*\\*|__)\\s*(?:hint|ｈｉｎｔ|提示)\\s*[:：]?\\s*(?:\\*\\*|__)" +
+    "\\s*[:：]?\\s*|(?:hint|ｈｉｎｔ|提示)\\s*[:：]\\s*)(.*)$", "i");
   const TAGS_MARKER = new RegExp(
-    "^(?:(?:\\*\\*|__)\\s*(?:tags?|標籤)\\s*[:：]?\\s*(?:\\*\\*|__)" +
-    "\\s*[:：]?\\s*|(?:tags?|標籤)\\s*[:：]\\s*)(.*)$", "i");
+    "^(?:(?:\\*\\*|__)\\s*(?:tags?|ｔａｇｓ?|標籤)\\s*[:：]?\\s*(?:\\*\\*|__)" +
+    "\\s*[:：]?\\s*|(?:tags?|ｔａｇｓ?|標籤)\\s*[:：]\\s*)(.*)$", "i");
   const extractTags = (first) => {
     // v3.10.384: mirror desktop _extract_tags — Unicode tag
     // names (Chinese #生物 harvests) and a purely numeric
@@ -548,9 +550,9 @@ function parseDeck(text) {
     const heading = line.match(/^(#{2,6})\s+(.+?)\s*#*\s*$/);
     if (heading) {
       const title = heading[2].trim();
-      if (/^(?:a|answer|back|答案|背面)$/i.test(title) && q !== null) {
+      if (/^(?:a|ａ|answer|ａｎｓｗｅｒ|back|ｂａｃｋ|答案|背面)$/i.test(title) && q !== null) {
         startAnswer("");
-      } else if (/^(?:q|question|front|題目|問題|正面)$/i.test(title)) {
+      } else if (/^(?:q|ｑ|question|ｑｕｅｓｔｉｏｎ|front|ｆｒｏｎｔ|題目|問題|正面)$/i.test(title)) {
         startQuestion("", "heading");
       } else {
         startQuestion(title, "heading");
@@ -792,10 +794,84 @@ function cleanBool(value) {
     return Number.isFinite(value) && value !== 0;
   }
   if (typeof value === "string") {
+    // v3.10.490: look-alike spellings are the same boolean
+    // (mirrors _clean_bool) — full-width "ｔｒｕｅ" / "１"
+    // and zero-width copies used to heal to false and
+    // silently un-star the card.
+    const text = value
+      .replace(/[\u200b-\u200d\ufeff]/g, "")
+      .replace(/[！-～]/g,
+               (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0))
+      .replace(/\p{Nd}/gu, (ch) => ch.normalize("NFKC"));
     return ["true", "1", "yes", "y", "on"]
-      .includes(value.trim().toLowerCase());
+      .includes(text.trim().toLowerCase());
   }
   return false;
+}
+// v3.10.490: the star under a look-alike key is the same
+// star (mirrors _record_favorite) — favourite/starred/star,
+// Favorite, or the full-width key used to sit as an unknown
+// extra field while every starred surface read only
+// "favorite", and un-starring left the alias to resurrect
+// the star on the next clean.  Any spelling counts (OR);
+// cleaning canonicalises to favorite: true-or-absent.
+function isFavoriteKey(key) {
+  if (typeof key !== "string") return false;
+  const text = key.trim()
+    .replace(/[\u200b-\u200d\ufeff]/g, "")
+    .replace(/[！-～]/g,
+             (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0))
+    .toLowerCase();
+  return ["favorite", "favourite", "starred", "star"]
+    .includes(text);
+}
+function recordFavorite(rec) {
+  if (!rec || typeof rec !== "object" || Array.isArray(rec)) {
+    return false;
+  }
+  return Object.entries(rec).some(
+    ([key, value]) => isFavoriteKey(key) && cleanBool(value));
+}
+function popFavoriteKeys(rec) {
+  for (const key of Object.keys(rec)) {
+    if (isFavoriteKey(key)) delete rec[key];
+  }
+}
+// v3.10.491: the hint under a look-alike key is the same
+// hint (mirrors _card_hint) — question/answer already read
+// their long spellings in share packs and backups, but the
+// hint read only "hint", so 提示 / Hint / example /
+// sentence / 例句 (the CSV header spellings) or the
+// full-width key lost the hint on restore/import.  The
+// canonical key wins when it carries text; a blank one
+// falls through to the first alias that does.
+const HINT_KEYS = ["hint", "提示", "example", "sentence", "例句"];
+function isHintKey(key) {
+  if (typeof key !== "string") return null;
+  const text = key.trim()
+    .replace(/[\u200b-\u200d\ufeff]/g, "")
+    .replace(/[！-～]/g,
+             (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0))
+    .toLowerCase();
+  return HINT_KEYS.includes(text) ? text : null;
+}
+function cardHint(rec) {
+  if (!rec || typeof rec !== "object" || Array.isArray(rec)) {
+    return "";
+  }
+  const found = {};
+  for (const [key, value] of Object.entries(rec)) {
+    const canon = isHintKey(key);
+    if (!canon || canon in found) continue;
+    const text = (typeof value === "string" ||
+      typeof value === "number" || typeof value === "boolean")
+      ? String(value) : "";
+    if (text.trim()) found[canon] = text;
+  }
+  for (const canon of HINT_KEYS) {
+    if (canon in found) return found[canon];
+  }
+  return "";
 }
 // v3.10.470: one recent_results entry as 1/0, or null for
 // junk (mirrors flashdrill._recent_entry).  String spellings
@@ -829,10 +905,9 @@ function cleanRecord(rec) {
     if (field in out) out[field] = safeNum(out[field]);
   }
   if ("ease" in out) out.ease = safeEase(out.ease);
-  if ("favorite" in out) {
-    if (cleanBool(out.favorite)) out.favorite = true;
-    else delete out.favorite;
-  }
+  const fav = recordFavorite(out);
+  popFavoriteKeys(out);
+  if (fav) out.favorite = true;
   if ("suspendedUntil" in out) {
     const until = Number(out.suspendedUntil);
     if (Number.isFinite(until) && until > 0 &&
@@ -981,9 +1056,12 @@ function cleanCard(raw) {
     if (cleaned && !tags.includes(cleaned)) tags.push(cleaned);
   }
   const card = { ...raw, q, a, tags,
-                 hint: cleanTextField(raw.hint) };
+                 hint: cleanTextField(cardHint(raw)) };
   delete card.question;
   delete card.answer;
+  for (const key of Object.keys(card)) {
+    if (key !== "hint" && isHintKey(key)) delete card[key];
+  }
   if ("cloze" in card) card.cloze = cleanBool(card.cloze);
   return card;
 }
@@ -1002,7 +1080,7 @@ function cleanDeck(raw, fallbackName) {
   }
   const name = cleanTextField(raw.name).trim() ||
     fallbackName || "Deck";
-  return { ...raw, name, favorite: cleanBool(raw.favorite),
+  return { ...raw, name, favorite: recordFavorite(raw),
            id: typeof raw.id === "string" && raw.id.trim()
              ? raw.id.trim() : null,
            cards: cleanCards(raw.cards) };
@@ -1463,7 +1541,10 @@ function typedIntProblem(value, low, high) {
   // settings input must not silently heal to a default
   // or clamp; the sheet stays open and says so.
   if (typeof value === "boolean") return "invalid";
-  const text = value == null ? "" : String(value).trim();
+  // v3.10.487: full-width digits look like the number
+  // they are; typing ３０ in the goal box was refused.
+  const text = value == null ? "" : String(value).trim()
+    .replace(/\p{Nd}/gu, (ch) => ch.normalize("NFKC"));
   if (!text) return "empty";
   if (!/^[+-]?\d+$/.test(text)) return "invalid";
   const number = parseInt(text, 10);
@@ -1869,7 +1950,7 @@ function filterCards(cards, stats, mode) {
       return !!rec && safeNum(rec.wrong) > 0 &&
         safeNum(rec.wrong) >= safeNum(rec.right);
     }
-    if (mode === "favorites") return cleanBool(rec && rec.favorite);
+    if (mode === "favorites") return recordFavorite(rec);
     if (mode === "leeches") return isLeech(rec);
     if (mode === "mistakes") return inMistakeBook(rec);
     return true;
@@ -1891,7 +1972,7 @@ function starredCards(cards, stats) {
   for (const card of cards || []) {
     const id = cardId(card);
     const rec = (stats || {})[id];
-    if (seen.has(id) || !cleanBool(rec && rec.favorite)) continue;
+    if (seen.has(id) || !recordFavorite(rec)) continue;
     seen.add(id);
     out.push(card);
   }
@@ -1903,7 +1984,7 @@ function starredSummary(cards, stats) {
   let starred = 0;
   for (const card of unique.values()) {
     const rec = (stats || {})[cardId(card)];
-    if (rec && cleanBool(rec.favorite)) starred++;
+    if (recordFavorite(rec)) starred++;
   }
   const total = unique.size;
   return { total, starred,
@@ -2062,7 +2143,15 @@ function saveRetryDue(failed, hidden) {
 // leak "Paris." and a custom hint spelling the answer out
 // with punctuation/spacing still counts as a leak.
 function tagLeaksAnswer(tag, expected) {
-  const squash = (v) => String(v || "").toLowerCase()
+  // v3.10.491: look-alike spellings fold the same way — a
+  // hint spelling the answer full-width (Ｐａｒｉｓ), with a
+  // decomposed accent, or straße as STRASSE printed
+  // verbatim before reveal.  Mirrors desktop _alnum_fold.
+  const squash = (v) => caseFoldExtra(String(v || "")
+    .normalize("NFC")
+    .replace(/[！-～]/g,
+      (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0))
+    .toLowerCase())
     .replace(/[^\p{L}\p{N}]/gu, "");
   const want = squash(expected);
   if (!want) return false;
@@ -2080,7 +2169,8 @@ function hintFor(card, lang = "zh", reverse = false) {
   // hint_for parity).  v3.10.25: a custom hint that contains
   // the expected answer is not shown verbatim (MC/exam
   // included) — fall through to the auto hint instead.
-  if (!reverse && typeof card.hint === "string" && card.hint &&
+  if (!reverse && typeof card.hint === "string" &&
+      card.hint.replace(/[\u200b-\u200d\ufeff]/g, "").trim() &&
       !tagLeaksAnswer(card.hint, card.a)) {
     return card.hint;
   }
@@ -2138,7 +2228,8 @@ function formatDeck(cards) {
     const question = c.cloze ? restoreCloze(c.q, c.a) : c.q;
     const lines = deckFieldLines("Q:", question, true);
     lines.push(...deckFieldLines("A:", c.a));
-    if (c.hint) lines.push(...deckFieldLines("Hint:", c.hint));
+    if (c.hint && String(c.hint).trim())
+      lines.push(...deckFieldLines("Hint:", c.hint));
     const cleanTags = [...new Set((Array.isArray(c.tags)
       ? c.tags : (typeof c.tags === "string" && c.tags.trim()
         ? [c.tags] : []))
@@ -2194,6 +2285,10 @@ function longestStreakDays(daily, today) {
 }
 
 function streakDays(daily, today = new Date()) {
+  // v3.10.489: look-alike day spellings ("20261231", a
+  // datetime key) are the same day — the ISO lookup
+  // below missed them and read the streak as broken.
+  daily = cleanDaily(daily);
   const key = (d) => localDayKey(d);
   const studied = (d) => dailyEntry(daily, key(d)).reviewed > 0;
   const cursor = new Date(today);
@@ -4182,10 +4277,22 @@ function paletteNavIndex(key, at, count) {
    principle, native).  Pure: file name -> existing import
    input id, so dropped files reuse the exact same import
    flows (size guards, assessment lock, toasts). ---- */
-function dropRoute(name) {
-  const lower = String(name || "").toLowerCase();
+function dropRoute(name, type) {
+  // v3.10.493: a name typed with the IME left in full-width
+  // (deck．ＭＤ, deck。csv), glued with invisible joiners, or
+  // saved by Windows with a trailing dot/space is the same
+  // file name; it used to route nowhere and toast
+  // "unsupported" for a perfectly good deck.
+  const lower = String(name || "")
+    .replace(/[\u200b-\u200d\ufeff]/g, "")
+    .replace(/[！-～]/g, (ch) =>
+      String.fromCharCode(ch.charCodeAt(0) - 0xfee0))
+    .replace(/。/g, ".")
+    .replace(/[ .]+$/, "")
+    .toLowerCase();
   if (lower.endsWith(".cardmark.json")) return "share-file";
-  const ext = lower.split(".").pop();
+  const dot = lower.lastIndexOf(".");
+  const ext = dot >= 0 ? lower.slice(dot + 1) : "";
   if (["md", "markdown", "txt"].includes(ext))
     return "import-file";
   if (["csv", "tsv", "apkg", "xlsx", "xls", "ods",
@@ -4195,7 +4302,51 @@ function dropRoute(name) {
   if (ext === "json") return "backup-file";
   if (["png", "jpg", "jpeg", "gif", "webp", "heic"]
       .includes(ext)) return "album-file";
+  // No usable extension (dragged out of another app, saved
+  // without one): the type the drag carries still says what
+  // it is, so route by that instead of refusing the file.
+  const mime = String(type || "").toLowerCase()
+    .split(";")[0].trim();
+  if (mime.startsWith("image/")) return "album-file";
+  if (mime === "text/csv" ||
+      mime === "text/tab-separated-values")
+    return "import-csv-file";
+  if (mime === "application/json") return "backup-file";
+  if (mime === "text/markdown" || mime === "text/plain")
+    return "import-file";
   return null;
+}
+/* v3.10.493: plan a multi-file drop honestly.  Deck files
+   (md/txt and csv/tsv) import every file; a photo, a backup
+   and a share pack each open an interactive sheet, so only
+   the first of each can run -- the rest used to vanish
+   silently because their handlers read files[0].  They are
+   reported as skipped now, folders and unknown types too,
+   instead of one misleading toast per file.  Pure:
+   [{name, type, isDirectory}] -> {groups, unknown, folders,
+   skipped}, groups as [route, [file, ...]] in drop order. */
+const DROP_SINGLE_ROUTES = ["album-file", "backup-file",
+                            "share-file"];
+function planDrop(files) {
+  const groups = [], byRoute = new Map();
+  const unknown = [], folders = [], skipped = [];
+  for (const file of files || []) {
+    if (!file) continue;
+    if (file.isDirectory) { folders.push(file.name); continue; }
+    const route = dropRoute(file.name, file.type);
+    if (!route) { unknown.push(file.name); continue; }
+    if (!byRoute.has(route)) {
+      byRoute.set(route, []);
+      groups.push([route, byRoute.get(route)]);
+    }
+    const routed = byRoute.get(route);
+    if (DROP_SINGLE_ROUTES.includes(route) && routed.length) {
+      skipped.push(file.name);
+      continue;
+    }
+    routed.push(file);
+  }
+  return { groups, unknown, folders, skipped };
 }
 
 /* ---- v3.5.7: Test generator + Blocks falling-word game ----
@@ -4740,7 +4891,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.486",
+    app_version: "3.10.495",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -4767,7 +4918,7 @@ function makeBackup(state, exportedAt) {
                       && typeof v === "number"
                       && Number.isFinite(v) && v > 0)) },
     decks: decks.map((d) => ({
-      id: d.id || null, name: d.name, favorite: cleanBool(d.favorite),
+      id: d.id || null, name: d.name, favorite: recordFavorite(d),
       cards: d.cards })),
     // v3.7.2 QA: always an in-range integer, never 1.5 / -1.
     active_deck: clampActiveDeck(state.activeDeck, decks.length),
@@ -4902,8 +5053,11 @@ function parseBackup(data) {
     } else delete settings.haptics;
   }
   if ("daily_goal" in settings) {
-    if (typeof settings.daily_goal === "number" &&
-        Number.isFinite(settings.daily_goal)) {
+    // v3.10.487: a plain integer spelling (full-width
+    // included) restores like desktop; every text goal
+    // used to drop here while desktop adopted "30.5"
+    // and healed it to 20 over the local goal.
+    if (dailyGoalSettingOk(settings.daily_goal)) {
       settings.daily_goal = cleanDailyGoal(settings.daily_goal);
     } else delete settings.daily_goal;
   }
@@ -5039,8 +5193,11 @@ function keepStronger(store, key, entry) {
   const old = Object.prototype.hasOwnProperty.call(store, key)
     ? store[key] : null;
   const mergeFlags = (dst, src) => {
-    for (const flag of ["favorite", "suspended"])
-      if (cleanBool(src[flag])) dst[flag] = true;
+    if (recordFavorite(src)) {
+      popFavoriteKeys(dst);
+      dst.favorite = true;
+    }
+    if (cleanBool(src.suspended)) dst.suspended = true;
     // suspendedUntil is a timestamp, not a flag: keep the
     // later expiry, never booleanise it (v3.10.384).
     const until = Number(src.suspendedUntil);
@@ -5592,7 +5749,7 @@ function deckSummary(deck, stats) {
   }
   return { name: (deck && deck.name) || "—",
            cards: cards.length, due,
-           favorite: !!(deck && deck.favorite),
+           favorite: recordFavorite(deck),
            mastery: { total, unseen: counts.unseen,
              learning: counts.learning,
              mastered: counts.mastered, fractions,
@@ -5727,22 +5884,32 @@ function achievementBadges(cards, stats, daily, matchBestSeconds,
       if (masteryBucket(stats[id]) === "mastered") mastered++;
     }
   }
+  // v3.6.2: junk date keys cannot unlock answer badges.
+  // v3.10.463: future-dated entries have not happened
+  // yet either (1000 future reviews unlocked every
+  // answer badge while the total read 0).
+  // v3.10.489: two spellings of one day are one day —
+  // summing raw keys counted "2026-12-31" plus
+  // "20261231" twice (600 reviews unlocked the
+  // 1,000-answer badge) while the cleaned total
+  // beside it read 600.  Count the cleaned map.
+  const cleanedDaily = cleanDaily(daily);
   let dailyAnswers = 0;
   const todayKey = localDayKey(today);
-  for (const day of Object.keys(daily)) {
-    // v3.6.2: junk date keys cannot unlock answer badges.
-    // v3.10.463: future-dated entries have not happened
-    // yet either (1000 future reviews unlocked every
-    // answer badge while the total read 0).
-    const normalized = validDayKey(day);
-    if (!normalized || normalized > todayKey) continue;
-    dailyAnswers += dailyEntry(daily, day).reviewed;
+  for (const day of Object.keys(cleanedDaily)) {
+    if (day > todayKey) continue;
+    dailyAnswers += cleanedDaily[day].reviewed;
   }
   const answers = Math.max(cardAnswers, dailyAnswers);
-  const streak = Math.max(longestStreakDays(daily, today),
-                          streakDays(daily, today));
+  const streak = Math.max(
+    longestStreakDays(cleanedDaily, today),
+    streakDays(cleanedDaily, today));
+  // v3.10.489: heal the match best like desktop
+  // _safe_float — full-width "２５" unlocked on
+  // desktop only, while "0x10" / [25] unlocked here
+  // only (Number() accepts both, float() neither).
   const bestNum = typeof matchBestSeconds === "boolean"
-    ? NaN : Number(matchBestSeconds);
+    ? NaN : parsePyNumber(matchBestSeconds);
   const best = Number.isFinite(bestNum) && bestNum > 0 ? bestNum : 0;
   const currentByKind = { answers, streak, mastered,
     match: best ? Math.round(best * 10) / 10 : 0 };
@@ -6252,13 +6419,37 @@ function isLeech(rec) {
   const reviews = safeNum(rec.right) + safeNum(rec.wrong);
   return reviews >= 3 && safeEase(rec.ease ?? 2.5) <= LEECH_EASE;
 }
+function dailyGoalValue(value, sentinel = 999) {
+  // v3.10.487: mirror of _daily_goal_value — numbers
+  // truncate; text must be a plain integer spelling
+  // (full-width digits and 3_0 included).  parseInt
+  // split the platforms: "３０" read 20 here and 30 on
+  // desktop, "30abc" read 30 here and 20 on desktop.
+  if (typeof value === "boolean") return value ? 1 : 0;
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? Math.trunc(value) : null;
+  }
+  if (typeof value !== "string") return null;
+  const text = value.trim().replace(/\p{Nd}/gu,
+    (ch) => ch.normalize("NFKC"));
+  if (!/^[+-]?\d(_?\d)*$/.test(text)) return null;
+  const digits = text.replace(/^[+-]/, "").replace(/_/g, "")
+    .replace(/^0+/, "");
+  if (digits.length > String(sentinel).length)
+    return text.startsWith("-") ? -sentinel : sentinel;
+  return parseInt(text.replace(/_/g, ""), 10);
+}
 function cleanDailyGoal(value) {
-  // v3.10.384: bool heals like desktop (True->1, False->1
-  // via the floor); parseInt(true) is NaN -> default 20.
-  const goal = typeof value === "boolean"
-    ? (value ? 1 : 0) : parseInt(value, 10);
-  return Number.isFinite(goal)
-    ? Math.max(1, Math.min(500, goal)) : DEFAULT_DAILY_GOAL;
+  const goal = dailyGoalValue(value);
+  return goal === null ? DEFAULT_DAILY_GOAL
+    : Math.max(1, Math.min(500, goal));
+}
+function dailyGoalSettingOk(value) {
+  // Mirror of daily_goal_setting_ok: a backup goal worth
+  // adopting — plain integer spelling or finite number;
+  // "30.5"/"1e2"/junk keep the local goal.
+  return typeof value !== "boolean" &&
+    dailyGoalValue(value) !== null;
 }
 function goalInputProblem(value) {
   // v3.10.404: mirror of daily_goal_input_problem — typed
@@ -6421,9 +6612,15 @@ function statsSummary(cards, stats, daily, goal, today = new Date()) {
                 reviewed: entry.reviewed,
                 correct: entry.correct, isToday: offset === 0 });
   }
-  const totalReviewed = Object.keys(daily).reduce(
-    (n, day) => n + (isIsoDay(day) && day <= todayKey
-      ? dailyEntry(daily, day).reviewed : 0), 0);
+  // v3.10.489: count the cleaned daily map — a compact
+  // ("20261231") or datetime day key sorted after the
+  // ISO today string and dropped out of the total,
+  // while badges counted it (twice when both spellings
+  // of one day were stored).
+  const cleanedDaily = cleanDaily(daily);
+  const totalReviewed = Object.keys(cleanedDaily).reduce(
+    (n, day) => n + (day <= todayKey
+      ? cleanedDaily[day].reviewed : 0), 0);
   return {
     year: today.getFullYear(), month: today.getMonth() + 1,
     day: today.getDate(), weekday: (today.getDay() + 6) % 7,
@@ -7105,17 +7302,27 @@ function textToCards(text) {
     return true;
   };
   const separators = ["\t", " — ", " – ", " - ", "：", ": ", "＝", " = "];
-  const qMarker = /^(?:q|question|front|題目|問題|正面)\s*[:：]/i;
+  const qMarker = /^(?:q|ｑ|question|ｑｕｅｓｔｉｏｎ|front|ｆｒｏｎｔ|題目|問題|正面)\s*[:：]/i;
   const fieldMarker =
-    /^(?:a|answer|back|答案|背面|hint|提示|tags?|標籤)\s*[:：]/i;
-  const answerMarker = /^(?:a|answer|back|答案|背面)\s*[:：]/i;
+    /^(?:a|answer|back|答案|背面|hint|ｈｉｎｔ|提示|tags?|ｔａｇｓ?|標籤)\s*[:：]/i;
+  const answerMarker = /^(?:a|ａ|answer|ａｎｓｗｅｒ|back|ｂａｃｋ|答案|背面)\s*[:：]/i;
+  // v3.10.492: bullet / enumeration prefixes copied with
+  // the notes are list furniture, not the question.
+  const prefixRe =
+    /^(?:[-*+]\s+|[•・·▪◦]\s*|\d+[.)]\s+|\d+、\s*|\(\d+\)\s*|[①-⑳]\s*)/;
+  const boldRe = /(?:\*\*([^*]{1,80})\*\*|＊＊([^＊]{1,80})＊＊)/g;
   const looksPlain = (line) => {
-    const stripped = line.replace(/^[-*+]\s+/, "")
-      .replace(/^\d+[.)]\s+/, "");
-    return /\*\*[^*]{1,80}\*\*/.test(stripped) ||
+    const stripped = line.replace(prefixRe, "");
+    return /(?:\*\*[^*]{1,80}\*\*|＊＊[^＊]{1,80}＊＊)/.test(stripped) ||
       separators.some((sep) => stripped.includes(sep));
   };
-  for (const block of String(text || "").split(/\n\s*\n/)) {
+  // v3.10.492: look-alike spaces copied from a web page
+  // (NBSP / thin / ideographic) are the same spaces, and
+  // invisible BOM / zero-width space is not term text.
+  const pasted = String(text || "")
+    .replace(/[\u00a0\u2000-\u200a\u202f\u205f\u3000]/g, " ")
+    .replace(/[\u200b\ufeff]/g, "");
+  for (const block of pasted.split(/\n\s*\n/)) {
     let lines = block.split("\n").map((l) => l.trim()).filter(Boolean);
     if (!lines.length) continue;
     if (lines.some((l) => qMarker.test(l))) {
@@ -7147,12 +7354,12 @@ function textToCards(text) {
       if (!lines.length) continue;
     }
     for (let line of lines) {
-      line = line.replace(/^[-*+]\s+/, "").replace(/^\d+[.)]\s+/, "");
-      const bold = [...line.matchAll(/\*\*([^*]{1,80})\*\*/g)];
+      line = line.replace(prefixRe, "");
+      const bold = [...line.matchAll(boldRe)]
+        .map((m) => m[1] || m[2]);
       if (bold.length) {
-        const q = line.replace(/\*\*([^*]{1,80})\*\*/g,
-          () => "[...]");
-        if (!add(q, bold.map((m) => m[1].trim()).join("; "),
+        const q = line.replace(boldRe, () => "[...]");
+        if (!add(q, bold.map((b) => b.trim()).join("; "),
                  { cloze: true })) skipped++;
         continue;
       }
@@ -7655,10 +7862,47 @@ const PLAN_DEFAULT_NEW = 10, PLAN_DEFAULT_REVIEW = 50;
 const PLAN_MAX_NEW = 500, PLAN_MAX_REVIEW = 1000;
 const PLAN_FORECAST_DAYS = 60;
 function planInt(value, fallback, cap) {
+  // v3.10.489: mirror of _plan_int — one stored spelling,
+  // healed like the daily goal.  parseInt split the
+  // platforms: "３０" read the default here and 30 on
+  // desktop, "30abc" read 30 here and the default there,
+  // "1e2" read 1.
   if (typeof value === "boolean") return fallback;
-  const n = parseInt(value, 10);
-  return Number.isFinite(n) ? Math.max(0, Math.min(cap, n))
-                            : fallback;
+  const n = dailyGoalValue(value, 9999);
+  return n === null ? fallback
+                    : Math.max(0, Math.min(cap, n));
+}
+function planField(raw, snake, camel) {
+  // Mirror of _plan_field: the first usable spelling
+  // wins; a junk snake value no longer blocks a good
+  // camel one (or the reverse).
+  for (const key of [snake, camel]) {
+    if (key in raw && raw[key] != null &&
+        typeof raw[key] !== "boolean" &&
+        dailyGoalValue(raw[key], 9999) !== null) {
+      return raw[key];
+    }
+  }
+  for (const key of [snake, camel]) {
+    if (key in raw) return raw[key];
+  }
+  return null;
+}
+function planTarget(raw) {
+  // Mirror of _plan_target: either spelling, full-width
+  // digits heal, containers/bools are not dates (an
+  // array used to stringify into a real target here).
+  for (const key of ["target_date", "targetDate"]) {
+    const value = raw[key];
+    if (typeof value === "string" ||
+        (typeof value === "number" &&
+         Number.isInteger(value))) {
+      const parsed = parseDayValue(String(value).replace(
+        /\p{Nd}/gu, (ch) => ch.normalize("NFKC")));
+      if (parsed) return parsed;
+    }
+  }
+  return "";
 }
 function planQuotaInputProblem(value, cap) {
   // v3.10.432: mirror of plan_quota_input_problem —
@@ -7670,16 +7914,18 @@ function cleanStudyPlan(raw) {
   if (!raw || typeof raw !== "object") return null;
   // v3.10.384: normalize like desktop clean_study_plan —
   // a basic/datetime/week-date target is kept, not dropped.
-  let target = parseDayValue(
-    raw.target_date || raw.targetDate || "") || "";
+  // v3.10.489: either spelling, first usable wins —
+  // a junk target_date used to block a good targetDate.
+  let target = planTarget(raw);
   const hasQuota = "daily_new" in raw || "daily_review" in raw ||
     "dailyNew" in raw || "dailyReview" in raw;
   if (!target && !hasQuota) return null;
   return {
     target_date: target,
-    daily_new: planInt(raw.daily_new ?? raw.dailyNew,
+    daily_new: planInt(planField(raw, "daily_new", "dailyNew"),
                        PLAN_DEFAULT_NEW, PLAN_MAX_NEW),
-    daily_review: planInt(raw.daily_review ?? raw.dailyReview,
+    daily_review: planInt(
+      planField(raw, "daily_review", "dailyReview"),
                           PLAN_DEFAULT_REVIEW, PLAN_MAX_REVIEW),
     // v3.10.384: missing defaults on, explicit 0/null/""
     // means off; !== false healed every explicit off back
@@ -7979,7 +8225,7 @@ function shareCardFieldsChecked(card) {
   const fields = shareCardFields(card);
   const src = card || {};
   const raw = [src.question ?? src.q ?? "", src.answer ?? src.a ?? "",
-               src.hint || ""];
+               cardHint(src)];
   const truncated = raw.some((v) => {
     const text = displaySafe(shareScalar(v));
     return text.length > SHARE_MAX_FIELD &&
@@ -8013,7 +8259,7 @@ function shareCardFields(card) {
     answer: shareSliceField(
       displaySafe(shareScalar(answer))),
     tags: tags.slice(0, 32),
-    hint: shareSliceField(displaySafe(shareScalar(src.hint))),
+    hint: shareSliceField(displaySafe(shareScalar(cardHint(src)))),
     cloze: cleanBool(src.cloze),
   };
 }
@@ -8052,7 +8298,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   const cleanName = shareSingleLine(name);
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.486",
+    share_version: SHARE_VERSION, app_version: "3.10.495",
     name: [...cleanName].slice(0, 120).join("") ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -9859,7 +10105,7 @@ function aggregateCounts(cards, stats, today = new Date(),
     scope.all++;
     if (isDue) scope.due++;
     if (w > 0 && w >= r) scope.missed++;
-    if (cleanBool(rec.favorite)) scope.favorites++;
+    if (recordFavorite(rec)) scope.favorites++;
     if (isLeech(rec)) scope.leeches++;
     const score = mistakeScore(rec);
     if (score > 0) {
@@ -9911,7 +10157,7 @@ function scopeCounts(cards, stats, today = new Date()) {
     if (isDueOn(rec, todayKey)) counts.due++;
     if (rec && safeNum(rec.wrong) > 0 &&
         safeNum(rec.wrong) >= safeNum(rec.right)) counts.missed++;
-    if (rec && cleanBool(rec.favorite)) counts.favorites++;
+    if (recordFavorite(rec)) counts.favorites++;
     if (isLeech(rec)) counts.leeches++;
     if (inMistakeBook(rec)) counts.mistakes++;
   }
@@ -10258,6 +10504,10 @@ function mergePendingProgress(local, healed, base) {
     return true;
   };
   const stats = { ...(healed.stats || {}) };
+  // Snapshot before the pre-loop writes local values into
+  // stats: the delta merge must read the healed side, not
+  // a local value the pre-loop already adopted (v3.10.495).
+  const healedStats = { ...stats };
   // v3.10.20: local deletions/reductions (undo, un-star)
   // are three-way too — remote untouched since base means
   // the pending local value (or its absence) wins.
@@ -10271,17 +10521,33 @@ function mergePendingProgress(local, healed, base) {
     }
   }
   for (const [id, rec] of Object.entries(local.stats || {})) {
-    if (base && base.stats && base.stats[id] &&
-        sameJson(stats[id], base.stats[id]) &&
-        !sameJson(rec, base.stats[id])) {
+    const baseRec0 = base && base.stats ? base.stats[id] : null;
+    // v3.10.495: a record this tab never touched since base
+    // adopts the other tab's version whole — including an
+    // undo/reset that REDUCED it.  The old more-answers-wins
+    // rule resurrected the pre-undo record whenever this tab
+    // had any unrelated pending write.
+    if (baseRec0 && sameJson(rec, baseRec0)) continue;
+    if (baseRec0 && healedStats[id] &&
+        sameJson(healedStats[id], baseRec0)) {
       stats[id] = rec; continue;
     }
     // v3.10.16: a record the other tab deleted/reset and
     // this tab never touched since base stays deleted —
     // a pending write must not resurrect reset progress.
-    if (base && !stats[id] && base.stats && base.stats[id] &&
-        sameJson(rec, base.stats[id])) continue;
-    if (!stats[id] || answers(rec) > answers(stats[id])) {
+    if (base && !stats[id] && baseRec0 &&
+        sameJson(rec, baseRec0)) continue;
+    // v3.10.495: both tabs graded the same card inside the
+    // coalescing window — the schedule follows the record
+    // with more answers, but right/wrong merge by delta
+    // against base (healed + local - base), so neither
+    // tab's grade vanishes from the counts.  Recent results
+    // merge their appends the same way.
+    const bothChanged = !!(base && healedStats[id] && rec &&
+      !sameJson(healedStats[id], baseRec0 || {}));
+    if ((!healedStats[id] ||
+         answers(rec) > answers(healedStats[id])) &&
+        !bothChanged) {
       stats[id] = rec;
     } else if (rec) {
       // Per-field three-way for star/suspend: a flag only
@@ -10291,47 +10557,113 @@ function mergePendingProgress(local, healed, base) {
       // (v3.10.384).
       const baseRec = base && base.stats ? base.stats[id] : null;
       let merged = null;
-      const ensure = () => merged || (merged = { ...stats[id] });
+      const winner = bothChanged &&
+          answers(rec) > answers(healedStats[id])
+          ? rec : healedStats[id];
+      const ensure = () => merged || (merged = { ...winner });
+      if (bothChanged) {
+        const m = ensure();
+        for (const field of ["right", "wrong"]) {
+          m[field] = Math.max(0, safeNum(healedStats[id][field]) +
+            safeNum(rec[field]) - safeNum(baseRec && baseRec[field]));
+        }
+        const baseRecent = Array.isArray(
+          baseRec && baseRec.recent_results)
+          ? baseRec.recent_results : [];
+        const localRecent = Array.isArray(rec.recent_results)
+          ? rec.recent_results : null;
+        const healedRecent = Array.isArray(
+          healedStats[id].recent_results)
+          ? healedStats[id].recent_results : null;
+        const extendsBase = (arr) => arr &&
+          arr.length >= baseRecent.length &&
+          baseRecent.every((v, i) => arr[i] === v);
+        if (extendsBase(localRecent) &&
+            extendsBase(healedRecent)) {
+          m.recent_results = [...baseRecent,
+            ...healedRecent.slice(baseRecent.length),
+            ...localRecent.slice(baseRecent.length)]
+            .slice(-RECENT_RESULTS_MAX);
+        }
+      }
       for (const flag of ["favorite", "suspended"]) {
-        const localFlag = cleanBool(rec[flag]);
-        const remoteFlag = cleanBool(stats[id][flag]);
-        if (baseRec && localFlag !== cleanBool(baseRec[flag]) &&
-            remoteFlag === cleanBool(baseRec[flag])) {
+        const flagValue = (r) => flag === "favorite"
+          ? recordFavorite(r) : cleanBool(r && r[flag]);
+        const localFlag = flagValue(rec);
+        const remoteFlag = flagValue(healedStats[id]);
+        if (baseRec && localFlag !== flagValue(baseRec) &&
+            remoteFlag === flagValue(baseRec)) {
+          if (flag === "favorite") popFavoriteKeys(ensure());
           if (localFlag) ensure()[flag] = true;
           else delete ensure()[flag];
           if (flag === "suspended" && !localFlag) {
             delete ensure().suspendedUntil;
           }
         } else if (localFlag && !remoteFlag) {
+          if (flag === "favorite") popFavoriteKeys(ensure());
+          ensure()[flag] = true;
+        } else if (remoteFlag && !localFlag &&
+            (!baseRec || flagValue(baseRec) !== remoteFlag)) {
+          // The other tab starred/suspended a card this tab
+          // only graded: the flag survives the count merge.
+          if (flag === "favorite") popFavoriteKeys(ensure());
           ensure()[flag] = true;
         }
       }
-      if (merged && merged.suspended &&
-          Number(rec.suspendedUntil) > 0) {
+      if (merged && merged.suspended) {
         merged.suspendedUntil = Math.max(
           Number(merged.suspendedUntil) || 0,
-          Number(rec.suspendedUntil));
+          Number(rec.suspendedUntil) || 0,
+          Number(healedStats[id].suspendedUntil) || 0);
       }
       if (merged) stats[id] = merged;
     }
   }
   const daily = { ...(healed.daily || {}) };
+  const healedDaily = { ...daily };
+  // v3.10.495: daily counts merge by delta against base,
+  // like the card counts above.  More-reviewed-wins lost
+  // one tab's grades when both tabs practised the same
+  // day, and resurrected a remote undo (a reduction) when
+  // this tab had merely an unrelated pending write.
+  const mergeDailyDelta = (day, entry) => {
+    const cur = healedDaily[day] || {};
+    const baseEntry = (base && base.daily && base.daily[day]) || {};
+    const reviewed = Math.max(0, safeNum(cur.reviewed) +
+      safeNum(entry && entry.reviewed) -
+      safeNum(baseEntry.reviewed));
+    if (!reviewed) { delete daily[day]; return; }
+    daily[day] = { reviewed,
+      correct: Math.min(reviewed, Math.max(0,
+        safeNum(cur.correct) +
+        safeNum(entry && entry.correct) -
+        safeNum(baseEntry.correct))) };
+  };
   if (base && base.daily) {
     for (const day of Object.keys(base.daily)) {
-      if (sameJson(daily[day], base.daily[day]) &&
-          !sameJson((local.daily || {})[day], base.daily[day])) {
-        if ((local.daily || {})[day]) daily[day] = local.daily[day];
+      const localEntry = (local.daily || {})[day];
+      if (sameJson(localEntry, base.daily[day])) continue;
+      if (sameJson(healedDaily[day], base.daily[day])) {
+        if (localEntry) daily[day] = localEntry;
         else delete daily[day];
+      } else if (!localEntry && healedDaily[day]) {
+        // Local undo removed the day while the other tab
+        // graded it: subtract only what base had.
+        mergeDailyDelta(day, null);
       }
     }
   }
   for (const [day, entry] of Object.entries(local.daily || {})) {
-    if (base && base.daily && base.daily[day] &&
-        sameJson(daily[day], base.daily[day]) &&
-        !sameJson(entry, base.daily[day])) {
+    const baseEntry = base && base.daily ? base.daily[day] : null;
+    if (baseEntry && sameJson(entry, baseEntry)) continue;
+    if (baseEntry && healedDaily[day] &&
+        sameJson(healedDaily[day], baseEntry)) {
       daily[day] = entry; continue;
     }
-    const cur = daily[day];
+    if (base && healedDaily[day]) {
+      mergeDailyDelta(day, entry); continue;
+    }
+    const cur = healedDaily[day];
     if (!cur || safeNum(entry && entry.reviewed) >
         safeNum(cur && cur.reviewed)) daily[day] = entry;
   }
@@ -10405,8 +10737,10 @@ function mergePendingProgress(local, healed, base) {
     }
     return [{ ...deck, cards,
              name: loc.name !== bas.name ? loc.name : deck.name,
-             favorite: loc.favorite !== bas.favorite
-               ? loc.favorite : deck.favorite }];
+             favorite: recordFavorite(loc) !==
+               recordFavorite(bas)
+               ? recordFavorite(loc)
+               : recordFavorite(deck) }];
   });
   const merged = { ...healed, stats, daily,
     decks: [...mergedDecks, ...localOnly] };
@@ -10649,7 +10983,7 @@ function parseGeminiCards(text) {
       }
     }
     out.push({ q, a,
-      hint: geminiCleanText(r.hint, 200),
+      hint: geminiCleanText(cardHint(r), 200),
       tags: (Array.isArray(r.tags) ? r.tags : [])
         .map((x) => geminiScalar(x).replace(/^#+/, "")
           .toLowerCase().replace(/[^\p{L}\p{N}_-]+/gu, "-")
@@ -10700,7 +11034,7 @@ if (typeof module !== "undefined" && module.exports) {
                      deckSummary, deckMetaKind, classifyCardGesture, swipeThreshold,
                      swipeDragOffset, gestureVelocity,
                      primaryGesturePointer, gesturePointerHeld,
-                     cardTextTier, numberTier, isLeech, cleanDailyGoal, goalInputProblem, goalSheetMerge,
+                     cardTextTier, numberTier, isLeech, cleanDailyGoal, dailyGoalSettingOk, goalInputProblem, goalSheetMerge,
                      dailyGoalProgress, heatmapData, statsSummary, statsChartState, updateCheckDue, UPDATE_CHECK_MS, dueForecast, normalizeQuestion,
                      duplicateQuestions, removeCardOccurrences,
                      cardAccuracy, sortCards,
@@ -10718,7 +11052,7 @@ if (typeof module !== "undefined" && module.exports) {
                      DICTATION_NORMAL_RATE, DICTATION_SLOW_RATE,
                      cleanSpeechRate, dictationPlan, dictationHint,
                      KEYBOARD_SHORTCUTS, shortcutAction,
-                     paletteFilter, paletteNavIndex, dropRoute,
+                     paletteFilter, paletteNavIndex, dropRoute, planDrop,
                      BACKUP_KIND,
                      deckCoverLabel, cleanTestKinds, cleanTestCount, testKindCounts,
                      falseStatement,
@@ -10735,6 +11069,7 @@ if (typeof module !== "undefined" && module.exports) {
                      detectQuizletSeparators,
                      PRACTICE_SCOPES, cleanScope, starredCards,
                      starredSummary, practiceScopeCards,
+                     recordFavorite, cardHint,
                      RECENT_RESULTS_MAX, mistakeScore, inMistakeBook,
                      mistakeCards, mistakeSummary, recentEntry, lastWrongKey,
                      longestStreakDays,
@@ -11305,7 +11640,10 @@ if (typeof document !== "undefined") {
       shortcut_new_card: "新增卡片",
       shortcut_palette: "開啟快速搜尋",
       examExit: "結束考試", examExited: "已結束考試：答過的照算，沒答的不計分",
-      dropHint: "放開以匯入", dropUnknown: "不支援的檔案格式：請拖入 .md、CSV/TSV、Anki 純文字 .txt、備份或分享包",
+      dropHint: "放開以匯入", dropUnknown: "不支援的檔案格式：請拖入 .md、CSV/TSV、Anki 純文字 .txt、照片、備份或分享包",
+      dropFolder: "{n} 個資料夾沒有匯入 — 請把裡面的檔案拖進來",
+      dropOnlyFirst: "照片、備份和分享包一次只能處理一份，其餘 {n} 份沒有匯入，請再拖一次",
+      dropNotFile: "拖進來的是連結或文字，不是檔案，沒有匯入 — 請把檔案拖進來",
       shortcut_close: "關閉彈窗／返回",
       paletteTitle: "快速搜尋",
       palettePh: "搜尋牌組、模式或功能…",
@@ -11834,7 +12172,10 @@ if (typeof document !== "undefined") {
       examExit: "End exam",
       examExited: "Exam ended — answered cards count, unanswered ones do not",
       dropHint: "Release to import",
-      dropUnknown: "Unsupported file type: drop .md, CSV/TSV, an Anki plain-text .txt, a backup or a share pack",
+      dropUnknown: "Unsupported file type: drop .md, CSV/TSV, an Anki plain-text .txt, a photo, a backup or a share pack",
+      dropFolder: "{n} folder(s) were not imported \u2014 drop the files inside instead",
+      dropOnlyFirst: "Photos, backups and share packs open one at a time, so {n} more file(s) were not imported \u2014 drop them again",
+      dropNotFile: "That was a link or text, not a file, so nothing was imported \u2014 drop a file instead",
       shortcut_close: "Close sheet / go back",
       paletteTitle: "Quick search",
       palettePh: "Search decks, modes or features…",
@@ -13464,6 +13805,13 @@ if (typeof document !== "undefined") {
         const n = counts[scope] || 0;
         setText(chip, t("modeScopeCount",
           { label: t(scopeKeys[scope]), n }));
+        // v3.10.495: the active chip follows state here too —
+        // render() owns it normally, but a cross-tab scope
+        // change while this sheet is open defers render()
+        // until the sheet closes.
+        const on = scope === cleanScope(state.mode);
+        chip.classList.toggle("on", on);
+        setAttr(chip, "aria-pressed", String(on));
         chip.classList.toggle("is-empty", !n);
         // Still tappable (the toast explains the empty
         // scope), so it must not read as disabled to AT.
@@ -13953,6 +14301,9 @@ if (typeof document !== "undefined") {
         mcFeedback = "";
         render();
       }
+      // Quick search is search: an open palette closes with
+      // the lock instead of staying runnable over the exam.
+      if (!$("palette-sheet").hidden) hideSheet("palette-sheet");
       $("search").value = "";
       const box = $("results");
       box.innerHTML = "";
@@ -14350,10 +14701,10 @@ if (typeof document !== "undefined") {
     }
     if (card) {
       const rec = state.stats[cardId(card)] || {};
-      setStarIcon($("star"), !!rec.favorite);
-      $("star").classList.toggle("on", !!rec.favorite);
-      setAttr($("star"), "aria-checked",
-              String(!!rec.favorite));
+      const starred = recordFavorite(rec);
+      setStarIcon($("star"), starred);
+      $("star").classList.toggle("on", starred);
+      setAttr($("star"), "aria-checked", String(starred));
       const learnQ = practiceKind === "learn" && learnQuestion &&
         cardId(learnQuestion.card) === cardId(card) ? learnQuestion : null;
       const pips = learnQ
@@ -15035,7 +15386,7 @@ if (typeof document !== "undefined") {
       if (!rec || typeof rec !== "object") continue;
       statsPrint++;
       statsRight += safeNum(rec.right) + safeNum(rec.reps) * 7 +
-        (cleanBool(rec.favorite) ? 13 : 0);
+        (recordFavorite(rec) ? 13 : 0);
       statsWrong += safeNum(rec.wrong);
       // v3.10.384: suspended was missing from the signature —
       // suspending a card with a record changed no aggregate,
@@ -15048,7 +15399,7 @@ if (typeof document !== "undefined") {
       statsPrint, statsRight, statsWrong, statsSuspended,
       state.decks.map((d) => {
         const cover = deckCoverFor(state.deckCovers, d.id);
-        return [d.id, d.name, d.favorite ? 1 : 0,
+        return [d.id, d.name, recordFavorite(d) ? 1 : 0,
           d.cards.length, cover.color, cover.icon].join("|");
       }).join(";")].join("#");
     // force === true: cross-tab rebind, always rebuild.
@@ -15096,10 +15447,11 @@ if (typeof document !== "undefined") {
     if (coverEl.style.color !== activeCover.glyphColor) {
       coverEl.style.color = activeCover.glyphColor;
     }
-    setStarIcon($("deck-star"), !!active.favorite);
-    $("deck-star").classList.toggle("on", !!active.favorite);
+    setStarIcon($("deck-star"), recordFavorite(active));
+    $("deck-star").classList.toggle(
+      "on", recordFavorite(active));
     setAttr($("deck-star"), "aria-pressed",
-            String(!!active.favorite));
+            String(recordFavorite(active)));
     if (memoHit && (force !== "open" || deckListMemo.built)) {
       return;  // list unchanged: keep its DOM
     }
@@ -15118,8 +15470,9 @@ if (typeof document !== "undefined") {
     list.innerHTML = "";
     const deckFrag = document.createDocumentFragment();
     const order = state.decks.map((d, i) => i)
-      .sort((a, b) => (state.decks[b].favorite ? 1 : 0) -
-                      (state.decks[a].favorite ? 1 : 0));
+      .sort((a, b) =>
+        (recordFavorite(state.decks[b]) ? 1 : 0) -
+        (recordFavorite(state.decks[a]) ? 1 : 0));
     for (const i of order) {
       const d = state.decks[i];
       const dsum = deckSummary(d, state.stats);
@@ -15165,16 +15518,19 @@ if (typeof document !== "undefined") {
       });
       const star = document.createElement("button");
       star.className = "star deck-item-star" +
-        (d.favorite ? " on" : "");
+        (recordFavorite(d) ? " on" : "");
       star.innerHTML = svgIcon("star",
-        d.favorite ? "filled" : "");
+        recordFavorite(d) ? "filled" : "");
       star.dataset.deckId = d.id;
       star.setAttribute("aria-label",
         t("ariaStarDeck") + "\uFF1A" + d.name);
-      star.setAttribute("aria-pressed", String(!!d.favorite));
+      star.setAttribute("aria-pressed",
+                        String(recordFavorite(d)));
       star.addEventListener("click", () => {
         const hadFocus = document.activeElement === star;
-        d.favorite = !d.favorite;
+        const wasStarred = recordFavorite(d);
+        popFavoriteKeys(d);
+        d.favorite = !wasStarred;
         // v3.10.25: flush first — the success toast only
         // shows once the toggle is actually persisted.
         if (flushOrWarn() && d.favorite) {
@@ -15203,7 +15559,7 @@ if (typeof document !== "undefined") {
           if (other === row) return false;
           const otherDeck =
             state.decks[Number(other.dataset.deckIndex)];
-          const otherFav = !!(otherDeck && otherDeck.favorite);
+          const otherFav = recordFavorite(otherDeck);
           if (d.favorite && !otherFav) return true;
           return otherFav === !!d.favorite &&
             Number(other.dataset.deckIndex) > i;
@@ -16780,8 +17136,7 @@ if (typeof document !== "undefined") {
   function currentSharePack() {
     return makeSharePack(state.cards, exportDisplayName());
   }
-  function openShareSheet() {
-    if (assessmentBlocked()) return;
+  function refreshShareSheet() {
     const pack = currentSharePack();
     $("share-current").textContent = t("shareCurrent", {
       name: pack.name, count: pack.card_count,
@@ -16793,30 +17148,41 @@ if (typeof document !== "undefined") {
         ? "\n" + t("shareTruncated",
                     { n: pack.truncated_cards })
         : "");
+  }
+  function openShareSheet() {
+    if (assessmentBlocked()) return;
+    refreshShareSheet();
     $("share-paste").value = "";
     showSheet("share-sheet");
   }
   function closeShareSheet() { hideSheet("share-sheet"); }
   async function copyShareText(text, doneKey) {
-    // navigator.share first when available (user gesture),
-    // clipboard next, honest toast when both are unavailable.
-    try {
-      if (navigator.share) {
-        await navigator.share({ title: "CardMark", text });
-        closeShareSheet();
-        return;
-      }
-      throw new Error("no share");
-    } catch (e) {
-      if (e && e.name === "AbortError") return;
-    }
+    // v3.10.492: the button says Copy, so it copies — it
+    // used to open the system share sheet instead whenever
+    // navigator.share existed, and cancelling that sheet
+    // copied nothing while the label promised a copy
+    // (desktop always copied).  Clipboard first, the old
+    // execCommand path where the async clipboard is
+    // unavailable, honest toast when both fail.
     try {
       await navigator.clipboard.writeText(text);
-      closeShareSheet();
-      toast(t(doneKey));
     } catch (e) {
-      toast(t("shareCopyFailed"));
+      const box = document.createElement("textarea");
+      box.value = text;
+      box.style.position = "fixed";
+      box.style.opacity = "0";
+      document.body.appendChild(box);
+      box.select();
+      let ok = false;
+      try { ok = document.execCommand("copy"); } catch (err) {}
+      box.remove();
+      if (!ok) {
+        toast(t("shareCopyFailed"));
+        return;
+      }
     }
+    closeShareSheet();
+    toast(t(doneKey));
   }
   function openSharePreview(parsed) {
     if (assessmentBlocked()) return;
@@ -17558,8 +17924,9 @@ if (typeof document !== "undefined") {
     const card = current(); if (!card) return;
     const id = cardId(card);
     const rec = state.stats[id] || (state.stats[id] = {});
-    rec.favorite = !rec.favorite;
-    if (!rec.favorite) delete rec.favorite;
+    const wasStarred = recordFavorite(rec);
+    popFavoriteKeys(rec);
+    if (!wasStarred) rec.favorite = true;
     render();
     // v3.10.25: success toast only after a checked flush.
     if (flushOrWarn()) {
@@ -17662,8 +18029,15 @@ if (typeof document !== "undefined") {
   function refreshExamHint() {
     // Cached at sheet open: typing in count/minutes used to
     // re-filter the whole deck per keystroke for a hint.
-    const available = examAvailable == null
-      ? practiceCards().length : examAvailable;
+    // v3.10.495: a cross-tab sync clears the cache while
+    // the sheet is open — recompute the buildable count
+    // (and re-cache it) instead of overstating it as every
+    // practice card.
+    if (examAvailable == null) {
+      examAvailable = mcBuildableCards(
+        practiceCards(), state.cards).length;
+    }
+    const available = examAvailable;
     const count = Math.min(available,
       Math.max(1, parseInt($("exam-count").value, 10) || 20));
     const minutes = Math.max(1,
@@ -17740,8 +18114,22 @@ if (typeof document !== "undefined") {
   // existing import input (same guards/flows as picking).
   let dragDepth = 0;
   const dropOverlay = $("drop-overlay");
-  const dragHasFiles = (e) => e.dataTransfer &&
-    [...(e.dataTransfer.types || [])].includes("Files");
+  const dragTypes = (e) => [...(e.dataTransfer?.types || [])];
+  const dragHasFiles = (e) => dragTypes(e).includes("Files");
+  // v3.10.493: dragging a link or an image out of another
+  // window carries no Files, so nothing prevented the drop
+  // and the browser navigated away from the app to the
+  // link.  Refuse it plainly instead -- unless the drop
+  // lands in a text field, where dragging text in is the
+  // user's own editing and stays native.
+  const dragIsLink = (e) => !dragHasFiles(e) &&
+    dragTypes(e).includes("text/uri-list") &&
+    !(e.target && e.target.closest &&
+      e.target.closest("input, textarea, [contenteditable]"));
+  const hideDropOverlay = () => {
+    dragDepth = 0;
+    dropOverlay.hidden = true;
+  };
   window.addEventListener("dragenter", (e) => {
     if (!dragHasFiles(e)) return;
     e.preventDefault();
@@ -17751,37 +18139,80 @@ if (typeof document !== "undefined") {
     dropOverlay.hidden = false;
   });
   window.addEventListener("dragover", (e) => {
-    if (!dragHasFiles(e)) return;
-    e.preventDefault();
-    e.dataTransfer.dropEffect = "copy";
+    if (dragHasFiles(e)) {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "copy";
+    } else if (dragIsLink(e)) {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "none";
+    }
   });
   window.addEventListener("dragleave", (e) => {
     if (!dragHasFiles(e)) return;
+    // Leaving the window itself (relatedTarget null) always
+    // ends the drag; counting child enter/leave pairs alone
+    // leaked depth when the node under the cursor was
+    // re-rendered mid-drag, leaving the scrim up for good.
+    if (!e.relatedTarget) { hideDropOverlay(); return; }
     dragDepth = Math.max(0, dragDepth - 1);
     if (!dragDepth) dropOverlay.hidden = true;
   });
+  window.addEventListener("dragend", hideDropOverlay);
   window.addEventListener("drop", (e) => {
+    if (dragIsLink(e)) {
+      e.preventDefault();
+      hideDropOverlay();
+      toast(t("dropNotFile"));
+      return;
+    }
     if (!dragHasFiles(e)) return;
     e.preventDefault();
-    dragDepth = 0;
-    dropOverlay.hidden = true;
-    const files = [...e.dataTransfer.files];
-    const byRoute = new Map();
-    for (const file of files) {
-      const route = dropRoute(file.name);
-      if (!route) { toast(t("dropUnknown")); continue; }
-      if (!byRoute.has(route)) byRoute.set(route, []);
-      byRoute.get(route).push(file);
+    hideDropOverlay();
+    // A dropped folder arrives as a file entry too; naming
+    // it beats routing "decks.md" the folder into an import
+    // that then fails as if the deck were damaged.
+    const dropped = [];
+    for (const item of [...(e.dataTransfer.items || [])]) {
+      if (item.kind !== "file") continue;
+      const file = item.getAsFile();
+      if (!file) continue;
+      let isDirectory = false;
+      try {
+        isDirectory = Boolean(
+          item.webkitGetAsEntry?.()?.isDirectory);
+      } catch (err) { /* entry API unavailable: route by name */ }
+      dropped.push({ name: file.name, type: file.type,
+                     isDirectory, file });
     }
-    for (const [route, routed] of byRoute) {
+    if (!dropped.length)
+      for (const file of e.dataTransfer.files)
+        dropped.push({ name: file.name, type: file.type,
+                       isDirectory: false, file });
+    const plan = planDrop(dropped);
+    for (const [route, routed] of plan.groups) {
       const input = $(route);
       try {
         const dt = new DataTransfer();
-        routed.forEach((f) => dt.items.add(f));
+        routed.forEach((f) => dt.items.add(f.file || f));
         input.files = dt.files;
       } catch (err) { continue; }
       input.dispatchEvent(new Event("change",
         { bubbles: true }));
+    }
+    const notes = [];
+    if (plan.folders.length)
+      notes.push(t("dropFolder", { n: plan.folders.length }));
+    if (plan.skipped.length)
+      notes.push(t("dropOnlyFirst",
+        { n: plan.skipped.length }));
+    if (plan.unknown.length) notes.push(t("dropUnknown"));
+    if (notes.length) {
+      const msg = notes.join("；");
+      // After an import dispatch its reading/summary toast
+      // would erase this note in the same breath; let that
+      // land first, then say what was left out.
+      if (plan.groups.length) setTimeout(() => toast(msg), 3000);
+      else toast(msg);
     }
   });
   // v3.10.53: Android/browser back leaves the topmost mode
@@ -18483,7 +18914,9 @@ if (typeof document !== "undefined") {
   $("deck-star").addEventListener("click", () => {
     if (folderPractice) { toast(t("folderReadonly")); return; }
     const deck = state.decks[state.activeDeck];
-    deck.favorite = !deck.favorite;
+    const wasStarred = recordFavorite(deck);
+    popFavoriteKeys(deck);
+    deck.favorite = !wasStarred;
     render();
     // v3.10.25: success toast only after a checked flush.
     if (flushOrWarn() && deck.favorite) {
@@ -18853,7 +19286,7 @@ if (typeof document !== "undefined") {
           continue;
         }
         parsed.push({
-          name: file.name.replace(/\.(md|markdown|txt)$/i, ""),
+          name: file.name.replace(/[.．。](md|markdown|txt|ｍｄ|ｍａｒｋｄｏｗｎ|ｔｘｔ)$/i, ""),
           cards });
       } catch (err) {
         failures.push(t("importFailed",
@@ -20388,10 +20821,89 @@ if (typeof document !== "undefined") {
     render(); renderStats();
   });
   $("import-csv-file").addEventListener("change", async (e) => {
-    const file = e.target.files[0];
+    const files = [...e.target.files];
     e.target.value = "";
-    if (!file || assessmentBlocked() || importFileRejected(file,
-        IMPORT_TEXT_MAX_BYTES)) return;
+    if (!files.length || assessmentBlocked()) return;
+    // v3.10.493: several csv/tsv files dropped (or picked)
+    // together import as several decks, like .md already
+    // did; only files[0] used to land and the rest vanished
+    // without a word.  Parse everything first, then push
+    // once, so a save failure rolls the whole batch back.
+    if (files.length > 1) {
+      const parsed = [], failures = [], warningTexts = [];
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i];
+        toastImportProgress(i + 1, files.length, file.name);
+        if (importFileTooLarge(file.size,
+            IMPORT_TEXT_MAX_BYTES)) {
+          failures.push(t("importTooLarge", { name: file.name,
+            mb: Math.round(IMPORT_TEXT_MAX_BYTES / 1048576) }));
+          continue;
+        }
+        const kind = importUnsupportedKind(file.name);
+        if (kind) {
+          failures.push(t(kind === "apkg"
+            ? "importApkgMobile" : kind === "sheet"
+            ? "importSheetFile" : "importBinaryFile"));
+          continue;
+        }
+        try {
+          const ext = (file.name.split(".").pop() || "")
+            .toLowerCase();
+          const { cards, warnings } = parseImportText(
+            await readImportFileText(file), ext, []);
+          encodingWarningToast();
+          if (!cards.length) {
+            failures.push(t("importNone") +
+              (warnings.length
+                ? " " + importSkippedText(warnings) : ""));
+            continue;
+          }
+          if (warnings.length)
+            warningTexts.push(importSkippedText(warnings));
+          parsed.push({ file, cards });
+        } catch (err) {
+          failures.push(t("importFailed",
+            { name: file.name, e: importErrorText(err) }));
+        }
+      }
+      if (assessmentBlocked()) return;
+      if (!parsed.length) {
+        toast(failures.join("；") || t("importNone"));
+        return;
+      }
+      const names = state.decks.map((d) => d.name);
+      const decks = parsed.map(({ file, cards }) => {
+        const name = uniqueDeckName(
+          file.name.replace(/[.．。](csv|tsv|txt|ｃｓｖ|ｔｓｖ|ｔｘｔ)$/i, "").trim() ||
+            "Imported", names);
+        names.push(name);
+        return { name, favorite: false, cards };
+      });
+      const snapshot = snapshotState();
+      const firstNew = state.decks.length;
+      for (const deck of decks) state.decks.push(deck);
+      switchDeck(firstNew);
+      if (!flushSaveChecked()) {
+        rollbackState(snapshot);
+        toast(t("importFailed",
+          { name: files[0].name,
+            e: t("recoveryStorageTitle") }));
+        return;
+      }
+      toast(t("importSummaryDecks", { decks: decks.length,
+          n: decks.reduce((sum, d) => sum + d.cards.length, 0),
+          name: decks[0].name }) +
+        (warningTexts.length
+          ? "；" + warningTexts.join("；") : "") +
+        (failures.length
+          ? "；" + t("importSummaryFailed",
+              { failed: failures.length }) +
+            "：" + failures[0] : ""));
+      return;
+    }
+    const file = files[0];
+    if (importFileRejected(file, IMPORT_TEXT_MAX_BYTES)) return;
     const unsupportedKind = importUnsupportedKind(file.name);
     if (unsupportedKind) {
       toast(t(unsupportedKind === "apkg"
@@ -20413,7 +20925,7 @@ if (typeof document !== "undefined") {
         return;
       }
       const name = uniqueDeckName(
-        file.name.replace(/\.(csv|tsv|txt)$/i, "").trim() ||
+        file.name.replace(/[.．。](csv|tsv|txt|ｃｓｖ|ｔｓｖ|ｔｘｔ)$/i, "").trim() ||
           "Imported",
         state.decks.map((d) => d.name));
       const snapshot = snapshotState();
@@ -20542,7 +21054,7 @@ if (typeof document !== "undefined") {
       main.className = "browser-text";
       main.dir = "auto";
       main.textContent =
-        (rec.favorite ? "★ " : "") + (isLeech(rec) ? "⚠ " : "") +
+        (recordFavorite(rec) ? "★ " : "") + (isLeech(rec) ? "⚠ " : "") +
         speechText(card.q) + " → " + speechText(card.a);
       const meta = document.createElement("span");
       meta.className = "browser-meta";
@@ -20635,7 +21147,8 @@ if (typeof document !== "undefined") {
       if (seenIds.has(id)) continue;
       seenIds.add(id);
       const rec = state.stats[id] || (state.stats[id] = {});
-      if (!cleanBool(rec.favorite)) newly++;
+      if (!recordFavorite(rec)) newly++;
+      popFavoriteKeys(rec);
       rec.favorite = true;
     }
     if (cards.length && flushOrWarn()) {
@@ -20808,9 +21321,24 @@ if (typeof document !== "undefined") {
         ["backup-export", t("backupExport"),
           "export backup 匯出備份 備份",
           () => $("backup-export").click()],
+        ["backup-import", t("backupImport"),
+          "import backup restore 匯入備份 還原備份",
+          () => $("backup-file").click()],
         ["print-export", t("printExport"),
           "print pdf 列印 存成pdf",
           () => $("print-export").click()],
+        // v3.10.494: the three file-picker rows were the
+        // only non-destructive More actions missing here —
+        // searching 匯入 / restore found Quizlet but never
+        // the actual import rows.  Clicking the hidden file
+        // input opens the same picker its label opens, and
+        // the change handlers keep their lock/size guards.
+        ["import-md", t("import"),
+          "import markdown md txt 匯入",
+          () => $("import-file").click()],
+        ["import-csv", t("importCsv"),
+          "import csv tsv anki apkg 匯入",
+          () => $("import-csv-file").click()],
         ["quizlet", t("importQuizlet"), "import quizlet 匯入",
           () => $("quizlet-open").click()],
         ["image", t("image"),
@@ -20901,8 +21429,33 @@ if (typeof document !== "undefined") {
     const on = list.querySelector(".palette-item.on");
     if (on) on.scrollIntoView({ block: "nearest" });
   }
+  // v3.10.494: deck rows capture their index, so a catalog
+  // built before another tab renamed/deleted/reordered
+  // decks switched to the wrong deck (the deck sheet
+  // re-renders on sync for exactly this, v3.10.16; the
+  // palette never did).  Rebuild in place, keeping the
+  // typed query and the selected row when it still exists.
+  function refreshPaletteCatalog() {
+    const selected = paletteShown[paletteAt];
+    paletteItems = paletteCatalog();
+    renderPalette();
+    if (selected) {
+      const at = paletteShown.findIndex(
+        (item) => item.id === selected.id);
+      if (at >= 0 && at !== paletteAt) {
+        paletteAt = at;
+        syncPaletteSelection();
+      }
+    }
+  }
   function openPalette() {
-    if (!$("palette-sheet").hidden) { closePalette(); return; }
+    // A palette still fading out is not open: reopening it
+    // (Ctrl+K / the More row within the 220ms exit) used to
+    // "close" the closing sheet and leave nothing on screen.
+    if (!$("palette-sheet").hidden &&
+        !$("palette-sheet").classList.contains("closing")) {
+      closePalette(); return;
+    }
     if (assessmentBlocked()) return;
     paletteItems = paletteCatalog();
     paletteAt = 0;
@@ -20916,6 +21469,16 @@ if (typeof document !== "undefined") {
   function runPaletteItem(i) {
     const item = paletteShown[i];
     if (!item) return;
+    // One run per opening: a second Enter/click landing
+    // while the sheet fades out used to run the row again
+    // (theme/language/haptics toggled twice, back to start).
+    if ($("palette-sheet").hidden ||
+        $("palette-sheet").classList.contains("closing"))
+      return;
+    // The palette cannot open during an assessment; if a
+    // lock arrived while it was open, running a row must
+    // not slip past it either.
+    if (assessmentBlocked()) return;
     closePalette();
     item.run();
   }
@@ -20932,6 +21495,10 @@ if (typeof document !== "undefined") {
       syncPaletteSelection();
     } else if (e.key === "Enter") {
       e.preventDefault();
+      // Held Enter: the first press runs the row and focus
+      // returns to the opener button, so repeats would
+      // natively click it and reopen the palette.
+      if (e.repeat) return;
       runPaletteItem(paletteAt);
     } else if (e.key === "Escape") {
       e.preventDefault(); e.stopPropagation();
@@ -21080,7 +21647,10 @@ if (typeof document !== "undefined") {
     // below; swallowing the keydown would stop that event.
     if (action === "paste_photo") return false;
     if (action === "palette") {
-      if (!$("palette-sheet").hidden) { closePalette(); return true; }
+      if (!$("palette-sheet").hidden &&
+          !$("palette-sheet").classList.contains("closing")) {
+        closePalette(); return true;
+      }
       if (anySheetOpen()) return false;
       openPalette(); return true;
     }
@@ -21821,6 +22391,23 @@ if (typeof document !== "undefined") {
     // v3.10.16: deck rows capture index/deck objects —
     // re-render so a tap cannot switch to the wrong deck.
     if (!$("deck-sheet").hidden) renderDecks(true);
+    // Same stale-index hazard in the open command palette:
+    // rebuild its catalog against the adopted state.
+    if (!$("palette-sheet").hidden &&
+        !$("palette-sheet").classList.contains("closing"))
+      refreshPaletteCatalog();
+    // v3.10.495: the other open surfaces stay current too.
+    // render() defers while a sheet is open, so an open
+    // mode sheet kept stale scope counts/active chip, the
+    // stats page kept stale numbers, More kept a stale
+    // haptics switch (tapping it flipped against what it
+    // showed), and share/exam sheets described the deck
+    // as it was before the other tab's edit.
+    if (!$("mode-sheet").hidden) refreshModeSheet();
+    if (!$("stats-page").hidden) renderStats();
+    refreshHapticsRow();
+    if (!$("share-sheet").hidden) refreshShareSheet();
+    if (!$("exam-sheet").hidden) refreshExamHint();
     if (editingCard) {
       // v3.10.16: rebind when possible; when the card was
       // renamed/deleted remotely, keep the form (and the
