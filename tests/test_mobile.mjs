@@ -86,7 +86,7 @@ const state = { cards: pool, stats: {}, daily: {}, lang: "zh",
 state.stats[m.cardId(pool[0])] = { right: 3, wrong: 1, favorite: true };
 const backup = m.makeBackup(state, "2026-12-25T00:00:00Z");
 assert.equal(backup.kind, "cardmark-backup");
-assert.equal(backup.app_version, "3.10.236");
+assert.equal(backup.app_version, "3.10.249");
 assert.equal(Object.values(backup.stats)[0].question, pool[0].q);
 // Desktop-shaped backup (foreign key + q/a) re-keys to mobile id.
 const desktopBackup = { kind: "cardmark-backup", backup_version: 1,
@@ -158,6 +158,18 @@ assert.ok(!mdHtml.includes("javascript:"));
 assert.ok(!mdHtml.includes("<script>"));
 assert.ok(mdHtml.includes("&lt;script&gt;"));
 assert.ok(mdHtml.includes("<li>• one</li>"));
+// Markdown boundary parity with desktop: snake_case and
+// multiplication stay literal; angle/title/paren images render.
+assert.ok(!m.markdownToHtml("snake_case_word").includes("<em>"));
+assert.ok(!m.markdownToHtml("2 * 3 * 4").includes("<em>"));
+assert.ok(m.markdownToHtml("_重點_").includes("<em>重點</em>"));
+assert.ok(m.markdownToHtml(
+  "![cat](<assets/my photo (1).jpg>) x")
+  .includes('src="assets/my%20photo%20(1).jpg"'));
+assert.ok(m.markdownToHtml("![cat](assets/photo(1).jpg) x")
+  .includes('src="assets/photo(1).jpg"'));
+assert.ok(m.markdownToHtml('![cat](cat.jpg "title")')
+  .includes('src="cat.jpg"'));
 const printHtml = m.printableHtml(
   [{ q: "<b>Q</b>", a: "**A**", tags: ["x"], hint: "h" }], "Mine");
 assert.ok(printHtml.includes("Printable flashcards"));
@@ -246,7 +258,7 @@ console.log("mobile v3.5.4 import-format tests OK");
   assert.equal(qr.prompt, qr.card.a);
   assert.equal(qr.options[qr.correctIndex], qr.card.q);
 
-  // v3.10.236: Learn is not hostage to MC options — a
+  // v3.10.249: Learn is not hostage to MC options — a
   // single card / same-answer deck self-grades through.
   const solo = m.createLearnSession([deck[0]], [deck[0]]);
   assert.equal(solo.question().selfGrade, true);
@@ -630,7 +642,7 @@ console.log("mobile v3.5.7 test/blocks tests OK");
     theme: "light", mode: "all", shuffle: false, dailyGoal: 20,
     folders: [{ id: "folder-1", name: "英文", decks: ["deck-1"] }],
   });
-  assert.equal(backup.app_version, "3.10.236");
+  assert.equal(backup.app_version, "3.10.249");
   assert.equal(backup.settings.folders[0].name, "英文");
   assert.equal(backup.decks[0].id, "deck-1");
   const old = m.parseBackup(JSON.stringify({
@@ -725,7 +737,7 @@ console.log("mobile v3.5.8 folders/mastery/quizlet tests OK");
   }
   const sw = fs.readFileSync(
     path.join(mobileDir, "sw.js"), "utf8");
-  assert.ok(sw.includes('const CACHE = "cardmark-v3.10.236"'));
+  assert.ok(sw.includes('const CACHE = "cardmark-v3.10.249"'));
   for (const entry of m.OFFLINE_SHELL) {
     assert.ok(sw.includes(`"${entry}"`),
               `sw.js SHELL missing ${entry}`);
@@ -806,11 +818,11 @@ console.log("mobile v3.5.9 starred/offline/mode-sheet tests OK");
   assert.ok(appJs.includes("lastSavedJson"));
   assert.ok(!/(^|[^A-Za-z])confirm\(/.test(appJs));
   assert.ok(appJs.includes("askConfirm"));
-  assert.ok(appJs.includes('app_version: "3.10.236"'));
+  assert.ok(appJs.includes('app_version: "3.10.249"'));
   const sw = fs.readFileSync(path.join(
     path.dirname(new URL(import.meta.url).pathname), "..",
     "mobile", "sw.js"), "utf8");
-  assert.ok(sw.includes('const CACHE = "cardmark-v3.10.236"'));
+  assert.ok(sw.includes('const CACHE = "cardmark-v3.10.249"'));
 }
 console.log("mobile v3.6.0 heal/perf/confirm-sheet tests OK");
 
@@ -1072,7 +1084,7 @@ console.log("mobile v3.6.2 dictation/shortcuts tests OK");
     studyPlan: { target_date: "2027-01-15", daily_new: 5,
                  daily_review: 20 },
     sprintBest: 1234 });
-  assert.equal(backup.app_version, "3.10.236");
+  assert.equal(backup.app_version, "3.10.249");
   assert.equal(backup.settings.study_plan.daily_new, 5);
   assert.equal(backup.settings.sprint_best, 1234);
 }
@@ -1404,7 +1416,7 @@ console.log("mobile v3.7.2 cover/today/perf tests OK");
   assert.ok(!html.includes("<select"));
   // M13: SW deletes only its own caches; version untouched.
   assert.ok(sw.includes('k.startsWith("cardmark-")'));
-  assert.ok(sw.includes('const CACHE = "cardmark-v3.10.236"'));
+  assert.ok(sw.includes('const CACHE = "cardmark-v3.10.249"'));
   // H2/H6: quarantine + legacy retry + storage sync.
   assert.ok(appJs.includes('storageKey + ".corrupt"'));
   assert.ok(appJs.indexOf("readStoredState(KEY)") <
@@ -2830,7 +2842,7 @@ console.log("mobile v3.7.9 core-mirror TF/MC tests OK");
   }
 
   // 6. Rules/version untouched by the audit pass.
-  assert.ok(appJs.includes('app_version: "3.10.236"'));
+  assert.ok(appJs.includes('app_version: "3.10.249"'));
   assert.ok(appJs.includes(
     '$("reveal").addEventListener("click", revealAnswer);'));
   assert.ok(appJs.includes(
@@ -2997,7 +3009,7 @@ console.log("mobile consistency audit tests OK");
   }
 
   // Rules/version untouched by the polish pass.
-  assert.ok(appJs.includes('app_version: "3.10.236"'));
+  assert.ok(appJs.includes('app_version: "3.10.249"'));
   assert.ok(appJs.includes(
     '$("reveal").addEventListener("click", revealAnswer);'));
   assert.ok(appJs.includes(
@@ -3097,7 +3109,7 @@ console.log("mobile v3.8.1 polish tests OK");
   assert.equal(m.swipeDragOffset(20, 40, 360), null);
   assert.equal(m.swipeDragOffset(NaN, 0, 360), null);
   const half = m.swipeDragOffset(33, 2, 360);
-  // v3.10.236: dead zone subtracted (33 - 8), no lock jump.
+  // v3.10.249: dead zone subtracted (33 - 8), no lock jump.
   assert.equal(half.x, 25);
   assert.equal(m.swipeDragOffset(8, 0, 360).x, 0);
   assert.equal(m.swipeDragOffset(9, 0, 360).x, 1);
@@ -3214,7 +3226,7 @@ console.log("mobile v3.8.1 polish tests OK");
   assert.ok(reduced.includes("#card.is-rebounding{transition:none}"));
 
   // Rules/version untouched by the refinement pass.
-  assert.ok(appJs.includes('app_version: "3.10.236"'));
+  assert.ok(appJs.includes('app_version: "3.10.249"'));
   assert.ok(appJs.includes(
     'setHidden($("grades"), !card || !revealed);'));
 }
@@ -3278,7 +3290,7 @@ console.log("mobile v3.8.2 refinement tests OK");
   assert.equal(m.sheetDragRelease(null).close, false);
   assert.equal(m.SHEET_DRAG_FLICK_VELOCITY, 0.55);
 
-  // v3.10.236 edge-back: slop subtracted, rubber left,
+  // v3.10.249 edge-back: slop subtracted, rubber left,
   // distance/flick/projected close, left flick stays.
   assert.equal(m.edgeBackOffset(10), 0);
   assert.equal(m.edgeBackOffset(30), 20);
@@ -3416,7 +3428,7 @@ console.log("mobile v3.8.2 refinement tests OK");
     "*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}"));
 
   // Rules/version untouched by the interaction pass.
-  assert.ok(appJs.includes('app_version: "3.10.236"'));
+  assert.ok(appJs.includes('app_version: "3.10.249"'));
   assert.ok(appJs.includes(
     'setHidden($("grades"), !card || !revealed);'));
 }
@@ -3642,7 +3654,7 @@ console.log("mobile v3.8.3 interaction tests OK");
   }
 
   // Rules/version untouched by the accessibility pass.
-  assert.ok(appJs.includes('app_version: "3.10.236"'));
+  assert.ok(appJs.includes('app_version: "3.10.249"'));
   assert.ok(appJs.includes(
     '$("reveal").addEventListener("click", revealAnswer);'));
   assert.ok(appJs.includes(
@@ -3993,7 +4005,7 @@ console.log("mobile v3.8.4 accessibility tests OK");
   assert.ok(layer.includes(
     "contain-intrinsic-size:auto 56px"));
   // Rules/version untouched by the speed pass.
-  assert.ok(appJs.includes('app_version: "3.10.236"'));
+  assert.ok(appJs.includes('app_version: "3.10.249"'));
   assert.ok(appJs.includes(
     '$("reveal").addEventListener("click", revealAnswer);'));
   assert.ok(appJs.includes(
@@ -4068,7 +4080,7 @@ console.log("mobile v3.8.5 speed & scale tests OK");
   assert.ok(ev.emptyDeckHint.includes("New card"));
   assert.equal(ev.add, "New card");
   // Rules/version untouched by the finale pass.
-  assert.ok(appJs.includes('app_version: "3.10.236"'));
+  assert.ok(appJs.includes('app_version: "3.10.249"'));
   assert.ok(appJs.includes(
     '$("reveal").addEventListener("click", revealAnswer);'));
   assert.ok(!appJs.includes('cardEl.addEventListener("click"'));
@@ -4163,7 +4175,7 @@ console.log("mobile v3.9.8 cross-tab tests OK");
   assert.ok(!appJs3.includes("browser-page"));
   assert.ok(appJs3.includes(
     "afterFeedbackPause(0, anySheetOpen, settleSync)"));
-  assert.ok(appJs3.includes('app_version: "3.10.236"'));
+  assert.ok(appJs3.includes('app_version: "3.10.249"'));
 }
 console.log("mobile v3.10.2 once/throw tests OK");
 
@@ -4319,7 +4331,7 @@ console.log("mobile v3.10.5 tests OK");
     .cards[0].q, "&lt;b&gt;");
   assert.equal(m.parseImportText(
     '"Q line1\n#notcomment",A', "csv", []).cards.length, 1);
-  // v3.10.236: hashtag-only question stays a card (desktop
+  // v3.10.249: hashtag-only question stays a card (desktop
   // _import_question); it used to be eaten as a tag.
   assert.equal(m.parseQuizletText("#tag\tAns", "tab", "newline", [])
     .cards.length, 1);
@@ -4641,7 +4653,7 @@ console.log("mobile v3.10.25 tests OK");
 }
 console.log("mobile v3.10.25 queue tests OK");
 {
-  // v3.10.236: FSRS-4.5 D0(G)=w4-(G-3)*w5; Good-only
+  // v3.10.249: FSRS-4.5 D0(G)=w4-(G-3)*w5; Good-only
   // intervals match desktop 4/15/49/146/393.
   const rec = {};
   let day = new Date("2026-12-30T12:00:00");
@@ -4654,9 +4666,9 @@ console.log("mobile v3.10.25 queue tests OK");
   assert.deepEqual(seq, [4, 15, 49, 146, 393]);
   assert.ok(Math.abs(rec.fsrs_difficulty - 5.1618) < 0.001);
 }
-console.log("mobile v3.10.236 fsrs tests OK");
+console.log("mobile v3.10.249 fsrs tests OK");
 {
-  // v3.10.236: search folding — full-width query, decomposed
+  // v3.10.249: search folding — full-width query, decomposed
   // accent, ß/ss and final sigma match desktop; no NFKC
   // false positives (1 vs ①, m2 vs ㎡).
   const cards = [
@@ -4677,9 +4689,9 @@ console.log("mobile v3.10.236 fsrs tests OK");
                  keywords: "" }];
   assert.equal(m.paletteFilter(pal, "ａｐｐｌｅ").length, 1);
 }
-console.log("mobile v3.10.236 search-fold tests OK");
+console.log("mobile v3.10.249 search-fold tests OK");
 {
-  // v3.10.236: suspended cards excluded from scope counts,
+  // v3.10.249: suspended cards excluded from scope counts,
   // forecast, stats due, plan and today pools.
   const cards = [0, 1, 2].map((i) => ({ q: "q" + i, a: "a",
     tags: [], hint: "" }));
@@ -4698,9 +4710,9 @@ console.log("mobile v3.10.236 search-fold tests OK");
   assert.equal(plan.dueToday, 0);
   assert.equal(m.searchCards(cards, "q0").length, 1);
 }
-console.log("mobile v3.10.236 suspended tests OK");
+console.log("mobile v3.10.249 suspended tests OK");
 {
-  // v3.10.236: match board cross-ambiguity — no two tiles
+  // v3.10.249: match board cross-ambiguity — no two tiles
   // share text with different partners (desktop parity).
   const cards = [{ q: "apple", a: "fruit", tags: [], hint: "" },
     { q: "fruit", a: "食物", tags: [], hint: "" },
@@ -4715,9 +4727,9 @@ console.log("mobile v3.10.236 suspended tests OK");
   const ct = chained.tiles.map((t) => t.text);
   assert.equal(new Set(ct).size, ct.length);
 }
-console.log("mobile v3.10.236 match-cross tests OK");
+console.log("mobile v3.10.249 match-cross tests OK");
 {
-  // v3.10.236: deck escape/unescape parity with desktop.
+  // v3.10.249: deck escape/unescape parity with desktop.
   const cards = [{ q: "multi #tag",
       a: "ans\n\nblank\n---\nHint: fake",
       hint: "h1\n\nh2", tags: ["a b"] },
@@ -4734,9 +4746,9 @@ console.log("mobile v3.10.236 match-cross tests OK");
   const lit = m.parseDeck("Q: path\nA: C:\\temp\n\\notstructure\n");
   assert.equal(lit[0].a, "C:\\temp\n\\notstructure");
 }
-console.log("mobile v3.10.236 deck-escape tests OK");
+console.log("mobile v3.10.249 deck-escape tests OK");
 {
-  // v3.10.236: SM-2 interval half-up parity (desktop
+  // v3.10.249: SM-2 interval half-up parity (desktop
   // banker's rounding gave 2/474 where mobile gives 3/475).
   const today = new Date("2026-12-30T12:00:00");
   const r1 = { reps: 2, interval: 1, ease: 2.5 };
@@ -4746,4 +4758,21 @@ console.log("mobile v3.10.236 deck-escape tests OK");
   m.sm2Update(r2, 3, today);
   assert.equal(r2.interval, 475);
 }
-console.log("mobile v3.10.236 half-up tests OK");
+console.log("mobile v3.10.249 half-up tests OK");
+{
+  // Number healing parity: fullwidth accepted, hex rejected.
+  assert.equal(m.cleanRetention("0x1"), 0.9);
+  assert.equal(m.cleanRetention("０.９５"), 0.95);
+  assert.equal(m.cleanFsrsScale("0x2"), 1);
+  assert.equal(m.cleanFsrsScale("１.５"), 1.5);
+}
+console.log("mobile number-healing parity tests OK");
+{
+  // mcBuildableCards equivalence on degenerate decks.
+  const dup = [{ q: "a", a: "1" }, { q: "a", a: "1" },
+               { q: "b", a: "1" }];
+  assert.equal(m.mcBuildableCards(dup, dup).length, 0);
+  const okDeck = [...dup, { q: "c", a: "2" }];
+  assert.equal(m.mcBuildableCards(okDeck, okDeck).length, 4);
+}
+console.log("mobile mc-buildable tests OK");

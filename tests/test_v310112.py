@@ -26,6 +26,6 @@ class KeyboardSearchRhythmTests(unittest.TestCase):
         self.assertIn("kb-geometry", audit)
         self.assertIn("KB/SEARCH RHYTHM LOST", audit)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.236")
+        self.assertEqual(f.__version__, "3.10.249")
 if __name__ == "__main__":
     unittest.main()

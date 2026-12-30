@@ -1,4 +1,4 @@
-"""v3.10.236: iOS scroll/edge + partner checklist fixes
+"""v3.10.249: iOS scroll/edge + partner checklist fixes
 (Learn self-grade fallback, Learn/MC end buttons, MC never
 silently degrades, no false save success)."""
 import pathlib, unittest
@@ -7,7 +7,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 class ScrollEdgeTests(unittest.TestCase):
     def test_css(self):
         css = (ROOT / "mobile/style.css").read_text(encoding="utf-8")
-        tail = css[css.index("v3.10.236 scroll"):]
+        tail = css[css.index("v3.10.249 scroll"):]
         self.assertIn("position:sticky;top:19px", tail)
         self.assertIn("head-scrolled", tail)
         self.assertIn(".edge-dragging", tail)
@@ -34,6 +34,6 @@ class ScrollEdgeTests(unittest.TestCase):
         self.assertIn("if (flushOrWarn()) toast(t(\"suspendDone\"))", js)
         self.assertIn("if (flushOrWarn()) toast(t(\"restoreDone\"", js)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.236")
+        self.assertEqual(f.__version__, "3.10.249")
 if __name__ == "__main__":
     unittest.main()
