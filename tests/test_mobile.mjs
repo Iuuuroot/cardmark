@@ -138,6 +138,22 @@ assert.equal(m.goalInputProblem("0"), "range");
 assert.equal(m.goalInputProblem("501"), "range");
 assert.equal(m.goalInputProblem("20"), null);
 assert.equal(m.goalInputProblem(" 500 "), null);
+// v3.10.432: typed settings are checked, not silently
+// healed/clamped; leading zero matches desktop.
+assert.equal(m.goalInputProblem("020"), "invalid");
+assert.equal(m.retentionInputProblem(""), "empty");
+assert.equal(m.retentionInputProblem("abc"), "invalid");
+assert.equal(m.retentionInputProblem("90.5"), "invalid");
+assert.equal(m.retentionInputProblem("10"), "range");
+assert.equal(m.retentionInputProblem("999"), "range");
+assert.equal(m.retentionInputProblem("80"), null);
+assert.equal(m.retentionInputProblem(" 97 "), null);
+assert.equal(m.planQuotaInputProblem("", 500), "empty");
+assert.equal(m.planQuotaInputProblem("abc", 500), "invalid");
+assert.equal(m.planQuotaInputProblem("501", 500), "range");
+assert.equal(m.planQuotaInputProblem("1001", 1000), "range");
+assert.equal(m.planQuotaInputProblem("0", 500), null);
+assert.equal(m.planQuotaInputProblem("500", 500), null);
 const goal = m.dailyGoalProgress(
   { "2026-12-25": { reviewed: 20, correct: 18 } }, 20,
   new Date("2026-12-25T12:00:00Z"));
@@ -625,6 +641,20 @@ console.log("mobile v3.5.7 test/blocks tests OK");
   assert.equal(m.folderNameProblem(
     made.folders, "英文", made.folder.id), null);
   assert.equal(m.folderNameProblem(made.folders, "數學"), null);
+  // v3.10.433: whitespace collapses everywhere, so a
+  // double-space name cannot slip past duplicate checks,
+  // and over-60 names are refused instead of silently cut.
+  const spaced = m.createFolder([], "英文  單字");
+  assert.equal(spaced.folder.name, "英文 單字");
+  assert.equal(m.folderNameProblem(
+    spaced.folders, "英文 單字"), "duplicate");
+  assert.equal(m.cleanFolders(
+    [{ name: "英文\t 單字" }])[0].name, "英文 單字");
+  assert.equal(m.renameFolder(spaced.folders,
+    spaced.folder.id, " 數學  練習 ")[0].name, "數學 練習");
+  assert.equal(m.folderNameProblem([], "x".repeat(61)),
+    "too_long");
+  assert.equal(m.folderNameProblem([], "x".repeat(60)), null);
   let folders = m.renameFolder(made.folders, made.folder.id, "英文單字");
   assert.equal(folders[0].name, "英文單字");
   const toggled = m.toggleDeckInFolder(folders, made.folder.id, "deck-3");
@@ -2555,7 +2585,7 @@ console.log("mobile v3.7.8 core-mirror tests OK");
   assert.ok(appJs.includes('makeEmptyState(browserEmptyKind('));
   assert.ok(appJs.includes('makeEmptyState("folder", true)'));
   assert.ok(appJs.includes("setHidden(statsEmpty, " +
-                           "data.totalReviewed > 0"));
+                           "data.hasHistory"));
   assert.ok(css.includes(".empty-state{"));
   assert.ok(css.includes(".skeleton-row{"));
   assert.ok(css.includes("@keyframes skeleton-sweep"));
@@ -3634,11 +3664,13 @@ console.log("mobile v3.8.3 interaction tests OK");
   assert.ok(layer.includes(
     ".plan-switch.on::before{background:#1d9e4b}"));
   assert.ok(m.contrastRatio("#ffffff", "#1d9e4b") >= 3);
-  for (const chip of ["#0a84ff", "#1d93ab", "#d97706",
-      "#0f8ac2", "#5e5ce6", "#ff3b30", "#0071e3", "#ff453a",
-      "#1d9e4b", "#bf5af2", "#0e7a8a", "#8e8e93", "#12805c",
-      "#e84a6f", "#636366", "#b25e09", "#c93400", "#a259d9"]) {
-    assert.ok(m.contrastRatio("#ffffff", chip) >= 3, chip);
+  // v3.10.436: every More chip clears 4.5:1 for the white
+  // glyph (twelve bright chips were 3.1-3.9:1).
+  for (const chip of ["#0066cc", "#0f766e", "#9a3412",
+      "#0b6e99", "#5e5ce6", "#b91c1c", "#be123c", "#15803d",
+      "#9333c9", "#0e7a8a", "#52525b", "#12805c",
+      "#c21847", "#6d28d9", "#8a6d3b"]) {
+    assert.ok(m.contrastRatio("#ffffff", chip) >= 4.5, chip);
   }
   // Opacity no longer sinks live text below AA.
   for (const rule of [".badge-cell.locked{opacity:1}",
@@ -5384,3 +5416,203 @@ console.log("mobile v3.10.426 mc plain-words tests OK");
   assert.deepEqual(s.report().missedCards.map((c) => c.q), ["q1"]);
 }
 console.log("mobile v3.10.427 learn progress tests OK");
+{
+  // v3.10.428: search matches the words a person sees —
+  // cover/cloze/link syntax never matches, its label/answer
+  // still does; edge punctuation on the query is trimmed.
+  const cards = [
+    { q: "![cat](data:image/png;base64,AAAA) " +
+         "{{occ:10,20,30,40:heart}}",
+      a: "心臟", hint: "", tags: ["body"] },
+    { q: "The capital is {{c1::Paris::city}}",
+      a: "Paris", hint: "", tags: [] },
+    { q: "[Apple](https://example.com/secretpath)",
+      a: "蘋果", hint: "", tags: [] },
+    { q: "apple", a: "蘋果", hint: "", tags: [] },
+    { q: "3.14 don't 12:30 C++", a: "x", hint: "", tags: [] }];
+  const n = (q) => m.searchCards(cards, q).length;
+  assert.equal(n("occ"), 0);
+  assert.equal(n("10,20"), 0);
+  assert.equal(n("heart"), 1);
+  assert.equal(n("c1"), 0);
+  assert.equal(n("Paris"), 1);
+  assert.equal(n("city"), 1);
+  assert.equal(n("secretpath"), 0);
+  assert.equal(n("Apple"), 2);
+  assert.equal(n("apple,"), 2);
+  assert.equal(n("「apple」"), 2);
+  assert.equal(n("#body,"), 1);
+  assert.equal(n("!!!"), 0);
+  assert.equal(n(""), 5);
+  assert.equal(n("3.14"), 1);
+  assert.equal(n("don't"), 1);
+  assert.equal(n("c++"), 1);
+  assert.deepEqual(m.searchTokens("「蘋果」， #body,"),
+                   ["蘋果", "#body"]);
+  // Quick search answers to both languages and trims the
+  // same edge punctuation; punctuation-only finds nothing.
+  const pal = [
+    { id: "export", label: "匯出 .md", hint: "功能",
+      keywords: "feature 功能 export markdown 匯出" },
+    { id: "stats", label: "Statistics", hint: "Feature",
+      keywords: "feature 功能 statistics stats 統計" }];
+  assert.deepEqual(
+    m.paletteFilter(pal, "export").map((i) => i.id),
+    ["export"]);
+  assert.deepEqual(
+    m.paletteFilter(pal, "統計").map((i) => i.id), ["stats"]);
+  assert.deepEqual(
+    m.paletteFilter(pal, "「export」").map((i) => i.id),
+    ["export"]);
+  assert.deepEqual(m.paletteFilter(pal, "!!!"), []);
+  assert.equal(m.paletteFilter(pal, "").length, 2);
+}
+console.log("mobile v3.10.428 search plain-words tests OK");
+{
+  // v3.10.429: semicolon/pipe files import (Excel locales);
+  // normal comma files with ";" in answers are untouched.
+  const semi = m.parseImportText(
+    "apple;蘋果\nbanana;香蕉\n", "csv", []);
+  assert.equal(semi.cards.length, 2);
+  assert.equal(semi.cards[0].a, "蘋果");
+  const pipe = m.parseImportText(
+    "apple|蘋果\nbanana|香蕉\n", "txt", []);
+  assert.equal(pipe.cards.length, 2);
+  const normal = m.parseImportText(
+    "apple,蘋果;好吃\nbanana,香蕉;黃色\n", "csv", []);
+  assert.equal(normal.cards[0].a, "蘋果;好吃");
+  const broken = m.parseImportText(
+    "apple;蘋果\nbanana\ncherry;櫻桃\n", "csv", []);
+  assert.deepEqual(broken.cards.map((c) => c.q),
+                   ["apple", "cherry"]);
+  assert.equal(m.sniffImportSeparator(["a,b", "c,d"], ","), ",");
+  assert.equal(m.sniffImportSeparator(["a;b"], ","), ";");
+}
+console.log("mobile v3.10.429 import separator tests OK");
+{
+  // v3.10.431: accuracy never lies at the edges; answers
+  // without daily entries are history, not an empty page.
+  assert.equal(m.accuracyPercent(199, 1), 99);
+  assert.equal(m.accuracyPercent(1, 999), 1);
+  assert.equal(m.accuracyPercent(5, 0), 100);
+  assert.equal(m.accuracyPercent(0, 5), 0);
+  assert.equal(m.accuracyPercent(0, 0), null);
+  const card = { q: "q", a: "a" };
+  const summary = m.statsSummary([card],
+    { [m.cardId(card)]: { right: 3, wrong: 1 } }, {}, 20,
+    new Date(2026, 11, 31));
+  assert.equal(summary.hasHistory, true);
+  assert.equal(summary.accuracyPercent, 75);
+  const future = m.statsSummary([card], {},
+    { "2999-01-01": { reviewed: 9 },
+      "2026-12-31": { reviewed: 2 } }, 20,
+    new Date(2026, 11, 31));
+  assert.equal(future.totalReviewed, 2);
+}
+console.log("mobile v3.10.431 statistics plain-words tests OK");
+{
+  // v3.10.434: undoing a delete puts cards back where
+  // they were; junk entries sit out, never throw.
+  const a = { q: "a", a: "1" }, b = { q: "b", a: "2" },
+        c = { q: "c", a: "3" }, d = { q: "d", a: "4" };
+  assert.deepEqual(
+    m.restoreRemovedCards([a, d],
+      [{ index: 2, card: c }, { index: 1, card: b }]),
+    [a, b, c, d]);
+  assert.deepEqual(
+    m.restoreRemovedCards([a], [{ index: 99, card: b }]),
+    [a, b]);
+  assert.deepEqual(
+    m.restoreRemovedCards([a],
+      [null, { index: "x", card: b }, { index: 0 }]),
+    [a]);
+  assert.deepEqual(m.restoreRemovedCards(null, null), []);
+}
+console.log("mobile v3.10.434 undo-delete tests OK");
+{
+  // v3.10.435: busy Gemini is its own kind, and occlusion
+  // boxes answered in 0-1 fractions scale to percents.
+  assert.equal(m.geminiErrorKind(503, ""), "busy");
+  assert.equal(m.geminiErrorKind(500, ""), "busy");
+  assert.equal(m.geminiErrorKind(400, "UNAVAILABLE"), "busy");
+  assert.equal(m.geminiErrorKind(429, ""), "quota");
+  assert.equal(m.geminiErrorKind(400, "INVALID_ARGUMENT"),
+               "other");
+  const frac = m.parseGeminiCards(JSON.stringify([{
+    q: "蘋果", a: "apple",
+    occ: { x: 0.1, y: 0.2, w: 0.3, h: 0.1 } }]));
+  assert.deepEqual(frac[0].occ,
+                   { x: 10, y: 20, w: 30, h: 10 });
+  const pct = m.parseGeminiCards(JSON.stringify([{
+    q: "蘋果", a: "apple",
+    occ: { x: 10, y: 20, w: 30, h: 10 } }]));
+  assert.equal(pct[0].occ.w, 30);
+}
+console.log("mobile v3.10.435 photo-card tests OK");
+{
+  // v3.10.436: theme preview button text is the theme's
+  // real accent-fg, AA on its accent for all 24 themes.
+  const js = _rfs(new URL("../mobile/app.js",
+                                  import.meta.url), "utf8");
+  const rows = [...js.matchAll(
+    /\{ id: "(\w+)",[^}]*accent: "(#[0-9a-f]+)", accFg: "(#[0-9a-f]+)" \}/g)];
+  assert.equal(rows.length, 24);
+  for (const [, id, accent, accFg] of rows) {
+    assert.ok(m.contrastRatio(accFg, accent) >= 4.5, id);
+  }
+  assert.ok(js.includes("const accFg = th.accFg;"));
+}
+console.log("mobile v3.10.436 theme tests OK");
+{
+  // v3.10.437: cover choices speak plain names in the UI
+  // language, not English code ids; junk heals to the name.
+  assert.equal(m.deckCoverLabel("color", "ink", "zh"), "墨黑");
+  assert.equal(m.deckCoverLabel("color", "ink", "en"),
+               "Ink black");
+  assert.equal(m.deckCoverLabel("icon", "book", "zh"), "書本");
+  assert.equal(m.deckCoverLabel("icon", "bulb", "en"),
+               "Light bulb");
+  assert.equal(m.deckCoverLabel("color", "junk", "zh"), "junk");
+  assert.equal(m.deckCoverLabel("icon", "", "zh"), "");
+  const css = _rfs(new URL("../mobile/style.css",
+                           import.meta.url), "utf8");
+  const layer = css.slice(css.indexOf(
+    "v3.10.437 accessibility"));
+  assert.ok(layer.includes(".grade-when"));
+  assert.ok(layer.includes("{opacity:1}"));
+  assert.ok(layer.includes(".toast-action{min-width:44px}"));
+}
+console.log("mobile v3.10.437 accessibility tests OK");
+{
+  // v3.10.438: big-deck MC samples a batch like desktop;
+  // the rest is scanned only when the batch cannot fill
+  // the options, so rare distractors are still found and
+  // all-duplicate decks still degrade to null exactly.
+  const big = Array.from({ length: 5000 }, (_, i) => ({
+    q: "question " + i, a: "answer " + i,
+    tags: ["t" + (i % 50)], hint: "" }));
+  const mc = m.makeMultipleChoice(big[0], big, () => 0.42);
+  assert.equal(mc.options.length, 4);
+  assert.equal(new Set(mc.options).size, 4);
+  assert.equal(mc.options[mc.correctIndex], "answer 0");
+  assert.equal(m.mcBuildableCards(big, big).length, 5000);
+  const dup = Array.from({ length: 500 }, (_, i) => ({
+    q: "q" + i, a: "same", tags: [], hint: "" }));
+  assert.equal(m.makeMultipleChoice(dup[0], dup, () => 0.42),
+               null);
+  assert.equal(m.mcBuildableCards(dup, dup).length, 0);
+  const rare = [{ q: "q0", a: "a0", tags: [], hint: "" },
+                ...dup, { q: "qx", a: "other", tags: [],
+                          hint: "" }];
+  const rareMc = m.makeMultipleChoice(rare[0], rare,
+                                      () => 0.42);
+  assert.ok(rareMc.options.includes("other"));
+  assert.ok(rareMc.options.includes("same"));
+  const photo = { q: "這是什麼?",
+                  a: "![cat](data:image/png;base64,AAAA)",
+                  tags: [], hint: "" };
+  assert.equal(
+    m.mcBuildableCards([...big.slice(0, 10), photo],
+                       big).length, 10);
+}
+console.log("mobile v3.10.438 performance tests OK");

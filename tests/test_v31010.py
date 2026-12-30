@@ -46,7 +46,10 @@ class V31010(unittest.TestCase):
             self.assertIn(label, html)
         js = read("mobile/app.js")
         self.assertIn('t("badge_" + badge.id)', js)
-        self.assertIn('btn.setAttribute("aria-label", name)', js)
+        # v3.10.437: cover choices speak plain UI-language
+        # names, not the English code id.
+        self.assertIn('deckCoverLabel("color", name, state.lang)', js)
+        self.assertIn('deckCoverLabel("icon", name, state.lang)', js)
     def test_only_reveal_button(self):
         html = read("mobile/index.html")
         self.assertIn('id="reveal"', html)

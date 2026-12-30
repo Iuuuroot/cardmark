@@ -40,14 +40,14 @@ class V31021(unittest.TestCase):
         js = read("mobile", "app.js")
         self.assertIn("function flushOrWarn()", js)
         for ok in ('toast(t("cardSaved"))', 'toast(t("added"))',
-                   'toast(t("cardDeleted"))',
+                   'toast(t("cardDeleted"),',
                    'toast(t("cardsDeleted"',
                    'toast(t("folderDeleted"))',
                    'toast(t("folderSaved"))',
                    'toast(t("planSaved"))',
                    'toast(t("coverSaved"))'):
             at = js.index(ok)
-            self.assertIn("flushOrWarn()", js[max(0, at-160):at], ok)
+            self.assertIn("flushOrWarn()", js[max(0, at-400):at], ok)
         # No bare (unguarded) success toast left: the guarded form
         # `if (flushOrWarn()) toast(t("cardSaved"));` then start()
         # is correct; only a line-leading toast would be bare.

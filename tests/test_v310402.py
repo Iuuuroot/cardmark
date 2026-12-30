@@ -64,7 +64,8 @@ class V310402Folders(unittest.TestCase):
         self.assertIn("folder_deck_limit", app)
         for needle in ("先幫資料夾取個名字",
                        "已有同名資料夾，換一個名稱",
-                       "刪除資料夾「{name}」？牌組與學習進度會保留。",
+                       "裡面 {n} 副牌組只是不再歸在一起，"
+                       "牌組與學習進度會保留",
                        "還有 {n} 副牌組沒顯示"):
             self.assertIn(needle, app)
 

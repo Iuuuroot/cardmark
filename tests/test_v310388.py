@@ -29,7 +29,7 @@ class V310388(unittest.TestCase):
         self.assertIn("unseenCards", js)
         app = read("flashdrill_app.py")
         self.assertIn("stats_empty_no_cards", app)
-        self.assertIn('if not data["total_reviewed"]:', app)
+        self.assertIn('if not data["has_history"]:', app)
         self.assertIn("未來 14 天要複習", app)
     def test_no_leech_jargon_en(self):
         self.assertNotIn('leeches: "Leeches"', read("mobile", "app.js"))
