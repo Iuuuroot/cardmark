@@ -6,7 +6,7 @@ class ModeFixTests(unittest.TestCase):
     def test_learn_has_no_options_mc_does(self):
         js = (ROOT/"mobile/app.js").read_text(encoding="utf-8")
         learn = js.split('practiceKind === "learn") {',1)[1][:400]
-        self.assertIn("box.hidden = true", learn)
+        self.assertIn("setHidden(box, true)", learn)
         self.assertIn("makeMultipleChoice(card, state.cards)", js)
         self.assertIn("commitLearn(g >= 3)", js)
         app = (ROOT/"flashdrill_app.py").read_text(encoding="utf-8")
@@ -25,6 +25,6 @@ class ModeFixTests(unittest.TestCase):
         css = (ROOT/"mobile/style.css").read_text(encoding="utf-8")
         self.assertIn("env(safe-area-inset-top)", css)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.165")
+        self.assertEqual(f.__version__, "3.10.249")
 if __name__ == "__main__":
     unittest.main()

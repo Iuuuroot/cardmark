@@ -22,7 +22,7 @@ class UnitSpacingTests(unittest.TestCase):
             re.findall(r"[0-9]|[^0-9]+", "0 天"),
             ["0", " 天"])
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.165")
+        self.assertEqual(f.__version__, "3.10.249")
 
 if __name__ == "__main__":
     unittest.main()

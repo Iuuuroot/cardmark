@@ -15,6 +15,6 @@ class SuspendTests(unittest.TestCase):
         self.assertIn('id="restore-suspended"', html)
         self.assertIn("rec.suspended", js)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.165")
+        self.assertEqual(f.__version__, "3.10.249")
 if __name__ == "__main__":
     unittest.main()
