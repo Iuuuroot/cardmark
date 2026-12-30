@@ -2,25 +2,77 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.249] - 2026-12-30
+
+v3.10.249 — Release notes aligned with the shipped run (match crash, cloze leak, parity and motion fixes). 發布說明對齊實際內容。 Local headless checks only; real-device unverified.
+
+## [3.10.248] - 2026-12-30
+
+v3.10.248 — Star/suspend disabled on empty deck. Both stayed tappable with no card and silently did nothing; they now disable like next/hint/speak. 空牌組時收藏／暫停按鈕正確停用。 Local headless checks only; real-device unverified.
+
+## [3.10.247] - 2026-12-30
+
+v3.10.247 — MC entry check faster. Pair counts are built only for degenerate decks that need them, roughly halving the 20k-card entry cost with exact equivalence. 選擇題入口檢查加速。 Local headless checks only; real-device unverified.
+
+## [3.10.246] - 2026-12-30
+
+v3.10.246 — Desktop hint template no longer mangled. A blanket answer-replace broke hints for answers like "a", "字" or "characters"; tag leakage stays filtered and behaviour matches mobile. 桌面提示不再被短答案打爛。 Local headless checks only; real-device unverified.
+
+## [3.10.245] - 2026-12-30
+
+v3.10.245 — Number healing parity. Fullwidth digits were discarded and hex strings accepted on mobile (the opposite of desktop), skewing ease/retention/scale up to 4x intervals; a shared Python-grammar parser now heals counts, ease, retention, FSRS scale and seed. 全形數字與 hex 的修復與桌面一致。 Local headless checks only; real-device unverified.
+
+## [3.10.244] - 2026-12-30
+
+v3.10.244 — Mobile markdown boundary parity. snake_case and multiplication signs no longer italicise, and angle-bracket / titled / parenthesised image destinations render like desktop (photo cards with spaces in filenames now show on mobile). 手機 markdown 與桌面對齊，含空白檔名圖片可顯示。 Local headless checks only; real-device unverified.
+
+## [3.10.243] - 2026-12-30
+
+v3.10.243 — Cloze answers no longer leak. Text-split bold cards and manually added {{cloze}} questions stored the answer inside the question text; both now mask to [...] like import (occlusion markers preserved), desktop text-split included. 文字切卡與手動新增不再洩漏答案。 Local headless checks only; real-device unverified.
+
+## [3.10.242] - 2026-12-30
+
+v3.10.242 — Match-unavailable crash fixed (P0). Opening Match with too few pairable cards nulled the game before reading its pair count for the toast, throwing instead of explaining; the count is saved first. 配對對數不足時不再崩潰，正確顯示說明。 Local headless checks only; real-device unverified.
+
+## [3.10.241] - 2026-12-30
+
+v3.10.241 — MC unbuildable mid-session explains itself. If the pool changed mid-session so a card could no longer build options, the options area went blank with no explanation; it now shows the too-few-cards message (Next still skips). 選擇題中途無法產生選項時顯示說明。 Local headless checks only; real-device unverified.
+
+## [3.10.240] - 2026-12-30
+
+v3.10.240 — Changelog Chinese version numbers corrected. Four entries carried a later version in their Chinese summary (bump drift); corrected and guarded by a test scanning headings against mentions. 修正中文摘要版號誤寫並加守衛測試。 Local headless checks only; real-device unverified.
+
+## [3.10.239] - 2026-12-30
+
+v3.10.239 — Theme switching keeps transform transitions. The colour crossfade shorthand replaced every transition for 380ms, so closing a sheet or pressing a button right after toggling jumped; moving surfaces now keep their transform curve alongside the colour fade. 主題切換後關閉 sheet／按壓不再跳變。 Local headless checks only; real-device unverified.
+
+## [3.10.238] - 2026-12-30
+
+v3.10.238 — Reveal morph cancelled on advance. The 340ms height morph and answer rise were never cancelled, so a fast swipe-grade left the next card clipped at the old height until the morph ended; advance/exit now cancel them. 快速滑動評分後下一張卡不再被舊高度裁切。 Local headless checks only; real-device unverified.
+
+## [3.10.237] - 2026-12-30
+
+v3.10.237 — Sheet drag keeps the keyboard lift. Dragging a sheet while the keyboard was open painted a plain translate, dropping the sheet by the keyboard height on the first frame; drag paint now subtracts --kb, grab offset accounts for it, and close travel clears it. 鍵盤開啟時拖曳 sheet 不再瞬間掉落。 Local headless checks only; real-device unverified.
+
 ## [3.10.236] - 2026-12-30
 
 v3.10.236 — Match-unavailable toast explains itself. Long-definition decks could not open Match with only a generic "too few" message; the toast now states how many pairable pairs were found and the 80-character Q/A limit (tile readability, desktop parity). v3.10.236 配對開不起來時說明對數與 80 字限制。 Four modes real-played; no console errors.
 
 ## [3.10.235] - 2026-12-30
 
-v3.10.235 — Release-notes alignment. The top notes line in both build workflows still described an old theme/stats release under the current version number (the bump rewrites the number, not the text); it now summarises the shipped v3.10.166-234 work, guarded by a test so stale notes fail CI. v3.10.236 發布說明對齊實際內容。 Four modes real-played; no console errors.
+v3.10.235 — Release-notes alignment. The top notes line in both build workflows still described an old theme/stats release under the current version number (the bump rewrites the number, not the text); it now summarises the shipped v3.10.166-234 work, guarded by a test so stale notes fail CI. v3.10.235 發布說明對齊實際內容。 Four modes real-played; no console errors.
 
 ## [3.10.234] - 2026-12-30
 
-v3.10.234 — Timed exam filters unbuildable cards; dead Show-answer removed. Exam questions are MC-built, but unbuildable cards entered with no options and a Show-answer button that refused to act; the exam now filters like MC mode (with a skipped toast), the setup hint counts buildable cards, and Show-answer never renders in MC/exam. v3.10.236 計時考試過濾不可建卡、移除死按鈕。 Four modes real-played; no console errors.
+v3.10.234 — Timed exam filters unbuildable cards; dead Show-answer removed. Exam questions are MC-built, but unbuildable cards entered with no options and a Show-answer button that refused to act; the exam now filters like MC mode (with a skipped toast), the setup hint counts buildable cards, and Show-answer never renders in MC/exam. v3.10.234 計時考試過濾不可建卡、移除死按鈕。 Four modes real-played; no console errors.
 
 ## [3.10.233] - 2026-12-30
 
-v3.10.233 — Stats metric subtitles show scope/denominator. Accuracy already showed right/wrong; streak, total reviews and due now carry subtitles (reviewed today / cards in all decks) instead of bare numbers. v3.10.236 統計列副標補範圍與分母。 Four modes real-played; no console errors.
+v3.10.233 — Stats metric subtitles show scope/denominator. Accuracy already showed right/wrong; streak, total reviews and due now carry subtitles (reviewed today / cards in all decks) instead of bare numbers. v3.10.233 統計列副標補範圍與分母。 Four modes real-played; no console errors.
 
 ## [3.10.232] - 2026-12-30
 
-v3.10.232 — Suspended check before due parse (performance). Deck/folder summaries parsed the due day before checking suspended; the cheap boolean check now short-circuits first. v3.10.236 暫停檢查先於到期解析。 Four modes real-played; no console errors.
+v3.10.232 — Suspended check before due parse (performance). Deck/folder summaries parsed the due day before checking suspended; the cheap boolean check now short-circuits first. v3.10.232 暫停檢查先於到期解析。 Four modes real-played; no console errors.
 
 ## [3.10.231] - 2026-12-30
 
