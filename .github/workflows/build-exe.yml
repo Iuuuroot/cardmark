@@ -95,14 +95,14 @@ jobs:
           No Python installation is required.
 
           - Desktop GUI (English / 繁體中文) with SM-2 spaced repetition
-          - **v3.10.385 — Softer harmonious themes and icon clipping guards; suspend removed, photo cards Gemini (online, key) vs on-device (offline); release notes corrected to match the app. 主題配色更柔和協調、圖示防裁切；移除暫停；照片建卡分 Gemini 線上（需 Key）與本機離線；發布說明修正為與實際功能一致。牌組封面＋今日推薦。**
+          - **v3.10.395 — Photo cards in plain words (mobile + desktop): both ways to make a card from a photo checked — Gemini photo cards online with your key, or on this device offline. Every Gemini stop now says the next step (quota used up / key does not work / nothing found / no key yet) and points to making it on this device; no auto payment, photo stays put. Cover/draw/crop hints say what happens in everyday words. Fixed on mobile: Apply crop with nothing boxed, and undo/clear drawing with nothing drawn, used to do nothing silently — now they explain what to do first. 照片建卡白話化：兩條路都檢查過——連 Gemini 自動做卡，或本機離線自己做。Gemini 每種停下（額度用完／Key 不能用／找不到內容／還沒貼 Key）都講下一步並指到本機做卡，不會自動付費、照片還在。遮住／繪製／裁切說明改日常說法。修手機缺陷：沒框選就按套用裁切、沒畫就按復原／清除，以前按了沒反應，現在會先告訴你怎麼做。 Local headless checks only; real-device unverified。牌組封面＋今日推薦。**
+          - **v3.10.386 — Four modes checked end to end, no hollow buttons; plainer wording (due/leech/FSRS jargon explained in everyday words); roomier theme menu and photo cards Gemini / on-device screen; suspend removed. 四模式流程完整檢查、無空殼按鈕；文案白話化（到期/困難卡/FSRS 術語改日常說法）；主題選單與照片建卡畫面留白打磨。牌組封面＋今日推薦。**
           - **v3.10.43 — Anki .apkg import (desktop CLI --import deck.apkg): notes, tags and cloze converted locally. v3.10.43 Anki .apkg 匯入（桌面 CLI --import deck.apkg）：筆記、標籤與填空本地轉換。牌組封面＋今日推薦。**
           - **v3.10.42 — Desktop FSRS optimizer button in the daily-goal dialog, matching mobile. v3.10.42 桌面版每日目標對話框新增 FSRS 優化按鈕，與行動版一致。牌組封面＋今日推薦。**
           - **v3.10.41 — Occlusion editor: drag on the photo in the add-card sheet to box a cover, no hand-typed syntax. v3.10.41 遮擋編輯器：新增卡片時在圖片上拖曳框選遮蓋，不用手打語法。牌組封面＋今日推薦。**
           - **v3.10.40 — FSRS optimizer: reviews are logged and a personal interval scale is fitted from your history (needs 50+ FSRS reviews; adopted only when it beats defaults). v3.10.40 FSRS 優化器：記錄複習並依你的歷史擬合個人間隔倍率（需 50+ 筆 FSRS 紀錄、優於預設才採用）。牌組封面＋今日推薦。**
           - **v3.10.39 — Sheet clipping fix: scope chips in the practice-mode sheet were compressed to 2px and sliced off; no sheet child shrinks now, the sheet scrolls. v3.10.39 裁切修復：練習模式 sheet 的範圍選擇列被壓成 2px 切掉；現在 sheet 子元素不壓縮、改由 sheet 捲動。牌組封面＋今日推薦。**
           - **v3.10.38 — Audit pass: due forecast computed only for the Statistics page, not every dashboard refresh. v3.10.38 全面檢查：到期預測只在統計頁計算。牌組封面＋今日推薦。**
-          - **v3.10.37 — Due forecast: Statistics page shows the next 14 days of cards coming due (mobile + desktop). v3.10.37 到期預測：統計頁顯示未來 14 天到期卡片數（行動版＋桌面版）。**
           - Older releases: see CHANGELOG.md in the repo. 舊版本紀錄見 repo 的 CHANGELOG.md。
             zh/en auto-detect), multiple-choice mode, timed exams
             with a report card, a deck library (recent/starred,
