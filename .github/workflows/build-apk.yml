@@ -159,7 +159,7 @@ jobs:
           your browser/files app when prompted. Android may warn about
           an unknown developer — that is expected for a sideloaded
           open-source build.
-          - **v3.10.384 — Photo/draw cards: annotate, crop, auto-make cards from images with no typing, start quiz immediately; suspended due; 牌組封面＋今日推薦**
+          - **v3.10.385 — Softer harmonious themes and icon clipping guards; suspend removed, photo cards Gemini (online, key) vs on-device (offline); release notes corrected to match the app. 主題配色更柔和協調、圖示防裁切；移除暫停；照片建卡分 Gemini 線上（需 Key）與本機離線；發布說明修正為與實際功能一致。牌組封面＋今日推薦。**
           - **v3.10.43 — Anki .apkg import (desktop CLI --import deck.apkg): notes, tags and cloze converted locally. v3.10.43 Anki .apkg 匯入（桌面 CLI --import deck.apkg）：筆記、標籤與填空本地轉換。牌組封面＋今日推薦。**
           - **v3.10.42 — Desktop FSRS optimizer button in the daily-goal dialog, matching mobile. v3.10.42 桌面版每日目標對話框新增 FSRS 優化按鈕，與行動版一致。牌組封面＋今日推薦。**
           - **v3.10.41 — Occlusion editor: drag on the photo in the add-card sheet to box a cover, no hand-typed syntax. v3.10.41 遮擋編輯器：新增卡片時在圖片上拖曳框選遮蓋，不用手打語法。牌組封面＋今日推薦。**
