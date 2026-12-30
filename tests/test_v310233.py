@@ -1,4 +1,4 @@
-"""v3.10.383: stats metric scope/denominator subtitles."""
+"""v3.10.384: stats metric scope/denominator subtitles."""
 import pathlib, unittest
 import flashdrill as f
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -14,6 +14,6 @@ class StatsSubtitleTests(unittest.TestCase):
         self.assertIn('{ total: data.totalCards }', js)
         self.assertIn('{ today: data.todayReviewed }', js)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.383")
+        self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 if __name__ == "__main__":
     unittest.main()

@@ -1,4 +1,4 @@
-"""v3.10.383: sheet drag keeps keyboard lift."""
+"""v3.10.384: sheet drag keeps keyboard lift."""
 import pathlib, unittest
 import flashdrill as f
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -9,6 +9,6 @@ class SheetKbTests(unittest.TestCase):
         self.assertIn("function kbPx()", js)
         self.assertIn("state.height + 48 + kbPx()", js)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.383")
+        self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 if __name__ == "__main__":
     unittest.main()

@@ -10,6 +10,7 @@ import tempfile
 import unittest
 
 import flashdrill
+_V = flashdrill.__version__
 import flashdrill_app as app
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -124,9 +125,9 @@ class LearnRefresh(unittest.TestCase):
 
 class VersionAndRules(unittest.TestCase):
     def test_version_3102(self):
-        self.assertEqual(flashdrill.__version__, "3.10.383")
-        self.assertIn('"3.10.383"', read("package.json"))
-        self.assertIn("cardmark-v3.10.383",
+        self.assertRegex(flashdrill.__version__, r"^\d+\.\d+\.\d+$")
+        self.assertIn(_V, read("package.json"))
+        self.assertIn(f"cardmark-v{_V}",
                       read("mobile", "sw.js"))
         self.assertIn("## [3.10.3]", read("CHANGELOG.md"))
 

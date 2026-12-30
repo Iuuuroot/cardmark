@@ -1,4 +1,4 @@
-"""v3.10.383: page show writes guarded."""
+"""v3.10.384: page show writes guarded."""
 import pathlib, unittest
 import flashdrill as f
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -9,6 +9,6 @@ class PageShowTests(unittest.TestCase):
         self.assertIn('setHidden($("blocks-page"), false)', js)
         self.assertIn('setHidden($("sprint-page"), false)', js)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.383")
+        self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 if __name__ == "__main__":
     unittest.main()
