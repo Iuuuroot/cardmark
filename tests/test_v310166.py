@@ -1,4 +1,4 @@
-"""v3.10.255: cleanDecks identity memo.
+"""v3.10.276: cleanDecks identity memo.
 
 The backup-restore chain re-cleaned an already-healed decks
 array four more times (parse -> merge -> apply -> plan),
@@ -15,6 +15,6 @@ class CleanDecksMemoTests(unittest.TestCase):
         js = (ROOT / "mobile/app.js").read_text(encoding="utf-8")
         self.assertIn("_cleanDecksMemo", js)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.255")
+        self.assertEqual(f.__version__, "3.10.276")
 if __name__ == "__main__":
     unittest.main()

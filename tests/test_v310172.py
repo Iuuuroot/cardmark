@@ -1,4 +1,4 @@
-"""v3.10.255: stacked sheets blur once.
+"""v3.10.276: stacked sheets blur once.
 
 Lower open sheets get .sheet-under and drop backdrop-filter;
 top sheet (focus-stack top) keeps the single blur layer.
@@ -13,6 +13,6 @@ class SheetUnderTests(unittest.TestCase):
         self.assertIn("sheet-under", js)
         self.assertIn(".sheet-under", css)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.255")
+        self.assertEqual(f.__version__, "3.10.276")
 if __name__ == "__main__":
     unittest.main()

@@ -1,4 +1,4 @@
-"""v3.10.255: backup merge keeps orphan reconnect info.
+"""v3.10.276: backup merge keeps orphan reconnect info.
 
 Mobile re-keyed records with an empty question to an orphan
 id no card can match, then deleted question/answer from every
@@ -18,6 +18,6 @@ class BackupOrphanTests(unittest.TestCase):
         self.assertIn("entry.question && entry.answer", seg)
         self.assertNotIn("delete entry.question", seg)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.255")
+        self.assertEqual(f.__version__, "3.10.276")
 if __name__ == "__main__":
     unittest.main()
