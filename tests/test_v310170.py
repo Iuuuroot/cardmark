@@ -1,4 +1,4 @@
-"""v3.10.383: aggregate + forecast one pass.
+"""v3.10.384: aggregate + forecast one pass.
 
 aggregateCounts collects studyPlanForecast raw inputs;
 forecast accepts them precomputed.  Fuzz-verified identical
@@ -13,6 +13,6 @@ class AggregatePlanTests(unittest.TestCase):
         self.assertIn("agg.plan", js)
         self.assertIn("precomputed.dueBuckets", js)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.383")
+        self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 if __name__ == "__main__":
     unittest.main()

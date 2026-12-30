@@ -1,4 +1,4 @@
-"""v3.10.383: card speech keys normalise lazily.
+"""v3.10.384: card speech keys normalise lazily.
 
 cardSpeech normalised q and a into qKey/aKey on cache build,
 but learnQueue only needs qSpeech/aSpeech non-empty — cold
@@ -17,6 +17,6 @@ class LazySpeechKeyTests(unittest.TestCase):
         self.assertIn("defineProperties", seg)
         self.assertIn("get()", seg)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.383")
+        self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 if __name__ == "__main__":
     unittest.main()

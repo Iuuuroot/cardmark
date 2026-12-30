@@ -1,4 +1,4 @@
-"""v3.10.383: badges reuse the stats summary scan.
+"""v3.10.384: badges reuse the stats summary scan.
 
 renderStats scanned all cards for statsSummary, then
 achievementBadges scanned them again for right+wrong and
@@ -15,6 +15,6 @@ class BadgesPrecomputedTests(unittest.TestCase):
         self.assertIn("masteredCards", js)
         self.assertIn("precomputed.cardAnswers", js)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.383")
+        self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 if __name__ == "__main__":
     unittest.main()

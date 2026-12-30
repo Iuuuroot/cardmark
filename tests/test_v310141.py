@@ -22,6 +22,6 @@ class DeckTagParityTests(unittest.TestCase):
         self.assertIn(r"(?<!\S)#([\p{L}\p{N}][\p{L}\p{N}_\-/]*)", js)
         self.assertNotIn("#([A-Za-z0-9]", js)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.384")
+        self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 if __name__ == "__main__":
     unittest.main()

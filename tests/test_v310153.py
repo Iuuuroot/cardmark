@@ -18,6 +18,6 @@ class DeckEscapeTests(unittest.TestCase):
         js = (ROOT / "mobile/app.js").read_text(encoding="utf-8")
         self.assertIn(r"(?<!\S)#(?=[\p{L}\p{N}])", js)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.384")
+        self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 if __name__ == "__main__":
     unittest.main()

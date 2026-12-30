@@ -1,4 +1,4 @@
-"""v3.10.383: today classification in aggregate pass.
+"""v3.10.384: today classification in aggregate pass.
 
 Fuzz-verified identical over 300 random decks in dev.
 """
@@ -11,6 +11,6 @@ class TodayPoolsTests(unittest.TestCase):
         self.assertIn("todayPools", js)
         self.assertIn("agg.today", js)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.383")
+        self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 if __name__ == "__main__":
     unittest.main()

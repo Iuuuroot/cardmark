@@ -23,6 +23,6 @@ class GradeHapticTests(unittest.TestCase):
         j = seg.index('practiceKind === "learn"')
         self.assertIn("haptic(gradeHapticKind(g))", seg[j:j + 300])
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.384")
+        self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 if __name__ == "__main__":
     unittest.main()

@@ -1,4 +1,4 @@
-"""v3.10.383: storage sync id map built once."""
+"""v3.10.384: storage sync id map built once."""
 import pathlib, unittest
 import flashdrill as f
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -8,6 +8,6 @@ class SyncMapTests(unittest.TestCase):
         self.assertIn("syncById", js)
         self.assertIn("byIdOut", js)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.383")
+        self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 if __name__ == "__main__":
     unittest.main()

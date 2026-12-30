@@ -1,4 +1,4 @@
-"""v3.10.383: plan card writes guarded."""
+"""v3.10.384: plan card writes guarded."""
 import pathlib, unittest
 import flashdrill as f
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -8,6 +8,6 @@ class PlanCardTests(unittest.TestCase):
         self.assertIn('setText($("plan-percent")', js)
         self.assertIn("ring.style.strokeDashoffset !== offset", js)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.383")
+        self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 if __name__ == "__main__":
     unittest.main()

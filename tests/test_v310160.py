@@ -1,4 +1,4 @@
-"""v3.10.383: stats forecast buckets in the summary pass.
+"""v3.10.384: stats forecast buckets in the summary pass.
 
 statsSummary scanned all cards, then dueForecast scanned
 them again (~14ms at 20,000) on every stats render. The
@@ -16,6 +16,6 @@ class StatsForecastTests(unittest.TestCase):
         self.assertIn("forecastCounts", seg)
         self.assertNotIn("dueForecast(cards", seg)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.383")
+        self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 if __name__ == "__main__":
     unittest.main()

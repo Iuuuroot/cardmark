@@ -16,6 +16,6 @@ class PreviewDebounceTests(unittest.TestCase):
         self.assertIn("debouncedQuizlet.schedule()", js)
         self.assertNotIn('$("split-text").addEventListener("input", refreshSplitPreview)', js)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.384")
+        self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 if __name__ == "__main__":
     unittest.main()

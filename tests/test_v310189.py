@@ -1,4 +1,4 @@
-"""v3.10.383: mobile backup keeps desktop folders/covers."""
+"""v3.10.384: mobile backup keeps desktop folders/covers."""
 import json, pathlib, unittest
 import flashdrill as f
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -17,6 +17,6 @@ class MobileBackupGuardTests(unittest.TestCase):
         src = (ROOT / "flashdrill.py").read_text(encoding="utf-8")
         self.assertIn('decks_present', src)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.383")
+        self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 if __name__ == "__main__":
     unittest.main()

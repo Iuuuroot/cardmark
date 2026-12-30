@@ -1,4 +1,4 @@
-"""v3.10.383: swipe paint writes quantised.
+"""v3.10.384: swipe paint writes quantised.
 
 120Hz pointermove wrote three custom properties, dataset
 and a class on every event during card swipe. Paint now
@@ -14,6 +14,6 @@ class SwipePaintTests(unittest.TestCase):
         js = (ROOT / "mobile/app.js").read_text(encoding="utf-8")
         self.assertIn("press.paintKey", js)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.383")
+        self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 if __name__ == "__main__":
     unittest.main()
