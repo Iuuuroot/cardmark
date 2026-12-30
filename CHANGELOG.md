@@ -2,6 +2,130 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.165] - 2026-12-30
+
+v3.10.165 — Swipe paint writes quantised (gesture smoothness sweep). Card-swipe pointermove at up to 120Hz wrote three custom properties, two dataset fields and a class toggle on every event, including sub-pixel repeats the compositor cannot show. Paint now writes only when the half-pixel position, direction or armed state actually changes; the armed-threshold haptic edge is still evaluated on every event, and release behaviour is untouched. v3.10.165 滑動評分繪製量化，減少無效 style 寫入。 Four modes real-played; no console errors.
+
+## [3.10.164] - 2026-12-30
+
+v3.10.164 — Card speech keys normalise lazily (cold-start sweep). Building a card's speech-cache entry normalised both question and answer into comparison keys up front, but learnQueue only needs the speech text non-empty — cold Learn entry paid full-deck normalisation before showing the first card. qKey/aKey are now lazy getters computed on first access and cached in the entry; MC and dedupe paths that read keys pay exactly what they paid before, only when they ask. v3.10.164 卡片正規化改懶載入，Learn 冷啟動更快。 Four modes real-played; no console errors.
+
+## [3.10.163] - 2026-12-30
+
+v3.10.163 — Cross-tab sync skips the merge-base heal (performance sweep). The storage handler parsed and healed the entire last-saved state as the three-way merge base on every sync from another tab, even when no local write was pending and the merge never ran — at 20,000 cards that is a second full parse+heal per received save. The base is now built only when a pending local write actually needs merging; the merge path itself is unchanged. v3.10.163 跨分頁同步不再白做合併基準解析。 Four modes real-played; no console errors.
+
+## [3.10.162] - 2026-12-30
+
+v3.10.162 — One aggregate pass for dashboard + scope counts (render performance sweep). Every grade's deferred aggregate refresh ran the dashboard counting loop and the scopeCounts loop back to back over the whole deck. aggregateCounts now computes both in a single pass, preserving their different semantics exactly (dashboard due includes suspended and new cards, scope counts skip suspended entirely); scope output fuzz-verified against scopeCounts over 200 random decks. v3.10.162 首頁與模式計數合併一趟掃描。 Four modes real-played; no console errors.
+
+## [3.10.161] - 2026-12-30
+
+v3.10.161 — Achievement badges reuse the stats summary scan (render performance sweep). renderStats scanned every card for the summary, then achievementBadges scanned them all again just for right+wrong and the mastered count. The summary now reports masteredCards from its own pass and badges accept those inputs precomputed; badge output verified identical at 20,000 cards. With v3.10.160 the statistics page is down to one card scan per render. v3.10.161 成就徽章共用統計掃描，統計頁每幀只掃一次。 Four modes real-played; no console errors.
+
+## [3.10.160] - 2026-12-30
+
+v3.10.160 — Stats forecast buckets fill in the summary pass (render performance sweep). statsSummary scanned every card for totals, then dueForecast scanned them all again (~14ms at 20,000 cards) on every statistics render — and the stats page re-renders on each aggregate refresh while open. The 14-day forecast buckets now fill inside the summary's own pass; output verified identical to dueForecast at 20,000 cards, suspended handling unchanged. v3.10.160 統計預測併入同一趟掃描，統計頁不再重掃全牌組。 Four modes real-played; no console errors.
+
+## [3.10.159] - 2026-12-30
+
+v3.10.159 — Numeric healing shapes match desktop int() (merge-safety sweep). JS Number() accepted "1e3", "0x10" and [5] as real counts while desktop int() heals them to 0 — a junk backup count (right: "1e3") could outrank genuine progress and win a merge on the phone only. safeNum now accepts only numbers, booleans and plain integer strings; safeEase rejects arrays/objects; cleanStats/cleanDaily reject array shapes desktop discards; a junk due object heals to null instead of "[object Object]". v3.10.159 數字 healing 形狀與桌面一致，垃圾備份不能贏過真進度。 Four modes real-played; no console errors.
+
+## [3.10.158] - 2026-12-30
+
+v3.10.158 — Backup settings carry FSRS scale and match bests across devices. Desktop export dropped fsrs_scale, so an optimizer-tuned scale silently reset to 1.0 after a device change, and desktop restore ignored the phone's match_best object shape. Phone restore ignored desktop's flat match_best_<pairs> keys, and dropped fsrs_scale whenever the backup had no fsrs_retention beside it. Both shapes now restore on both ends, and desktop refreshes its live scale on restore. v3.10.158 備份設定跨端完整：FSRS scale 與配對最佳成績不再遺失。 Four modes real-played; no console errors.
+
+## [3.10.157] - 2026-12-30
+
+v3.10.157 — Import HTML/entity cleanup parity (content-corruption sweep). Phone import stripped the <b> out of "a<b>c" (math became "ac"), decoded only five entities so Anki exports kept &nbsp; / &eacute; / &#65; literal, and kept HTML comments in questions. stripImportHtml is now a port of desktop _strip_import_html — a bare tag flanked by alphanumerics with no closing counterpart is math and stays literal, real markup and comments strip — and entity decoding covers the Latin-1 set, common symbols and numeric references, in desktop's order (strip, formula-unescape, decode) so &#39; is never eaten as the CSV escape. Verified case-by-case against desktop. v3.10.157 匯入 HTML/entity 清理與桌面一致：數學式不被吃、Anki entity 正確解碼。 Four modes real-played; no console errors.
+
+## [3.10.156] - 2026-12-30
+
+v3.10.156 — Backup merge keeps orphan reconnect info (data-loss sweep). Phone merge re-keyed a record whose question was an empty string to an orphan id no card can ever match, then deleted question/answer from every merged entry — so an orphan record re-exported in a later backup had lost its q/a forever and could never reconnect when its deck returned. Re-keying now needs a real question+answer pair (desktop parity) and the q/a stay on the entry; makeBackup already refreshes matched card faces, so no stale-face risk. v3.10.156 備份合併保留孤兒紀錄重連資訊，不再永久遺失。 Four modes real-played; no console errors.
+
+## [3.10.155] - 2026-12-30
+
+v3.10.155 — Casefold completeness (search + answer parity). JS toLowerCase lacks the expansions Python casefold() performs on desktop: phone search missed "µ-law" when querying "μ-law", and answer normalisation never folded ß at all — multiple choice could offer straße and strasse as two different options, and duplicate detection missed the pair. A shared caseFoldExtra now feeds both searchFold and normalizeChoice with the full expansion set (ß, final sigma, ligatures, µ, long s, Greek symbol variants, ŉ, ǰ, ΐ/ΰ, և). v3.10.155 casefold 補完：搜尋與答案正規化與桌面一致。 Four modes real-played; no console errors.
+
+## [3.10.154] - 2026-12-30
+
+v3.10.154 — Suspended counts agree everywhere (parity sweep). Desktop deck_summaries and folder_summary still counted suspended cards as due while the dashboard excluded them — the deck list showed a due badge that could never be cleared, and disagreed with the phone. Mobile mistakeSummary counted suspended mistakes while scanMistakes and scopeCounts excluded them, so the mistake button gated into an empty queue with a "started 1 card" toast. All three now exclude suspended; lifetime totals and the card browser still see the cards. v3.10.154 暫停卡計數全端一致：桌面牌組/資料夾到期數、手機錯題摘要。 Four modes real-played; no console errors.
+
+## [3.10.153] - 2026-12-30
+
+v3.10.153 — Deck-write hash escaping is Unicode (parser sweep). deckFieldLines escaped inline #tags with [^\W_], which is ASCII-only in JS: a tagless question "蘋果 #水果" was written unescaped and desktop re-read it as question 蘋果 plus tag 水果 — questions drifted on every phone -> desktop save. The lookahead is now [\p{L}\p{N}], mirroring desktop _ESCAPE_HASH_RE; round-trip verified on both ends. v3.10.153 寫入 deck 的 # 跳脫改 Unicode：中文題目不再漂移成標籤。 Four modes real-played; no console errors.
+
+## [3.10.152] - 2026-12-30
+
+v3.10.152 — One study-plan forecast per aggregate pass (render performance sweep). dashboard() computed studyPlanForecast for the plan card, then todayRecommendation recomputed the identical forecast internally for the today card — same inputs, same frame, every grade. The forecast is now computed once and passed through; output verified identical at 20,000 cards (~5ms saved per grade frame there, more on slower phones). v3.10.152 學習計畫預測每幀只算一次。 Four modes real-played; no console errors.
+
+## [3.10.151] - 2026-12-30
+
+v3.10.151 — Import preview debounce (large-paste performance sweep). Split/Quizlet previews reparsed the whole textarea on every keystroke — measured ~97ms (split) and ~134ms (Quizlet) at 20,000 lines, so typing inside a large paste janked. Input events now coalesce through the same 120ms debouncer as search; opening the sheet, separator taps and confirm (which reparses itself) stay immediate. v3.10.151 匯入預覽 debounce：大段貼上打字不再卡。 Four modes real-played; no console errors.
+
+## [3.10.150] - 2026-12-30
+
+v3.10.150 — CSV formula-escape apostrophe parity (import/export sweep). Desktop escapes any run of leading apostrophes before a formula (''=SUM(A1) exports as '''=SUM(A1)) and unescapes exactly one level on import. Mobile only looked one apostrophe deep: ''=SUM exported bare from the phone, and desktop's export re-imported there with an extra apostrophe in the question. Mobile now mirrors desktop in both directions; round-trips verified for =SUM, '=SUM, ''=SUM, -5 and 'hello. v3.10.150 CSV 公式逃逸對齊：多個 apostrophe 開頭也正確 round-trip。 Four modes real-played; no console errors.
+
+## [3.10.149] - 2026-12-30
+
+v3.10.149 — Question-sort order parity (browser sweep). Desktop sorts normalized questions by codepoint; mobile used localeCompare, filing Ära/éclair under a/e while desktop puts them after z — the same deck browsed in a different order on each end. Mobile now compares codepoints with the same stable tie-break, verified against desktop on a mixed-script deck. v3.10.149 題目排序對齊：手機改 codepoint 順序與桌面一致。 Four modes real-played; no console errors.
+
+## [3.10.148] - 2026-12-30
+
+v3.10.148 — Current-deck ring without layout shift (micro-interaction sweep). Same defect as the match tile: .deck-item.current raised border-width to 2px, shrinking the row's content box and nudging every label 1px when switching decks. Inset shadow ring instead; forced-colors keeps a real Highlight border. v3.10.148 目前牌組環改 inset shadow：切換不再擠壓列內容。 Four modes real-played; no console errors.
+
+## [3.10.147] - 2026-12-30
+
+v3.10.147 — Match-tile selected ring without layout shift (micro-interaction sweep). Selecting a tile raised border-width 1px -> 2px, shrinking the content box and reflowing the tile text while it scaled — a tiny lurch on every pick. The ring is now an inset box-shadow (same read, moves nothing); forced-colors keeps a real 2px Highlight border. v3.10.147 配對選取環改 inset shadow：選取不再擠壓文字。 Four modes real-played; no console errors.
+
+## [3.10.146] - 2026-12-30
+
+v3.10.146 — Stats hero light sweep (design-resources sweep, Paper Shaders principle native). Liquid/flowing material, restrained to Apple standards: one soft sheen crosses the stats hero as it rises — a transform-only pseudo-element at 5% foreground tint, .9s, no WebGL/canvas, no loop, replaying when the page is shown again. Reduced motion and forced-colors remove it entirely. v3.10.146 統計 hero 光澤掃過：克制材質、無迴圈。 Four modes real-played; no console errors.
+
+## [3.10.145] - 2026-12-30
+
+v3.10.145 — Taste typography pass (design-resources sweep, native). Card Q/A already wrapped with text-wrap balance/pretty; the chrome around it did not — sheet/stats/match headings could orphan a last character and insight/empty-state prose wrapped ragged. Headings now balance, prose wraps pretty, matching the card text system. No layout, colour or content change. v3.10.145 標題排版平衡：介面文字與卡片同一套 wrap 系統。 Four modes real-played; no console errors.
+
+## [3.10.144] - 2026-12-30
+
+v3.10.144 — Hover feedback where hover exists (design-resources sweep, Emil principle native). The mobile CSS had essentially no :hover states, so the desktop PWA felt dead under a mouse — while naive :hover would stick after taps on touch. A (hover:hover) and (pointer:fine) block now gives pills, rows, tiles, options and grades a color-mix whisper tint (Chroma-style derivation from the existing tokens, both themes); answered MC options and disabled controls keep their state colours, touch is untouched. v3.10.144 桌面 hover 回饋：有滑鼠才有 hover，觸控不黏。 Four modes real-played; no console errors.
+
+## [3.10.143] - 2026-12-30
+
+v3.10.143 — Stats panels reveal on scroll (design-resources sweep, GSAP principle native). Learned from @halfxai's six design resources: scroll choreography. Stats panels below the fold played their list-rise on page open, unseen, and sat settled by the time you scrolled to them. IntersectionObserver now reveals each panel once as it enters (opacity/translate, .46s spring-ios); no IO or reduced motion leaves panels simply visible, and the hero/insight/metrics entrance is unchanged. Zero dependencies. v3.10.143 統計 panel 捲動進場：滑到才浮現，不再開頁就演完。 Four modes real-played; no console errors.
+
+## [3.10.142] - 2026-12-30
+
+v3.10.142 — Grade haptic at the tap (motion sweep). MC answers vibrate the instant you tap; a direct grade waited for the 200ms exit to commit before haptic() ran, detached from the press, and Learn self-grade never vibrated at all (its branch returned before the haptic line). grade() now fires at tap time and silences the commit; the Learn direct path fires too (MC-learn stays single, already vibrated at answer). v3.10.142 評分震動改點下即震：學習模式自評也不再靜音。 Four modes real-played; no console errors.
+
+## [3.10.141] - 2026-12-30
+
+v3.10.141 — Deck inline-tag parity (parser sweep). Desktop _extract_tags harvests Unicode tags (#生物) and leaves purely numeric #123 as question text; mobile parseDeck was ASCII-only with no numeric filter — Chinese tags stayed in the question, issue numbers were eaten as tags, and a deck round-tripping phone -> desktop changed its questions. Mobile now mirrors desktop exactly (Unicode classes, letter/underscore filter, span rebuild), verified case-by-case against desktop via node parseDeck. Gemini flash-lite checked for remaining mismatch classes. v3.10.141 Deck 內嵌標籤對齊：中文標籤收、#123 不再被吃。 Four modes real-played; no console errors.
+
+## [3.10.140] - 2026-12-30
+
+v3.10.140 — MC feedback grow-in (motion sweep). Answering unhid the feedback line in one frame, pushing everything below it down instantly; the feedback-rise keyframe only moved the text itself. answerMc now WAAPI-morphs the line's height from 0 to natural over 300ms with the sheet curve (overflow hidden during, restored on finish/cancel), so the column below glides instead of jumping during the feedback dwell. Reduced motion stays instant. v3.10.140 選擇題回饋行長入：下方內容不再瞬間被推下去。 Four modes real-played; no console errors.
+
+## [3.10.139] - 2026-12-30
+
+v3.10.139 — Reveal card-height morph (motion sweep). The answer rose in over 380ms but #card height and the grade row below it jumped in a single render() frame — eyes on the answer, peripheral vision catching the whole column lurch. Reveal now measures the card before/after and WAAPI-morphs height over 340ms with the sheet curve; #card is overflow:hidden, so the growing answer is uncovered by the morph itself. Reduced motion stays instant. v3.10.139 顯示答案時卡片高度 morph：整欄不再瞬間跳高。 Four modes real-played; no console errors.
+
+## [3.10.138] - 2026-12-30
+
+v3.10.138 — Toast size morph (motion sweep). #toast is width:max-content with no width transition, so re-toasting while visible — import progress does this repeatedly — snapped the pill's width and its centred position on every update; a style.css comment even claimed a toast width morph that was never implemented. toast() now measures before/after the text swap and WAAPI-morphs width/height over 240ms with the sheet curve when already showing; first appearance and reduced motion are unchanged. v3.10.138 Toast 換字寬高 morph：匯入進度不再每步跳寬。 Four modes real-played; no console errors.
+
+## [3.10.137] - 2026-12-30
+
+v3.10.137 — Rolling digits roll from the previous value (motion sweep). rollNumber rebuilt every digit strip at translateY(0), so a due count dropping 42 -> 7 still spun upward through every intermediate digit — motion direction opposite the change, on the dashboard numbers users watch most. Strips now start at the previous digits (right-aligned, new leading positions from 0), so decreases roll down and small changes move one step; will-change is released after the .55s settle instead of holding a compositor layer per number forever. v3.10.137 數字滾動方向修復：減少時向下滾，不再永遠從 0 往上。 Four modes real-played; no console errors.
+
+## [3.10.136] - 2026-12-30
+
+v3.10.136 — Theme-switch colour-only crossfade (motion sweep). html.theme-switching * transitioned box-shadow on every element (a full-DOM paint storm on list screens) and transform with !important, which hijacked in-flight springs — sheet rise, seg capsule, press rebound — into a .34s press curve if the theme flipped mid-animation. The temporary class now crossfades colours and opacity only; shadows snap with the surfaces they sit on. Gemini flash-lite concurred on intent; its mid-flight snap concern does not apply (WAAPI animations are not transitions). v3.10.136 主題切換只 crossfade 顏色：不再劫持進行中的彈簧動畫。 Four modes real-played; no console errors.
+
+## [3.10.135] - 2026-12-30
+
+v3.10.135 — Skip/undo card travel (iOS coherence sweep). Grading exits 200ms and springs the next card in over 420ms, but skip ("next") hard-cut via render() and undoGrade hard-cut back — one study flow, three feels. Skip now runs the same transitionAdvance with grade()'s busy/token/remote-lock guards re-checked at commit; undo enters from the left (animateNextCardIn(-1)), travelling back the way the grade went. Gemini flash-lite flagged a stuck gradeAdvanceBusy on the exam-finish path; verified locally false (the reset is the callback's first statement, before every branch). v3.10.135 跳過/復原換卡連貫：跳過走同一套 advance、復原從左邊回來。 Four modes real-played; no console errors.
+
 ## [3.10.134] - 2026-12-30
 
 v3.10.134 — FSRS optimizer log-entry parity (scheduling sweep). Desktop fsrs_optimize unpacks exactly 3 fields and truncates grade with int(). Mobile accepted entries of any length >= 3 and kept fractional grades: 60 samples of [10, 1.5, 20] adopted scale 0.5 on desktop (grade truncates to 1, lapse) but scale 2.0 on the phone (1.5 counts as recall) — opposite scheduling from the same review log. Mobile now requires exactly 3 fields and truncates grade. Gemini flash-lite concurred. v3.10.134 FSRS optimizer 日誌解析對齊：小數 grade 不再反轉 scale。 ui_audit gains an fsrs-optimize guard. Four modes real-played; no console errors.

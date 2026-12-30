@@ -643,6 +643,17 @@ def clean_settings(data) -> dict:
     for key in ("recent_decks", "deck_history", "favorite_decks"):
         if key in cleaned:
             cleaned[key] = _clean_str_list(cleaned[key])
+    # v3.10.165: phone backups carry match bests as one
+    # match_best object ({matchBest6: seconds}); flatten to
+    # the desktop match_best_<pairs> keys before validating.
+    match_best_obj = cleaned.pop("match_best", None)
+    if isinstance(match_best_obj, dict):
+        for key, value in match_best_obj.items():
+            text = str(key)
+            if text.startswith("matchBest") \
+                    and text[9:].isdigit():
+                cleaned.setdefault(
+                    f"match_best_{text[9:]}", value)
     for key in list(cleaned):
         if key in ("blocks_best", "sprint_best") \
                 or str(key).startswith("match_best_"):
@@ -14986,6 +14997,9 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
     def _backup_settings(self) -> dict:
         keep = ("language", "theme", "reduce_motion", "daily_goal",
                 "scheduler_algorithm", "fsrs_retention",
+                # v3.10.165: optimizer scale rides along too
+                # (phone already exported it; desktop dropped).
+                "fsrs_scale",
                 "deck_history", "favorite_decks", "folders",
                 "study_plan", "sprint_best", "deck_covers",
                 # v3.10.25: game bests ride along like
@@ -15066,7 +15080,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 raw_settings, dict) else set()
             for key in ("language", "theme", "reduce_motion",
                         "daily_goal", "scheduler_algorithm",
-                        "fsrs_retention", "deck_history",
+                        "fsrs_retention", "fsrs_scale",
+                        "deck_history",
                         "favorite_decks", "folders",
                         "study_plan", "sprint_best", "deck_covers"):
                 if key in present and key in settings:
@@ -15079,6 +15094,12 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                         or str(key).startswith("match_best_")) \
                         and key in settings:
                     self.settings[key] = settings[key]
+            # v3.10.165: phone match_best object flattened by
+            # clean_settings into match_best_<pairs> keys.
+            if "match_best" in present:
+                for key, value in settings.items():
+                    if str(key).startswith("match_best_"):
+                        self.settings[key] = value
             if "daily_goal" in present:
                 self.daily_goal = flashdrill.clean_daily_goal(
                     self.settings.get("daily_goal"))
@@ -15093,6 +15114,10 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 self.fsrs_retention = flashdrill.clean_retention(
                     self.settings.get("fsrs_retention"))
                 self.settings["fsrs_retention"] = self.fsrs_retention
+            if "fsrs_scale" in present:
+                self.fsrs_scale = flashdrill.clean_fsrs_scale(
+                    self.settings.get("fsrs_scale"))
+                self.settings["fsrs_scale"] = self.fsrs_scale
             theme_changed = ("theme" in present and
                              self.settings.get("theme") != self.theme)
             if theme_changed:
