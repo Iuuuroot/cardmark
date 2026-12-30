@@ -712,7 +712,11 @@ def clean_settings(data) -> dict:
         if key in ("blocks_best", "sprint_best") \
                 or str(key).startswith("match_best_"):
             best = _clean_best(cleaned[key])
-            if best is None:
+            # v3.10.480: a match best of 0 means never played
+            # (backup merge writes it), not an unbeatable
+            # 0:00.0 record; score bests may honestly be 0.
+            if best is None or (str(key).startswith(
+                    "match_best_") and best <= 0):
                 del cleaned[key]
             else:
                 cleaned[key] = best
@@ -1168,8 +1172,26 @@ def tts_command(text: str, language: str,
     # from ever looking like an option; engines ignore it.
     spoken = " " + clean if clean.startswith("-") else clean
     if platform == "darwin":
+        # v3.10.478: standard macOS voice per detected
+        # language.  ``say`` never switches voice by text, so
+        # an unmapped non-English card used to be garbled by
+        # the default voice; a named voice that is not
+        # downloaded fails honestly (caller explains), and a
+        # language with no standard voice is unavailable
+        # rather than misread.
         voice = {"zh-TW": "Mei-Jia", "ja-JP": "Kyoko",
-                 "ko-KR": "Yuna"}.get(language)
+                 "ko-KR": "Yuna", "ru-RU": "Milena",
+                 "uk-UA": "Lesya", "el-GR": "Melina",
+                 "he-IL": "Carmit", "ar-SA": "Maged",
+                 "fa-IR": "Dariush", "th-TH": "Kanya",
+                 "hi-IN": "Lekha", "es-ES": "Mónica",
+                 "de-DE": "Anna", "tr-TR": "Yelda",
+                 "pl-PL": "Zosia", "hu-HU": "Mariska",
+                 "cs-CZ": "Zuzana", "ro-RO": "Ioana",
+                 "pt-PT": "Joana", "vi-VN": "Linh",
+                 "fr-FR": "Thomas"}.get(language)
+        if voice is None and not language.lower().startswith("en"):
+            return None
         argv = ["say"] + (["-v", voice] if voice else []) + \
             ["-r", str(max(60, round(175 * rate))), spoken]
         return argv, {}
@@ -1492,7 +1514,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "learn_title": "學習模式 — 答對往前一格、答錯重來（已學會 {mastered}/{total}）",
         "learn_reverse_title": "學習模式 — 反過來問：先看答案想題目（已學會 {mastered}/{total}）",
         "learn_level": "這張答對 {level}/{target} 次，答對 {target} 次就學會",
-        "learn_unavailable": "這些卡還不能學 — 題目和答案都要有文字（照片卡先補上文字意思），或先新增幾張卡。",
+        "learn_unavailable": "這些卡還不能學 — 題目和答案都要有文字或照片，或先新增幾張卡。",
         "learn_done_title": "學習完成",
         "learn_done": "已學會 {mastered}/{total} · 答對率 {accuracy} · 用時 {elapsed}",
         "learn_again": "再學一輪",
@@ -2126,7 +2148,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "learn_title": "Learn — correct levels up, wrong restarts (mastered {mastered}/{total})",
         "learn_reverse_title": "Learn — reversed: see the answer, think of the question (mastered {mastered}/{total})",
         "learn_level": "This card: {level}/{target} right — {target} right means learned",
-        "learn_unavailable": "These cards cannot be learned yet — question and answer both need words (add a written meaning to photo cards), or add a few cards first.",
+        "learn_unavailable": "These cards cannot be learned yet — question and answer both need words or a photo, or add a few cards first.",
         "learn_done_title": "Learn complete",
         "learn_done": "Learned {mastered}/{total} · accuracy {accuracy} · {elapsed}",
         "learn_again": "Learn again",
@@ -14582,7 +14604,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             self._flash_summary(self._t(
                 "next_review",
                 when=flashdrill.next_review_label(
-                    record.get("interval"), self.lang),
+                    flashdrill.days_until_due(record), self.lang),
                 due=record["due"]))
         if self.session.finished:
             if self.exam is not None:
@@ -14773,7 +14795,9 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         else:
             title = self._t("mc_title")
         # v3.10.456: the feedback title carries the correct
-        # answer (truncated to 60 chars); without a wrap
+        # answer (truncated to 60 chars, with an ellipsis
+        # since v3.10.482 so it never reads as the whole
+        # answer); without a wrap
         # length one unbroken answer widened past a narrow
         # window instead of wrapping inside it.
         self.lbl_mc.configure(
@@ -14855,8 +14879,11 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             return
         correct = index == self._mc_current["correct_index"]
         self._mc_answered = True
+        shown = self._mc_current["correct"]
+        if len(shown) > 60:
+            shown = shown[:59] + "…"
         self._mc_feedback = self._t("mc_correct") if correct else \
-            self._t("mc_wrong", answer=self._mc_current["correct"][:60])
+            self._t("mc_wrong", answer=shown)
         for i, btn in enumerate(self.mc_buttons):
             if i == self._mc_current["correct_index"]:
                 btn.fill = COLORS["green"]
@@ -14939,7 +14966,10 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             self._update_buttons()
             return
         if self.exam is not None:
-            self.exam.answer(card, correct)
+            # v3.10.481: the tap was expiry-checked in
+            # _answer_mc; settle it even if the feedback pause
+            # crossed the limit, like the phone (v3.10.12).
+            self.exam.answer(card, correct, settle=True)
         self._mc_current = None
         self._mc_answered = False
         self._mc_token += 1
@@ -15112,12 +15142,18 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             elapsed=flashdrill.exam_elapsed_label(
                 report["elapsed_seconds"], self.language))]
         for card in report["still_learning"][:12]:
+            # v3.10.483: a photo side labels as a photo here
+            # too, not a blank before the arrow.
             q = flashdrill.strip_occlusions(
             flashdrill.strip_images(card.question)) \
-                .replace("\n", " ").strip()
+                .replace("\n", " ").strip() or (
+                    "（照片）" if flashdrill.extract_images(
+                        card.question) else "")
             a = flashdrill.strip_occlusions(
             flashdrill.strip_images(card.answer)) \
-                .replace("\n", " ").strip()
+                .replace("\n", " ").strip() or (
+                    "（照片）" if flashdrill.extract_images(
+                        card.answer) else "")
             lines.append(f"• {q[:52]} → {a[:52]}")
         text = "\n".join(lines)
         tk.Label(body, text=text, bg=COLORS["panel"], fg=COLORS["fg"],
@@ -15658,9 +15694,12 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             self.ent_typed.focus_set()
             return
         self._record_test_grade(event)
+        shown = event["correct_answer"]
+        if len(shown) > 60:
+            shown = shown[:59] + "…"
         self._test_feedback = self._t("mc_correct") \
             if event["correct"] else self._t(
-                "mc_wrong", answer=event["correct_answer"][:60])
+                "mc_wrong", answer=shown)
         self._test_feedback_kind = "good" if event["correct"] \
             else "bad"
         self._test_busy = True
@@ -16251,6 +16290,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         report = self._match_game.report()
         key = f"match_best_{report['pairs']}"
         previous = _clean_best(self.settings.get(key))
+        if previous is not None and previous <= 0:
+            previous = None  # v3.10.480: 0 = never played
         is_record = previous is None \
             or report["elapsed_seconds"] < float(previous)
         if is_record:
@@ -16935,15 +16976,29 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                                 for deck_key in folder["decks"]:
                                     if deck_key not in same["decks"]:
                                         same["decks"].append(deck_key)
-                        self.settings[key] = merged
+                        # v3.10.485: clean the merged list like
+                        # mobile mergeFoldersCovers — an
+                        # incoming folder whose id collided
+                        # with a local one (both folder-1)
+                        # kept the duplicate id in settings.
+                        self.settings[key] = \
+                            flashdrill.clean_folders(merged)
                     elif mode == "merge" and key == "deck_covers":
+                        # Local covers first, incoming fills
+                        # the rest (mobile mergeFoldersCovers
+                        # order): incoming-first meant a full
+                        # incoming map ate the whole cap and
+                        # the clean after restore dropped
+                        # every local-only cover (v3.10.486).
                         covers = dict(
                             flashdrill.clean_deck_covers(
-                                settings[key]))
-                        covers.update(
-                            flashdrill.clean_deck_covers(
                                 self.settings.get("deck_covers")))
-                        self.settings[key] = covers
+                        for cover_key, cover in \
+                                flashdrill.clean_deck_covers(
+                                    settings[key]).items():
+                            covers.setdefault(cover_key, cover)
+                        self.settings[key] = \
+                            flashdrill.clean_deck_covers(covers)
                     elif mode == "merge" and \
                             key == "favorite_decks":
                         merged = _clean_str_list(

@@ -123,7 +123,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import unquote as _url_unquote
 
-__version__ = "3.10.477"
+__version__ = "3.10.486"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 
@@ -4112,6 +4112,51 @@ def dashboard_stats(cards: list[Card], stats: dict[str, dict],
     }
 
 
+def _early_due(rec: dict, today: date) -> date | None:
+    """The due day when a review lands before it (v3.10.484).
+
+    Practising ahead (all / missed / favourite scopes show
+    not-yet-due cards) used to move the schedule on every
+    passing grade: SM-2 multiplied the interval daily
+    (6 -> 15 -> 38 -> 95 days in four early Goods), so a
+    week of early practice vanished the card for months —
+    the same cramming the same-day freeze exists to stop,
+    stretched across days.  FSRS pushed the due day out
+    daily too, so a card practised ahead never came due.
+    A passing grade before the due day now counts as
+    practice only; the schedule waits for the due day.
+    A missing/junk due heals from last review + interval.
+    """
+    due = _parse_day(rec.get("due"))
+    if due is None:
+        last = _parse_day(rec.get("last_reviewed")) or \
+            _parse_day(rec.get("last"))
+        interval = min(36500, max(
+            0, _safe_int(rec.get("interval", 0))))
+        if last is not None and interval > 0:
+            due = _shift_day(last, interval)
+    return due if due is not None and due > today else None
+
+
+def days_until_due(rec, today: date | None = None) -> int:
+    """Days until the card actually comes back (v3.10.484).
+
+    The interval field is the gap the schedule set, which
+    is not the wait left when a card was practised ahead
+    (interval 6, due tomorrow): grade previews and the
+    after-grade note read this, so they never promise
+    "6 天後" for a card returning tomorrow.
+    """
+    today = _clean_today(today)
+    due = _parse_day(rec.get("due")) \
+        if isinstance(rec, dict) else None
+    if due is not None and due > today:
+        return (due - today).days
+    interval = _safe_int(rec.get("interval", 0)) \
+        if isinstance(rec, dict) else 0
+    return max(1, interval)
+
+
 def sm2_update(rec: dict, grade: int, today: date | None = None) -> dict:
     """Apply one SM-2 review. Grade: 1 Again, 2 Hard, 3 Good, 4 Easy.
 
@@ -4151,8 +4196,16 @@ def sm2_update(rec: dict, grade: int, today: date | None = None) -> dict:
     # resets a progressed schedule also moves it (once — after the
     # reset reps/interval are 0/1, so further presses do not).
     lapse_today = _parse_day(rec.get("lapse_day")) == today
-    if not same_day or (quality < 3 and not lapse_today
-                        and (old_reps > 0 or old_interval > 1)):
+    # v3.10.484: a passing grade before the due day is
+    # practice only — ease/reps/interval/due wait (Again
+    # still resets: a miss is real evidence whenever).
+    early_due = _early_due(rec, today) \
+        if quality >= 3 and not same_day \
+        and (old_reps > 0 or old_interval > 0) else None
+    if early_due is None and (
+            not same_day or (quality < 3 and not lapse_today
+                             and (old_reps > 0
+                                  or old_interval > 1))):
         ease = min(10.0, max(MIN_EASE, ease + (
             0.1 - (5 - quality) * (0.08 + (5 - quality) * 0.02))))
     rec["ease"] = round(ease, 3)
@@ -4176,6 +4229,15 @@ def sm2_update(rec: dict, grade: int, today: date | None = None) -> dict:
             rec["due"] = _shift_day(
                 today, rec["interval"]).isoformat()
         rec["right"] = max(0, _safe_int(rec.get("right", 0))) + 1
+    elif early_due is not None:
+        # Practised ahead (v3.10.484): count the practice,
+        # keep the schedule — and keep last_reviewed as the
+        # schedule anchor, so the due-day review still sees
+        # the full elapsed gap.
+        rec["reps"] = old_reps
+        rec["interval"] = min(36500, max(1, old_interval))
+        rec["due"] = early_due.isoformat()
+        rec["right"] = max(0, _safe_int(rec.get("right", 0))) + 1
     else:
         rec["reps"] = old_reps + 1
         if rec["reps"] == 1:
@@ -4190,7 +4252,8 @@ def sm2_update(rec: dict, grade: int, today: date | None = None) -> dict:
         rec["right"] = max(0, _safe_int(rec.get("right", 0))) + 1
         rec["due"] = _shift_day(
             today, rec["interval"]).isoformat()
-    rec["last_reviewed"] = today.isoformat()
+    if early_due is None:
+        rec["last_reviewed"] = today.isoformat()
     # v3.6.1: feed the mistake book.  Every graded review lands
     # here exactly once (all modes record through sm2_update), so
     # this one append keeps recent_results honest everywhere.
@@ -4403,7 +4466,13 @@ def fsrs_update(rec: dict, grade: int, today: date | None = None,
     is_new = not (old_reps or old_interval
                   or _safe_float(rec.get("fsrs_stability"), 0.0) > 0)
     elapsed = max(0, (today - last).days) if last else 0
-    if not is_new and elapsed > 0:
+    # v3.10.484: practised ahead — a passing grade before
+    # the due day counts as practice only (mirrors SM-2);
+    # no optimizer sample either, the due-day review logs
+    # the full elapsed gap once.
+    early_due = _early_due(rec, today) \
+        if grade > 1 and not same_day and not is_new else None
+    if not is_new and elapsed > 0 and early_due is None:
         # Optimizer training sample: days since last review,
         # grade, stability before this review. Capped so stats
         # files stay small; old backups simply lack the field.
@@ -4434,6 +4503,11 @@ def fsrs_update(rec: dict, grade: int, today: date | None = None,
         if not (parsed_due is not None and parsed_due > today):
             rec["due"] = _shift_day(today, rec["interval"]).isoformat()
         rec["right"] = max(0, _safe_int(rec.get("right", 0))) + 1
+    elif early_due is not None:
+        rec["reps"] = old_reps
+        rec["interval"] = min(36500, max(1, old_interval))
+        rec["due"] = early_due.isoformat()
+        rec["right"] = max(0, _safe_int(rec.get("right", 0))) + 1
     else:
         if not is_new:
             retrievability = fsrs_retrievability(elapsed, stability)
@@ -4450,7 +4524,8 @@ def fsrs_update(rec: dict, grade: int, today: date | None = None,
     rec["fsrs_difficulty"] = round(
         _fsrs_clamp_difficulty(difficulty), 4)
     rec["ease"] = _fsrs_ease_mirror(rec["fsrs_difficulty"])
-    rec["last_reviewed"] = today_iso
+    if early_due is None:
+        rec["last_reviewed"] = today_iso
     recent = _recent_results(rec)
     if not recent and _legacy_in_book:
         recent = [0]
@@ -4500,7 +4575,9 @@ def preview_interval(rec, grade: int, today: date | None = None,
     probe = copy.deepcopy(rec) if isinstance(rec, dict) else {}
     schedule_update(probe, grade, today, algorithm, retention,
                     scale)
-    return max(1, _safe_int(probe.get("interval")))
+    # Days until it returns, not the interval field: a card
+    # practised ahead keeps its due day (v3.10.484).
+    return days_until_due(probe, today)
 
 
 FSRS_OPTIMIZE_MIN_SAMPLES = 50
@@ -5348,13 +5425,31 @@ def stats_report(cards: list[Card], stats: dict[str, dict],
 _NON_WORD_RE = re.compile(r"[^\w\s+\-*/#%=<>]", flags=re.UNICODE)
 _PLAIN_NORM_RE = re.compile(r"(?:[^\W_]|\s)*")
 _SPACE_RE = re.compile(r"\s+")
+# Full-width ASCII, ideographic space and invisible joiners
+# copied from a web page (v3.10.482): options that look the
+# same are the same option — a decomposed café used to
+# normalise to "cafe" (the combining mark was stripped as
+# punctuation) while the composed spelling stayed "café",
+# so both could appear as MC options, and Ｐａｒｉｓ sat
+# next to Paris.  Accents themselves still distinguish
+# (café is not cafe), like the deck/tag name rule.
+_NORM_FOLD_NEEDED_RE = re.compile(
+    "[\uff01-\uff5e\u3000\u00ad\u200b-\u200d\ufeff]")
+_NORM_INVISIBLE = {0x00AD: None, 0x200B: None, 0x200C: None,
+                   0x200D: None, 0xFEFF: None,
+                   0x2212: "-", 0x2044: "/"}
 
 
 def normalize_answer(text: str) -> str:
     # Plain alnum/whitespace (v3.8.5, same proof as the
     # typed fast path): case-fold + collapse is the whole
     # canonical form; the folded form must stay plain.
-    if type(text) is str and _PLAIN_NORM_RE.fullmatch(text):
+    # v3.10.482: the fast path only serves text already in
+    # canonical spelling — NFC-composed, no full-width or
+    # invisible characters to fold first.
+    if type(text) is str and _PLAIN_NORM_RE.fullmatch(text) \
+            and not _NORM_FOLD_NEEDED_RE.search(text) \
+            and unicodedata.is_normalized("NFC", text):
         folded = text.casefold()
         if _PLAIN_NORM_RE.fullmatch(folded):
             return " ".join(folded.split())
@@ -5362,7 +5457,12 @@ def normalize_answer(text: str) -> str:
     # split()/join() collapses exactly the whitespace re \s
     # matches (both are Py_UNICODE_ISSPACE), without a second
     # regex pass over every card in a 20,000-card sweep.
-    text = strip_images(text).casefold()
+    text = strip_images(text)
+    if not text.isascii():
+        text = unicodedata.normalize(
+            "NFC", text.translate(_FULLWIDTH)
+            .translate(_NORM_INVISIBLE))
+    text = text.casefold()
     if _NON_WORD_RE.search(text):
         text = _NON_WORD_RE.sub(" ", text)
     return " ".join(text.split())
@@ -5404,24 +5504,134 @@ def speech_text(text: str) -> str:
     return " ".join(text.split())
 
 
+# v3.10.478: script -> BCP-47 for read-aloud.  Only Han /
+# kana / Hangul syllables used to be recognised, so Bopomofo,
+# halfwidth kana, Hangul jamo, extension Han and every other
+# script (Cyrillic, Greek, Hebrew, Arabic, Thai, Devanagari…)
+# fell through to en-US: the English voice garbled it and the
+# "no voice for this language" note never fired, because an
+# English voice exists.  Mirrors mobile SPEECH_SCRIPT_RANGES.
+_SPEECH_SCRIPT_RANGES = (
+    # Bopomofo + Han (incl. extensions / compatibility)
+    ((0x3100, 0x312F), (0x31A0, 0x31BF), (0x3400, 0x4DBF),
+     (0x4E00, 0x9FFF), (0xF900, 0xFAFF), (0x20000, 0x2FA1F),
+     "zh-TW"),
+    # Kana, incl. halfwidth and small extensions
+    ((0x3040, 0x30FF), (0x31F0, 0x31FF), (0xFF66, 0xFF9D),
+     "ja-JP"),
+    # Hangul syllables + jamo (conjoining / compatibility)
+    ((0x1100, 0x11FF), (0x3130, 0x318F), (0xA960, 0xA97F),
+     (0xAC00, 0xD7A3), (0xD7B0, 0xD7FF), "ko-KR"),
+    ((0x0400, 0x04FF), (0x0500, 0x052F), "ru-RU"),
+    ((0x0370, 0x03FF), (0x1F00, 0x1FFF), "el-GR"),
+    ((0x0590, 0x05FF), "he-IL"),
+    ((0x0600, 0x06FF), (0x0750, 0x077F), (0x08A0, 0x08FF),
+     (0xFB50, 0xFDFF), (0xFE70, 0xFEFF), "ar-SA"),
+    ((0x0900, 0x097F), "hi-IN"),
+    ((0x0980, 0x09FF), "bn-IN"),
+    ((0x0A00, 0x0A7F), "pa-IN"),
+    ((0x0A80, 0x0AFF), "gu-IN"),
+    ((0x0B00, 0x0B7F), "or-IN"),
+    ((0x0B80, 0x0BFF), "ta-IN"),
+    ((0x0C00, 0x0C7F), "te-IN"),
+    ((0x0C80, 0x0CFF), "kn-IN"),
+    ((0x0D00, 0x0D7F), "ml-IN"),
+    ((0x0D80, 0x0DFF), "si-LK"),
+    ((0x0E00, 0x0E7F), "th-TH"),
+    ((0x0E80, 0x0EFF), "lo-LA"),
+    ((0x1000, 0x109F), "my-MM"),
+    ((0x10A0, 0x10FF), "ka-GE"),
+    ((0x1200, 0x137F), "am-ET"),
+    ((0x1780, 0x17FF), "km-KH"),
+    ((0x1800, 0x18AF), "mn-MN"),
+    ((0x0530, 0x058F), "hy-AM"),
+)
+# Letters only one language in the script uses: Ukrainian
+# і/ї/є/ґ inside Cyrillic, Persian پ/چ/گ/ژ inside Arabic.
+_SPEECH_SCRIPT_MARKERS = (
+    ("ru-RU", "uk-UA", frozenset("іїєґІЇЄҐ")),
+    ("ar-SA", "fa-IR", frozenset("پچگژ")),
+)
+# Latin-script languages with letters/punctuation English
+# never uses (é alone stays English — café is an English
+# card too often to flip on it).
+_SPEECH_LATIN_MARKERS = (
+    ("es-ES", frozenset("ñÑ¡¿")),
+    ("de-DE", frozenset("ßẞ")),
+    ("tr-TR", frozenset("ğĞışİ")),
+    ("pl-PL", frozenset("ąćęłńśźżĄĆĘŁŃŚŹŻ")),
+    ("hu-HU", frozenset("őűŐŰ")),
+    ("cs-CZ", frozenset("řůěŘŮĚ")),
+    ("ro-RO", frozenset("ășțĂȘȚ")),
+    ("pt-PT", frozenset("ãõÃÕ")),
+    ("vi-VN", frozenset("đơưĐƠƯ")),
+    ("fr-FR", frozenset("œŒ")),
+)
+
+
 def detect_speech_language(text: str) -> str:
-    """BCP-47 tag for TTS: zh-TW for Han, ja-JP for kana, else en-US."""
+    """BCP-47 tag for TTS from the text's script.
+
+    A non-Latin script wins over Latin letters (an English
+    voice skips Han/Cyrillic entirely, while a Chinese or
+    Russian voice still reads the English words), kana with
+    kanji is Japanese, and plain Latin is English unless a
+    marker letter says otherwise.  Mirrors mobile
+    detectSpeechLanguage.
+    """
     clean = speech_text(text)
-    kana = sum(1 for ch in clean if "\u3040" <= ch <= "\u30ff")
-    han = sum(1 for ch in clean if "\u4e00" <= ch <= "\u9fff")
-    hangul = sum(1 for ch in clean if "\uac00" <= ch <= "\ud7a3")
+    counts: dict[str, int] = {}
+    for ch in clean:
+        code = ord(ch)
+        if code < 0x300:
+            continue
+        for entry in _SPEECH_SCRIPT_RANGES:
+            if any(lo <= code <= hi for lo, hi in entry[:-1]):
+                tag = entry[-1]
+                counts[tag] = counts.get(tag, 0) + 1
+                break
+    kana = counts.get("ja-JP", 0)
+    han = counts.get("zh-TW", 0)
     if kana and kana >= han // 4:
         return "ja-JP"
-    if hangul > han and hangul > 0:
-        return "ko-KR"
-    if han:
-        return "zh-TW"
-    return "en-US"
+    if counts:
+        # Most letters of one script wins; ties keep the old
+        # order (Han before Hangul before the rest, in table
+        # order) so mixed cards do not flip on a coin toss.
+        best = max(
+            _SPEECH_SCRIPT_RANGES,
+            key=lambda entry: counts.get(entry[-1], 0))[-1]
+        for base, marked, letters in _SPEECH_SCRIPT_MARKERS:
+            if best == base and any(ch in letters for ch in clean):
+                return marked
+        return best
+    best_tag, best_n = "en-US", 0
+    for tag, letters in _SPEECH_LATIN_MARKERS:
+        n = sum(1 for ch in clean if ch in letters)
+        if n > best_n:
+            best_tag, best_n = tag, n
+    return best_tag
 
 
 _MC_NUM_RE = re.compile(
     r"^([+-]?)(\d[\d,]*(?:\.\d*)?|\.\d+)(%?)$")
 _MC_FRAC_RE = re.compile(r"^([+-]?\d+)/(\d+)(%?)$")
+# v3.10.482: mixed numbers and vulgar fractions are the
+# same value as their plain fraction — "1 1/2" used to
+# lose its space and key as 11/2 (so 3/2 could distract
+# for it, and 11/2 could not), and "½" / "1½" / "1⁄2"
+# keyed as nothing at all next to "1/2".
+_MC_MIXED_RE = re.compile(
+    r"^([+-]?)(\d+)\s+(\d+)/(\d+)(%?)$")
+_MC_VULGAR = {
+    "¼": (1, 4), "½": (1, 2), "¾": (3, 4), "⅐": (1, 7),
+    "⅑": (1, 9), "⅒": (1, 10), "⅓": (1, 3), "⅔": (2, 3),
+    "⅕": (1, 5), "⅖": (2, 5), "⅗": (3, 5), "⅘": (4, 5),
+    "⅙": (1, 6), "⅚": (5, 6), "⅛": (1, 8), "⅜": (3, 8),
+    "⅝": (5, 8), "⅞": (7, 8), "↉": (0, 3),
+}
+_MC_VULGAR_RE = re.compile(
+    r"^([+-]?)(\d*)\s*([" + "".join(_MC_VULGAR) + r"])(%?)$")
 
 
 def mc_equiv_key(text) -> str | None:
@@ -5434,8 +5644,29 @@ def mc_equiv_key(text) -> str | None:
     asking for a percent).  Non-numeric text returns None.
     Mirrors mobile mcEquivKey.
     """
+    raw = _scalar_text(text).strip() \
+        .replace("\u2212", "-").replace("\u2044", "/")
+    match = _MC_MIXED_RE.match(raw)
+    if match:
+        sign, whole, num, denom, pct = match.groups()
+        if not int(denom):
+            return None
+        value = Fraction(int(whole) * int(denom) + int(num),
+                         int(denom))
+        if sign == "-":
+            value = -value
+        return f"num:{value.numerator}/{value.denominator}:{pct}"
+    match = _MC_VULGAR_RE.match(raw)
+    if match:
+        sign, whole, glyph, pct = match.groups()
+        num, denom = _MC_VULGAR[glyph]
+        value = Fraction(int(whole or "0") * denom + num, denom)
+        if sign == "-":
+            value = -value
+        return f"num:{value.numerator}/{value.denominator}:{pct}"
     clean = unicodedata.normalize(
-        "NFKC", _scalar_text(text)).strip().replace(" ", "")
+        "NFKC", raw).strip().replace(" ", "") \
+        .replace("\u2044", "/")
     match = _MC_FRAC_RE.match(clean)
     if match:
         denom = int(match.group(2))
@@ -5775,21 +6006,35 @@ class ExamSession:
 
     @property
     def expired(self) -> bool:
-        return self._finished_at is None and self.remaining() <= 0
+        # v3.10.481: finishing after the limit (a delayed tick,
+        # a slept laptop) used to clear this flag, so the
+        # report claimed the exam never expired and counted
+        # the whole overshoot as time used.  Expiry is about
+        # when the exam ended, not whether finish() ran.
+        return self.elapsed() >= self.limit_seconds
 
     @property
     def done(self) -> bool:
         return self._finished_at is not None or self.expired \
             or self.answered >= self.total
 
-    def answer(self, card: Card, correct: bool) -> bool:
+    def answer(self, card: Card, correct: bool,
+               settle: bool = False) -> bool:
         """Record one answer; False when time is up / already done.
 
         v3.7.5: a card that is not part of this exam, and any
         answer after finish(), are rejected too — a foreign card
-        used to inflate answered/correct past the exam total."""
+        used to inflate answered/correct past the exam total.
+
+        v3.10.481: ``settle`` records an answer that was tapped
+        before time ran out but only commits after the feedback
+        pause crossed the limit (the phone already counted it;
+        desktop graded the card's progress yet dropped it from
+        the exam score).  Callers must check expiry at tap time
+        themselves, as the desktop option handler does."""
         card_id = getattr(card, "id", None)
-        if self._finished_at is not None or self.expired \
+        if self._finished_at is not None \
+                or (self.expired and not settle) \
                 or not isinstance(card_id, str) \
                 or card_id not in self._card_ids \
                 or card_id in self.results:
@@ -6075,29 +6320,52 @@ _USABLE_TEXT_RE = re.compile(
 
 
 def _has_usable_text(text: str) -> bool:
-    """True when speech_text(text) would be non-empty (cheap).
+    """True when a Learn side has something to show (cheap).
 
-    A control-only side ("\\x00\\x01") used to read as usable
+    Words count when speech_text(text) would be non-empty:
+    a control-only side ("\\x00\\x01") used to read as usable
     although speech_text empties it, so Learn queued a card
     with nothing to show (v3.8.5); display-unsafe characters
-    no longer count.  A junk-typed side heals like everywhere
-    else instead of crashing the ``in`` scan."""
+    no longer count.  A photo counts too (v3.10.483): Learn
+    is flip + self-grade, so a photo question with a written
+    meaning (or the reverse) is perfectly learnable, yet the
+    speech-only check sat every photo card out and the empty
+    note told the user to add the meaning they had already
+    written.  An occlusion cover with no photo under it still
+    sits out — the prompt would be blank.  A junk-typed side
+    heals like everywhere else instead of crashing the scan."""
     if type(text) is not str:
         text = _scalar_text(text)
     if text and text[0].isalnum():
         return True  # first character survives speech verbatim
+    if "![" in text and _image_spans(text):
+        return True  # a photo to look at, words or not
     if "![" in text or "{{" in text:
         return bool(speech_text(text))
     return _USABLE_TEXT_RE.search(text) is not None
+
+
+def _learn_side_label(text: str) -> str:
+    """Plain label for a Learn side: its words, or a photo
+    placeholder — never the raw image markup (a data URL
+    would flood any report that prints it)."""
+    label = speech_text(text)
+    if label:
+        return label
+    if isinstance(text, str) and "![" in text \
+            and _image_spans(text):
+        return "（照片 / photo）"
+    return _scalar_text(text).strip()
 
 
 def learn_queue(cards: list[Card], stats: dict[str, dict],
                 limit: int = LEARN_ROUND_SIZE,
                 today: date | None = None) -> list[Card]:
     """Weakest-first Learn round: unseen/learning before familiar,
-    due before not-due, lower accuracy first.  Cards without usable
-    question/answer text (e.g. photo-only) sit out; duplicates by
-    card id keep the first copy.  Stable for equal keys."""
+    due before not-due, lower accuracy first.  A side needs words
+    or a photo to show (v3.10.483); a blank or cover-only side
+    sits out.  Duplicates by card id keep the first copy.
+    Stable for equal keys."""
     limit = _clean_count(limit, LEARN_ROUND_SIZE, 0)
     if limit <= 0:
         return []
@@ -6126,9 +6394,9 @@ def _learn_ranked(cards, stats, today) -> list[tuple]:
         if cid in seen:
             continue
         seen.add(cid)
-        # Usable-text check without full speech rendering per
-        # card; photo-only/markup-only cards (the ones
-        # speech_text would empty) still sit out.  The common
+        # Usable-side check without full speech rendering per
+        # card; blank/cover-only sides sit out, photo sides
+        # learn like word sides (v3.10.483).  The common
         # alnum-first side decides inline (v3.8.5).
         question = card.question
         answer = card.answer
@@ -6235,8 +6503,10 @@ class LearnSession:
             reverse = level >= 1
             correct_text = card.question if reverse else card.answer
             # Plain text only (v3.10.427): a photo-only side
-            # must not surface as raw markup here either.
-            correct = speech_text(correct_text)
+            # must not surface as raw markup here either; it
+            # labels as a photo instead of an empty option
+            # (v3.10.483, photo cards learn now).
+            correct = _learn_side_label(correct_text)
             return {"card": card, "level": level, "reverse": reverse,
                     "prompt": card.answer if reverse else card.question,
                     "options": [correct], "correct_index": 0,
@@ -6290,8 +6560,7 @@ class LearnSession:
         if mastered_now:
             correct_text = (card.question if level_before >= 1
                             else card.answer)
-            expected = speech_text(correct_text) \
-                or correct_text.strip()
+            expected = _learn_side_label(correct_text)
         return {"card": card, "correct": bool(correct),
                 "level": state["level"], "mastered_now": mastered_now,
                 "grade": grade, "done": self.done,
@@ -6328,6 +6597,151 @@ class LearnSession:
         }
 
 
+def _match_select(eligible, pairs):
+    """Up to ``pairs`` eligible edges with no shared tile text.
+
+    v3.10.480: the old board kept the first card for every
+    question/answer text in deck order, so one early card could
+    block two later cards that pair cleanly with each other
+    (x/y first, then y/p and r/x: the board said one pair and
+    refused to start, although y/p + r/x is a clean board).
+    Greedy in the caller's (shuffled) order, then alternating
+    augmenting paths flip a blocking pair out of the way; a
+    small eligible set also gets an exact branch-and-bound so
+    a short board on a small deck is honestly short.
+    Eligible items are (card, question, answer, q_key, a_key).
+    """
+    selected: set[int] = set()
+    used: set[str] = set()
+    for index, (_c, _q, _a, q_key, a_key) in enumerate(eligible):
+        if len(selected) >= pairs:
+            break
+        if q_key not in used and a_key not in used:
+            selected.add(index)
+            used.add(q_key)
+            used.add(a_key)
+    if len(selected) >= pairs or not eligible:
+        return [eligible[i] for i in sorted(selected)]
+    adjacency: dict[str, list[int]] = {}
+    for index, (_c, _q, _a, q_key, a_key) in enumerate(eligible):
+        adjacency.setdefault(q_key, []).append(index)
+        adjacency.setdefault(a_key, []).append(index)
+
+    def other(index, key):
+        _c, _q, _a, q_key, a_key = eligible[index]
+        return a_key if q_key == key else q_key
+
+    def augment_once() -> bool:
+        matched_by_key = {}
+        for index in selected:
+            _c, _q, _a, q_key, a_key = eligible[index]
+            matched_by_key[q_key] = index
+            matched_by_key[a_key] = index
+        dist: dict[str, int] = {}
+        parent: dict[str, tuple[str, int]] = {}
+        root: dict[str, str] = {}
+        queue = []
+        for key in adjacency:
+            if key not in matched_by_key:
+                dist[key] = 0
+                root[key] = key
+                queue.append(key)
+        head = 0
+
+        def path_to(key):
+            edges, vertices = [], [key]
+            while key in parent:
+                prev, index = parent[key]
+                edges.append(index)
+                vertices.append(prev)
+                key = prev
+            return edges, vertices
+
+        def try_flip(u, v, index):
+            edges_u, vertices_u = path_to(u)
+            edges_v, vertices_v = path_to(v)
+            if set(vertices_u) & set(vertices_v):
+                return False
+            for edge in edges_u + [index] + edges_v:
+                if edge in selected:
+                    selected.discard(edge)
+                else:
+                    selected.add(edge)
+            return True
+
+        while head < len(queue):
+            key = queue[head]
+            head += 1
+            if dist[key] % 2:
+                index = matched_by_key.get(key)
+                if index is None:
+                    continue
+                nxt = other(index, key)
+                if nxt not in dist:
+                    dist[nxt] = dist[key] + 1
+                    parent[nxt] = (key, index)
+                    root[nxt] = root[key]
+                    queue.append(nxt)
+                elif root[nxt] != root[key] \
+                        and dist[nxt] % 2:
+                    return try_flip(key, nxt, index)
+            else:
+                for index in adjacency[key]:
+                    if index in selected:
+                        continue
+                    nxt = other(index, key)
+                    if nxt not in dist:
+                        dist[nxt] = dist[key] + 1
+                        parent[nxt] = (key, index)
+                        root[nxt] = root[key]
+                        queue.append(nxt)
+                    elif root[nxt] != root[key] \
+                            and not dist[nxt] % 2:
+                        if try_flip(key, nxt, index):
+                            return True
+        return False
+
+    attempts = 0
+    while len(selected) < pairs and attempts < 64 \
+            and augment_once():
+        attempts += 1
+    if len(selected) < pairs and len(eligible) <= 40:
+        # Exact check for small decks: a short board must mean
+        # no larger clean board exists, not that greedy (or an
+        # odd cycle) missed it.  Bounded; the best found wins.
+        best = set(selected)
+        all_keys = set(adjacency)
+        budget = [200000]
+
+        def search(pos, chosen, used_keys):
+            if budget[0] <= 0 or len(best) >= pairs:
+                return
+            budget[0] -= 1
+            if len(chosen) > len(best):
+                best.clear()
+                best.update(chosen)
+            if pos >= len(eligible):
+                return
+            room = min(len(eligible) - pos,
+                       (len(all_keys - used_keys)) // 2)
+            if len(chosen) + room <= len(best):
+                return
+            _c, _q, _a, q_key, a_key = eligible[pos]
+            if q_key not in used_keys and a_key not in used_keys:
+                chosen.add(pos)
+                used_keys.add(q_key)
+                used_keys.add(a_key)
+                search(pos + 1, chosen, used_keys)
+                chosen.discard(pos)
+                used_keys.discard(q_key)
+                used_keys.discard(a_key)
+            search(pos + 1, chosen, used_keys)
+
+        search(0, set(), set())
+        selected = best
+    return [eligible[i] for i in sorted(selected)][:pairs]
+
+
 def match_board(cards: list[Card], pairs: int = MATCH_PAIRS,
                 rng: random.Random | None = None) -> dict:
     """A shuffled Match board: up to ``pairs`` question/answer tile
@@ -6337,11 +6751,19 @@ def match_board(cards: list[Card], pairs: int = MATCH_PAIRS,
     pairs = _clean_count(pairs, MATCH_PAIRS, 0, 1000)
     pool = _only_cards(cards)
 
-    def collect(source) -> list[tuple[Card, str, str]]:
-        seen_q: set[str] = set()
-        seen_a: set[str] = set()
-        candidates: list[tuple[Card, str, str]] = []
+    def collect(source):
+        # Every eligible card, not just the first per text:
+        # _match_select decides which combination is clean
+        # (duplicate/cross-ambiguous text can never share a
+        # board, v3.7.2 QA, but an early card no longer blocks
+        # a better combination, v3.10.480).  Duplicate card
+        # ids count once, like every other mode.
+        seen_ids: set[str] = set()
+        eligible = []
         for card in source:
+            if card.id in seen_ids:
+                continue
+            seen_ids.add(card.id)
             # Cached speech + ambiguity keys (v3.8.5: both were
             # recomputed for every card on every board).
             question = _card_speech(card, False)
@@ -6355,18 +6777,9 @@ def match_board(cards: list[Card], pairs: int = MATCH_PAIRS,
             a_key = _card_speech_key(card, True)
             if not q_key or not a_key or q_key == a_key:
                 continue
-            if q_key in seen_q or a_key in seen_a:
-                continue
-            # Cross ambiguity: this question equals an earlier
-            # card's answer (or vice versa) — two tiles would
-            # carry the same text with different partners
-            # (v3.7.2 QA).
-            if q_key in seen_a or a_key in seen_q:
-                continue
-            seen_q.add(q_key)
-            seen_a.add(a_key)
-            candidates.append((card, question, answer))
-        return candidates
+            eligible.append((card, question, answer,
+                             q_key, a_key))
+        return eligible
 
     # Sample-first at scale (v3.8.5, same shape as
     # make_multiple_choice): scanning and shuffling all
@@ -6378,28 +6791,25 @@ def match_board(cards: list[Card], pairs: int = MATCH_PAIRS,
     # short-board behaviour stay exact.
     sample = getattr(rng, "sample", None)
     batch_size = min(len(pool), max(128, pairs * 16))
-    candidates = None
+    chosen = None
     if pairs and batch_size < len(pool) and sample is not None:
-        batch_candidates = collect(sample(pool, batch_size))
-        if len(batch_candidates) >= pairs:
-            candidates = batch_candidates
-    if candidates is None:
-        candidates = collect(pool)
-        rng.shuffle(candidates)
-        chosen = candidates[:pairs]
-    elif len(candidates) > pairs:
-        chosen = sample(candidates, pairs)
-    else:
-        chosen = candidates
+        batch_chosen = _match_select(
+            collect(sample(pool, batch_size)), pairs)
+        if len(batch_chosen) >= pairs:
+            chosen = batch_chosen
+    if chosen is None:
+        eligible = collect(pool)
+        rng.shuffle(eligible)
+        chosen = _match_select(eligible, pairs)
     tiles: list[dict] = []
-    for card, question, answer in chosen:
+    for card, question, answer, _qk, _ak in chosen:
         tiles.append({"tile_id": card.id + ":q", "card_id": card.id,
                       "kind": "q", "text": question})
         tiles.append({"tile_id": card.id + ":a", "card_id": card.id,
                       "kind": "a", "text": answer})
     rng.shuffle(tiles)
     return {"pairs": len(chosen), "tiles": tiles,
-            "cards": [card for card, _q, _a in chosen]}
+            "cards": [card for card, _q, _a, _qk, _ak in chosen]}
 
 class MatchGame:
     """Timed pairing game over a :func:`match_board` (pure)."""
@@ -9486,6 +9896,41 @@ DECK_COVER_ICON_LABELS = {
 }
 
 
+def _cover_key(value) -> str:
+    """Stored cover key, one spelling everywhere (v3.10.486).
+
+    Cleaning trimmed and capped keys, but lookup did not, so
+    a cover stored under the cleaned key was invisible to a
+    lookup carrying surrounding spaces or a longer path.
+    """
+    return _scalar_text(value).strip()[:512]
+
+
+def _cover_id(value) -> str:
+    """Stored colour/icon id, healed like other ids.
+
+    A hand-edited or IME-typed ``" Sky "`` / ``"ＳＴＡＲ"``
+    used to drop the whole custom cover back to the derived
+    default; look-alike spellings of a known id are that id.
+    """
+    text = _scalar_text(value).strip()
+    text = "".join(
+        chr(ord(ch) - 0xFEE0) if "\uff01" <= ch <= "\uff5e"
+        else ch for ch in text)
+    return text.casefold()
+
+
+def deck_cover_glyph_color(color) -> str:
+    """Readable icon ink on one cover colour (v3.10.486).
+
+    The phone drew every cover glyph white: on amber/mint/
+    teal/coral that is 2.0-2.8:1, washed out next to the
+    desktop, which already picks ink on light fills.  Ink
+    wins on every cover colour except ink itself.
+    """
+    return "#ffffff" if _cover_id(color) == "ink" else "#111111"
+
+
 def deck_cover_label(kind, name, language="zh") -> str:
     """Spoken label for one cover colour/icon choice.
 
@@ -9495,7 +9940,7 @@ def deck_cover_label(kind, name, language="zh") -> str:
     """
     table = (DECK_COVER_COLOR_LABELS if kind == "color"
              else DECK_COVER_ICON_LABELS)
-    pair = table.get(_scalar_text(name))
+    pair = table.get(_cover_id(name))
     if pair is None:
         return _scalar_text(name)
     return pair[1] if language == "en" else pair[0]
@@ -9510,18 +9955,22 @@ def _cover_default(deck_key: str) -> dict:
     color = DECK_COVER_COLORS[digest[0] % len(DECK_COVER_COLORS)][0]
     icon = DECK_COVER_ICONS[digest[1] % len(DECK_COVER_ICONS)]
     return {"color": color, "icon": icon,
-            "color_hex": _COVER_HEX[color], "custom": False}
+            "color_hex": _COVER_HEX[color],
+            "glyph_color": deck_cover_glyph_color(color),
+            "custom": False}
 
 
 def clean_deck_cover(raw, deck_key: str = "") -> dict:
     """Resolve one stored cover; junk heals to the derived default."""
     if isinstance(raw, dict):
-        color = _scalar_text(raw.get("color"))
-        icon = _scalar_text(raw.get("icon"))
+        color = _cover_id(raw.get("color"))
+        icon = _cover_id(raw.get("icon"))
         if color in _COVER_HEX and icon in DECK_COVER_ICONS:
             return {"color": color, "icon": icon,
-                    "color_hex": _COVER_HEX[color], "custom": True}
-    return _cover_default(deck_key)
+                    "color_hex": _COVER_HEX[color],
+                    "glyph_color": deck_cover_glyph_color(color),
+                    "custom": True}
+    return _cover_default(_cover_key(deck_key))
 
 
 def clean_deck_covers(raw) -> dict[str, dict]:
@@ -9535,24 +9984,32 @@ def clean_deck_covers(raw) -> dict[str, dict]:
     if not isinstance(raw, dict):
         return covers
     for key, value in raw.items():
-        if len(covers) >= DECK_COVER_MAX:
-            break
-        deck_key = _scalar_text(key).strip()[:512]
+        deck_key = _cover_key(key)
         if not deck_key or not isinstance(value, dict):
             continue
-        color = _scalar_text(value.get("color"))
-        icon = _scalar_text(value.get("icon"))
-        if color in _COVER_HEX and icon in DECK_COVER_ICONS:
-            covers[deck_key] = {"color": color, "icon": icon}
+        color = _cover_id(value.get("color"))
+        icon = _cover_id(value.get("icon"))
+        if color not in _COVER_HEX or icon not in DECK_COVER_ICONS:
+            continue
+        # A repeat of an already-kept key (spelled with
+        # different surrounding spaces) updates it instead
+        # of eating a second slot at the cap; only a new
+        # key past the cap is refused, and later repeats
+        # of kept keys still land (v3.10.486 — the old
+        # break at the cap froze every later update).
+        if deck_key not in covers \
+                and len(covers) >= DECK_COVER_MAX:
+            continue
+        covers.pop(deck_key, None)
+        covers[deck_key] = {"color": color, "icon": icon}
     return covers
 
 
 def deck_cover_for(covers, deck_key: str) -> dict:
     """The cover to display for one deck (custom or derived)."""
+    key = _cover_key(deck_key)
     cleaned = clean_deck_covers(covers)
-    return clean_deck_cover(
-        cleaned.get(_scalar_text(deck_key)),
-        _scalar_text(deck_key))
+    return clean_deck_cover(cleaned.get(key), key)
 
 
 def set_deck_cover(covers, deck_key: str, color=None,
@@ -9562,10 +10019,22 @@ def set_deck_cover(covers, deck_key: str, color=None,
     ``color=None`` (or an invalid pair) clears back to the derived
     default.  The input map is not mutated."""
     cleaned = clean_deck_covers(covers)
-    key = _scalar_text(deck_key).strip()[:512]
+    key = _cover_key(deck_key)
     if not key:
         return cleaned
+    color = _cover_id(color)
+    icon = _cover_id(icon)
     if color in _COVER_HEX and icon in DECK_COVER_ICONS:
+        # At the cap the newest choice must stick: setting
+        # a 201st cover used to store 201 entries that the
+        # next clean cut back to the first 200, silently
+        # losing the cover just picked (desktop at once,
+        # phone on reload).  Evict the oldest entry —
+        # often an orphan from a deleted deck — and mark
+        # the picked one most-recent (v3.10.486).
+        cleaned.pop(key, None)
+        while len(cleaned) >= DECK_COVER_MAX:
+            cleaned.pop(next(iter(cleaned)))
         cleaned[key] = {"color": color, "icon": icon}
     else:
         cleaned.pop(key, None)
@@ -9829,17 +10298,23 @@ def deck_name_key(name) -> str:
     """Identity key for a deck/folder name (v3.10.465).
 
     Names that look the same are the same name: case, a
-    composed vs decomposed accent (café either way), and
-    invisible zero-width characters copied from a web page
-    must not create a second, indistinguishable deck or
-    folder — manual rename already refused case variants,
-    while imports and backup merge compared exact strings
-    and happily made the twin.  Whitespace collapses like
+    composed vs decomposed accent (café either way),
+    invisible zero-width characters copied from a web page,
+    and full-width letters from an IME left in full-width
+    mode (ＭＡＴＨ, v3.10.485 — tags folded these since
+    v3.10.472, deck/folder names did not) must not create
+    a second, indistinguishable deck or folder — manual
+    rename already refused case variants, while imports
+    and backup merge compared exact strings and happily
+    made the twin.  Whitespace collapses like
     _single_line; real punctuation still distinguishes.
     """
     text = _single_line(name)
     text = "".join(ch for ch in text
                    if ch not in "\u200b\u200c\u200d\ufeff")
+    text = "".join(
+        chr(ord(ch) - 0xFEE0) if "\uff01" <= ch <= "\uff5e"
+        else ch for ch in text)
     return unicodedata.normalize("NFC", text).casefold()
 
 
