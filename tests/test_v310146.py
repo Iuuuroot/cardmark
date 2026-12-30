@@ -1,4 +1,4 @@
-"""v3.10.255: stats hero light sweep (Paper Shaders, native).
+"""v3.10.276: stats hero light sweep (Paper Shaders, native).
 
 Design-resources sweep: liquid/flowing material, restrained.
 One soft sheen sweep across the stats hero as it rises —
@@ -15,6 +15,6 @@ class HeroSheenTests(unittest.TestCase):
         self.assertIn("@keyframes hero-sheen", css)
         self.assertIn("animation:hero-sheen .9s", css)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.255")
+        self.assertEqual(f.__version__, "3.10.276")
 if __name__ == "__main__":
     unittest.main()

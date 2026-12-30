@@ -1,4 +1,4 @@
-"""v3.10.255: rolling digits roll from the previous value.
+"""v3.10.276: rolling digits roll from the previous value.
 
 rollNumber rebuilt every strip at translateY(0), so a due
 count dropping 42 -> 7 still spun upward through every
@@ -17,6 +17,6 @@ class RollDirectionTests(unittest.TestCase):
         self.assertIn('strip.style.willChange = "auto"', js)
         self.assertNotIn('strip.style.transform = "translateY(0)"', js)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.255")
+        self.assertEqual(f.__version__, "3.10.276")
 if __name__ == "__main__":
     unittest.main()

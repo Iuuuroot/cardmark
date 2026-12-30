@@ -1,4 +1,4 @@
-"""v3.10.255: suspended counts agree everywhere.
+"""v3.10.276: suspended counts agree everywhere.
 
 Desktop deck_summaries/folder_summary counted suspended due
 cards (dashboard excluded them) — an unclearable due badge.
@@ -31,6 +31,6 @@ class SuspendedCountsTests(unittest.TestCase):
         self.assertIn("cleanBool(rec.suspended)",
                       js[i:i + 700])
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.255")
+        self.assertEqual(f.__version__, "3.10.276")
 if __name__ == "__main__":
     unittest.main()

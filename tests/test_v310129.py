@@ -1,4 +1,4 @@
-"""v3.10.255: editDistance band asymmetry parity.
+"""v3.10.276: editDistance band asymmetry parity.
 
 Desktop edit_distance trims common prefix/suffix, puts
 the shorter string across the row, and uses a full band
@@ -25,6 +25,6 @@ class EditDistanceParityTests(unittest.TestCase):
         self.assertIn("const band = limit === null ? la : limit;", js)
         self.assertNotIn("const band = limit === null ? lb : limit;", js)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.255")
+        self.assertEqual(f.__version__, "3.10.276")
 if __name__ == "__main__":
     unittest.main()

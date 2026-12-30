@@ -1,4 +1,4 @@
-"""v3.10.255: toast size morphs when the message changes.
+"""v3.10.276: toast size morphs when the message changes.
 
 #toast is width:max-content with no width transition, so
 re-toasting while visible (import progress) snapped the
@@ -20,6 +20,6 @@ class ToastMorphTests(unittest.TestCase):
         self.assertIn("duration: 240", seg)
         self.assertIn("!reduceMotion()", seg)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.255")
+        self.assertEqual(f.__version__, "3.10.276")
 if __name__ == "__main__":
     unittest.main()

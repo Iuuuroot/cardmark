@@ -7,13 +7,13 @@ def read(*p): return ROOT.joinpath(*p).read_text(encoding="utf-8")
 
 class V31013(unittest.TestCase):
     def test_version_and_notes_trimmed(self):
-        self.assertIn('__version__ = "3.10.255"', read("flashdrill.py"))
-        self.assertIn("cardmark-v3.10.255", read("mobile/sw.js"))
-        self.assertIn('app_version: "3.10.255"', read("mobile/app.js"))
+        self.assertIn('__version__ = "3.10.276"', read("flashdrill.py"))
+        self.assertIn("cardmark-v3.10.276", read("mobile/sw.js"))
+        self.assertIn('app_version: "3.10.276"', read("mobile/app.js"))
         for wf in ("build-apk.yml", "build-exe.yml"):
             body = read(".github", "workflows", wf)
             notes = re.findall(r"- \*\*v(\d+\.\d+\.\d+) —", body)
-            self.assertEqual(notes[0], "3.10.255", wf)
+            self.assertEqual(notes[0], "3.10.276", wf)
             self.assertLessEqual(len(notes), 8, wf)
             self.assertIn("CHANGELOG.md", body)
             first = body.split("- **v", 1)[1].split("\n")[0]
@@ -156,8 +156,8 @@ class V31013(unittest.TestCase):
         self.assertEqual(len(names), 34)
         html = read("mobile/index.html")
         icons = re.findall(r'data-icon="([^"]+)"', html)
-        self.assertEqual(len(icons), 25)
-        self.assertEqual(len(set(icons)), 25)
+        self.assertEqual(len(icons), 26)
+        self.assertEqual(len(set(icons)), 26)
         css = read("mobile/style.css")
         for icon in set(icons):
             self.assertIn(f'data-icon="{icon}"', css)
