@@ -7,8 +7,8 @@ class SplitPlaceholderTests(unittest.TestCase):
         app = (ROOT / "mobile/app.js").read_text(encoding="utf-8")
         self.assertIn('splitNamePh: "新牌組名稱"', app)
         self.assertIn('splitTextPh: "Paste your notes…"', app)
-        self.assertIn('$("split-name").placeholder = t("splitNamePh")', app)
-        self.assertIn('$("split-text").placeholder = t("splitTextPh")', app)
+        self.assertIn('setPlaceholder($("split-name"), t("splitNamePh"))', app)
+        self.assertIn('setPlaceholder($("split-text"), t("splitTextPh"))', app)
         html = (ROOT / "mobile/index.html").read_text(encoding="utf-8")
         self.assertIn('data-i18n-aria="splitNamePh"', html)
         self.assertIn('data-i18n-aria="splitTextPh"', html)
@@ -16,6 +16,6 @@ class SplitPlaceholderTests(unittest.TestCase):
         audit = (ROOT / "tests/ui_audit.mjs").read_text(encoding="utf-8")
         self.assertIn("split-placeholder-geometry", audit)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.165")
+        self.assertEqual(f.__version__, "3.10.249")
 if __name__ == "__main__":
     unittest.main()

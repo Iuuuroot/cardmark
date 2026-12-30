@@ -3,9 +3,9 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 def read(*p): return ROOT.joinpath(*p).read_text(encoding="utf-8")
 class V3108(unittest.TestCase):
     def test_version(self):
-        self.assertIn('__version__ = "3.10.165"', read("flashdrill.py"))
-        self.assertIn("cardmark-v3.10.165", read("mobile/sw.js"))
-        self.assertIn('app_version: "3.10.165"', read("mobile/app.js"))
+        self.assertIn('__version__ = "3.10.249"', read("flashdrill.py"))
+        self.assertIn("cardmark-v3.10.249", read("mobile/sw.js"))
+        self.assertIn('app_version: "3.10.249"', read("mobile/app.js"))
     def test_no_stale_blur_source(self):
         css = read("mobile/style.css")
         # Checker gap: no backdrop-filter may declare the old
