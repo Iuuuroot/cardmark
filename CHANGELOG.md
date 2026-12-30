@@ -2,6 +2,62 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.290] - 2026-12-30
+
+v3.10.290 — FSRS optimizer caps at a deterministic 20,000-sample subsample on desktop and mobile instead of freezing for tens of seconds on a large review log; total sample count is reported. FSRS 優化不再凍結。 Local headless checks only; real-device unverified.
+
+## [3.10.289] - 2026-12-30
+
+v3.10.289 — Records carrying fsrs_log take the clean fast path (shape-validated, entries copied, cacheable) instead of the recursive heal on every save. FSRS 紀錄存檔不再數秒凍結。 Local headless checks only; real-device unverified.
+
+## [3.10.288] - 2026-12-30
+
+v3.10.288 — Match tiles keep keyboard focus after a match (aria-disabled + focus moves to the next tile), speech cancels on session/card switches, and the deck sheet keyboard transition selector gets its missing kb-open prefix. 配對焦點與朗讀取消修復。 Local headless checks only; real-device unverified.
+
+## [3.10.287] - 2026-12-30
+
+v3.10.287 — Mobile .md export restores cloze {{...}} from [...] placeholders like desktop, so re-importing keeps cloze cards instead of downgrading them to plain Q/A. 行動版匯出保留 cloze。 Local headless checks only; real-device unverified.
+
+## [3.10.286] - 2026-12-30
+
+v3.10.286 — Mobile imports decode like desktop (BOM, BOM-less UTF-16, strict UTF-8, Big5/GB18030 with marker scoring) instead of fixed UTF-8, so Taiwan Excel Big5 CSVs no longer become mojibake cards. 行動版匯入支援 Big5/UTF-16。 Local headless checks only; real-device unverified.
+
+## [3.10.285] - 2026-12-30
+
+v3.10.285 — Modern .apkg packages (collection.anki21b + dummy anki2) are refused with legacy-export instructions instead of importing the placeholder deck; extra note fields land in hint; Anki cloze conversion is a linear scanner. 新版 .apkg 不再假匯入。 Local headless checks only; real-device unverified.
+
+## [3.10.284] - 2026-12-30
+
+v3.10.284 — Anki text import honours notetype/deck/guid/tags column directives, #html:false, #tags global tags and space/colon separators on desktop and mobile, instead of shifting every field. Anki 匯入欄位不再錯位。 Local headless checks only; real-device unverified.
+
+## [3.10.283] - 2026-12-30
+
+v3.10.283 — Mobile drop-to-import routes .cardmark.json share packs to the share importer and Anki TSV .txt falls back to the import grammar; share-pack download names use safeFileName and pack names truncate by code point; merge/cross-tab keep suspended like favourite. 拖放分享包與 Anki 檔正確匯入。 Local headless checks only; real-device unverified.
+
+## [3.10.282] - 2026-12-30
+
+v3.10.282 — Mobile deck/folder/sample/restore-suspended entries no longer silently discard a running exam or Learn/MC session (lock toast instead, rows dim), and the paste-to-cards sheet closes with Esc, drag and backdrop like every other sheet. 考試中誤觸不再清掉進度；切卡 sheet 可正常關閉。 Local headless checks only; real-device unverified.
+
+## [3.10.281] - 2026-12-30
+
+v3.10.281 — Stats merge keeps favourite/suspended per-field three-way (the side that changed the flag wins, un-starring included), and backup stronger-record merge ORs suspended like favourite. 合併不再丟星號與暫停。 Local headless checks only; real-device unverified.
+
+## [3.10.280] - 2026-12-30
+
+v3.10.280 — Editing a desktop card into cloze (or inline-tag) form migrates progress to the actually-parsed card id and returns that card, instead of orphaning progress and returning the last card; suspended survives the merge. 編輯成 cloze 不再遺失進度。 Local headless checks only; real-device unverified.
+
+## [3.10.279] - 2026-12-30
+
+v3.10.279 — FSRS same-day repeated Again now moves stability/difficulty once like SM-2 ease, on desktop and mobile; later presses only count as practice. FSRS 同日重複 Again 只扣一次。 Local headless checks only; real-device unverified.
+
+## [3.10.278] - 2026-12-30
+
+v3.10.278 — Desktop normal practice, multiple-choice and session resume now use the chosen FSRS scheduler/retention/scale instead of silently grading with SM-2. 桌面主練習、選擇題與續練正確使用 FSRS。 Local headless checks only; real-device unverified.
+
+## [3.10.277] - 2026-12-30
+
+v3.10.277 — Desktop settings no longer crash startup on deeply nested JSON, and an unknown NaN/Infinity value heals instead of making every save fail; unknown keys still survive for forward compatibility. 設定深層巢狀不再崩潰、NaN 不再讓存檔失敗。 Local headless checks only; real-device unverified.
+
 ## [3.10.276] - 2026-12-30
 
 v3.10.276 — Paint-only UI polish: iOS landscape text inflation is off (pinch zoom untouched), text selection uses a restrained accent tint instead of browser blue (Highlight in forced-colors), and optical sizing is enabled for the system face. No layout moves. 橫向文字膨脹關閉、選取色克制、光學字級開啟。 Local headless checks only; real-device unverified.

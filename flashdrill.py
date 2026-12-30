@@ -122,7 +122,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import unquote as _url_unquote
 
-__version__ = "3.10.276"
+__version__ = "3.10.290"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 
@@ -1979,7 +1979,7 @@ def _clean_bool(value) -> bool:
 
 
 def _is_suspended(rec) -> bool:
-    """Suspended = will not appear (v3.10.276): excluded from
+    """Suspended = will not appear (v3.10.290): excluded from
     every practice scope, due/forecast count and plan pool,
     like mobile filterCards since v3.10.58.  Lifetime totals
     and the card browser still see the card."""
@@ -2156,6 +2156,7 @@ _RECORD_FIELD_KIND = {
     "ease": 2, "recent_results": 3,
     "due": 4, "last_reviewed": 4,
     "last": 5, "last_wrong": 5, "question": 5, "answer": 5,
+    "fsrs_log": 6, "fsrs_stability": 7, "fsrs_difficulty": 7,
 }
 
 
@@ -2173,6 +2174,8 @@ def _clean_record(rec) -> dict | None:
         out = dict(cached[1])
         if "recent_results" in out:
             out["recent_results"] = list(out["recent_results"])
+        if "fsrs_log" in out:
+            out["fsrs_log"] = [list(e) for e in out["fsrs_log"]]
         return out
     # Fast path (v3.8.5): a record already in healed shape —
     # what save_stats writes and load_stats reads back, so
@@ -2222,7 +2225,11 @@ def _clean_record(rec) -> dict | None:
                     break
                 continue
             if value_type is int:
-                if kind == 1:
+                if kind == 7:
+                    if not 0 < value <= 36500:
+                        clean = False
+                        break
+                elif kind == 1:
                     if not 0 <= value <= MAX_SAFE_COUNT:
                         clean = False
                         break
@@ -2234,6 +2241,10 @@ def _clean_record(rec) -> dict | None:
             if value_type is float:
                 if kind == 2:
                     if not MIN_EASE <= value <= 10.0:
+                        clean = False
+                        break
+                elif kind == 7:
+                    if not 0.0 < value <= 36500.0:
                         clean = False
                         break
                 elif kind or value != value \
@@ -2253,6 +2264,17 @@ def _clean_record(rec) -> dict | None:
                     and all(type(item) is int and item in (0, 1)
                             for item in value):
                 continue
+            if kind == 6 and value_type is list \
+                    and len(value) <= 200 and all(
+                        type(e) is list and len(e) == 3
+                        and type(e[0]) in (int, float)
+                        and type(e[1]) is int and 1 <= e[1] <= 4
+                        and type(e[2]) in (int, float)
+                        and e[0] == e[0] and e[2] == e[2]
+                        and abs(e[0]) != float("inf")
+                        and abs(e[2]) != float("inf")
+                        for e in value):
+                continue
             clean = False
             break
         if clean:
@@ -2265,16 +2287,25 @@ def _clean_record(rec) -> dict | None:
             if "recent_results" in out:
                 out["recent_results"] = list(
                     out["recent_results"])
+            if "fsrs_log" in out:
+                out["fsrs_log"] = [list(e)
+                                   for e in out["fsrs_log"]]
             if len(_CLEAN_RECORD_CACHE) >= 30000:
                 _CLEAN_RECORD_CACHE.clear()
             snapshot = dict(rec)
             if type(snapshot.get("recent_results")) is list:
                 snapshot["recent_results"] = list(
                     snapshot["recent_results"])
+            if type(snapshot.get("fsrs_log")) is list:
+                snapshot["fsrs_log"] = [
+                    list(e) for e in snapshot["fsrs_log"]]
             template = dict(out)
             if "recent_results" in template:
                 template["recent_results"] = list(
                     template["recent_results"])
+            if "fsrs_log" in template:
+                template["fsrs_log"] = [
+                    list(e) for e in template["fsrs_log"]]
             _CLEAN_RECORD_CACHE[id(rec)] = (snapshot, template)
             return out
     out = _heal_json_value(rec)
@@ -2785,11 +2816,28 @@ def merge_stats_external(local_stats, local_daily,
         if rec == base:
             continue
         if current is None or current == base:
-            stats[card_id] = rec
+            winner = rec
         elif answers(rec) > answers(current):
-            stats[card_id] = rec
-        elif rec.get("favorite") and not current.get("favorite"):
-            stats[card_id] = {**current, "favorite": True}
+            winner = rec
+        else:
+            winner = current
+        # favourite/suspended are per-field three-way: the side
+        # that changed the flag vs base wins it, whichever record
+        # won on answers (a star added in the file used to vanish
+        # when local had one more review, and vice versa).
+        merged = dict(winner)
+        for flag in ("favorite", "suspended"):
+            base_flag = _clean_bool((base or {}).get(flag))
+            local_flag = _clean_bool(rec.get(flag))
+            file_flag = _clean_bool((current or {}).get(flag)) \
+                if current is not None else base_flag
+            chosen = local_flag if local_flag != base_flag \
+                else file_flag
+            if chosen:
+                merged[flag] = True
+            else:
+                merged.pop(flag, None)
+        stats[card_id] = merged
     local_daily = _clean_daily(local_daily or {})
     file_daily = _clean_daily(file_daily or {})
     base_daily = _clean_daily(base_daily or {})
@@ -3205,7 +3253,7 @@ _FULLWIDTH[0x3000] = 0x20
 
 
 def _search_fold(text: str) -> str:
-    """Fold text for search matching (v3.10.276).
+    """Fold text for search matching (v3.10.290).
 
     NFC composes decomposed accents (a pasted cafe + combining
     acute finds the composed café card) and full-width ASCII
@@ -3487,7 +3535,7 @@ def _fsrs_init_stability(grade: int) -> float:
 
 def _fsrs_init_difficulty(grade: int) -> float:
     # FSRS-4.5: D0(G) = w4 - (G-3)*w5, so a first "Good"
-    # lands on w4 (5.1618).  v3.10.276: this read (grade-1)
+    # lands on w4 (5.1618).  v3.10.290: this read (grade-1)
     # until now, putting every new card 2*w5 (2.46) too easy
     # and stretching intervals ~2.5x by the fifth Good review
     # (measured 4/20/83/302/971d vs the correct
@@ -3504,7 +3552,7 @@ def fsrs_retrievability(elapsed_days: float, stability: float) -> float:
 
 
 def _round_half_up(value: float) -> int:
-    """Math.round for positive values (v3.10.276).
+    """Math.round for positive values (v3.10.290).
 
     Python round() is banker's rounding: interval 1 x ease
     2.5 gave 2 days on desktop and 3 on mobile (47/2000
@@ -3526,7 +3574,7 @@ def fsrs_interval(stability: float, retention=DEFAULT_RETENTION) -> int:
 def _fsrs_next_difficulty(difficulty: float, grade: int) -> float:
     w = FSRS_WEIGHTS
     moved = difficulty - w[6] * (grade - 3)
-    # FSRS-4.5 mean reversion targets D0(3) = w4 (v3.10.276;
+    # FSRS-4.5 mean reversion targets D0(3) = w4 (v3.10.290;
     # D0(4) is the FSRS-5 target and does not pair with these
     # 4.5 weights).
     reverted = w[7] * _fsrs_init_difficulty(3) + (1 - w[7]) * moved
@@ -3616,7 +3664,10 @@ def fsrs_update(rec: dict, grade: int, today: date | None = None,
         log.append([elapsed, grade, round(stability, 4)])
         rec["fsrs_log"] = log[-200:]
     if grade == 1:
-        if not is_new:
+        # Same-day repeated Again: forget/difficulty move once
+        # (mirrors SM-2 ease guard); later presses only count.
+        if not is_new and (not same_day or old_reps > 0
+                           or old_interval > 1):
             retrievability = fsrs_retrievability(elapsed, stability)
             difficulty = _fsrs_next_difficulty(difficulty, grade)
             stability = _fsrs_forget_stability(
@@ -3706,10 +3757,19 @@ def fsrs_optimize(records) -> dict:
                 continue
             if elapsed > 0 and 1 <= grade <= 4 and stability > 0:
                 samples.append((elapsed, grade, stability))
+    total_samples = len(samples)
+    if total_samples > 20000:
+        # Deterministic even subsample: the 31-point grid
+        # over a million logged reviews froze the GUI for
+        # ~70s; 20k samples fit the same scale.
+        stride = -(-total_samples // 20000)
+        samples = samples[::stride][:20000]
     result = {"samples": len(samples), "scale": 1.0,
               "adopted": False, "log_loss": None,
-              "baseline": None}
-    if len(samples) < FSRS_OPTIMIZE_MIN_SAMPLES:
+              "baseline": None,
+              "total_samples": total_samples}
+    if total_samples < FSRS_OPTIMIZE_MIN_SAMPLES:
+        result["samples"] = total_samples
         return result
     baseline = _fsrs_log_loss(samples, 1.0)
     best_scale, best_loss = 1.0, baseline
@@ -3922,7 +3982,7 @@ def statistics_page_data(cards: list[Card], stats: dict[str, dict],
         _daily_entry(daily, day)["reviewed"] for day in daily
         if _is_iso_day(day))
     # Half-up percents/scores like mobile Math.round
-    # (v3.10.276): bankers rounding read exam 1/8 as 12
+    # (v3.10.290): bankers rounding read exam 1/8 as 12
     # on desktop and 13 on the phone.
     percent = (_round_half_up(100 * goal_info["today"] / goal_info["goal"])
                if goal_info["goal"] else 100)
@@ -7364,7 +7424,7 @@ def study_plan_forecast(cards: list[Card], stats: dict[str, dict],
     if base["today_target"]:
         base["today_ratio"] = min(
             1.0, today_done / base["today_target"])
-        # Half-up like mobile Math.round (v3.10.276): Python
+        # Half-up like mobile Math.round (v3.10.290): Python
         # round() is banker's, so 112.5% read 112 on desktop
         # and 113 on the phone for the same plan.
         base["today_percent"] = _round_half_up(
@@ -8443,7 +8503,7 @@ def deck_summaries(cards: list[Card], stats: dict[str, dict],
         entry["cards"] += 1
         card_id = card.id
         rec = stats.get(card_id)
-        # v3.10.276: suspended never counts as due here either
+        # v3.10.290: suspended never counts as due here either
         # (dashboard already excluded it; the deck list showed
         # a due count that could never be cleared).
         if _is_due(rec, today, today_iso) \
@@ -8843,11 +8903,15 @@ def _keep_stronger(store: dict, key: str, entry: dict) -> None:
     old = store.get(key)
     if old is None or _record_strength(entry) >= \
             _record_strength(old):
-        if old is not None and _clean_bool(old.get("favorite")):
-            entry["favorite"] = True
+        if old is not None:
+            for flag in ("favorite", "suspended"):
+                if _clean_bool(old.get(flag)):
+                    entry[flag] = True
         store[key] = entry
-    elif _clean_bool(entry.get("favorite")):
-        old["favorite"] = True
+    else:
+        for flag in ("favorite", "suspended"):
+            if _clean_bool(entry.get(flag)):
+                old[flag] = True
 
 
 def _clamp_daily(daily: dict) -> dict:
@@ -9053,7 +9117,7 @@ def _strip_import_html(text: str) -> str:
     return "".join(out)
 
 
-def _clean_import_field(text: str) -> str:
+def _clean_import_field(text: str, html: bool = True) -> str:
     """Anki/CSV field cleanup: <br> -> newline, HTML stripped.
 
     Also undoes the CSV formula-escape apostrophe our own export
@@ -9064,6 +9128,9 @@ def _clean_import_field(text: str) -> str:
     # v3.10.2: imported fields never carry display-unsafe
     # controls / bidi overrides into rendered cards.
     text = _display_safe(strip_bom(text or ""))
+    if not html:
+        # #html:false — literal text, entities included.
+        return _csv_unescape_cell(text.strip()).strip()
     if "&" not in text and "<" not in text:
         # Plain field (v3.8.5): no HTML to strip, no entity
         # to unescape; only trim + formula-unescape remain.
@@ -9298,8 +9365,34 @@ def import_summary(cards, warnings) -> dict:
     }
 
 
-_ANKI_CLOZE_RE = re.compile(r"\{\{c\d+::(.*?)(?:::[^{}]*)?\}\}",
-                            re.DOTALL)
+def _anki_cloze_convert(text: str) -> str:
+    """{{c1::x::hint}} -> {{x}}, linear scan (the regex was
+    quadratic on unclosed-marker floods)."""
+    if "{{c" not in text:
+        return text
+    out, pos = [], 0
+    while True:
+        start = text.find("{{c", pos)
+        if start < 0:
+            out.append(text[pos:])
+            break
+        i = start + 3
+        while i < len(text) and text[i].isdigit():
+            i += 1
+        if i == start + 3 or not text.startswith("::", i):
+            out.append(text[pos:start + 3])
+            pos = start + 3
+            continue
+        end = text.find("}}", i + 2)
+        if end < 0:
+            out.append(text[pos:])
+            break
+        inner = text[i + 2:end]
+        content = inner.split("::", 1)[0]
+        out.append(text[pos:start])
+        out.append("{{" + content + "}}")
+        pos = end + 2
+    return "".join(out)
 
 
 def parse_apkg(path) -> tuple[list[Card], list[str]]:
@@ -9322,6 +9415,17 @@ def parse_apkg(path) -> tuple[list[Card], list[str]]:
     db_name = next((n for n in ("collection.anki21",
                                 "collection.anki2")
                     if n in names), None)
+    if "collection.anki21b" in names and \
+            db_name != "collection.anki21":
+        # Modern Anki: anki21b is zstd (no stdlib decoder on
+        # supported Pythons) and collection.anki2 beside it is
+        # a dummy "please update" deck.  Refuse clearly instead
+        # of importing the placeholder as a real card.
+        archive.close()
+        return [], ["modern .apkg (collection.anki21b) is not "
+                    "readable here; re-export from Anki with "
+                    "'Support older Anki versions' enabled "
+                    "（新版 .apkg 需在 Anki 匯出時勾選支援舊版）"]
     if db_name is None:
         return [], ["no Anki collection inside .apkg "
                     "（.apkg 內找不到 Anki 資料庫）"]
@@ -9369,8 +9473,10 @@ def parse_apkg(path) -> tuple[list[Card], list[str]]:
         question = _clean_import_field(fields[0]) if fields else ""
         answer = _clean_import_field(fields[1]) \
             if len(fields) > 1 else ""
-        question = _ANKI_CLOZE_RE.sub(r"{{\1}}", question)
-        answer = _ANKI_CLOZE_RE.sub(r"{{\1}}", answer)
+        question = _anki_cloze_convert(question)
+        answer = _anki_cloze_convert(answer)
+        extra = [_clean_import_field(f) for f in fields[2:]]
+        hint = "\n".join(e for e in extra if e)
         if not answer and "{{" in question:
             answer = question  # cloze note: answer is the card
         if not question or not answer:
@@ -9382,7 +9488,7 @@ def parse_apkg(path) -> tuple[list[Card], list[str]]:
         tag_list = [tag for tag in str(tags or "").split()
                     if tag]
         cards.append(Card(question=question, answer=answer,
-                          tags=tag_list,
+                          tags=tag_list, hint=hint,
                           cloze="{{" in question))
         if len(cards) >= IMPORT_MAX_CARDS:
             warnings.append(
@@ -9428,13 +9534,16 @@ def parse_import_text(text: str, fmt: str | None = None,
     separator = None
     columns: list[str] | None = None
     columns_explicit = False   # #columns directive or header row
+    special_columns: dict[int, str] = {}
+    html_fields = True
+    global_tags: list[str] = []
     # Only leading Anki directive lines are headers.  The old
     # scan dropped every '#' line anywhere, losing #-initial
     # cards and '#' lines inside quoted multi-line fields.
     all_lines = raw.split("\n")
     body_start = 0
     directive_re = re.compile(
-        r"#(separator|html|columns|tags column|notetype column|"
+        r"#(separator|html|columns|tags|tags column|notetype column|"
         r"deck column|guid column|deck|notetype)\s*:(.*)$",
         re.IGNORECASE)
     while body_start < len(all_lines):
@@ -9444,7 +9553,7 @@ def parse_import_text(text: str, fmt: str | None = None,
             continue
         directive = directive_re.match(stripped)
         if not directive:
-            # v3.10.276: a leading # comment (no delimiter) is
+            # v3.10.290: a leading # comment (no delimiter) is
             # skipped, not data — it used to stop the scan and
             # poison separator detection ("# comment" + TSV
             # rows imported zero cards).  A # line carrying a
@@ -9460,7 +9569,8 @@ def parse_import_text(text: str, fmt: str | None = None,
         # real directive values are exact tokens / column lists.
         value_stripped = value.strip()
         if name == "separator" and value_stripped.lower() not in (
-                "tab", "comma", "semicolon", "pipe"):
+                "tab", "comma", "semicolon", "pipe", "space",
+                "colon"):
             break
         if name == "html" and value_stripped.lower() not in (
                 "true", "false"):
@@ -9468,12 +9578,22 @@ def parse_import_text(text: str, fmt: str | None = None,
         if name.endswith("column") and name != "columns" \
                 and not value_stripped.isdigit():
             break
-        if name in ("deck", "notetype") and "\t" in value:
+        if name in ("deck", "notetype", "tags") and "\t" in value:
             break
         if name == "separator":
             separator = {"tab": "\t", "comma": ",", "semicolon": ";",
-                         "pipe": "|"}.get(value.strip().lower(),
-                                          separator)
+                         "pipe": "|", "space": " ",
+                         "colon": ":"}.get(value.strip().lower(),
+                                           separator)
+        elif name == "html":
+            html_fields = value_stripped.lower() == "true"
+        elif name == "tags":
+            global_tags = _parse_import_tags(value_stripped)
+        elif name.endswith("column") and name != "columns":
+            index = int(value_stripped) - 1
+            if index >= 0:
+                special_columns[index] = \
+                    "tags" if name == "tags column" else ""
         elif name == "columns":
             names = re.split(r"[\t,;]", value)
             columns = [_IMPORT_HEADERS.get(n.strip().lower(), "")
@@ -9522,6 +9642,26 @@ def parse_import_text(text: str, fmt: str | None = None,
             columns = header
             columns_explicit = True
             rows = rows[1:]
+    if special_columns:
+        width = max([len(columns or []),
+                     max(special_columns) + 1]
+                    + [len(row) for row in rows])
+        if columns is None:
+            # Anki regular fields in order; special columns
+            # (notetype/deck/guid/tags) are not note fields.
+            columns = [""] * width
+            regular = iter(["q", "a", "hint"])
+            for index in range(width):
+                if index in special_columns:
+                    columns[index] = special_columns[index]
+                else:
+                    columns[index] = next(regular, "")
+        else:
+            columns = list(columns) + [""] * (
+                width - len(columns))
+            for index, key in special_columns.items():
+                columns[index] = key
+        columns_explicit = True
     if columns is None:
         columns = ["q", "a", "tags", "hint"]
     seen = {_card_norm_question(c) if isinstance(c, Card)
@@ -9539,8 +9679,8 @@ def parse_import_text(text: str, fmt: str | None = None,
             key = columns[index] if index < len(columns) else ""
             if key in fields and not fields[key]:
                 fields[key] = cell
-        question = _clean_import_field(fields["q"])
-        answer = _clean_import_field(fields["a"])
+        question = _clean_import_field(fields["q"], html_fields)
+        answer = _clean_import_field(fields["a"], html_fields)
         if not question or not answer:
             warnings.append(
                 f"row {number}: skipped (empty "
@@ -9568,7 +9708,7 @@ def parse_import_text(text: str, fmt: str | None = None,
                 f"（第 {number} 列已略過：題目是空的，"
                 "補上後再匯入即可）")
             continue
-        tags = sorted(set(inline_tags)
+        tags = sorted(set(inline_tags) | set(global_tags)
                       | set(_parse_import_tags(fields["tags"])))
         key = normalize_question(question)
         if key and key in seen:
@@ -9581,7 +9721,7 @@ def parse_import_text(text: str, fmt: str | None = None,
         if key:
             seen.add(key)
         cards.append(Card(question=question, answer=answer, tags=tags,
-                          hint=_clean_import_field(fields["hint"]),
+                          hint=_clean_import_field(fields["hint"], html_fields),
                           source=source, line=number))
         if len(cards) >= IMPORT_MAX_CARDS:
             remaining = len(rows) - number

@@ -582,7 +582,10 @@ def make_session_resume(session, deck_paths, scope: str,
 
 def restore_session_resume(resume, cards, deck_paths, stats,
                            daily=None, on_grade=None,
-                           now: Optional[float] = None):
+                           now: Optional[float] = None,
+                           scheduler_algorithm: str = "sm2",
+                           fsrs_retention: float = flashdrill.DEFAULT_RETENTION,
+                           fsrs_scale: float = 1.0):
     """Rebuild the persisted session, or ``None`` to discard it.
 
     Discards when the resume is corrupt/expired, the open deck
@@ -604,7 +607,9 @@ def restore_session_resume(resume, cards, deck_paths, stats,
         [by_id[cid] for cid in cleaned["card_ids"]], stats,
         reverse=cleaned["reverse"],
         type_mode=cleaned["type_mode"],
-        on_grade=on_grade, daily=daily)
+        on_grade=on_grade, daily=daily,
+        scheduler_algorithm=scheduler_algorithm,
+        fsrs_retention=fsrs_retention, fsrs_scale=fsrs_scale)
     session.index = cleaned["index"]
     session.reviewed = cleaned["reviewed"]
     session.correct = cleaned["correct"]
@@ -629,7 +634,23 @@ def clean_settings(data) -> dict:
     """
     if not isinstance(data, dict):
         return {}
-    cleaned = dict(data)
+    cleaned = flashdrill._heal_json_value(data)
+    if not isinstance(cleaned, dict):
+        return {}
+    # Known keys keep their original values for their own
+    # validators below: healing first clamped the resume
+    # timestamp to 1e9 (expired) and turned NaN bests into
+    # a kept 0.0.  Unknown keys stay healed (depth/NaN-safe).
+    for key in ("theme", "language", "reduce_motion",
+                "recent_decks", "deck_history", "favorite_decks",
+                "match_best", "blocks_best", "sprint_best",
+                "scheduler_algorithm", "fsrs_retention",
+                "fsrs_scale", "daily_goal", SESSION_RESUME_KEY):
+        if key in data:
+            cleaned[key] = data[key]
+    for key in data:
+        if str(key).startswith("match_best_"):
+            cleaned[key] = data[key]
     if cleaned.get("theme") not in ("light", "night"):
         cleaned["theme"] = "light"
     if cleaned.get("language") not in ("zh", "en"):
@@ -643,7 +664,7 @@ def clean_settings(data) -> dict:
     for key in ("recent_decks", "deck_history", "favorite_decks"):
         if key in cleaned:
             cleaned[key] = _clean_str_list(cleaned[key])
-    # v3.10.276: phone backups carry match bests as one
+    # v3.10.290: phone backups carry match bests as one
     # match_best object ({matchBest6: seconds}); flatten to
     # the desktop match_best_<pairs> keys before validating.
     match_best_obj = cleaned.pop("match_best", None)
@@ -690,8 +711,8 @@ def load_settings(path: Optional[Path] = None) -> dict:
     try:
         # utf-8-sig: a BOM'd settings file (Notepad re-save)
         # is valid settings, not corruption (v3.10.25).
-        data = json.loads(raw.decode("utf-8-sig"))
-    except ValueError:
+        data = flashdrill._loads_json_healed(raw.decode("utf-8-sig"))
+    except (ValueError, RecursionError):
         # v3.10.16: back up corrupt settings like corrupt stats
         # instead of silently overwriting them on next save.
         flashdrill._backup_corrupt_stats(path, raw)
@@ -780,9 +801,9 @@ def save_settings(settings: dict, path: Optional[Path] = None,
     # overwrote external changes without merging.
     if raw:
         try:
-            existing = json.loads(raw.decode("utf-8-sig"))
+            existing = flashdrill._loads_json_healed(raw.decode("utf-8-sig"))
             corrupt = not isinstance(existing, dict)
-        except ValueError:
+        except (ValueError, RecursionError):
             corrupt = True
         if corrupt and not flashdrill._backup_corrupt_stats(
                 target, raw):
@@ -2694,7 +2715,10 @@ class AppState:
     def start_session(self, mode: str = "all", tag: Optional[str] = None,
                       shuffle: bool = False, reverse: bool = False,
                       type_mode: bool = False,
-                      seed: Optional[int] = None) -> SessionController:
+                      seed: Optional[int] = None,
+                      scheduler_algorithm: str = "sm2",
+                      fsrs_retention: float = flashdrill.DEFAULT_RETENTION,
+                      fsrs_scale: float = 1.0) -> SessionController:
         return SessionController(
             self.select(mode, tag, shuffle, seed),
             self.stats,
@@ -2702,6 +2726,9 @@ class AppState:
             type_mode=type_mode,
             on_grade=lambda *_: self.save_stats(),
             daily=self.daily,
+            scheduler_algorithm=scheduler_algorithm,
+            fsrs_retention=fsrs_retention,
+            fsrs_scale=fsrs_scale,
         )
 
     def statistics(self) -> dict:
@@ -2856,13 +2883,19 @@ class AppState:
             self._cached_dashboard(plan)["today"])
 
     def start_session_cards(self, cards, reverse: bool = False,
-                            type_mode: bool = False
+                            type_mode: bool = False,
+                            scheduler_algorithm: str = "sm2",
+                            fsrs_retention: float = flashdrill.DEFAULT_RETENTION,
+                            fsrs_scale: float = 1.0
                             ) -> SessionController:
         return SessionController(
             list(cards), self.stats, reverse=reverse,
             type_mode=type_mode,
             on_grade=lambda *_: self.save_stats(),
-            daily=self.daily)
+            daily=self.daily,
+            scheduler_algorithm=scheduler_algorithm,
+            fsrs_retention=fsrs_retention,
+            fsrs_scale=fsrs_scale)
 
     def deck_display_name(self) -> str:
         if self.deck_paths:
@@ -3053,7 +3086,23 @@ class AppState:
         atomic_write_text(path, flashdrill.replace_card_in_text(
             text, current, question, answer, hint, list(tags)))
         self.load_paths(self.deck_paths or [path])
-        new_id = flashdrill.Card(question.strip(), answer.strip()).id
+        # The parsed card is the identity: cloze {{...}} -> [...],
+        # inline #tags and escapes all change the id from the raw
+        # form text, so migrate to the reloaded card at the same
+        # block line, not to a hash of the unparsed question.
+        edited = None
+        for candidate in self.cards:
+            if candidate.source == str(path) and \
+                    candidate.line == current.line:
+                edited = candidate
+                break
+        if edited is None:
+            parsed, _issues = flashdrill.parse_text(
+                flashdrill.format_text_card(
+                    question, answer, list(tags), hint), str(path))
+            edited = parsed[0] if parsed else None
+        new_id = edited.id if edited is not None else \
+            flashdrill.Card(question.strip(), answer.strip()).id
         # v3.10.14: card id hashes q+a, so an edit orphaned
         # SM-2/favorite progress.  Migrate old -> new.
         if old_id != new_id and old_id in self.stats:
@@ -3064,16 +3113,28 @@ class AppState:
             else:
                 if old_rec.get("favorite"):
                     new_rec["favorite"] = True
+                if old_rec.get("suspended"):
+                    new_rec["suspended"] = True
                 # v3.10.20: records carry right/wrong, never
                 # "answers" — the old comparison always saw
                 # 0>0 and dropped the stronger progress.
                 if flashdrill._record_strength(old_rec) > \
                         flashdrill._record_strength(new_rec):
                     keep_fav = new_rec.get("favorite")
+                    keep_susp = new_rec.get("suspended")
                     self.stats[new_id] = old_rec
                     if keep_fav:
                         old_rec["favorite"] = True
+                    if keep_susp:
+                        old_rec["suspended"] = True
             self.save_stats()
+        if edited is not None:
+            for candidate in self.cards:
+                if candidate.id == edited.id and \
+                        candidate.line == edited.line and \
+                        candidate.source == edited.source:
+                    return candidate
+            return edited
         for candidate in self.cards:
             if candidate.id == new_id:
                 return candidate
@@ -8734,7 +8795,10 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             restored = restore_session_resume(
                 resume, self.state.cards, self.state.deck_paths,
                 self.state.stats, daily=self.state.daily,
-                on_grade=lambda *_: self.state.save_stats())
+                on_grade=lambda *_: self.state.save_stats(),
+                scheduler_algorithm=self.scheduler_algorithm,
+                fsrs_retention=self.fsrs_retention,
+                fsrs_scale=self.fsrs_scale)
         if restored is None:
             self._persist_session_resume()
             return
@@ -11589,7 +11653,10 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             self.session = self.state.start_session_cards(
                 cards_override,
                 reverse=bool(self.var_reverse.get()),
-                type_mode=bool(self.var_type.get()))
+                type_mode=bool(self.var_type.get()),
+                scheduler_algorithm=self.scheduler_algorithm,
+                fsrs_retention=self.fsrs_retention,
+                fsrs_scale=self.fsrs_scale)
         else:
             self.session = self.state.start_session(
                 mode=self._selected_mode(),
@@ -11597,6 +11664,9 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 shuffle=bool(self.var_shuffle.get()),
                 reverse=bool(self.var_reverse.get()),
                 type_mode=bool(self.var_type.get()),
+                scheduler_algorithm=self.scheduler_algorithm,
+                fsrs_retention=self.fsrs_retention,
+                fsrs_scale=self.fsrs_scale,
             )
         self.ent_typed.delete(0, "end")
         self._show_current(transition, direction)
@@ -14999,7 +15069,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
     def _backup_settings(self) -> dict:
         keep = ("language", "theme", "reduce_motion", "daily_goal",
                 "scheduler_algorithm", "fsrs_retention",
-                # v3.10.276: optimizer scale rides along too
+                # v3.10.290: optimizer scale rides along too
                 # (phone already exported it; desktop dropped).
                 "fsrs_scale",
                 "deck_history", "favorite_decks", "folders",
@@ -15104,7 +15174,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                         or str(key).startswith("match_best_")) \
                         and key in settings:
                     self.settings[key] = settings[key]
-            # v3.10.276: phone match_best object flattened by
+            # v3.10.290: phone match_best object flattened by
             # clean_settings into match_best_<pairs> keys.
             if "match_best" in present:
                 for key, value in settings.items():
