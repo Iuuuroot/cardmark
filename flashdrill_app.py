@@ -1475,6 +1475,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "exam_minutes": "時間（分鐘）",
         "exam_start": "開始考試",
         "exam_remaining": "⏱ 剩 {time} · 第 {current}/{total} 題",
+        "exam_warning": "剩不到 1 分鐘",
+        "exam_critical": "最後 10 秒",
         "exam_exit": "結束考試",
         "exam_exited": "已結束考試：答過的照算，沒答的不計分",
         "exam_done_title": "考試成績單",
@@ -2105,6 +2107,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "exam_minutes": "Time (minutes)",
         "exam_start": "Start exam",
         "exam_remaining": "⏱ {time} left · Q {current}/{total}",
+        "exam_warning": "Under a minute left",
+        "exam_critical": "Last 10 seconds",
         "exam_exit": "End exam",
         "exam_exited": "Exam ended — answered cards count, "
             "unanswered ones do not",
@@ -3089,6 +3093,12 @@ class AppState:
         every desktop flush fail with allow_nan=False, dirty
         forever).  The desktop writer bypassed both guards.
         """
+        # v3.10.476: a failed flush stays pending even on
+        # the synchronous path — _stats_pending was only set
+        # by the deferred saver, so after a failed direct
+        # save a reload (edit/delete/import) re-read the
+        # stale file over the unsaved progress.
+        self._stats_pending = True
         Path(self.stats_file).parent.mkdir(parents=True,
                                            exist_ok=True)
         # v3.10.17: external change (second instance / sync
@@ -4664,6 +4674,27 @@ NUMBER_MS = 300           # streak / accuracy number transition
 FRAME_MS = 8              # ~120 Hz animation tick
 
 
+def card_transition_input_locked(phase) -> bool:
+    """True while the card content swap is still pending.
+
+    v3.10.477: _show_current refreshes the chrome (grade row,
+    MC options, speak/favorite/undo) for the NEW card state
+    immediately, but the card text itself only swaps at the
+    flip midpoint / slide swap.  In between, the old card is
+    still on screen while every button already acts on the
+    new one: Space then 3 inside the 190ms flip-out graded a
+    card whose answer had never been rendered, grade then
+    Space inside the 120ms slide-out revealed the next card
+    before its question appeared, and star/edit/delete hit
+    the next card while the old one was still visible.  The
+    phone already slot-locks reveal/grade for 200ms; desktop
+    locks study input until the swap lands.  flip-in / in
+    are unlocked: the new content is on screen, only still
+    expanding / fading in.
+    """
+    return phase in ("flip-out", "out")
+
+
 def clamp(value: float, low: float = 0.0, high: float = 1.0) -> float:
     return low if value < low else high if value > high else value
 
@@ -6174,6 +6205,21 @@ def exam_urgent(remaining_seconds: float) -> bool:
     return 0 < remaining_seconds <= EXAM_URGENT_SECONDS
 
 
+def exam_time_warning_key(remaining_seconds: float):
+    """Warning words for the exam countdown (pure, v3.10.474).
+
+    Desktop urgency was colour alone — the countdown turned
+    red in the last minute with no words, unlike the phone
+    bar.  Returns the string key to append, or None while
+    calm (and at/after zero, when the exam hands itself in).
+    """
+    if 0 < remaining_seconds <= 10:
+        return "exam_critical"
+    if 0 < remaining_seconds <= EXAM_URGENT_SECONDS:
+        return "exam_warning"
+    return None
+
+
 # Long-card typography + keyboard flow + resize coalescing
 # (v3.8.2).  A 900-character question at the display size used
 # to scroll for screens while a one-word card sat in acres of
@@ -6281,6 +6327,12 @@ def normalize_shortcut_key(keysym: str, char: str) -> str:
         return _KEYPAD_KEYS[keysym]
     if keysym in _COMPOSE_KEYSYMS:
         return ""
+    # v3.10.473: Ctrl+/ and Ctrl+? arrive with a control
+    # char, so the printable-char rule below never saw the
+    # "/" / "?" and the ? sheet combo was dead on desktop;
+    # the keysym names the symbol itself.
+    if keysym in ("slash", "question"):
+        return "/" if keysym == "slash" else "?"
     if keysym == "ideographic_space":
         return " "
     if char and len(char) == 1 and ord(char) >= 32:
@@ -6293,10 +6345,12 @@ def shortcut_modifiers(state: int) -> dict:
 
     Shift 0x1, Control 0x4, Mod1/Alt 0x8, Mod4/Super 0x40,
     Mod5/AltGr 0x80.  Super used to be invisible here, so
-    Win+N skipped a card instead of belonging to the OS;
-    AltGr combos likewise leaked into plain shortcuts.
-    Caps Lock (0x2) is deliberately not Shift: Caps+N still
-    works, matching mobile.
+    Win+N skipped a card instead of belonging to the OS
+    (desktop_shortcut_action now leaves Win/Super combos to
+    the OS off macOS, v3.10.473); AltGr combos likewise
+    leaked into plain shortcuts.  Caps Lock (0x2) is
+    deliberately not Shift: Caps+N still works, matching
+    mobile.
     """
     state = int(state or 0)
     return {"shift": bool(state & 0x1),
@@ -6310,7 +6364,8 @@ def desktop_shortcut_action(key: str, *, ctrl: bool = False,
                             shift: bool = False,
                             alt: bool = False,
                             typing: bool = False,
-                            options_visible: bool = False):
+                            options_visible: bool = False,
+                            platform=None):
     """Core mapping + the mobile rulebook (pure, v3.8.3).
 
     One keyboard rulebook across core/mobile/desktop: Shift+
@@ -6318,10 +6373,18 @@ def desktop_shortcut_action(key: str, *, ctrl: bool = False,
     (Shift+N must not skip a card; Shift+R/T/L keep their
     listed actions, Shift symbols ?/* fall through), and
     Ctrl+Shift+Z/N/F belong to the OS/browser, not to undo /
-    new-card / search (Ctrl+Shift+/ still opens the ? sheet).
+    new-card / search (Ctrl+? still opens the ? sheet).
+    Meta is Cmd only on macOS (v3.10.473): off macOS it is
+    the Win/Super key, whose combos (Win+N notification
+    centre, Win+V clipboard history, Win+Z snap layouts)
+    belong to the OS — they used to open a new card, paste
+    a photo and undo a grade behind the OS surface.
     """
+    platform = sys.platform if platform is None else platform
+    if meta and platform != "darwin":
+        return None
     lowered = str(key or "").lower()
-    if (ctrl or meta) and shift and lowered != "/":
+    if (ctrl or meta) and shift and lowered not in ("/", "?"):
         return None
     if shift and not (ctrl or meta) and len(lowered) == 1 \
             and lowered.isalpha() and lowered not in "rtl":
@@ -9629,13 +9692,19 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
     SAVE_DEBOUNCE_MS = 500
 
     def _schedule_stats_save(self) -> None:
-        """AppState.deferred_save hook: coalesce stats writes."""
+        """AppState.deferred_save hook: coalesce stats writes.
+
+        v3.10.476: the FIRST schedule arms the timer and
+        later grades only mark dirty — they never extend
+        the deadline (the phone scheduler's rule).  Every
+        grade used to cancel and re-arm the 500ms timer, so
+        grading steadily faster than twice a second
+        postponed the write indefinitely and a crash in a
+        long burst lost the whole burst.
+        """
         self._stats_dirty = True
         if self._stats_save_after is not None:
-            try:
-                super().after_cancel(self._stats_save_after)
-            except Exception:
-                pass
+            return
         try:
             self._stats_save_after = super().after(
                 self.SAVE_DEBOUNCE_MS, self._flush_stats_save)
@@ -9681,13 +9750,15 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         return True
 
     def _schedule_settings_save(self) -> None:
-        """Coalesce session-resume settings writes (per grade)."""
+        """Coalesce session-resume settings writes (per grade).
+
+        v3.10.476: first deadline wins, like stats above —
+        re-arming on every grade let a steady burst keep
+        the resume record off disk indefinitely.
+        """
         self._settings_dirty = True
         if self._settings_save_after is not None:
-            try:
-                super().after_cancel(self._settings_save_after)
-            except Exception:
-                pass
+            return
         try:
             self._settings_save_after = super().after(
                 self.SAVE_DEBOUNCE_MS, self._flush_settings_save)
@@ -11128,6 +11199,38 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self._card_scale = value
         self._layout_card()
 
+    def _card_input_locked(self) -> bool:
+        return card_transition_input_locked(
+            getattr(self, "_card_phase", None))
+
+    def _refresh_card_input_lock(self) -> None:
+        """Re-apply button states for the current phase.
+
+        _show_current updates the chrome before the transition
+        starts, so entering flip-out / out must disable study
+        input again, and the midpoint / swap must re-enable
+        it once the new content is actually on screen.
+        """
+        if getattr(self, "btn_reveal", None) is None:
+            return
+        try:
+            self._update_buttons()
+        except Exception:
+            pass
+        locked = self._card_input_locked()
+        options = (getattr(self, "_mc_current", None) or {}).get(
+            "options") or []
+        for i, btn in enumerate(
+                getattr(self, "mc_buttons", []) or []):
+            try:
+                btn.configure(
+                    state="normal" if (
+                        not locked
+                        and not getattr(self, "_mc_answered", False)
+                        and i < len(options)) else "disabled")
+            except Exception:
+                pass
+
     def _transition_card(self, kind: Optional[str], render,
                          direction: int = 1) -> None:
         """Flip / directional slide / fade the card around a re-render.
@@ -11156,12 +11259,15 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             render()
             self._set_card_fade(1.0)
             self._layout_card()
+            self._refresh_card_input_lock()
             return
         self._card_pending_render = render
         if kind == "flip":
             if self._card_phase == "flip-out":
+                self._refresh_card_input_lock()
                 return  # already shrinking; midpoint renders latest
             self._card_phase = "flip-out"
+            self._refresh_card_input_lock()
 
             def midpoint():
                 if self._card_phase != "flip-out":
@@ -11169,12 +11275,19 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 pending, self._card_pending_render = \
                     self._card_pending_render, None
                 self._card_phase = "flip-in"
-                if pending is not None:
-                    pending()
-                self.animator.animate(
-                    "card-scale", self._card_scale, 1.0,
-                    FLIP_HALF_MS + 30, IOS_EASE, self._set_card_scale,
-                    on_done=lambda: self._card_phase_done("flip-in"))
+                try:
+                    if pending is not None:
+                        pending()
+                    self.animator.animate(
+                        "card-scale", self._card_scale, 1.0,
+                        FLIP_HALF_MS + 30, IOS_EASE,
+                        self._set_card_scale,
+                        on_done=lambda:
+                            self._card_phase_done("flip-in"))
+                finally:
+                    # Content swapped: study input unlocks even
+                    # if the render raised, never stranded.
+                    self._refresh_card_input_lock()
             # Continue from the live scale/dx/fade — no reset snap
             # when a flip interrupts a slide (or vice versa).
             self.animator.animate("card-dx", self._card_dx, 0.0,
@@ -11190,9 +11303,11 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         # Directional slide: old content drifts out, new slides in
         # from the side the user is travelling toward.
         if self._card_phase == "out":
+            self._refresh_card_input_lock()
             return  # already leaving; swap renders the latest card
         slide = 30.0 if kind == "slide" else 10.0
         self._card_phase = "out"
+        self._refresh_card_input_lock()
 
         def swap():
             if self._card_phase != "out":
@@ -11200,20 +11315,24 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             pending, self._card_pending_render = \
                 self._card_pending_render, None
             self._card_phase = "in"
-            if pending is not None:
-                pending()
-            # The content swap happens while fully faded, so
-            # re-aiming dx to the entry side is invisible; fade
-            # itself continues from its live value.
-            self._card_dx = direction * slide
-            self._card_scale = 1.0
-            self.animator.animate("card-dx", self._card_dx, 0.0,
-                                  SLIDE_MS, IOS_EASE,
-                                  self._set_card_dx)
-            self.animator.animate(
-                "card-fade", self._card_fade, 1.0, SLIDE_MS,
-                IOS_EASE, self._set_card_fade,
-                on_done=lambda: self._card_phase_done("in"))
+            try:
+                if pending is not None:
+                    pending()
+                # The content swap happens while fully faded,
+                # so re-aiming dx to the entry side is
+                # invisible; fade itself continues from its
+                # live value.
+                self._card_dx = direction * slide
+                self._card_scale = 1.0
+                self.animator.animate(
+                    "card-dx", self._card_dx, 0.0,
+                    SLIDE_MS, IOS_EASE, self._set_card_dx)
+                self.animator.animate(
+                    "card-fade", self._card_fade, 1.0, SLIDE_MS,
+                    IOS_EASE, self._set_card_fade,
+                    on_done=lambda: self._card_phase_done("in"))
+            finally:
+                self._refresh_card_input_lock()
 
         # Out from wherever the card currently is (mid-arrival
         # included): Animator interrupts with value + velocity.
@@ -13480,18 +13599,24 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         session = self.session
         active = session is not None and not session.finished \
             and not self._exam_finished
+        # v3.10.477: chrome already describes the new card
+        # while the old one is still flipping/sliding out;
+        # study input stays disabled until the swap lands.
+        locked = self._card_input_locked()
         self.btn_reveal.configure(
-            state="normal" if active and not session.revealed else "disabled")
+            state="normal" if active and not locked
+            and not session.revealed else "disabled")
         self.btn_reveal.set_icon(
             CONTROL_ICONS["reveal_done"]
             if active and session.revealed else CONTROL_ICONS["reveal"])
         self.btn_hint.configure(
-            state="normal" if active and not session.revealed
+            state="normal" if active and not locked
+            and not session.revealed
             and not session.hint_shown else "disabled")
         self.btn_next.configure(
-            state="normal" if active else "disabled")
-        grade_state = ("normal" if active and session.revealed
-                       else "disabled")
+            state="normal" if active and not locked else "disabled")
+        grade_state = ("normal" if active and not locked
+                       and session.revealed else "disabled")
         for btn in self.grade_buttons:
             btn.configure(state=grade_state)
         if hasattr(self, "_grade_row"):
@@ -13505,22 +13630,25 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         fav = bool(card is not None and self.state.is_favorite(card))
         fav_name = self._t("favorited" if fav else "favorite")
         self.btn_favorite.configure(
-            state="normal" if card is not None else "disabled",
+            state="normal" if card is not None and not locked
+            else "disabled",
             text="", tooltip=fav_name, accessible_name=fav_name)
         self.btn_favorite.set_icon(
             CONTROL_ICONS["favorited" if fav else "favorite"],
             pulse=False)
         self.btn_undo.configure(
-            state="normal" if session is not None and session.can_undo
+            state="normal" if session is not None and not locked
+            and session.can_undo
             and self.practice_kind == "normal"
             and self.exam is None and not self._exam_finished
             else "disabled")
         if hasattr(self, "btn_speak_q"):
             self.btn_speak_q.configure(
-                state="normal" if active else "disabled")
-            self.btn_speak_a.configure(
-                state="normal" if active and session.revealed
+                state="normal" if active and not locked
                 else "disabled")
+            self.btn_speak_a.configure(
+                state="normal" if active and not locked
+                and session.revealed else "disabled")
             if self.practice_kind in ("mc", "exam", "learn") \
                     and self._mc_current is not None:
                 # Options are the answer path; reveal/grades would
@@ -13561,14 +13689,16 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                             (self.btn_speak_a, "dictation_slow")):
                         name = self._t(key)
                         btn.configure(
-                            state="normal" if active else "disabled",
+                            state="normal" if active and not locked
+                            else "disabled",
                             text=name, tooltip=name,
                             accessible_name=name)
                 elif self.practice_kind == "spell":
                     self.btn_hint.configure(state="disabled")
                     name = self._t("spell_replay")
                     self.btn_speak_a.configure(
-                        state="normal" if active else "disabled",
+                        state="normal" if active and not locked
+                        else "disabled",
                         text=name, tooltip=name,
                         accessible_name=name)
                 else:
@@ -13603,6 +13733,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         # Only the Show-answer button reveals, and never while
         # typing/options are the answer path (Write/Spell/MC/
         # exam/Learn) — that would bypass the round.
+        if self._card_input_locked():
+            return  # next question not on screen yet (v3.10.477)
         if self.practice_kind in ("write", "spell", "dictation", "test"):
             return
         if self.practice_kind in ("mc", "exam", "learn") \
@@ -13618,6 +13750,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             self._show_current("flip")
 
     def _show_hint(self) -> None:
+        if self._card_input_locked():
+            return
         if self.practice_kind == "dictation" \
                 and self.typed is not None:
             self.typed.request_hint()
@@ -13635,6 +13769,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
 
     def _next_card(self) -> None:
         """下一題: skip without grading (no stats recorded)."""
+        if self._card_input_locked():
+            return
         if self.practice_kind in ("learn", "write", "spell", "dictation", "test"):
             return  # adaptive/typed/test rounds: no skipping
         if self._exam_finished:
@@ -14379,6 +14515,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 self._open_photo_dialog(queue.current)
 
     def _check_typed(self) -> None:
+        if self._card_input_locked():
+            return
         if self.practice_kind in ("write", "spell", "dictation") \
                 and self.typed is not None:
             self._submit_typed()
@@ -14399,6 +14537,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self._show_current("flip")
 
     def _grade(self, grade: int) -> None:
+        if self._card_input_locked():
+            return  # answer not rendered yet (v3.10.477)
         if self.practice_kind == "learn" \
                 and getattr(self, "learn", None) is not None \
                 and self.session is not None \
@@ -14453,6 +14593,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
 
     # -- v3.4.0: TTS / multiple choice / exam / decks / backup --------
     def _speak(self, which: str, rate: float = 1.0) -> None:
+        if self._card_input_locked():
+            return
         if self.practice_kind == "dictation" \
                 and self.typed is not None:
             # speak-question button = replay, speak-answer = slow.
@@ -14698,6 +14840,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 self._grade_row.pack(fill="x", after=self._hint_row)
 
     def _answer_mc(self, index: int) -> None:
+        if self._card_input_locked():
+            return  # options arrived before the question card
         session = self.session
         if session is None or self._mc_current is None \
                 or self._mc_answered or self._exam_finished:
@@ -16026,26 +16170,38 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             return
         event = game.pick(tile["tile_id"])
         result = event["result"]
+
+        def mark(tile_id, marker):
+            # v3.10.474: state in a glyph too, not fill colour
+            # alone (selected/matched/wrong were accent/green/
+            # red only).  The original tile text is restored
+            # verbatim when the marker clears.
+            btn = self._match_tiles[tile_id]
+            text = game._by_tile[tile_id]["text"]
+            btn.configure(
+                text=(marker + " " + text) if marker else text)
+            return btn
+
         if result == "selected":
-            btn = self._match_tiles[tile["tile_id"]]
+            btn = mark(tile["tile_id"], "●")
             btn.fill, btn.fg = COLORS["accent"], COLORS["accent_fg"]
             btn._draw()
         elif result == "deselected":
-            btn = self._match_tiles[tile["tile_id"]]
+            btn = mark(tile["tile_id"], "")
             btn.fill, btn.fg = COLORS["card"], COLORS["fg"]
             btn._draw()
         elif result == "same_kind":
-            other = self._match_tiles[event["other_tile_id"]]
+            other = mark(event["other_tile_id"], "")
             other.fill, other.fg = COLORS["card"], COLORS["fg"]
             other._draw()
-            btn = self._match_tiles[event["tile_id"]]
+            btn = mark(event["tile_id"], "●")
             btn.fill, btn.fg = COLORS["accent"], COLORS["accent_fg"]
             btn._draw()
             self._match_done_label.configure(
                 text=self._t("match_same_kind"))
         elif result == "matched":
             for tile_id in (event["tile_id"], event["other_tile_id"]):
-                btn = self._match_tiles[tile_id]
+                btn = mark(tile_id, "✓")
                 btn.fill = COLORS["green"]
                 btn.fg = on_solid_color(btn.fill)
                 btn.configure(state="disabled")
@@ -16058,7 +16214,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 self._finish_match()
         elif result == "wrong":
             for tile_id in (event["tile_id"], event["other_tile_id"]):
-                btn = self._match_tiles[tile_id]
+                btn = mark(tile_id, "✗")
                 btn.fill = COLORS["red"]
                 btn.fg = on_solid_color(btn.fill)
                 btn._draw()
@@ -16079,6 +16235,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                         return
                     if b._state == "normal":
                         b.fill, b.fg = COLORS["card"], COLORS["fg"]
+                        b.configure(text=tile["text"])
                         b._draw()
                 self._after(420, restore)
         self._refresh_match_status()
@@ -16277,6 +16434,11 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             time=f"{remaining // 60}:{remaining % 60:02d}",
             current=min(exam.answered + 1, exam.total),
             total=exam.total)
+        # v3.10.474: urgency in words too, not red alone
+        # (the phone bar already appended these).
+        warning_key = exam_time_warning_key(remaining)
+        if warning_key:
+            text += " · ⚠ " + self._t(warning_key)
         # Quiet muted until the last minute, then red (v3.8.1):
         # a countdown that is always red teaches nobody to hurry.
         self.lbl_exam.configure(
@@ -17601,6 +17763,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         window.protocol("WM_DELETE_WINDOW", close)
 
     def _toggle_favorite(self) -> None:
+        if self._card_input_locked():
+            return  # would star the next card, not the visible one
         session = self.session
         card = session.current if session is not None else None
         if card is None:
@@ -17610,6 +17774,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self._draw_dashboard()
 
     def _undo_grade(self) -> None:
+        if self._card_input_locked():
+            return
         if self.session is None or not self.session.can_undo:
             return
         if self.practice_kind != "normal" or self.exam is not None \
@@ -18410,6 +18576,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self._draw_dashboard()
 
     def _open_edit_card(self, card=None) -> None:
+        if card is None and self._card_input_locked():
+            return  # current card is not the visible one yet
         if self._assessment_active():
             self._flash_summary(
                 self._t("assessment_locked"), kind="warning")
@@ -18593,6 +18761,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         fields["new_card_question"].focus_set()
 
     def _delete_current_card(self, card=None) -> None:
+        if card is None and self._card_input_locked():
+            return
         if self._assessment_active():
             self._flash_summary(
                 self._t("assessment_locked"), kind="warning")

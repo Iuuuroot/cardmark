@@ -123,7 +123,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import unquote as _url_unquote
 
-__version__ = "3.10.467"
+__version__ = "3.10.477"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 
@@ -131,7 +131,19 @@ STATS_FILE = Path(".flashdrill_stats.json")
 # work), ``-``/``_``/``/`` inside.  A purely numeric hashtag
 # (#123, an issue number) is not a tag — _extract_tags filters
 # those out and leaves the text untouched (v3.7.7).
-_TAG_RE = re.compile(r"(?<!\S)#([^\W_][\w\-/]*)", re.UNICODE)
+# v3.10.472: a full-width ＃ (the IME left in full-width mode)
+# harvests like #, combining marks stay with their letter
+# (#cafe + U+0301 used to leave the accent orphaned in the
+# question), and the inner dot / pluses the tag field always
+# kept (node.js, c++) harvest whole instead of leaving
+# ".js" / "++" behind in the question.  A sentence dot is
+# safe: the dot only joins when a word character follows.
+_TAG_MARK = r"[\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff" \
+            r"\u20d0-\u20ff\ufe20-\ufe2f]"
+_TAG_BODY = rf"(?:[^\W_]|{_TAG_MARK})(?:[\w\-/]|{_TAG_MARK})*"
+_TAG_RE = re.compile(
+    rf"(?<!\S)[#＃]({_TAG_BODY}"
+    rf"(?:[.+]{_TAG_BODY}|\+\+?(?![\w+]))*)", re.UNICODE)
 _CLOZE_RE = re.compile(r"\{\{(.+?)\}\}", re.DOTALL)
 _FENCE_RE = re.compile(r"^\s*(```|~~~)")
 # Markdown image: ![alt](path) or ![alt](path "title").  Paths with
@@ -140,6 +152,89 @@ _FENCE_RE = re.compile(r"^\s*(```|~~~)")
 _IMAGE_RE = re.compile(
     r"!\[([^\]]*)\]\(\s*(?:<([^>]+)>|([^\s)]+))"
     r"(?:\s+(?:\"[^\"]*\"|'[^']*'))?\s*\)")
+# v3.10.475 perf: a bare destination is scanned by jumping
+# between the only characters that can end or nest it
+# (whitespace / parentheses), never char by char in Python —
+# an embedded photo is a megabyte-long data: path, and the
+# old loop cost ~330ms per photo card in search / speech /
+# duplicate scans.  str.find jumps (memchr-speed) beat even
+# a regex scan here (~25ms over 2MB); re \s and
+# str.isspace() agree on every code point, so the grammar
+# is unchanged.
+_IMAGE_DEST_SPECIAL_RE = re.compile(r"[()\s]")
+_WHITESPACE_RE = re.compile(r"\s")
+_NON_SPACE_RE = re.compile(r"\S")
+_ASCII_SPACE = " \t\n\v\f\r\x1c\x1d\x1e\x1f"
+
+
+def _earliest_space(text: str, start: int, limit: int) -> int:
+    """First whitespace index in text[start:limit], or -1."""
+    if limit - start <= 64:
+        found = _WHITESPACE_RE.search(text, start, limit)
+        return found.start() if found else -1
+    best = -1
+    for char in _ASCII_SPACE:
+        pos = text.find(char, start, limit)
+        if pos >= 0 and (best < 0 or pos < best):
+            best = pos
+    seg_end = best if best >= 0 else limit
+    if not text[start:seg_end].isascii():
+        # A non-ASCII whitespace may sit before the ASCII one.
+        found = _WHITESPACE_RE.search(text, start, seg_end)
+        if found:
+            return found.start()
+    return best
+
+
+def _scan_bare_dest(text: str, i: int) -> tuple[int, int]:
+    """(end, depth) of a bare link/image destination at i.
+
+    Ends at whitespace, the first unmatched ``)``, or EOF;
+    balanced parentheses belong to the path.  Find-jumps for
+    the common long-path case; after 64 paren events the
+    regex jump takes over so a paren flood stays linear
+    (each find would otherwise rescan for its mate)."""
+    n = len(text)
+    j, depth, events = i, 0, 0
+    while events <= 64:
+        close = text.find(")", j)
+        open_ = text.find("(", j)
+        if open_ >= 0 and (close < 0 or open_ < close):
+            paren, is_open = open_, True
+        elif close >= 0:
+            paren, is_open = close, False
+        else:
+            paren, is_open = -1, False
+        limit = paren if paren >= 0 else n
+        space = _earliest_space(text, j, limit)
+        if space >= 0:
+            return space, depth
+        if paren < 0:
+            return n, depth
+        if is_open:
+            depth += 1
+        elif depth == 0:
+            return paren, depth
+        else:
+            depth -= 1
+        j = paren + 1
+        events += 1
+    while True:
+        found = _IMAGE_DEST_SPECIAL_RE.search(text, j)
+        if found is None:
+            return n, depth
+        pos = found.start()
+        char = text[pos]
+        if char == "(":
+            depth += 1
+            j = pos + 1
+        elif char == ")":
+            if depth == 0:
+                return pos, depth
+            depth -= 1
+            j = pos + 1
+        else:
+            return pos, depth
 
 # Card markers, shared by the deck parser, the card-block span
 # simulator and the deck-text writer's escaping (v3.7.2 QA: the
@@ -379,8 +474,8 @@ def _image_spans(text: str) -> list[tuple[int, int, str, str]]:
             pos = bracket + 1
             continue
         i = bracket + 2
-        while i < n and text[i].isspace():
-            i += 1
+        found = _NON_SPACE_RE.search(text, i)
+        i = found.start() if found else n
         path = None
         if i < n and text[i] == "<":
             close = text.find(">", i + 1)
@@ -394,17 +489,7 @@ def _image_spans(text: str) -> list[tuple[int, int, str, str]]:
             # Bare path: balanced parentheses belong to the path
             # (assets/photo(1).jpg), the first unmatched ``)``
             # closes the image (v3.7.7).
-            j = i
-            depth = 0
-            while j < n and not text[j].isspace():
-                char = text[j]
-                if char == "(":
-                    depth += 1
-                elif char == ")":
-                    if depth == 0:
-                        break
-                    depth -= 1
-                j += 1
+            j, depth = _scan_bare_dest(text, i)
             # Charge the path scan to the budget too:
             # "![a](" repeated rescanned to end-of-text per
             # opener (quadratic) when only bracket distance
@@ -419,18 +504,16 @@ def _image_spans(text: str) -> list[tuple[int, int, str, str]]:
             pos = bracket + 1
             continue
         # Optional title, then the closing paren.
-        k = i
-        while k < n and text[k].isspace():
-            k += 1
+        found = _NON_SPACE_RE.search(text, i)
+        k = found.start() if found else n
         if k > i and k < n and text[k] in "\"'":
             quote = text.find(text[k], k + 1)
             budget -= (n if quote < 0 else quote) - k
             if budget < 0:
                 break
             if quote >= 0:
-                k = quote + 1
-                while k < n and text[k].isspace():
-                    k += 1
+                found = _NON_SPACE_RE.search(text, quote + 1)
+                k = found.start() if found else n
         budget -= k - bracket
         if budget < 0:
             break
@@ -820,6 +903,31 @@ _HEADING_A_RE = re.compile(
     r"a|answer|back|答案|背面", re.IGNORECASE)
 
 
+def _clean_tag_name(tag) -> str:
+    """One tag in its canonical spelling (v3.10.472).
+
+    Tags that look the same are the same tag — the deck-name
+    rule (v3.10.465) applied to tags: a composed vs
+    decomposed accent (café either way), an invisible
+    zero-width character copied from a web page, full-width
+    letters from an IME left in full-width mode (ＭＡＴＨ),
+    and case (straße / STRASSE) used to make two
+    indistinguishable tags: the tag list showed both, counts
+    split between them, and the filter for one missed cards
+    carrying the other.  Real punctuation still
+    distinguishes (node.js, c++); a trailing ``-``/``/``
+    typed after a tag is not part of it.  Mobile
+    cleanTagName mirrors this."""
+    text = _scalar_text(tag).strip().lstrip("#＃").strip()
+    text = "".join(ch for ch in text
+                   if ch not in "\u200b\u200c\u200d\ufeff")
+    text = "".join(
+        chr(ord(ch) - 0xFEE0) if "\uff01" <= ch <= "\uff5e"
+        else ch for ch in text)
+    return unicodedata.normalize("NFC", text).casefold() \
+        .strip("-/")
+
+
 def _is_tag_name(name: str) -> bool:
     """True when ``name`` can be a tag: it needs a letter (or
     ``_``) somewhere, so a purely numeric hashtag (#123, #123-4)
@@ -829,7 +937,7 @@ def _is_tag_name(name: str) -> bool:
 
 
 def _extract_tags(text: str) -> tuple[str, list[str]]:
-    if "#" not in text:
+    if "#" not in text and "＃" not in text:
         # No tag and no multi-space run: the regex sub is a
         # no-op, so only the strip remains (v3.8.5 startup).
         if "  " not in text and "\t" not in text:
@@ -839,7 +947,9 @@ def _extract_tags(text: str) -> tuple[str, list[str]]:
                if _is_tag_name(m.group(1))]
     if not matches:
         return _MULTI_SPACE_RE.sub(" ", text).strip(), []
-    tags = [m.group(1).lower() for m in matches]
+    tags = list(dict.fromkeys(
+        tag for m in matches
+        if (tag := _clean_tag_name(m.group(1)))))
     # Rebuild without the tags from the match spans instead of
     # a second regex pass over the line.
     parts: list[str] = []
@@ -869,9 +979,9 @@ def parse_tag_input(text) -> list[str]:
     ``數學，英文`` and ``#數學。`` all read as typed)."""
     tags = set()
     for part in _TAGS_SPLIT_RE.split(_scalar_text(text)):
-        tag = _TAG_EDGE_RE.sub("", part.strip()).lower()
+        tag = _TAG_EDGE_RE.sub("", part.strip())
         # Stripping may expose another edge ("(#數學)。").
-        tag = _TAG_EDGE_RE.sub("", tag)
+        tag = _clean_tag_name(_TAG_EDGE_RE.sub("", tag))
         if tag:
             tags.add(tag)
     return sorted(tags)
@@ -2099,13 +2209,16 @@ def _clean_write_tags(tags) -> list[str]:
         # Fast path (v3.8.5): an already-clean tag (the deck
         # writer's own output, re-written on every bulk edit /
         # export of 20,000 cards) skips scalar/strip/regex.
-        if type(tag) is str and tag and tag == tag.lower() \
+        if type(tag) is str and tag and tag.isascii() \
+                and tag == tag.lower() \
                 and not _WRITE_TAG_DIRTY_RE.search(tag):
             clean.add(tag)
             continue
-        tag = _WRITE_TAG_SPACE_RE.sub(
-            "-", _scalar_text(tag).strip().lstrip("#")
-            .lower()).strip("-")
+        # v3.10.472: canonical spelling on write, so a stored
+        # look-alike (decomposed accent, zero-width, ＭＡＴＨ)
+        # is written as the one tag it looks like.
+        tag = _clean_tag_name(_WRITE_TAG_SPACE_RE.sub(
+            "-", _scalar_text(tag).strip()))
         if tag:
             clean.add(tag)
     return sorted(clean)
@@ -2299,6 +2412,37 @@ def _clean_bool(value) -> bool:
         return value.strip().lower() in (
             "true", "1", "yes", "y", "on")
     return False
+
+
+def _recent_entry(item) -> int | None:
+    """One recent_results entry as 1/0, or None for junk.
+
+    v3.10.470: string spellings heal like every other stored
+    field — counters read "3" via _safe_int and boolean
+    settings read "false"/"off" via _clean_bool, but a
+    hand-edited backup's recent_results ["0"] was dropped
+    wholesale, so a just-missed card silently left the
+    mistake book (legacy counters then decided instead).
+    Integer strings ("0"/"1", full-width digits, "+1") and
+    true/false words heal; anything else stays junk.
+    Mobile recentEntry mirrors this."""
+    if isinstance(item, bool):
+        return 1 if item else 0
+    if isinstance(item, (int, float)):
+        if item != item or abs(item) == float("inf"):
+            return None
+        return 1 if item else 0
+    if isinstance(item, str):
+        text = item.strip().lower()
+        if text in ("true", "yes", "y", "on"):
+            return 1
+        if text in ("false", "no", "n", "off"):
+            return 0
+        try:
+            return 1 if int(text) else 0
+        except ValueError:
+            return None
+    return None
 
 
 def _is_suspended(rec) -> bool:
@@ -2677,9 +2821,9 @@ def _clean_record(rec) -> dict | None:
         recent = out["recent_results"]
         if isinstance(recent, list):
             out["recent_results"] = [
-                1 if item else 0 for item in recent
-                if isinstance(item, (int, float, bool))
-                and item == item and abs(item) != float("inf")
+                entry for entry in
+                (_recent_entry(item) for item in recent)
+                if entry is not None
             ][-RECENT_RESULTS_MAX:]
             if not out["recent_results"]:
                 out.pop("recent_results", None)
@@ -3534,7 +3678,8 @@ def practice_scope_cards(cards: list[Card],
                     (stats.get(c.id) or {}).get("suspended"))]
     if scope == "mistakes":
         # Weakest first, not deck order — the book is a drill queue.
-        return mistake_cards(_only_cards(cards), _as_stats(stats))
+        return mistake_cards(_only_cards(cards), _as_stats(stats),
+                             today=today)
     return filter_cards(
         list(cards or []), _as_stats(stats),
         due_only=(scope == "due"),
@@ -3565,10 +3710,9 @@ def _recent_results(rec) -> list[int]:
     recent = _as_rec(rec).get("recent_results")
     if not isinstance(recent, list):
         return []
-    return [1 if item else 0 for item in recent
-            if isinstance(item, (int, float, bool))
-            and item == item and abs(item) != float("inf")
-            ][-RECENT_RESULTS_MAX:]
+    return [entry for entry in
+            (_recent_entry(item) for item in recent)
+            if entry is not None][-RECENT_RESULTS_MAX:]
 
 
 def mistake_score(rec: dict | None) -> float:
@@ -3629,6 +3773,7 @@ def in_mistake_book(rec: dict | None) -> bool:
 
 def _mistake_ranked(cards: list[Card], stats: dict[str, dict],
                     limit: int | None = None,
+                    today: date | None = None,
                     ) -> tuple[list[Card], int]:
     """(weakest-first mistake cards, total in book).
 
@@ -3655,7 +3800,9 @@ def _mistake_ranked(cards: list[Card], stats: dict[str, dict],
         raw_last = _as_rec(rec).get("last_wrong")
         last_wrong = raw_last if type(raw_last) is str \
             else _scalar_text(raw_last)
-        ranked.append((-score, _neg_date_key(last_wrong), index, card))
+        ranked.append((-score,
+                       _neg_date_key(last_wrong, today),
+                       index, card))
     total = len(ranked)
     if limit is not None and 0 <= limit < total:
         ranked = heapq.nsmallest(
@@ -3666,19 +3813,30 @@ def _mistake_ranked(cards: list[Card], stats: dict[str, dict],
 
 
 def mistake_cards(cards: list[Card],
-                  stats: dict[str, dict]) -> list[Card]:
+                  stats: dict[str, dict],
+                  today: date | None = None) -> list[Card]:
     """Mistake-book cards, weakest first, each card once.
 
     Ties break by most recent miss, then deck order (stable).
     """
-    return _mistake_ranked(cards, stats)[0]
+    return _mistake_ranked(cards, stats, today=today)[0]
 
 
-def _neg_date_key(day: str) -> tuple:
-    """Sort key putting newer ISO dates first; junk dates last."""
+def _neg_date_key(day: str, today: date | None = None) -> tuple:
+    """Sort key putting newer ISO dates first; junk dates last.
+
+    v3.10.470: a future last_wrong (clock skew, a backup from
+    another timezone) used to sort ahead of every real miss —
+    a card stamped 2999-01-01 jumped the whole queue on a
+    score tie.  Future days do not count yet (v3.10.463), so
+    the stamp caps at today: as new as a real miss today,
+    never newer.  Mobile lastWrongKey mirrors this."""
     parsed = _parse_day(day)
     if parsed is None:
         return (1, 0)
+    cap = _clean_today(today)
+    if parsed > cap:
+        parsed = cap
     return (0, -parsed.toordinal())
 
 
@@ -4799,8 +4957,10 @@ def filter_cards(cards: list[Card], stats: dict[str, dict],
     # "math" filter (v3.7.7).  "#Math " and "math" are one tag.
     if isinstance(tags, str):
         tags = [tags]
-    wanted = {_scalar_text(t).strip().lstrip("#").strip().casefold()
-              for t in (tags or [])}
+    # v3.10.472: canonical on both sides, so a card stored
+    # with the decomposed / zero-width / full-width spelling
+    # still matches the filter for the tag as typed.
+    wanted = {_clean_tag_name(t) for t in (tags or [])}
     wanted.discard("")
     stats = _as_stats(stats)
     if due_only:
@@ -4822,8 +4982,7 @@ def filter_cards(cards: list[Card], stats: dict[str, dict],
             # miss pays for strip/lstrip/casefold normalization.
             for tag in (card.tags or []):
                 if (isinstance(tag, str) and tag in wanted) \
-                        or _scalar_text(tag).strip().lstrip("#") \
-                        .strip().casefold() in wanted:
+                        or _clean_tag_name(tag) in wanted:
                     break
             else:
                 continue
@@ -7354,7 +7513,7 @@ _SHORTCUT_PLAIN = {
 _SHORTCUT_SHIFT = {"r": "read_slow", "t": "theme", "l": "language"}
 _SHORTCUT_CTRL = {"z": "undo", "f": "search", "n": "new_card",
                   "k": "palette", "v": "paste_photo",
-                  "/": "shortcuts"}
+                  "/": "shortcuts", "?": "shortcuts"}
 
 
 def shortcut_action(key, *, ctrl: bool = False, meta: bool = False,
@@ -7377,7 +7536,9 @@ def shortcut_action(key, *, ctrl: bool = False, meta: bool = False,
     skips / toggles repeatedly), fullwidth keys (１-４, ａ-ｄ,
     ／, fullwidth space) resolve like their ASCII twins,
     Ctrl+Shift+Z/N/F belong to the browser/OS rather than
-    undo / new-card / search, and Shift+letter is not the plain
+    undo / new-card / search (Ctrl+? still opens the ? sheet:
+    a real keyboard reports Ctrl+Shift+/ as "?", v3.10.473),
+    and Shift+letter is not the plain
     shortcut the ``?`` sheet lists (Shift+N must not skip a
     card; Caps Lock still works, since it reports shift=False;
     Shift symbols that ARE the listed keys — ``?`` and ``*`` —
@@ -7404,7 +7565,10 @@ def shortcut_action(key, *, ctrl: bool = False, meta: bool = False,
         # outside text fields, like desktop always did).
         return None
     if ctrl or meta:
-        if shift and lowered != "/":
+        # v3.10.473: Ctrl+Shift+/ is reported as key "?" by a
+        # real keyboard, not "/" — both spellings open the
+        # ? sheet; other Ctrl+Shift combos stay the OS's.
+        if shift and lowered not in ("/", "?"):
             return None
         return _SHORTCUT_CTRL.get(lowered)
     if lowered in ("escape", "esc"):
@@ -8315,7 +8479,12 @@ def clean_study_plan(raw) -> dict | None:
         "daily_review": _plan_int(raw.get("daily_review"),
                                   PLAN_DEFAULT_REVIEW,
                                   PLAN_MAX_REVIEW),
-        "reminder": bool(raw.get("reminder", True)),
+        # v3.10.469: a stored "false"/"off" reminder is off,
+        # like every other boolean setting (_clean_bool);
+        # bool("false") turned the reminder back on.  Missing
+        # still defaults on, explicit 0/null/"" stays off.
+        "reminder": _clean_bool(raw["reminder"])
+        if "reminder" in raw else True,
     }
 
 
@@ -8657,7 +8826,7 @@ def _share_card_fields_checked(card) -> tuple[dict, bool]:
     seen_tags: set[str] = set()
     truncated = False
     for tag in tags if isinstance(tags, (list, tuple)) else []:
-        tag = _scalar_text(tag).strip().lstrip("#").lower()
+        tag = _clean_tag_name(tag)
         # Set dedupe + stop past the cap (v3.8.5: ``not in
         # clean_tags`` was O(tags^2) on a many-tag card, and
         # tags past the 32 kept cannot change the output —
@@ -9493,7 +9662,8 @@ def today_recommendation(cards: list[Card],
             raw_last = _as_rec(raw_rec).get("last_wrong")
             last_wrong = raw_last if type(raw_last) is str \
                 else _scalar_text(raw_last)
-            ranked.append((-score, _neg_date_key(last_wrong),
+            ranked.append((-score,
+                           _neg_date_key(last_wrong, today),
                            index, card))
             continue
         rec = _as_rec(raw_rec)
@@ -10614,7 +10784,8 @@ def _import_question(question: str) -> tuple[str, list[str]]:
 def _parse_import_tags(text: str) -> list[str]:
     parts = re.split(r"[;,\s]+",
                      _csv_unescape_cell((text or "").strip()))
-    return sorted({p.lstrip("#").lower() for p in parts if p.strip("#")})
+    return sorted({tag for p in parts
+                   if (tag := _clean_tag_name(p))})
 
 
 # Import caps (v3.7.7): one import lands at most this many
@@ -12478,29 +12649,85 @@ def _print_text(text) -> str:
     the cover hid.  The sheet shows questions and answers
     side by side, so a cloze prints its answer word (hint
     in plain words) and a cover prints what it hid.
+
+    v3.10.471: syntax inside a code span or fenced block is
+    the lesson itself (a card teaching ``{{c1::Paris}}``
+    syntax), so code stays literal — only prose cloze and
+    covers become words.
     """
     raw = text if type(text) is str else _scalar_text(text)
     if "{{" not in raw:
         return raw
-    raw = _OCCLUSION_RE.sub(
-        lambda m: (f"（遮住的是：{(m.group(5) or '').strip()} / "
-                   f"covered: {(m.group(5) or '').strip()}）"
-                   if (m.group(5) or "").strip()
-                   else "（照片遮蓋 / photo cover）"), raw)
 
-    def cloze_words(content: str) -> str:
-        content = content.strip()
-        if _is_occlusion_content(content):
-            return "（照片遮蓋 / photo cover）"
-        content = re.sub(r"^c\d+\s*::", "", content,
-                         flags=re.IGNORECASE)
-        answer, _, hint = content.partition("::")
-        answer = answer.strip() or "[...]"
-        hint = hint.replace("::", " ").strip()
-        return (f"{answer}（提示 / hint: {hint}）"
-                if hint else answer)
+    def words(chunk: str) -> str:
+        chunk = _OCCLUSION_RE.sub(
+            lambda m: (f"（遮住的是：{(m.group(5) or '').strip()} / "
+                       f"covered: {(m.group(5) or '').strip()}）"
+                       if (m.group(5) or "").strip()
+                       else "（照片遮蓋 / photo cover）"), chunk)
 
-    return _sub_cloze(raw, cloze_words)
+        def cloze_words(content: str) -> str:
+            content = content.strip()
+            if _is_occlusion_content(content):
+                return "（照片遮蓋 / photo cover）"
+            content = re.sub(r"^c\d+\s*::", "", content,
+                             flags=re.IGNORECASE)
+            answer, _, hint = content.partition("::")
+            answer = answer.strip() or "[...]"
+            hint = hint.replace("::", " ").strip()
+            return (f"{answer}（提示 / hint: {hint}）"
+                    if hint else answer)
+
+        return _sub_cloze(chunk, cloze_words)
+
+    def prose(line: str) -> str:
+        # Inline code spans stay literal, like the renderer.
+        parts = re.split(r"(`[^`]+`)", line)
+        return "".join(part if index % 2 else words(part)
+                       for index, part in enumerate(parts))
+
+    out: list[str] = []
+    in_fence = False
+    for line in raw.split("\n"):
+        stripped = line.lstrip()
+        if stripped.startswith(("```", "~~~")) \
+                and stripped[:3] not in stripped[3:]:
+            in_fence = not in_fence
+            out.append(line)
+        elif in_fence:
+            out.append(line)
+        else:
+            out.append(prose(line))
+    return "\n".join(out)
+
+
+def _print_linked_images(cards) -> int:
+    """Images the standalone sheet does not carry inside it.
+
+    v3.10.471: a relative ``assets/...`` photo (or a web
+    photo) printed as a bare ``<img src>`` in a downloaded
+    file, so moving the file — or printing offline — left
+    a broken picture with no explanation.  Embedded
+    ``data:`` photos travel with the sheet; everything
+    else that actually renders is counted so the sheet
+    can say so in plain words.
+    """
+    count = 0
+    for card in cards:
+        for text in (card.question, card.answer, card.hint):
+            if "![" not in (text or ""):
+                continue
+            for _start, _end, _alt, path in _image_spans(text):
+                src = _display_safe(path)
+                if src.lower().startswith("data:image/"):
+                    continue
+                if _SAFE_SRC_RE.match(src) or (
+                        not _SCHEME_RE.match(src)
+                        and not src.startswith(("/", "\\"))
+                        and ".." not in
+                        src.replace("\\", "/").split("/")):
+                    count += 1
+    return count
 
 
 def printable_html(cards: list[Card], title: str = "CardMark",
@@ -12543,9 +12770,13 @@ def printable_html(cards: list[Card], title: str = "CardMark",
             "#" + text for text in
             (_single_line(tag)
              for tag in _tag_items(card.tags)) if text)
-        hint = (f'<div class="hint">'
-                f'提示 / Hint: {markdown_to_html(_print_text(card.hint))}</div>'
-                ) if card.hint else ""
+        # v3.10.471: a whitespace-only hint (or one whose
+        # only content renders to nothing) printed an empty
+        # "提示 / Hint:" line.
+        hint_html = markdown_to_html(_print_text(card.hint)) \
+            if (card.hint or "").strip() else ""
+        hint = (f'<div class="hint">提示 / Hint: {hint_html}</div>'
+                ) if hint_html.strip() else ""
         tag_html = (f'<div class="tags">'
                     f'<span class="sr-only">標籤 / Tags: </span>'
                     f'{_html.escape(tags)}</div>') if tags else ""
@@ -12560,6 +12791,14 @@ def printable_html(cards: list[Card], title: str = "CardMark",
         rows.append(
             '<tr><td colspan="3">尚無字卡 / No flashcards yet.'
             "</td></tr>")
+    linked = _print_linked_images(cards)
+    linked_note = (
+        f'<p class="linked">有 {linked} 張圖片連到原檔案或網路，'
+        f'沒有包在這個檔案裡 — 把列印檔搬走、或沒網路時，'
+        f'那些圖片可能看不到。 / {linked} image(s) link to '
+        f'the original file or the web and are not inside '
+        f'this file — they may not show if the file is moved '
+        f'or there is no network.</p>') if linked else ""
     return f"""<!DOCTYPE html>
 <html lang="{'zh-Hant' if zh else 'en'}" dir="ltr">
 <head><meta charset="utf-8">
@@ -12580,6 +12819,7 @@ thead{{display:table-header-group}}
 .num{{background:#fff;color:#595959;width:2.5em;text-align:center;font-weight:400}}
 .tags{{color:#595959;font-size:12px;margin-top:6px}}
 .hint{{color:#444444;font-size:13px;margin-top:6px}}
+.linked{{color:#444444;font-size:13px}}
 .sr-only{{position:absolute;width:1px;height:1px;padding:0;margin:-1px;
 overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}}
 ul{{list-style:none;margin:4px 0;padding-left:2px}}
@@ -12604,6 +12844,7 @@ tr{{break-inside:avoid}}}}
 <main>
 <h1>CARDMARK · {_html.escape(title)}</h1>
 <p>字卡列印版 / Printable flashcards · {len(cards)} 張 / cards</p>
+{linked_note}
 <table><caption class="sr-only">字卡清單：題目與答案 / Flashcard list: questions and answers</caption>
 <colgroup><col class="num"><col><col></colgroup>
 <thead><tr><th scope="col" aria-label="編號 / Number">#</th>
