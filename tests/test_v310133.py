@@ -1,4 +1,4 @@
-"""v3.10.134: import # line precedence + inline tags.
+"""v3.10.165: import # line precedence + inline tags.
 
 Desktop: "# comment" + TSV rows imported ZERO cards (the
 leading comment stopped the directive scan and poisoned
@@ -28,6 +28,6 @@ class ImportHashLineTests(unittest.TestCase):
         self.assertIn("function importQuestion(question)", js)
         self.assertIn("columnsExplicit", js)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.134")
+        self.assertEqual(f.__version__, "3.10.165")
 if __name__ == "__main__":
     unittest.main()
