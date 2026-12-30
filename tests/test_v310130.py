@@ -1,4 +1,4 @@
-"""v3.10.236: count-cap healing parity.
+"""v3.10.249: count-cap healing parity.
 
 Desktop count healing clamps every count (right/wrong/
 reps/interval, daily reviewed/correct) to
@@ -26,6 +26,6 @@ class CountCapTests(unittest.TestCase):
         js = (ROOT / "mobile/app.js").read_text(encoding="utf-8")
         self.assertIn("Math.min(1000000000,", js)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.236")
+        self.assertEqual(f.__version__, "3.10.249")
 if __name__ == "__main__":
     unittest.main()

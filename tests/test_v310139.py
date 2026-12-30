@@ -1,4 +1,4 @@
-"""v3.10.236: reveal morphs the card height.
+"""v3.10.249: reveal morphs the card height.
 
 The answer rose in over 380ms but #card height (and the
 grade row below it) jumped in one render() frame. Reveal
@@ -18,6 +18,6 @@ class RevealMorphTests(unittest.TestCase):
         self.assertIn("cardNode.animate([", seg)
         self.assertIn("duration: 340", seg)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.236")
+        self.assertEqual(f.__version__, "3.10.249")
 if __name__ == "__main__":
     unittest.main()

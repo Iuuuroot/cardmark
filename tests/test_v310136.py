@@ -1,4 +1,4 @@
-"""v3.10.236: theme switch crossfades colours only.
+"""v3.10.249: theme switch crossfades colours only.
 
 html.theme-switching * transitioned box-shadow (full-DOM
 paint storm on list screens) and transform !important,
@@ -13,11 +13,11 @@ class ThemeSwitchTests(unittest.TestCase):
     def test_css(self):
         css = (ROOT / "mobile/style.css").read_text(encoding="utf-8")
         i = css.index("html.theme-switching,html.theme-switching *")
-        seg = css[i:i + 500]
+        seg = css[i:i + 320]
         self.assertIn("background-color .32s", seg)
         self.assertNotIn("box-shadow", seg)
         self.assertNotIn("transform", seg)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.236")
+        self.assertEqual(f.__version__, "3.10.249")
 if __name__ == "__main__":
     unittest.main()

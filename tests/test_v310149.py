@@ -1,4 +1,4 @@
-"""v3.10.236: question-sort order parity (codepoint).
+"""v3.10.249: question-sort order parity (codepoint).
 
 Desktop sort_cards sorts normalized questions by codepoint;
 mobile used localeCompare, filing Ära/éclair under a/e while
@@ -20,6 +20,6 @@ class QuestionSortTests(unittest.TestCase):
         i = js.index('const cmp = sort === "question"')
         self.assertIn("a[2] < b[2] ? -1", js[i:i + 400])
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.236")
+        self.assertEqual(f.__version__, "3.10.249")
 if __name__ == "__main__":
     unittest.main()

@@ -1,4 +1,4 @@
-"""v3.10.236: scheduling day-shape parity.
+"""v3.10.249: scheduling day-shape parity.
 
 v3.10.125 aligned due-count day parsing, but mobile
 scheduling still compared raw strings / strict ISO: SM-2
@@ -33,6 +33,6 @@ class SchedulingDayShapeTests(unittest.TestCase):
         self.assertIn("parseDayValue(rec.due)", js)
         self.assertNotIn("rec.last_reviewed === todayKey", js)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.236")
+        self.assertEqual(f.__version__, "3.10.249")
 if __name__ == "__main__":
     unittest.main()

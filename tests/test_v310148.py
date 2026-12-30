@@ -1,4 +1,4 @@
-"""v3.10.236: current-deck ring without layout shift.
+"""v3.10.249: current-deck ring without layout shift.
 
 .deck-item.current raised border-width to 2px, shrinking
 the row content box and nudging labels on deck switch.
@@ -13,6 +13,6 @@ class DeckRingTests(unittest.TestCase):
         i = css.rindex(".deck-item.current{border-width:1px")
         self.assertIn("inset 0 0 0 1px var(--accent)", css[i:i+300])
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.236")
+        self.assertEqual(f.__version__, "3.10.249")
 if __name__ == "__main__":
     unittest.main()
