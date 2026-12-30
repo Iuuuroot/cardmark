@@ -60,18 +60,19 @@ class V310442Print(unittest.TestCase):
     def test_mobile_print_page_aligned(self):
         js = read("mobile", "app.js")
         i = js.index("function printText(")
-        block = js[i:i + 9000]  # v3.10.471 printLinkedImages sits between
+        block = js[i:i + 13000]  # v3.10.501 print helpers sit between
         self.assertIn("遮住的是", block)
         self.assertIn("提示 / hint:", block)
         # Junk / non-list / title / language hardening.
         self.assertIn("Array.isArray(cards)", block)
-        self.assertIn('.slice(0, 200) || "CardMark"', block)
+        # v3.10.501: sliced by character, not UTF-16 unit.
+        self.assertIn("].slice(0, 200).join(\"\")", block)
         self.assertIn('.split("-")[0] === "zh"', block)
         # Double-marker and wide-code fixes.
         self.assertIn("ul{list-style:none", block)
         self.assertIn("pre{white-space:pre-wrap", block)
         self.assertIn('name="viewport"', block)
-        self.assertIn("printText, printLinkedImages, parseTagInput, masteryLevel", js)
+        self.assertIn("printText, printLinkedImages, printProse,", js)
         # Empty deck still blocked with plain guidance.
         j = js.index('$("print-export").addEventListener')
         self.assertIn('toast(t("exportEmptyDeck"))', js[j:j + 400])

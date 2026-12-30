@@ -80,7 +80,7 @@ class SearchVariants(unittest.TestCase):
     def test_mobile_mirror(self):
         self.assertIn("tagSet", JS)
         self.assertIn('t.startsWith("#")', JS)
-        self.assertIn(r"/[\u0300-\u036f]/g", JS)
+        self.assertIn(r"[\u0300-\u036f\u0591-\u05bd", JS)
         self.assertIn("ァ-ヶ", JS)
 
     def test_version_consistent(self):

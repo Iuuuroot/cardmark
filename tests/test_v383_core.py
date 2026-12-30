@@ -196,6 +196,7 @@ class LoneSurrogateTests(unittest.TestCase):
     def test_share_pack_json_surrogate_heals(self):
         parsed = flashdrill.parse_share_pack(
             '{"app":"cardmark","kind":"cardmark-share",'
+            '"share_version":1,'
             '"cards":[{"question":"\\ud800q","answer":"a"}]}')
         card = parsed["cards"][0]
         self.assertEqual(card.question, "\ufffdq")

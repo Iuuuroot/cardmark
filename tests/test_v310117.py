@@ -39,7 +39,7 @@ class SearchFoldTests(unittest.TestCase):
         js = (ROOT / "mobile/app.js").read_text(encoding="utf-8")
         self.assertIn("function searchFold", js)
         self.assertIn('replace(/ß/g, "ss")', js)
-        self.assertIn("searchFold(query)", js)
+        self.assertIn("searchFold(String(query", js)
     def test_version(self):
         self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 if __name__ == "__main__":

@@ -28,8 +28,9 @@ class ReminderGoalHealingTests(unittest.TestCase):
     def test_mobile_mirrors(self):
         js = (ROOT / "mobile/app.js").read_text(encoding="utf-8")
         # v3.10.469: cleanBool, so "false"/"off" stays off.
-        self.assertIn(
-            '"reminder" in raw ? cleanBool(raw.reminder)', js)
+        # v3.10.502: any spelling of the switch counts.
+        self.assertIn("reminder: planReminderValue(raw),", js)
+        self.assertIn("const on = cleanBool(raw[key]);", js)
         self.assertNotIn("reminder: raw.reminder !== false", js)
     def test_version(self):
         self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")

@@ -35,10 +35,11 @@ class ShareRecheck(unittest.TestCase):
         self.assertIn("function shareSingleLine", JS)
         self.assertIn("shareSingleLine(name)", JS)
         self.assertIn("shareSingleLine(data.name)", JS)
-        self.assertIn("shareSingleLine(pack.name)", JS)
+        # v3.10.506: Name spelling too.
+        self.assertIn('shareSingleLine(field("name"))', JS)
         # Share text counts the actual cards, not a
         # hand-written card_count.
-        self.assertIn("Array.isArray(pack.cards)", JS)
+        self.assertIn("Array.isArray(rawCards)", JS)
 
     def test_embedded_photo_not_missing_and_images_capped(self):
         pack = {"kind": "cardmark-share", "share_version": 1,

@@ -62,7 +62,10 @@ class V31021(unittest.TestCase):
         self.assertIn("SHELL.map((url) => cache.match(url))", sw)
         self.assertIn("caches.match(url).then((hit)", sw)
         self.assertNotIn("caches.match(e.request", sw)
-        self.assertIn("cache.match(e.request", sw)
+        # v3.10.497: fetch goes through matchShell (current
+        # cache first, previous only for an evicted entry).
+        self.assertIn("function matchShell(request)", sw)
+        self.assertIn("cache.match(request", sw)
 
     def test_icon_evidence_and_reveal_rule(self):
         html = read("mobile", "index.html")

@@ -49,11 +49,15 @@ class V310440Reminders(unittest.TestCase):
         # toast list on either platform.
         js = read("mobile", "app.js")
         self.assertIn('past: "reminderPast"', js)
+        # v3.10.502: the toast-code list is named once per
+        # platform (PLAN_REMINDER_TOAST_CODES).
         self.assertIn(
             '["streak_risk", "behind", "due_today"]', js)
-        app = read("flashdrill_app.py")
+        core = read("flashdrill.py")
         self.assertIn(
-            '("streak_risk", "behind", "due_today")', app)
+            '("streak_risk", "behind",', core)
+        app = read("flashdrill_app.py")
+        self.assertIn("flashdrill.plan_reminder_due(", app)
 
     def test_zero_remaining_and_off_quotas_not_nagged(self):
         yesterday = (TODAY - timedelta(days=1)).isoformat()

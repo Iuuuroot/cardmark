@@ -20,16 +20,17 @@ class OfflinePwa(unittest.TestCase):
 
     def test_update_check_and_once_with_button(self):
         self.assertIn("function updateCheckDue", JS)
-        self.assertIn("reg.update()", JS)
+        self.assertIn("swReg.update()", JS)
         self.assertIn('"visibilitychange"', JS)
-        self.assertIn('window.addEventListener("online", maybeCheck)', JS)
-        # One notice, with a real reload button; never forced.
-        self.assertIn("let updateTold = false", JS)
+        self.assertIn('window.addEventListener("online", () => {', JS)
+        # Pending notice (v3.10.497: re-shown on return, not
+        # told exactly once), real reload button, never forced.
+        self.assertIn("let updatePending = false", JS)
         self.assertIn('toast(t("updateReady"), t("updateNow")', JS)
         self.assertIn("location.reload()", JS)
         self.assertNotIn("重新開啟 App 就會更新", JS)
         # First-install note gates on register-time controller.
-        self.assertIn('worker.state === "activated" &&\n                     !hadController', JS)
+        self.assertIn('worker.state === "activated" &&\n                       !hadController', JS)
 
     def test_manifest_not_portrait_locked(self):
         manifest = json.loads(

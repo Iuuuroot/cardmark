@@ -149,7 +149,8 @@ class ShareAndStatsTextTests(unittest.TestCase):
         self.assertEqual(back["cards"][0].question, "q")
         # Parse side heals a hand-made pack the same way.
         parsed = flashdrill.parse_share_pack(
-            {"kind": "cardmark-share", "name": "A\nB",
+            {"kind": "cardmark-share", "share_version": 1,
+             "name": "A\nB",
              "cards": [{"question": "q", "answer": "a"}]})
         self.assertEqual(parsed["name"], "A B")
 

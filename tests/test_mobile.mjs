@@ -1541,7 +1541,7 @@ console.log("mobile v3.7.2 cover/today/perf tests OK");
   assert.throws(() => m.parseSharePack(
     { ...pack, images: { reference: "x" } }),
     /images are damaged/);
-  for (const bad of ["1", 1.5, 0, undefined, null, "1abc"]) {
+  for (const bad of [1.5, 0, undefined, null, "1abc", "1_0", true]) {
     assert.throws(() => m.parseSharePack(
       { ...pack, share_version: bad }), /bad version/,
       String(bad));
@@ -7007,3 +7007,749 @@ console.log("mobile v3.10.494 command-palette tests OK");
     assert.ok(sync.includes(call), call);
 }
 console.log("mobile v3.10.495 cross-tab tests OK");
+// v3.10.496: remote lock re-checked — a lock lives at most
+// one TTL past the last heartbeat seen, however far out a
+// skewed clock or damaged record claims it expires.
+{
+  const far = m.parseAssessmentLockRecord(
+    JSON.stringify({ kind: "exam", tabId: "tab-a",
+                     expiresAt: 2000 + 365 * 24 * 3600 * 1000 }),
+    2000, "tab-b");
+  assert.equal(far.kind, "exam");
+  assert.equal(far.expiresAt, 2000 + 90000);
+  // A normal record keeps its own (shorter) expiry.
+  const near = m.parseAssessmentLockRecord(
+    JSON.stringify({ kind: "mc", tabId: "tab-a",
+                     expiresAt: 50000 }), 2000, "tab-b");
+  assert.equal(near.expiresAt, 50000);
+  // pickRemote clamps the same way.
+  const picked = m.pickRemoteAssessmentLock(
+    [JSON.stringify({ kind: "learn", tabId: "tab-a",
+                      expiresAt: 9999999999999 })], 2000, "tab-b");
+  assert.equal(picked.expiresAt, 92000);
+  const src = _rfs(new URL("../mobile/app.js", import.meta.url),
+                   "utf8");
+  // Dead foreign records are cleaned up, never our own key.
+  assert.ok(src.includes("key !== OWN_ASSESSMENT_KEY"));
+  assert.ok(src.includes("localStorage.removeItem(key)"));
+  // Same-kind republishing is throttled to heartbeat cadence.
+  assert.ok(src.includes(
+    "Date.now() - lastLockPublishAt < 5000"));
+  // bfcache restore republishes and re-reads at once.
+  const show = src.slice(src.indexOf(
+    'window.addEventListener("pageshow", (e) => {'));
+  assert.ok(show.slice(0, 400).includes(
+    "remoteAssessmentLock = readRemoteAssessmentLock();"));
+  assert.ok(show.slice(0, 400).includes(
+    "publishAssessmentLock();"));
+}
+console.log("mobile v3.10.496 remote-lock tests OK");
+// v3.10.497: PWA update re-checked — the update notice
+// stays pending (queues behind other toasts, re-shows on
+// return), failed checks retry in five minutes, and the
+// worker never intercepts or caches outside its scope.
+{
+  const H = m.UPDATE_CHECK_MS;
+  assert.equal(m.UPDATE_RETRY_MS, 5 * 60 * 1000);
+  // Clock moved backwards: last check in the future is due.
+  assert.equal(m.updateCheckDue(5000, 1000, true), true);
+  // Failure stamp: not due now, due after the retry gap.
+  const stamp = m.updateRetryAt(10000000);
+  assert.equal(m.updateCheckDue(stamp, 10000000, true), false);
+  assert.equal(m.updateCheckDue(
+    stamp, 10000000 + m.UPDATE_RETRY_MS - 1, true), false);
+  assert.equal(m.updateCheckDue(
+    stamp, 10000000 + m.UPDATE_RETRY_MS, true), true);
+  assert.equal(m.updateRetryAt("junk"), 0);
+  // Tell plan: pending + showing kind decides.
+  assert.equal(m.updateTellPlan(false, null), "none");
+  assert.equal(m.updateTellPlan(true, null), "show");
+  assert.equal(m.updateTellPlan(true, "update"), "already");
+  assert.equal(m.updateTellPlan(true, "action"), "wait");
+  assert.equal(m.updateTellPlan(true, "plain"), "wait");
+  const src = _rfs(new URL("../mobile/app.js", import.meta.url),
+                   "utf8");
+  // No one-shot guard; pending re-tells on return/online,
+  // registration retries, redundant worker retries soon.
+  assert.ok(!src.includes("let updateTold"));
+  assert.ok(src.includes("let updatePending = false"));
+  assert.ok(src.includes("if (updatePending) tellUpdate();"));
+  assert.ok(src.includes("swReg.update().catch(retryLater)"));
+  assert.ok(src.includes('worker.state === "redundant"'));
+  assert.ok(src.includes("toastPendingAction"));
+  // SW fetch behaviour, run for real in a vm harness.
+  const vm = await import("node:vm");
+  const sw = _rfs(new URL("../mobile/sw.js", import.meta.url),
+                  "utf8");
+  const stores = new Map();
+  const cacheName = sw.match(/const CACHE = "([^"]+)"/)[1];
+  const seed = (name, entries) =>
+    stores.set(name, new Map(Object.entries(entries)));
+  seed(cacheName, { "https://example.test/app/index.html": "new-index" });
+  seed("cardmark-old", {
+    "https://example.test/app/app.js": "old-app",
+    "https://example.test/app/index.html": "old-index" });
+  const cacheOf = (name) => {
+    if (!stores.has(name)) stores.set(name, new Map());
+    const store = stores.get(name);
+    return {
+      add: async () => {},
+      match: async (req) => store.get(
+        typeof req === "string"
+          ? new URL(req, "https://example.test/app/").href
+          : req.url.split("?")[0]),
+      put: async (req, res) => store.set(
+        typeof req === "string" ? req : req.url, res),
+    };
+  };
+  const handlers = {};
+  const self = {
+    addEventListener: (type, fn) => { handlers[type] = fn; },
+    skipWaiting: async () => {},
+    clients: { claim: async () => {} },
+    registration: { scope: "https://example.test/app/" },
+    location: { origin: "https://example.test",
+                pathname: "/app/sw.js" },
+  };
+  const caches = {
+    open: async (name) => cacheOf(name),
+    keys: async () => [...stores.keys()],
+    delete: async (name) => stores.delete(name),
+    match: async () => undefined,
+  };
+  let fetched = [];
+  const fetchStub = async (req) => {
+    fetched.push(req.url);
+    return { ok: true, type: "basic", body: "fresh:" + req.url,
+             clone() { return this; } };
+  };
+  vm.runInNewContext(sw, { self, caches, URL, fetch: fetchStub,
+    console: { warn: () => {} },
+    Response: { error: () => "error-response" } });
+  const dispatchFetch = async (url, mode) => {
+    let responded = null;
+    handlers.fetch({ request: { method: "GET", url,
+                                mode: mode || "cors" },
+                     respondWith: (p) => { responded = p; } });
+    return responded ? await responded : null;
+  };
+  // Evicted shell entry falls back to the previous cache.
+  assert.equal(await dispatchFetch(
+    "https://example.test/app/app.js"), "old-app");
+  // Current cache wins over the previous one.
+  assert.equal(await dispatchFetch(
+    "https://example.test/app/index.html"), "new-index");
+  // Outside scope: not intercepted at all.
+  assert.equal(await dispatchFetch(
+    "https://example.test/other/index.html", "navigate"), null);
+  // Fresh shell asset is served but not stored in this
+  // version's cache (no mixed shell); deck image is stored.
+  const fresh = await dispatchFetch(
+    "https://example.test/app/style.css");
+  assert.equal(fresh.body,
+               "fresh:https://example.test/app/style.css");
+  assert.ok(![...stores.get(cacheName).keys()].some(
+    (k) => k.includes("style.css")));
+  await dispatchFetch("https://example.test/app/assets/cat.jpg");
+  assert.ok([...stores.get(cacheName).keys()].some(
+    (k) => k.includes("assets/cat.jpg")));
+}
+console.log("mobile v3.10.497 pwa-update tests OK");
+// v3.10.498: keyboard navigation re-checked — arrows walk
+// every list/grid, the trap counts real Tab stops, and a
+// rebuilt list keeps focus on the same row.
+{
+  // Plain lists: clamped, -1 before the first row.
+  assert.equal(m.listNavIndex("ArrowDown", 0, 100), 1);
+  assert.equal(m.listNavIndex("ArrowDown", 99, 100), 99);
+  assert.equal(m.listNavIndex("ArrowUp", 0, 100), -1);
+  assert.equal(m.listNavIndex("ArrowUp", 5, 100), 4);
+  assert.equal(m.listNavIndex("Home", 50, 100), 0);
+  assert.equal(m.listNavIndex("End", 0, 100), 99);
+  assert.equal(m.listNavIndex("PageDown", 0, 100), 10);
+  assert.equal(m.listNavIndex("PageDown", 95, 100), 99);
+  assert.equal(m.listNavIndex("PageUp", 5, 100), 0);
+  assert.equal(m.listNavIndex("ArrowLeft", 5, 100), null);
+  assert.equal(m.listNavIndex("ArrowDown", 0, 0), null);
+  // Grids step a row, clamped at both ends.
+  assert.equal(m.gridNavIndex("ArrowRight", 0, 24, 2), 1);
+  assert.equal(m.gridNavIndex("ArrowLeft", 0, 24, 2), 0);
+  assert.equal(m.gridNavIndex("ArrowDown", 0, 24, 2), 2);
+  assert.equal(m.gridNavIndex("ArrowUp", 1, 24, 2), 0);
+  assert.equal(m.gridNavIndex("ArrowDown", 23, 12, 3), 11);
+  assert.equal(m.gridNavIndex("End", 0, 24, 2), 23);
+  assert.equal(m.gridNavIndex("PageDown", 0, 24, 2), 6);
+  assert.equal(m.gridNavIndex("x", 0, 24, 2), null);
+  // Search results + palette gained the same jumps.
+  assert.equal(m.resultNavIndex("End", 0, 30), 29);
+  assert.equal(m.resultNavIndex("Home", 9, 30), 0);
+  assert.equal(m.resultNavIndex("PageDown", 0, 30), 10);
+  assert.equal(m.resultNavIndex("PageUp", 3, 30), 0);
+  assert.equal(m.paletteNavIndex("PageDown", 0, 40), 10);
+  assert.equal(m.paletteNavIndex("PageUp", 3, 40), 0);
+  assert.equal(m.paletteNavIndex("PageDown", 35, 40), 39);
+  const src = _rfs(new URL("../mobile/app.js", import.meta.url),
+                   "utf8");
+  // Trap counts real Tab stops only (tabindex=-1 excluded).
+  assert.ok(src.includes("el.tabIndex >= 0"));
+  // Every plain list/grid is wired; browser returns to search.
+  for (const id of ["deck-list", "folder-list",
+                    "folder-edit-list", "browser-list",
+                    "theme-grid", "match-grid"]) {
+    assert.ok(src.includes('listArrowKeys($("' + id + '")'),
+              id);
+  }
+  assert.ok(src.includes(
+    'beforeFirst: () => $("browser-search").focus()'));
+  // Rebuilt lists restore focus to the same row.
+  assert.ok(src.includes("captureListFocus(list)"));
+  assert.ok(src.includes(
+    'captureListFocus($("browser-list"))'));
+  assert.ok(src.includes("restoreListFocus(list, savedFocus)"));
+  assert.ok(src.includes("dataset.folderId = folder.id"));
+}
+console.log("mobile v3.10.498 keyboard-nav tests OK");
+{
+  // v3.10.499 screen reader: search rows read plain words on
+  // both sides (no data URI / occlusion / cloze syntax).
+  assert.equal(
+    m.resultRowText({ q: "apple",
+      a: "![](data:image/png;base64,AAAA) 蘋果",
+      tags: ["fruit"] }),
+    "apple \u2192 蘋果  #fruit");
+  assert.equal(
+    m.resultRowText({ q: "![](data:image/png;base64,AAAA)",
+      a: "{{c1::Paris::city}}", tags: [] }),
+    "\u{1F5BC} \u2192 Paris");
+  assert.equal(
+    m.resultRowText({ q: "door {{occ:0.1,0.2,0.3,0.4:門}}",
+      a: "門", tags: [] }),
+    "door \u2192 門");
+  assert.deepEqual(
+    m.heatmapSummary([{ reviewed: 3 }, { reviewed: 0 },
+                      { reviewed: 5, isToday: true }]),
+    { total: 8, active: 2, today: 5 });
+  assert.deepEqual(m.heatmapSummary([]),
+                   { total: 0, active: 0, today: 0 });
+  // Photo with no alt still says photo; real alt is kept.
+  assert.ok(m.markdownToHtml(
+    "![](data:image/png;base64,AA)")
+    .includes('alt="照片 / photo"'));
+  assert.ok(m.markdownToHtml(
+    "![貓](data:image/png;base64,AA)")
+    .includes('alt="貓"'));
+  const src = _rfs(new URL("../mobile/app.js", import.meta.url),
+                   "utf8");
+  assert.ok(src.includes("div.textContent = resultRowText(card);"));
+  assert.ok(src.includes('t("heatmapSummary", heatmapSummary(data.heatmap))'));
+  assert.ok(src.includes('t("mcOptionRight")'));
+  assert.ok(src.includes('t("matchTileMatched")'));
+  const html = _rfs(new URL("../mobile/index.html",
+                            import.meta.url), "utf8");
+  assert.ok(!html.includes('id="heatmap" class="heatmap" role="img" data-i18n-aria'));
+}
+console.log("mobile v3.10.499 screen-reader tests OK");
+{
+  // v3.10.500 performance: star/hint look-alike semantics
+  // unchanged by the first-letter prefilter; ordinary stat
+  // fields never read as a star.
+  assert.equal(m.recordFavorite({ favorite: true }), true);
+  assert.equal(m.recordFavorite({ " Favorite ": "ｔｒｕｅ" }), true);
+  assert.equal(m.recordFavorite({ "ｓｔａｒ": "yes" }), true);
+  assert.equal(m.recordFavorite({ starred: "false" }), false);
+  assert.equal(m.recordFavorite(
+    { right: 3, wrong: 1, due: "2026-12-31",
+      suspended: true }), false);
+  assert.equal(m.cardHint({ " Hint ": "h" }), "h");
+  assert.equal(m.cardHint({ q: "x", a: "y", tags: [] }), "");
+  // Speech: image stripped, plain text collapses.
+  assert.equal(
+    m.speechText("![cat](a.jpg) **What** is {{this}}?"),
+    "What is this?");
+  assert.equal(m.speechText("plain  text"), "plain text");
+  assert.equal(m.stripOcclusions("  hi  "), "hi");
+  // Result rows cache per card but never serve an edit stale.
+  const rowCard = { q: "apple", a: "蘋果", tags: [] };
+  assert.equal(m.resultRowText(rowCard), "apple → 蘋果");
+  rowCard.a = "香蕉";
+  assert.equal(m.resultRowText(rowCard), "apple → 香蕉");
+  rowCard.tags = ["fruit"];
+  assert.equal(m.resultRowText(rowCard), "apple → 香蕉  #fruit");
+  const src = _rfs(new URL("../mobile/app.js", import.meta.url),
+                   "utf8");
+  assert.ok(src.includes("const rowSpeech = cardSpeech(card);"));
+  assert.ok(src.includes("const _resultRowCache = new WeakMap();"));
+}
+console.log("mobile v3.10.500 performance tests OK");
+{
+  // v3.10.501: print re-checked — link addresses print,
+  // code images are not linked photos, blank sides say so,
+  // long rows may break, look-alike tags print once.
+  const sheet = m.printableHtml([
+    { q: "see [docs](https://example.com/path) " +
+         "[https://x.com](https://x.com) " +
+         "[me](mailto:a@b.com)",
+      a: "x", tags: ["Food", "food", "Ｆｏｏｄ", "travel"],
+      hint: "ref [guide](https://example.com/guide)" },
+    { q: "`![alt](assets/pic.png)`", a: "", tags: [] },
+    { q: "Capital {{c1::Paris}}?", a: "", tags: [],
+      cloze: true },
+    { q: "x".repeat(1300), a: "a", tags: [] }]);
+  assert.ok(sheet.includes(
+    '<span class="link-url">(https://example.com/path)</span>'));
+  assert.ok(sheet.includes(
+    '<span class="link-url">(a@b.com)</span>'));
+  assert.ok(sheet.includes(
+    '<span class="link-url">(https://example.com/guide)</span>'));
+  assert.ok(!sheet.includes("(https://x.com)</span>"));
+  assert.ok(!sheet.includes("連到原檔案或網路"));
+  assert.equal(m.printLinkedImages(
+    [{ q: "```\n![alt](assets/pic.png)\n```", a: "x" }]), 0);
+  assert.equal(m.printLinkedImages(
+    [{ q: "![alt](assets/pic.png)", a: "x" }]), 1);
+  assert.ok(sheet.includes("（沒有答案 / no answer）"));
+  assert.ok(sheet.includes(
+    "（答案在題目裡 / answer is in the question）"));
+  assert.ok(sheet.includes('<tr class="long">'));
+  assert.ok(sheet.includes("tr.long{break-inside:auto}"));
+  assert.ok(sheet.includes("#Food #travel"));
+  assert.ok(!sheet.includes("#food"));
+  const emojiTitle = m.printableHtml(
+    [{ q: "q", a: "a", tags: [] }], "😀".repeat(150));
+  assert.ok(!/[\ud800-\udbff](?![\udc00-\udfff])/
+    .test(emojiTitle));
+}
+console.log("mobile v3.10.501 print tests OK");
+{
+  // v3.10.502: reminders — off under any spelling stays
+  // off, look-alike stamp is the same day, due once a day.
+  for (const key of ["reminder", "Reminder", " REMINDER ",
+                     "ｒｅｍｉｎｄｅｒ", "remind", "notify",
+                     "提醒"]) {
+    assert.equal(m.cleanStudyPlan(
+      { daily_new: 5, [key]: false }).reminder, false, key);
+    assert.equal(m.cleanStudyPlan(
+      { daily_new: 5, [key]: "off" }).reminder, false, key);
+  }
+  assert.equal(m.cleanStudyPlan({ daily_new: 5 }).reminder,
+               true);
+  assert.equal(m.cleanStudyPlan(
+    { daily_new: 5, reminder: true, notify: false })
+    .reminder, true);
+  assert.equal(m.cleanStudyPlan(
+    { daily_new: 5, reminder: true, Reminder: false })
+    .reminder, false);
+  for (const stamp of ["2026-12-31", "20261231", 20261231,
+                       "2026-12-31T10:00:00",
+                       "２０２６-１２-３１",
+                       "２０２６－１２－３１"]) {
+    assert.equal(m.cleanRemindedDay(stamp), "2026-12-31",
+                 String(stamp));
+  }
+  assert.equal(m.cleanRemindedDay("junk"), "");
+  assert.equal(m.cleanRemindedDay(true), "");
+  const plan = { daily_new: 5, reminder: true };
+  assert.equal(m.planReminderDue(
+    plan, "due_today", "2026-12-30", "2026-12-31"), true);
+  assert.equal(m.planReminderDue(
+    plan, "behind", "20261231", "2026-12-31"), false);
+  assert.equal(m.planReminderDue(
+    { daily_new: 5, notify: false }, "due_today", "",
+    "2026-12-31"), false);
+  assert.equal(m.planReminderDue(
+    plan, "past", "", "2026-12-31"), false);
+  // healState heals the stamp + snake notify alias.
+  const healed = m.healState({
+    decks: [{ name: "D", cards: [{ q: "a", a: "b" }] }],
+    planRemindedDate: "20261231", plan_notify: "true" });
+  assert.equal(healed.planRemindedDate, "2026-12-31");
+  assert.equal(healed.planNotify, true);
+  assert.ok(!("plan_notify" in healed));
+  const src = _rfs(new URL("../mobile/app.js", import.meta.url),
+                   "utf8");
+  assert.ok(src.includes(
+    "if (document.hidden || anySheetOpen() ||"));
+  assert.ok(src.includes('tag: "cardmark-plan-" + today'));
+}
+console.log("mobile v3.10.502 reminder tests OK");
+{
+  // v3.10.503: export — look-alike tags once, full-width
+  // separators/quotes in tags, formula behind a look-alike
+  // space, filename byte cap + reserved superscript names.
+  assert.deepEqual(
+    m.exportTags(["Food", "food", "Ｆｏｏｄ", "a，b",
+                  "＃x", 'a"b']),
+    ["Food", "a_b", "x"]);
+  for (const lead of [" ", "\u00a0", "\u3000", "\ufeff",
+                      "\u200b"]) {
+    const cell = lead + "=SUM(A1)";
+    assert.equal(m.csvEscapeCell(cell), "'" + cell);
+    assert.equal(m.csvUnescapeCell("'" + cell), cell);
+  }
+  assert.equal(m.csvEscapeCell("\u00a0-5"), "\u00a0-5");
+  const name = m.safeFileName("😀".repeat(80));
+  assert.ok(new TextEncoder().encode(name).length <= 180);
+  assert.ok(name.endsWith("😀"));
+  assert.equal(m.safeFileName("com¹"), "_com¹");
+  assert.equal(m.safeFileName("a/b:c"), "a-b-c");
+}
+console.log("mobile v3.10.503 export tests OK");
+{
+  // v3.10.504: import — look-alike header/directives/
+  // separator/format spelling imports the same.
+  const imp = (t, fmt) => m.parseImportText(t, fmt, []).cards
+    .map((c) => [c.q, c.a, c.tags, c.hint]);
+  assert.deepEqual(
+    imp("Ｑｕｅｓｔｉｏｎ,Ａｎｓｗｅｒ,Ｔａｇｓ\napple,蘋果,fruit\n"),
+    [["apple", "蘋果", ["fruit"], ""]]);
+  assert.deepEqual(
+    imp("question\u200b,back\u00a0extra,tags\napple,蘋果,fruit\n"),
+    [["apple", "蘋果", ["fruit"], ""]]);
+  assert.deepEqual(imp("＃separator：ｔａｂ\napple\t蘋果\n"),
+                   [["apple", "蘋果", [], ""]]);
+  assert.deepEqual(
+    imp("#columns：Ｂａｃｋ\tＦｒｏｎｔ\tＴａｇｓ\n蘋果\tapple\tfruit\n"),
+    [["apple", "蘋果", ["fruit"], ""]]);
+  assert.deepEqual(
+    imp("#tags：Ｆｏｏｄ fruit，food\napple\t蘋果\n"),
+    [["apple", "蘋果", ["food", "fruit"], ""]]);
+  assert.deepEqual(imp("#html：false\n<b>apple</b>\t蘋果\n"),
+                   [["<b>apple</b>", "蘋果", [], ""]]);
+  assert.deepEqual(imp("#guid column：１\nx\tapple\t蘋果\n"),
+                   [["apple", "蘋果", [], ""]]);
+  assert.deepEqual(imp("#deck:Bio,logy\napple\t蘋果\n"),
+                   [["apple", "蘋果", [], ""]]);
+  assert.deepEqual(
+    imp("＃ note\napple\t蘋果\n＃ note\nbanana\t香蕉\n")
+      .map((c) => c[0]),
+    ["apple", "banana"]);
+  for (const sep of ["，", "；", "｜"]) {
+    assert.deepEqual(
+      imp(`apple${sep}蘋果\nbanana${sep}香蕉\n`, "csv"),
+      [["apple", "蘋果", [], ""], ["banana", "香蕉", [], ""]]);
+  }
+  assert.deepEqual(imp("apple,蘋果，好吃\n", "csv"),
+                   [["apple", "蘋果，好吃", [], ""]]);
+  assert.deepEqual(imp("apple,蘋果\t好吃\n", "ＣＳＶ"),
+                   [["apple", "蘋果\t好吃", [], ""]]);
+  // A directive-looking card stays data.
+  assert.deepEqual(imp("#separator:tab\tanswer\n"),
+                   [["#separator:tab", "answer", [], ""]]);
+  assert.equal(m.decodeSeparator("ｔａｂ", "term"), "\t");
+  assert.equal(m.decodeSeparator("＼ｔ", "term"), "\t");
+  assert.equal(m.decodeSeparator("；", "term"), "；");
+  assert.equal(m.importFold("＃Ｓｅｐａｒａｔｏｒ：ｔａｂ"),
+               "#separator:tab");
+}
+console.log("mobile v3.10.504 import tests OK");
+
+// v3.10.505: backup — a look-alike field is the same
+// field; a look-alike secret key never rides along.
+{
+  const base = {
+    kind: "cardmark-backup", backup_version: 1,
+    stats: { x: { right: 3, wrong: 1 } },
+    daily: { "2026-12-31": { reviewed: 4, correct: 3 } },
+    decks: [{ name: "D",
+              cards: [{ q: "apple", a: "蘋果" }] }],
+    settings: { language: "zh" },
+  };
+  const parse = (mod) => m.parseBackup(JSON.stringify(mod));
+  for (const mod of [
+      { kind: "cardmark-backup", backup_version: 1,
+        Stats: base.stats, Daily: base.daily,
+        Decks: base.decks, Settings: base.settings },
+      { "ｋｉｎｄ": "cardmark-backup",
+        "ｂａｃｋｕｐ＿ｖｅｒｓｉｏｎ": 1,
+        "ｓｔａｔｓ": base.stats, "ｄｅｃｋｓ": base.decks }]) {
+    const got = parse(mod);
+    assert.equal(got.hasStats, true);
+    assert.deepEqual(Object.keys(got.stats), ["x"]);
+    assert.equal(got.decks[0].cards[0].q, "apple");
+    assert.equal(got.dropped.cards, 0);
+  }
+  // Canonical spelling wins over a look-alike twin.
+  assert.deepEqual(
+    Object.keys(parse({ ...base,
+                        Stats: { y: { right: 9 } } }).stats),
+    ["x"]);
+  assert.equal(parse({ ...base,
+    kind: "ｃａｒｄｍａｒｋ－ｂａｃｋｕｐ" }).hasStats, true);
+  assert.throws(() => parse({ ...base,
+                              kind: "cardmark-share" }));
+  assert.equal(parse({ ...base,
+                       backup_version: "１" }).hasStats, true);
+  const noVersion = { ...base };
+  delete noVersion.backup_version;
+  assert.throws(() => parse({ ...noVersion,
+                              backupVersion: 2 }),
+                /newer/);
+  const deck = parse({ ...base, decks: [{
+    Name: "D", Id: "deck-9",
+    Cards: [{ Q: "apple", A: "蘋果", Tags: ["fruit"] }],
+  }] }).decks[0];
+  assert.equal(deck.name, "D");
+  assert.equal(deck.id, "deck-9");
+  assert.equal(deck.cards[0].q, "apple");
+  assert.deepEqual(deck.cards[0].tags, ["fruit"]);
+  assert.equal("Name" in deck, false);
+  assert.equal("Q" in deck.cards[0], false);
+  const secrets = {
+    gemini_api_key: "S1", Gemini_Api_Key: "S2",
+    "ｇｅｍｉｎｉ＿ａｐｉ＿ｋｅｙ": "S3",
+    "gemini-api-key": "S4", " api_key ": "S5",
+    language: "zh",
+  };
+  assert.deepEqual(
+    parse({ ...base, settings: secrets }).settings,
+    { language: "zh" });
+  assert.deepEqual(
+    m.mergeBackupData({ stats: {}, daily: {} },
+                      { stats: {}, daily: {},
+                        settings: { ...secrets } },
+                      "merge").settings,
+    { language: "zh" });
+  assert.equal(m.backupFold("Backup_Version"),
+               "backupversion");
+}
+console.log("mobile v3.10.505 backup tests OK");
+
+// v3.10.506: share — a look-alike field is the same field,
+// and a wrapped / full-width share code is the same code.
+{
+  const pack = m.makeSharePack(
+    [{ q: "apple", a: "蘋果", tags: ["fruit"],
+       hint: "h", cloze: true }], "Deck");
+  const look = { ...pack };
+  delete look.cards; delete look.name;
+  delete look.share_version;
+  look.Cards = [{ Question: "apple", Answer: "蘋果",
+                  Tags: ["fruit"], Hint: "h",
+                  Cloze: true }];
+  look.Name = "Deck";
+  look.shareVersion = "１";
+  look.kind = "ｃａｒｄｍａｒｋ－ｓｈａｒｅ";
+  delete look.dropped_cards;
+  look.Dropped_Cards = 7;
+  const parsed = m.parseSharePack(look);
+  assert.equal(parsed.name, "Deck");
+  assert.equal(parsed.cards[0].q, "apple");
+  assert.deepEqual(parsed.cards[0].tags, ["fruit"]);
+  assert.equal(parsed.cards[0].cloze, true);
+  assert.equal(parsed.droppedCards, 7);
+  // Canonical spelling wins over a twin.
+  assert.equal(m.parseSharePack(
+    { ...pack, Name: "Twin" }).name, "Deck");
+  // A newer version under a look-alike key is newer.
+  const newer = { ...pack };
+  delete newer.share_version;
+  assert.throws(() => m.parseSharePack(
+    { ...newer, shareVersion: 2 }), /newer/);
+  assert.throws(() => m.parseSharePack(
+    { ...pack, kind: "cardmark-backup" }), /share pack/);
+  // Wrapped / spaced / full-width / lower-case codes decode.
+  const code = m.encodeShareCode(pack);
+  const wrapped = code.match(/.{1,30}/g).join("\n");
+  assert.equal(m.decodeShareCode(wrapped).cardCount, 1);
+  assert.equal(m.decodeShareCode(
+    code.slice(0, 30) + " " + code.slice(30) +
+    " thanks friend").cardCount, 1);
+  assert.equal(m.decodeShareCode(
+    code + " thanks").cardCount, 1);
+  const fw = "ＣＭ１．" + [...code.slice(4)].map((c) =>
+    String.fromCharCode(c.charCodeAt(0) + 0xFEE0)).join("");
+  assert.equal(m.decodeShareCode(fw).cardCount, 1);
+  assert.equal(m.decodeShareCode(
+    "cm1." + code.slice(4)).cardCount, 1);
+  assert.equal(m.decodeShareCode(
+    "CM1.abc 朋友重傳 " + code).cardCount, 1);
+  // A Gemini key under any spelling never rides in a code.
+  assert.ok(!m.encodeShareCode(
+    { ...pack, Gemini_Api_Key: "SECRET" })
+    .includes("SECRET"));
+  // Share message reads look-alike fields.
+  const msg = m.shareText(
+    { Name: "N", Cards: [1, 2], Images: [1],
+      Dropped_Cards: 3 }, "zh", false);
+  assert.ok(msg.includes("N（2 張卡）"));
+  assert.ok(msg.includes("3 張卡未包含"));
+}
+console.log("mobile v3.10.506 share tests OK");
+
+// v3.10.507: search — alt text counts, code stays literal,
+// half-width kana / vocalised Hebrew-Arabic / Chinese
+// keyword separators read the same as the plain spelling.
+{
+  const cards = [
+    { q: "![red apple](assets/a.png)", a: "蘋果", tags: [] },
+    { q: "`{{c1::Paris}}` syntax", a: "x", tags: [] },
+    { q: "```\n![cat](assets/cat.png)\n" +
+         "[docs](https://example.com/secret)\n```",
+      a: "x", tags: [] },
+    { q: "![cat](data:image/png;base64,AAAA) " +
+         "{{occ:10,20,30,40:heart}}", a: "心臟", tags: [] },
+    { q: "カタカナ", a: "x", tags: [] },
+    { q: "ｶﾞｯｺｳ", a: "x", tags: [] },
+    { q: "שָׁלוֹם", a: "peace", tags: [] },
+    { q: "السَّلَام", a: "peace", tags: [] },
+    { q: "apple banana", a: "蘋果 香蕉", tags: ["food"] },
+    { q: "don`t well﹘known", a: "x", tags: [] },
+    { q: "10,20 coords", a: "x", tags: [] }];
+  const qs = (q) => m.searchCards(cards, q).map((c) => c.q);
+  assert.deepEqual(qs("red"), [cards[0].q]);
+  assert.deepEqual(qs("assets"), [cards[2].q]);
+  assert.deepEqual(qs("AAAA"), []);
+  assert.deepEqual(qs("occ"), []);
+  assert.deepEqual(qs("heart"), [cards[3].q]);
+  assert.deepEqual(qs("c1"), [cards[1].q]);
+  assert.deepEqual(qs("cat"), [cards[2].q, cards[3].q]);
+  assert.deepEqual(qs("secret"), [cards[2].q]);
+  assert.deepEqual(qs("かたかな"), ["カタカナ"]);
+  assert.deepEqual(qs("ｶﾀｶﾅ"), ["カタカナ"]);
+  assert.deepEqual(qs("がっこう"), ["ｶﾞｯｺｳ"]);
+  assert.deepEqual(qs("שלום"), ["שָׁלוֹם"]);
+  assert.deepEqual(qs("שלומ"), ["שָׁלוֹם"]);
+  assert.deepEqual(qs("السلام"), ["السَّلَام"]);
+  assert.deepEqual(qs("apple，banana"), ["apple banana"]);
+  assert.deepEqual(qs("蘋果、香蕉"), ["apple banana"]);
+  assert.deepEqual(qs("#food；apple"), ["apple banana"]);
+  assert.deepEqual(qs("dont"), ["don`t well﹘known"]);
+  assert.deepEqual(qs("wellknown"), ["don`t well﹘known"]);
+  assert.deepEqual(qs("﹟food"), ["apple banana"]);
+  assert.deepEqual(qs("**apple**"),
+                   [cards[0].q, "apple banana"]);
+  assert.deepEqual(m.searchTokens("10,20"), ["10,20"]);
+  assert.deepEqual(qs("10,20"), ["10,20 coords"]);
+}
+console.log("mobile v3.10.507 search tests OK");
+
+// v3.10.508: statistics — look-alike day spellings and
+// count field names count the same in goal, week bars,
+// heatmap and total; a full-width day is the same day.
+{
+  const today = new Date(2026, 11, 31, 12);
+  const daily = {
+    "20261231": { Reviewed: 5, Correct: 4 },
+    "２０２６-１２-３０": { reviewed: 3, correct: 2 },
+  };
+  assert.equal(m.dailyGoalProgress(daily, 20, today).today, 5);
+  const heat = m.heatmapData(daily, 1, today);
+  assert.equal(heat[6].reviewed, 5);
+  assert.equal(heat[5].reviewed, 3);
+  const summary = m.statsSummary([], {}, daily, 20, today);
+  assert.equal(summary.todayReviewed, 5);
+  assert.equal(summary.week[6].reviewed, 5);
+  assert.equal(summary.week[5].reviewed, 3);
+  assert.equal(summary.totalReviewed, 8);
+  assert.equal(summary.streakDays, 2);
+  assert.deepEqual(
+    m.cleanDaily({ "2026-12-31":
+      { "ｒｅｖｉｅｗｅｄ": 7, correct: 9 } }),
+    { "2026-12-31": { reviewed: 7, correct: 7 } });
+  assert.deepEqual(
+    m.dailyEntry({ "2026-12-31":
+      { reviewed: 2, Reviewed: 6, Correct: 5 } },
+      "2026-12-31"),
+    { reviewed: 6, correct: 5 });
+}
+console.log("mobile v3.10.508 statistics tests OK");
+
+// v3.10.509: settings — look-alike keys/values are the
+// same setting in state heal and backup restore.
+{
+  const healed = m.healState({
+    decks: [{ name: "D", cards: [{ q: "a", a: "b" }] }],
+    Language: "EN", Theme: "Night", theme_light: "Sakura",
+    daily_goal: 30, scheduler_algorithm: "ＦＳＲＳ",
+    fsrs_retention: 0.85, Mode: "Due", Shuffle: "false",
+    sprint_best: 12, match_best_6: 25,
+  });
+  assert.equal(healed.lang, "en");
+  assert.equal(healed.theme, "night");
+  assert.equal(healed.themeLight, "sakura");
+  assert.equal(healed.dailyGoal, 30);
+  assert.equal(healed.schedulerAlgorithm, "fsrs");
+  assert.equal(healed.fsrsRetention, 0.85);
+  assert.equal(healed.mode, "due");
+  assert.equal(healed.shuffle, false);
+  assert.equal(healed.sprintBest, 12);
+  assert.equal(healed.matchBest6, 25);
+  assert.ok(!("Language" in healed));
+  assert.ok(!("daily_goal" in healed));
+  assert.equal(m.cleanLanguage("zh-TW"), "zh");
+  assert.equal(m.cleanLanguage("xx"), null);
+  assert.equal(m.cleanTheme("ｎｉｇｈｔ"), "night");
+  assert.equal(m.cleanScope("Favorites"), "favorites");
+  const backup = m.parseBackup({
+    kind: "cardmark-backup", backup_version: 1,
+    stats: {}, daily: {}, decks: [],
+    settings: { Theme: "Night", Language: "EN",
+                DailyGoal: 30, SchedulerAlgorithm: "ＦＳＲＳ",
+                Mode: "Due", Shuffle: "false",
+                Haptics: "off", themeLight: "Sakura" },
+  });
+  assert.equal(backup.settings.theme, "night");
+  assert.equal(backup.settings.language, "en");
+  assert.equal(backup.settings.daily_goal, 30);
+  assert.equal(backup.settings.scheduler_algorithm, "fsrs");
+  assert.equal(backup.settings.mode, "due");
+  assert.equal(backup.settings.shuffle, false);
+  assert.equal(backup.settings.haptics, false);
+  assert.equal(backup.settings.theme_light, "sakura");
+  assert.ok(!("Theme" in backup.settings));
+  // Junk still drops and keeps local.
+  const junk = m.parseBackup({
+    kind: "cardmark-backup", backup_version: 1,
+    stats: {}, daily: {}, decks: [],
+    settings: { theme: "junk", language: "xx",
+                shuffle: "maybe" },
+  });
+  assert.ok(!("theme" in junk.settings));
+  assert.ok(!("language" in junk.settings));
+  assert.ok(!("shuffle" in junk.settings));
+}
+console.log("mobile v3.10.509 settings tests OK");
+
+// v3.10.510: themes — the displayed name is the same
+// theme in heal, remembered picks and backup restore.
+{
+  assert.equal(m.cleanTheme("櫻吹雪粉"), "sakura");
+  assert.equal(m.cleanTheme("Sakura Pink"), "sakura");
+  assert.equal(m.cleanTheme("sakura-pink"), "sakura");
+  assert.equal(m.cleanTheme("夜晚"), "night");
+  assert.equal(m.cleanTheme("dark"), "night");
+  assert.equal(m.cleanTheme("深色"), "night");
+  assert.equal(m.cleanTheme("宇治抹茶"), "matcha");
+  assert.equal(m.cleanTheme("junk"), "light");
+  assert.equal(m.themeIdOrNull("junk"), null);
+  assert.equal(m.themeIdOrNull(42), null);
+  const healed = m.healState({
+    decks: [{ name: "D", cards: [{ q: "a", a: "b" }] }],
+    theme: "櫻吹雪粉", themeLight: "宇治抹茶",
+    themeDark: "極光午夜",
+  });
+  assert.equal(healed.theme, "sakura");
+  assert.equal(healed.themeLight, "matcha");
+  assert.equal(healed.themeDark, "aurora");
+  const backup = m.parseBackup({
+    kind: "cardmark-backup", backup_version: 1,
+    stats: {}, daily: {}, decks: [],
+    settings: { theme: "Sakura Pink",
+                theme_light: "宇治抹茶",
+                theme_dark: "dark" },
+  });
+  assert.equal(backup.settings.theme, "sakura");
+  assert.equal(backup.settings.theme_light, "matcha");
+  assert.equal(backup.settings.theme_dark, "night");
+  // Wrong-side / junk picks still drop and keep local.
+  const junk = m.parseBackup({
+    kind: "cardmark-backup", backup_version: 1,
+    stats: {}, daily: {}, decks: [],
+    settings: { theme: "junk", theme_light: "夜晚",
+                theme_dark: "櫻吹雪粉" },
+  });
+  assert.ok(!("theme" in junk.settings));
+  assert.ok(!("theme_light" in junk.settings));
+  assert.ok(!("theme_dark" in junk.settings));
+}
+console.log("mobile v3.10.510 theme tests OK");

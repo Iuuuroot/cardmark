@@ -15,8 +15,10 @@ class ToastMorphTests(unittest.TestCase):
         js = (ROOT / "mobile/app.js").read_text(encoding="utf-8")
         # v3.10.449: toast() queues behind button toasts;
         # the morph lives in showToastNow.
-        i = js.index("function showToastNow(msg, actionLabel, actionFn, holdMs)")
-        seg = js[i:i + 2000]
+        # v3.10.497: showToastNow gained a kind argument.
+        # v3.10.499: repeat-toast re-announce grew the head.
+        i = js.index("function showToastNow(msg, actionLabel, actionFn, holdMs,")
+        seg = js[i:i + 3200]
         self.assertIn("wasShowing", seg)
         self.assertIn("el.animate([", seg)
         self.assertIn("duration: 240", seg)

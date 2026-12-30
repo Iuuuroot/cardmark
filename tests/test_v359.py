@@ -137,7 +137,7 @@ class BugSweepTests(unittest.TestCase):
         self.assertIn('querySelectorAll(".mode.scope[data-mode]")',
                       js)
         self.assertNotIn('querySelectorAll(".mode")', js)
-        self.assertIn("state.mode = cleanScope(raw.mode)", js)
+        self.assertIn("state.mode = cleanScope(src.mode)", js)
         self.assertIn("cleanScope(b.dataset.mode)", js)
 
     def test_mobile_empty_scope_no_fallback(self):

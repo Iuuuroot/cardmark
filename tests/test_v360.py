@@ -298,8 +298,8 @@ class MobilePolishTests(unittest.TestCase):
         js = read("mobile", "app.js")
         for token in ("function cleanStats", "function cleanDaily",
                       "function safeNum",
-                      "state.stats = cleanStats(raw.stats)",
-                      "state.daily = cleanDaily(raw.daily)"):
+                      "state.stats = cleanStats(src.stats)",
+                      "state.daily = cleanDaily(src.daily)"):
             self.assertIn(token, js)
 
 

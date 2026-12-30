@@ -106,7 +106,9 @@ class MobileMirror(unittest.TestCase):
     def test_mobile_mirror(self):
         self.assertIn("Array.isArray(d.cards)", JS)
         self.assertIn("Number.isInteger(rawVersion)", JS)
-        self.assertIn('"gemini_api_key", "gemini_key"', JS)
+        # v3.10.505: folded secret keys, stripped centrally
+        self.assertIn('"geminiapikey", "geminikey", "apikey"', JS)
+        self.assertIn("stripBackupSecrets(settings)", JS)
 
     def test_version_consistent(self):
         for name in ("package.json", "pyproject.toml"):

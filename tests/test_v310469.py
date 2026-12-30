@@ -39,9 +39,10 @@ class ReminderHealing(unittest.TestCase):
             {"daily_new": 5})["reminder"])
 
     def test_mobile_mirror_uses_clean_bool(self):
-        self.assertIn(
-            'reminder: "reminder" in raw ? '
-            'cleanBool(raw.reminder)', JS)
+        # v3.10.502: any spelling of the switch counts,
+        # values still heal through cleanBool.
+        self.assertIn("reminder: planReminderValue(raw),", JS)
+        self.assertIn("const on = cleanBool(raw[key]);", JS)
         self.assertNotIn("!!raw.reminder", JS)
 
 
@@ -69,8 +70,9 @@ class NotifySwitch(unittest.TestCase):
         handler = JS[at:at + 2200]
         self.assertNotIn("new Notification", handler)
         # The once-a-day open reminder still notifies.
-        self.assertIn(
-            'new Notification("CardMark", { body: text })', JS)
+        # v3.10.502: one tag per day, second tab replaces.
+        self.assertIn('new Notification("CardMark",', JS)
+        self.assertIn('tag: "cardmark-plan-" + today', JS)
         # Permission still requested only from the gesture.
         self.assertEqual(
             JS.count("Notification.requestPermission"), 1)
