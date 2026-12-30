@@ -3821,7 +3821,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.384",
+    app_version: "3.10.385",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -6564,7 +6564,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   }
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.384",
+    share_version: SHARE_VERSION, app_version: "3.10.385",
     name: [...displaySafe(String(name || "")).trim()].slice(0, 120).join("") ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),

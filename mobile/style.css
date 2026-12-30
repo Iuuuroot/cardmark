@@ -4209,3 +4209,7 @@ body{font-optical-sizing:auto}
 @media (max-width:340px){
   .hint-next.icon-row{flex-wrap:wrap}
   .hint-next.icon-row .icon-btn{flex:1 1 30%}}
+
+/* v3.10.385 icon clipping guard: icons never shrink or clip */
+.svg-icon,button svg{flex:none;overflow:visible}
+.icon-btn{overflow:visible}
