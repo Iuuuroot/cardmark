@@ -4369,3 +4369,62 @@ body{line-break:strict}
   .stats-metrics strong[data-digits="9"]{font-size:13px}}
 @media (max-width:380px){
   .dashboard strong[data-digits="5"]{font-size:24px}}
+
+/* v3.10.436 theme check (24 soft themes, menu not cramped):
+   1) More-row chips: 12 bright chips (import/image/camera/
+      album/trash/calendar/table/cards/drive/link/vibrate/
+      scissors) left the white glyph at 3.1-3.9:1 and stood
+      out against the soft themes; deepened to the desktop
+      palette so every chip clears 4.5:1 (v3.10.420 fixed
+      desktop only).
+   2) Light colour themes inherited the light red/orange/
+      green, which as text on the tinted panel fell to
+      4.38-4.48:1 (caramel/plum); use the ink steps. */
+.more-row[data-icon="import"]{--chip:#0066cc}
+.more-row[data-icon="image"]{--chip:#0f766e}
+.more-row[data-icon="camera"]{--chip:#9a3412}
+.more-row[data-icon="album"]{--chip:#0b6e99}
+.more-row[data-icon="trash"]{--chip:#b91c1c}
+.more-row[data-icon="calendar"]{--chip:#be123c}
+.more-row[data-icon="table"]{--chip:#15803d}
+.more-row[data-icon="cards"]{--chip:#9333c9}
+.more-row[data-icon="drive"]{--chip:#52525b}
+.more-row[data-icon="link"]{--chip:#c21847}
+.more-row[data-icon="vibrate"]{--chip:#6d28d9}
+.more-row[data-icon="scissors"]{--chip:#8a6d3b}
+:root[data-theme="sakura"],
+:root[data-theme="matcha"],
+:root[data-theme="apricot"],
+:root[data-theme="lagoon"],
+:root[data-theme="lavender"],
+:root[data-theme="butter"],
+:root[data-theme="peach"],
+:root[data-theme="mint"],
+:root[data-theme="lemon"],
+:root[data-theme="blueberry"],
+:root[data-theme="rose"],
+:root[data-theme="caramel"],
+:root[data-theme="mist"],
+:root[data-theme="sage"],
+:root[data-theme="sand"],
+:root[data-theme="plum"]{--red:#8f4a44;--orange:#75603f;--green:#3d654b}
+
+/* v3.10.437 accessibility check (touch 44px, spoken labels,
+   contrast): opacity-dimmed live text sank below AA — the
+   grade interval preview (.75, 11px) measured 3.05-3.37:1
+   on light panels, and accent-surface sublabels (.72-.8:
+   current mode, starred/folder meta, mode-tile sub) fell
+   to 3.78-4.33:1 in the soft light themes (lavender worst).
+   Hierarchy already reads from size/weight, so these stay
+   at full opacity like the locked-badge/matched-tile fix
+   before them; disabled controls keep their dim.  The
+   toast Undo action was 44px tall but only ~40px wide for
+   the two-character label; it now meets the floor both
+   ways.  Everything else measured at/over the floor:
+   checkbox 44x44 hit box, draw colours 44px, exits 44px,
+   plan switch 48px, palette rows 48px. */
+.grade-when,.modes-open-current,
+.starred-banner.on .starred-banner-text small,
+.folder-deck-row.on .deck-item-meta,
+.mode-tile.on .mode-tile-sub{opacity:1}
+.toast-action{min-width:44px}
