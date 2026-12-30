@@ -82,6 +82,11 @@ assert.equal(m.makeMultipleChoice(pool[0], pool.slice(0, 1)), null);
 const report = m.examReport(4, { a: true, b: false }, 95, 600);
 assert.equal(report.score, 25);
 assert.equal(report.elapsedText, "1m 35s");
+assert.equal(m.examElapsedLabel(95, "zh"), "1 分 35 秒");
+assert.equal(m.examElapsedLabel(95, "en"), "1 min 35 sec");
+assert.equal(m.examElapsedLabel(5, "zh"), "5 秒");
+assert.equal(m.examElapsedLabel(3725, "en"), "1 hr 2 min 5 sec");
+assert.equal(m.examElapsedLabel(-3, "zh"), "0 秒");
 const state = { cards: pool, stats: {}, daily: {}, lang: "zh",
   theme: "night", mode: "all", shuffle: false,
   decks: [{ name: "範例", favorite: true, cards: pool }], activeDeck: 0 };
@@ -1091,6 +1096,18 @@ console.log("mobile v3.6.2 dictation/shortcuts tests OK");
   assert.equal(m.sharePackPreview(pack).imageCount, 1);
   assert.throws(() => m.parseSharePack("{}"), /share pack/);
   assert.throws(() => m.decodeShareCode("nothing"), /share code/);
+  // v3.10.423: a stray/truncated code earlier in the paste
+  // must not hide the real one after it.
+  assert.equal(
+    m.decodeShareCode("CM1.abc 朋友重傳 " + code).cardCount, 2);
+  // Truncation disclosure + code label, like desktop.
+  const cutPack = { ...pack, truncated: true,
+                    dropped_cards: 3 };
+  assert.ok(m.shareText(cutPack, "zh").includes("截斷"));
+  assert.ok(m.shareText(cutPack, "zh").includes("分享碼："));
+  assert.ok(m.shareText(cutPack, "en").includes("truncated"));
+  assert.equal(m.parseSharePack(JSON.stringify(
+    { ...pack, truncated_cards: 2 })).truncatedCards, 2);
 
   // Typing sprint scoring / time-up / empty pool.
   let now = 1000;
@@ -2600,6 +2617,17 @@ console.log("mobile v3.7.8 core-mirror tests OK");
   assert.equal(m.resultNavIndex("ArrowUp", 0, 3), -1);
   assert.equal(m.resultNavIndex("ArrowUp", 2, 3), 1);
   assert.equal(m.resultNavIndex("Enter", 0, 3), null);
+  // v3.10.417 IME Enter: composing / 229 / Safari's
+  // compositionend-just-before-Enter are IME-owned; a
+  // deliberate Enter later is a submit.
+  assert.equal(m.imeOwnsKey(
+    { key: "Enter", isComposing: true }, 9999), true);
+  assert.equal(m.imeOwnsKey(
+    { key: "Enter", keyCode: 229 }, 9999), true);
+  assert.equal(m.imeOwnsKey({ key: "Enter" }, 5), true);
+  assert.equal(m.imeOwnsKey({ key: "Enter" }, 500), false);
+  assert.equal(m.imeOwnsKey({ key: "a" }, 5), false);
+  assert.equal(m.imeOwnsKey(null, 5), false);
   assert.equal(m.resultNavIndex("ArrowDown", 0, 0), null);
   assert.ok(appJs.includes("createDebouncer(runSearch"));
   assert.ok(appJs.includes("debouncedSearch.flush()"));
@@ -3101,6 +3129,18 @@ console.log("mobile v3.8.1 polish tests OK");
     .className, "len-xl");
   assert.ok(m.cardTextTier("中".repeat(40)).tier >
             m.cardTextTier("a".repeat(40)).tier);
+  // v3.10.421 big-number tiers: digits count full, units
+  // (天/days/%) count ~0.6, capped at 9.
+  assert.equal(m.numberTier(75), 2);
+  assert.equal(m.numberTier(20000), 5);
+  assert.equal(m.numberTier(100000), 6);
+  assert.equal(m.numberTier("100%"), 4);
+  assert.equal(m.numberTier("365 天"), 4);
+  assert.equal(m.numberTier("1000 天"), 5);
+  assert.equal(m.numberTier("365 days"), 5);
+  assert.equal(m.numberTier(123456789012), 9);
+  assert.equal(m.numberTier("—"), 1);
+  assert.equal(m.numberTier(null), 0);
   // Image syntax / data URIs and fenced code never shrink prose.
   const photo = m.cardTextTier(
     "![cat](data:image/png;base64," + "A".repeat(8000) + ")");
@@ -5267,3 +5307,80 @@ console.log("mobile v3.10.414 theme-memory tests OK");
   assert.equal(m.updateCheckDue(1000, "junk", true), false);
 }
 console.log("mobile v3.10.415 offline/update tests OK");
+{
+  // v3.10.419: MC dwell rhythm — normal 900/1200 locked,
+  // reduced motion 250 both ways (desktop parity), and the
+  // wait subtracts only the exit that actually plays.
+  assert.equal(m.mcFeedbackPauseMs(true), 900);
+  assert.equal(m.mcFeedbackPauseMs(false), 1200);
+  assert.equal(m.mcFeedbackPauseMs(true, true), 250);
+  assert.equal(m.mcFeedbackPauseMs(false, true), 250);
+  assert.equal(m.cardAdvancePlan(true).exitMs, 0);
+  assert.equal(m.cardAdvancePlan(false).exitMs,
+    m.CARD_ADVANCE_EXIT_MS);
+}
+console.log("mobile v3.10.419 motion-rhythm tests OK");
+{
+  // v3.10.422: a failed save retries on return/online only.
+  assert.equal(m.saveRetryDue(true, false), true);
+  assert.equal(m.saveRetryDue(true, true), false);
+  assert.equal(m.saveRetryDue(false, false), false);
+  assert.equal(m.saveRetryDue(undefined, false), false);
+}
+console.log("mobile v3.10.422 save-recovery tests OK");
+{
+  // v3.10.425: same-kind taps move the pick, never a mistake
+  // (tiles carry no question/answer label to tell them apart).
+  const deck = [{ q: "apple", a: "蘋果" }, { q: "cat", a: "貓" },
+                { q: "dog", a: "狗" }];
+  const game = m.createMatchGame(deck, 3, () => 0.42);
+  const [c0, c1] = game.cards;
+  game.pick(m.cardId(c0) + ":q");
+  const ev = game.pick(m.cardId(c1) + ":q");
+  assert.equal(ev.result, "same_kind");
+  assert.equal(game.mistakes, 0);
+  assert.equal(game.attempts, 0);
+  assert.equal(game.selected, m.cardId(c1) + ":q");
+  assert.equal(game.pick(m.cardId(c1) + ":a").result, "matched");
+}
+console.log("mobile v3.10.425 match same-kind tests OK");
+{
+  // v3.10.426: photo-only answers never become raw-markup
+  // options; equivalent/containing answers never distract.
+  const photo = { q: "這是什麼?",
+                  a: "![cat](data:image/png;base64,AAAA)" };
+  const pool = [photo, { q: "q2", a: "狗" }, { q: "q3", a: "鳥" }];
+  assert.equal(m.makeMultipleChoice(photo, pool, () => 0.42),
+               null);
+  assert.equal(m.mcBuildableCards(pool, pool).length, 2);
+  assert.equal(m.mcEquivKey("2"), m.mcEquivKey("2.0"));
+  assert.equal(m.mcEquivKey("1,000"), m.mcEquivKey("1000"));
+  assert.equal(m.mcEquivKey("1/2"), m.mcEquivKey("0.5"));
+  assert.notEqual(m.mcEquivKey("50%"), m.mcEquivKey("0.5"));
+  assert.equal(m.mcEquivKey("Paris"), null);
+  const numPool = [{ q: "1+1", a: "2" }, { q: "q2", a: "2.0" },
+                   { q: "q3", a: "3" }, { q: "q4", a: "4" },
+                   { q: "q5", a: "5" }];
+  const num = m.makeMultipleChoice(numPool[0], numPool,
+                                   () => 0.42);
+  assert.ok(!num.options.includes("2.0"));
+  assert.equal(num.options.length, 4);
+  assert.equal(m.mcContainsAnswer("paris", "paris france"),
+               true);
+  assert.equal(m.mcContainsAnswer("apple", "pineapple"),
+               false);
+  assert.equal(m.mcContainsAnswer("巴黎", "巴黎鐵塔"), true);
+}
+console.log("mobile v3.10.426 mc plain-words tests OK");
+{
+  // v3.10.427: halfway progress credit in Learn.
+  const deck = [{ q: "q0", a: "a0" }, { q: "q1", a: "a1" }];
+  const s = m.createLearnSession(deck, deck);
+  assert.equal(s.progress, 0);
+  s.answer(true);  // q0 level 1 of 2
+  assert.equal(s.progress, 0.25);
+  s.answer(false);  // q1 wrong, back to level 0
+  assert.equal(s.progress, 0.25);
+  assert.deepEqual(s.report().missedCards.map((c) => c.q), ["q1"]);
+}
+console.log("mobile v3.10.427 learn progress tests OK");

@@ -42,12 +42,11 @@ console.log(left.length);
                        '$("palette-input")'):
             at = js.index(anchor + '.addEventListener("keydown"')
             seg = js[at:at + 500]
-            self.assertIn("isComposing", seg, anchor)
+            self.assertIn("imeKey(e)", seg, anchor)
         # global shortcut dispatch is composing-guarded too
         at = js.index('document.addEventListener("keydown", (e) => {\n'
                       '    // IME composition')
-        self.assertIn("e.isComposing || e.keyCode === 229",
-                      js[at:at + 300])
+        self.assertIn("imeKey(e)", js[at:at + 300])
     def test_closing_fallthrough_guard_in_audit(self):
         audit = (ROOT / "tests/ui_audit.mjs").read_text(
             encoding="utf-8")

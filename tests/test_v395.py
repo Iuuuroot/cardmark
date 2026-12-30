@@ -92,7 +92,7 @@ class V395Tests(unittest.TestCase):
         self.assertEqual(
             self.js.count("afterFeedbackPause(950, anySheetOpen"), 1)
         # v3.10.109: MC dwell is asymmetric 900/1200
-        self.assertIn("mcFeedbackPauseMs(ok)", self.js)
+        self.assertIn("mcFeedbackPauseMs(\n          ok, prefersReducedMotion())", self.js)
         self.assertEqual(
             self.js.count("afterFeedbackPause(700, anySheetOpen"), 1)
         # no bare feedback-pause timers left behind

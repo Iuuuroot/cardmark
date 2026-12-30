@@ -12,7 +12,8 @@ class P1FixTests(unittest.TestCase):
                        '$("sprint-input").addEventListener("keydown"'):
             at = js.index(anchor)
             seg = js[at:at + 400]
-            self.assertIn("e.isComposing || e.keyCode === 229", seg,
+            # v3.10.417: shared imeKey guard (incl. Safari).
+            self.assertIn("imeKey(e)", seg,
                           anchor)
     def test_remove_occurrences(self):
         out = subprocess.run(

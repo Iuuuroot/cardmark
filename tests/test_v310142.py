@@ -14,13 +14,16 @@ class GradeHapticTests(unittest.TestCase):
     def test_js(self):
         js = (ROOT / "mobile/app.js").read_text(encoding="utf-8")
         i = js.index("function grade(g, opts)")
-        seg = js[i:i + 2400]
+        seg = js[i:i + 3400]  # v3.10.427 pending-learn block
         # tap-time haptic precedes transitionAdvance
         self.assertLess(seg.index("haptic(gradeHapticKind(g))"),
                         seg.index("transitionAdvance(() => {"))
         self.assertIn("silentHaptic: true", seg)
         # learn branch fires as well
-        j = seg.index('practiceKind === "learn"')
+        # v3.10.427: first learn mention is the pending-answer
+        # record; the self-grade branch is the second one.
+        j = seg.index('practiceKind === "learn" && learn) {',
+                      seg.index("transitionAdvance"))
         self.assertIn("haptic(gradeHapticKind(g))", seg[j:j + 300])
     def test_version(self):
         self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")

@@ -8,7 +8,7 @@ class AdvanceTests(unittest.TestCase):
         self.assertIn("MC_FEEDBACK_OK_MS = 900", js)
         self.assertIn("MC_FEEDBACK_WRONG_MS = 1200", js)
         self.assertIn("CARD_ADVANCE_ENTER_MS = 420", js)
-        self.assertIn("mcFeedbackPauseMs(ok)", js)
+        self.assertIn("mcFeedbackPauseMs(\n          ok, prefersReducedMotion())", js)
         self.assertIn("transitionAdvance", js)
         self.assertIn("animateNextCardIn", js)
         self.assertIn("cubic-bezier(.22,1.15,.36,1)", js)

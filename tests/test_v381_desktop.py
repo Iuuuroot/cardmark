@@ -77,8 +77,13 @@ class ToastKindTests(unittest.TestCase):
     def test_failure_call_sites_carry_a_kind(self):
         self.assertNotIn(
             '_flash_summary(self._t("save_failed"))', SRC)
+        # v3.10.422: save-failure sites funnel through
+        # _warn_save_failed (once per episode, kind="error"
+        # inside), so count the helper calls too.
         self.assertGreaterEqual(
-            SRC.count('kind="error"'), 8)
+            SRC.count('kind="error"')
+            + SRC.count("self._warn_save_failed()"), 8)
+        self.assertIn("def _warn_save_failed", SRC)
         self.assertGreaterEqual(
             SRC.count('kind="warning"'), 20)
 
