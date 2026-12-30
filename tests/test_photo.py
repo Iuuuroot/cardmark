@@ -46,10 +46,12 @@ class TestImageParsing(unittest.TestCase):
         self.assertEqual(cards[0].tags, ["animal", "cute"])
 
     def test_resolve_relative_to_deck_and_reject_remote(self):
-        self.assertEqual(
-            flashdrill.resolve_image_path("/decks/a/deck.md",
-                                          "assets/cat.jpg"),
-            Path("/decks/a/assets/cat.jpg"))
+        with tempfile.TemporaryDirectory() as tmp:
+            deck = Path(tmp) / "a" / "deck.md"
+            self.assertEqual(
+                flashdrill.resolve_image_path(str(deck),
+                                              "assets/cat.jpg"),
+                (Path(tmp) / "a" / "assets" / "cat.jpg").resolve())
         self.assertIsNone(flashdrill.resolve_image_path(
             "deck.md", "https://example.com/cat.jpg"))
         self.assertIsNone(flashdrill.resolve_image_path(

@@ -186,9 +186,14 @@ class PhotoPathTests(unittest.TestCase):
             self.assertIsNone(
                 flashdrill.resolve_image_path("deck.md", reference),
                 reference)
-        # A Windows drive path is local, not a scheme.
-        self.assertIsNotNone(flashdrill.resolve_image_path(
-            "deck.md", "C:\\photos\\cat.jpg"))
+        # A Windows drive path is local, not a scheme (but must
+        # still live under the deck folder).
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            deck = str(Path(tmp) / "deck.md")
+            inside = str(Path(tmp) / "photos" / "cat.jpg")
+            self.assertIsNotNone(flashdrill.resolve_image_path(
+                deck, inside))
 
 
 class SharePackConsistencyTests(unittest.TestCase):
