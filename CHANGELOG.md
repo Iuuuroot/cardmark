@@ -2,6 +2,46 @@
 
 All notable changes to CardMark (formerly md-flashdrill) are documented here.
 
+## [3.10.395] - 2026-12-31
+
+v3.10.395 — Photo cards in plain words (mobile + desktop): both ways to make a card from a photo checked — Gemini photo cards online with your key, or on this device offline. Every Gemini stop now says the next step (quota used up / key does not work / nothing found / no key yet) and points to making it on this device; no auto payment, photo stays put. Cover/draw/crop hints say what happens in everyday words. Fixed on mobile: Apply crop with nothing boxed, and undo/clear drawing with nothing drawn, used to do nothing silently — now they explain what to do first. 照片建卡白話化：兩條路都檢查過——連 Gemini 自動做卡，或本機離線自己做。Gemini 每種停下（額度用完／Key 不能用／找不到內容／還沒貼 Key）都講下一步並指到本機做卡，不會自動付費、照片還在。遮住／繪製／裁切說明改日常說法。修手機缺陷：沒框選就按套用裁切、沒畫就按復原／清除，以前按了沒反應，現在會先告訴你怎麼做。 Local headless checks only; real-device unverified。牌組封面＋今日推薦。
+
+## [3.10.394] - 2026-12-31
+
+v3.10.394 — Home and deck list in plain words (mobile + desktop): deck rows say how many cards and how many to review today — or "nothing to review today", and an empty deck says to add or import cards instead of a wall of zeros; mastery reads "not started / learning / learned" with how far along you are; today's picks and reminders drop the "due" jargon; the masthead no longer shows SM-2. Fixed on desktop: deck and folder rows still said "到期" after mobile changed, and the folder-edit row dropped its card count after the first tap. Roomier deck list; empty check/mastery slots no longer squeeze deck names. Gemini photo cards unchanged. 主畫面與牌組列表白話化：牌組列講清幾張卡、今天要複習幾張，沒得複習就說「今天不用複習」，空牌組直接告訴你先新增或匯入，不再堆一排 0；熟練度改「還沒學／學習中／已學會」；今日推薦與提醒拿掉「到期」術語；標題列不再顯示 SM-2。修桌面缺陷：牌組與資料夾列還寫「到期」（手機早已改）、資料夾編輯列點一次就掉卡數。牌組列表留白加大，空的勾選與熟練度欄不再擠壓牌組名稱。 Local headless checks only; real-device unverified。牌組封面＋今日推薦。
+
+## [3.10.393] - 2026-12-31
+
+v3.10.393 — Multiple choice / timed exam / match in plain words, checked (mobile + desktop): desktop MC feedback now dwells 900ms when correct and 1200ms when wrong, matching mobile (was a fixed 950ms); ending multiple choice inside the feedback pause now settles the answered card instead of dropping it ungraded, and re-tapping the MC/Learn mode tile uses the same exit path; MC progress shows how many are correct so far; match says "配錯 N 次" and explains how to get pairable cards; exam report says "答錯或沒作答" so unanswered cards are not double-labelled. Gemini photo cards unchanged. 選擇題／計時考試／配對流程檢查：桌面選擇題停留改答對 900ms／答錯 1200ms，跟手機一致（以前固定 950ms）；選擇題答完立刻結束不再漏記那一題，模式磚再點一次也走同一條結束路徑；選擇題進度顯示已答對幾題；配對改說「配錯 N 次」並說明怎麼湊到可配對的卡；考試成績改「答錯或沒作答」，未作答不再重複標示。 Local headless checks only; real-device unverified。牌組封面＋今日推薦。
+
+## [3.10.392] - 2026-12-31
+
+v3.10.392 — Learn flip + self-grade in plain words (mobile + desktop): grade buttons now read "Forgot / Shaky / Got it / Easy" (不會／有點難／記得／很熟), progress says "learned m/n". Fixed on desktop: Learn reveal/grade buttons were disabled (only keyboard worked) and a single-card deck could not start Learn — both now match mobile. Leaving Learn early now records missed unmastered cards so the mistake book collects them instead of losing the wrong answers. Gemini photo cards unchanged. 學習模式翻卡自評白話化：按鈕改「不會／有點難／記得／很熟」、進度改「已學會」。修桌面缺陷：學習模式顯示答案與評分按鈕以前被停用（只剩鍵盤）、單卡牌組不能開始學習，現在跟手機一致。中途結束學習時，答錯還沒學會的卡會收進錯題本，不再消失。 Local headless checks only; real-device unverified。牌組封面＋今日推薦。
+
+## [3.10.391] - 2026-12-31
+
+v3.10.391 — Settings in plain words (mobile + desktop): the More sheet groups now read "Add cards / Deck / Import & export / Settings & appearance", the haptics switch explains the buzz (and that phones without vibration feel nothing), shuffle says the order mixes every session, and the review-schedule setting explains SM-2 vs FSRS in everyday words (English retention label too). Fixed on desktop: under SM-2 the FSRS-only "how much to remember" field and spacing-tune button stayed editable and saved with no effect — they now grey out like mobile. Desktop switches renamed plainly (answer-first, reduce animation); study-plan hint no longer mentions SM-2 jargon. Gemini photo cards unchanged. 設定頁白話化：更多選單分組改「新增卡片／牌組／匯入匯出／設定與外觀」、觸感開關說明會輕震（不支援震動的手機沒效果）、洗牌說明每次順序打亂、複習排程用日常話講 SM-2 與 FSRS 差別。修桌面缺陷：選 SM-2 時 FSRS 專屬的「想記住多少」與間隔調整以前還能按、存了卻沒效果，現在跟手機一樣變灰停用。 Local headless checks only; real-device unverified。
+
+## [3.10.390] - 2026-12-31
+
+v3.10.390 — Add/edit card form now names the empty field in plain words and focuses it (photo/occlusion side counts as filled), and a duplicate question in the same deck warns once before saving — press Save again to add it anyway (mobile + desktop). Gemini photo cards unchanged. 新增/編輯卡片白話防呆：哪一欄沒填就講哪一欄並跳到那欄（照片/遮擋面算已填）；同牌組已有相同題目先提醒，再按一次儲存才加入（手機+桌面）。 Local headless checks only; real-device unverified.
+
+## [3.10.389] - 2026-12-31
+
+v3.10.389 — Search/filter/sort plain words (mobile + desktop): sort buttons say which cards come first (weakest / newest / question A-Z), mastery filter reads "All (no filter) / Not studied yet", empty browser/search results name the cause (empty deck vs mastery filter vs search) with the next step, and mobile export of an empty deck explains instead of downloading an empty file (deck rename/delete flow checked, unchanged). 搜尋/篩選/排序白話化：排序講清誰在前、篩選改「全部（不篩選）/還沒學過」、空結果分原因給下一步、手機空牌組匯出先說明不下載空檔；牌組改名/刪除流程檢查無誤。 Local headless checks only; real-device unverified.
+
+## [3.10.388] - 2026-12-31
+
+v3.10.388 — Statistics and empty states now guide the next step in plain words: cleared due/missed scopes say so instead of telling you to add cards, favourites/mistakes explain how cards get there, stats with no history shows guidance instead of zero metrics (mobile + desktop), and all-clear only suggests new cards when some exist. 統計與空狀態白話引導下一步：到期/錯題清完就明說、收藏/錯題本說明卡怎麼來、沒紀錄時只給引導不堆 0（手機+桌面）、沒新卡就不叫人學新卡。 Gemini photo cards unchanged. Local headless checks only; real-device unverified。牌組封面＋今日推薦。
+
+## [3.10.387] - 2026-12-31
+
+v3.10.387 — Import/export/backup/share failures now say what happened and what to do next in plain words (newer-version backup, empty backup, oversized or missing share code); Gemini photo cards explain offline and point to on-device cards; Markdown export confirms. 匯入/匯出/備份/分享失敗改白話+下一步；Gemini 離線提示改用本機做卡；Markdown 匯出有確認。 Local headless checks only; real-device unverified.
+
+## [3.10.386] - 2026-12-31
+
+v3.10.386 — Four modes (learn / multiple choice / timed exam / match) checked end to end, no hollow buttons; plainer wording (due, leech and FSRS jargon replaced with everyday words); roomier theme menu and photo-card screen. 四模式流程完整檢查、無空殼按鈕；文案白話化；主題選單與照片建卡畫面留白打磨。 Local headless checks only; real-device unverified.
+
 ## [3.10.385] - 2026-12-31
 
 v3.10.385 — Release notes corrected to match actual features (suspend removed; photo cards Gemini online vs on-device offline; 24 soft themes); tests now read the current version dynamically instead of hard-coding it in 400+ files, while still cross-checking every version stamp; icon clipping guards (SVG flex/overflow) and softer UI. 發布說明修正；測試動態讀取版號；圖示防裁切、介面更柔和。 MC rhythm unchanged (900ms correct / 1200ms wrong). Local headless checks only; real-device unverified.

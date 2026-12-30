@@ -122,7 +122,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import unquote as _url_unquote
 
-__version__ = "3.10.385"
+__version__ = "3.10.395"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 
@@ -1690,6 +1690,45 @@ def duplicate_questions(cards: list[Card]) -> list[list[Card]]:
             else:
                 group.append(card)
     return [g for g in groups.values() if len(g) > 1]
+
+
+def card_form_problem(question: str, answer: str) -> str | None:
+    """Which required field of the add/edit form is blank.
+
+    Returns "question", "answer", or None (v3.10.390) so the
+    form can name the empty field in plain words and focus it,
+    instead of a generic "fill in both".
+    """
+    if not str(question or "").strip():
+        return "question"
+    if not str(answer or "").strip():
+        return "answer"
+    return None
+
+
+def find_duplicate_question(cards, question: str,
+                            exclude=None):
+    """First existing card with the same normalized question.
+
+    ``exclude`` is the card being edited (matched by identity
+    or source+line) so saving an unchanged card never warns
+    about itself (v3.10.390).
+    """
+    key = normalize_question(str(question or ""))
+    if not key:
+        return None
+    for card in _only_cards(list(cards or [])):
+        if exclude is not None and (
+                card is exclude or (
+                    getattr(card, "source", None)
+                    == getattr(exclude, "source", None)
+                    and getattr(card, "line", None)
+                    == getattr(exclude, "line", None)
+                    and getattr(exclude, "line", None))):
+            continue
+        if _card_norm_question(card) == key:
+            return card
+    return None
 
 
 def check_cards(cards: list[Card], issues: list[Issue]) -> list[Issue]:
@@ -4958,6 +4997,18 @@ class ExamSession:
 LEARN_TARGET = 2        # correct answers to master (last one reversed)
 LEARN_ROUND_SIZE = 20   # weakest cards per Learn round
 MATCH_PAIRS = 6         # question/answer pairs per Match board
+# v3.10.393: MC feedback dwell, same on mobile + desktop
+# (real-device rhythm: correct 900ms, wrong 1200ms so the
+# correct answer can be read before the next question).
+MC_FEEDBACK_OK_MS = 900
+MC_FEEDBACK_WRONG_MS = 1200
+
+
+def mc_feedback_delay_ms(correct, reduce_motion=False):
+    """How long MC feedback stays before advancing (ms)."""
+    if reduce_motion:
+        return 250
+    return MC_FEEDBACK_OK_MS if correct else MC_FEEDBACK_WRONG_MS
 MATCH_MAX_TEXT = 80     # tiles stay readable: longer text sits out
 
 
@@ -5002,7 +5053,7 @@ def mastery_bucket(rec: dict | None) -> str:
 
 def mastery_summary(cards: list[Card],
                     stats: dict[str, dict]) -> dict:
-    """Per-deck 未學/學習中/已掌握 counts + progress fractions.
+    """Per-deck 還沒學/學習中/已學會 counts + progress fractions.
 
     ``progress`` weights a learning card as half a mastered one so
     the bar moves before anything is fully mastered; ``mastered``
@@ -5405,6 +5456,11 @@ class LearnSession:
                                if s["mastered"]],
             "still_learning": [s["card"] for s in self._state.values()
                                if not s["mastered"]],
+            # v3.10.392: unmastered cards answered wrong this
+            # round — exiting early records them (Again) so the
+            # mistake book collects them instead of losing them.
+            "missed_cards": [s["card"] for s in self._state.values()
+                             if not s["mastered"] and s["wrong"] > 0],
         }
 
 

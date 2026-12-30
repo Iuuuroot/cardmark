@@ -1036,6 +1036,8 @@ def gemini_request_cards(image_bytes: bytes, mime_type: str,
             body = ""
         raise GeminiError(
             gemini_error_kind(error.code, body)) from None
+    except (urllib.error.URLError, TimeoutError, OSError):
+        raise GeminiError("network") from None
     except Exception:
         raise GeminiError("other") from None
     if status < 200 or status >= 300:
@@ -1267,8 +1269,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "bulk_partial": "只完成一部分：{done}／{total} 張已改動，"
                         "其餘牌組寫入失敗（{error}）。畫面已重新"
                         "載入，請確認後再試。",
-        "photo_saved": "✓ 已加入圖片卡", "photo_auto": "Gemini 自動做卡（需 Key）", "photo_local": "本機做卡（不用 Key、不用網路）", "photo_local_hint": "自己填題目與意思，也可以先留空；用下方儲存。", "photo_gemini_hint": "需要 Gemini Key，自動填好題目與意思。", "photo_side_hint_q": "測驗時會先看到這張照片，再想答案。", "photo_side_hint_a": "測驗時先看題目，翻面才會看到這張照片。", "photo_auto_done": "✓ 已自動做成 {n} 張卡，開始測驗", "photo_auto_none": "這張圖找不到可切分的內容，先手動標註吧",
-        "gemini_key": "Gemini API Key（拍照自動做卡，只存這台裝置）", "gemini_key_ph": "貼上你的 Gemini API Key", "gemini_need_key": "先在「更多」貼上 Gemini API Key，才能全自動做卡", "gemini_working": "Gemini 辨識中…", "gemini_quota": "Gemini 額度不夠，已停止。請通知管理者換帳號，不會自動付費或換帳號", "gemini_fail": "Gemini 辨識失敗，沒有做成卡，請再試一次或手動標註", "gemini_auth": "Gemini Key 無效或權限不足，已停止",
+        "photo_saved": "✓ 已加入圖片卡", "photo_auto": "Gemini 自動做卡（需 Key）", "photo_local": "本機做卡（不用 Key、不用網路）", "photo_local_hint": "自己填題目與意思，也可以先留空；用下方儲存。", "photo_gemini_hint": "需要 Gemini Key，自動填好題目與意思。", "photo_side_hint_q": "測驗時會先看到這張照片，再想答案。", "photo_side_hint_a": "測驗時先看題目，翻面才會看到這張照片。", "photo_auto_done": "✓ 已自動做成 {n} 張卡，開始測驗", "photo_auto_none": "這張照片找不到可以切成卡的內容。換一張清楚一點的，或自己填題目與意思",
+        "gemini_key": "Gemini API Key（拍照自動做卡，只存這台裝置）", "gemini_key_ph": "貼上你的 Gemini API Key", "gemini_need_key": "還沒貼 Gemini Key — 貼上才能自動做卡；不想用 Key 就自己填題目與意思", "gemini_working": "Gemini 辨識中…", "gemini_quota": "Gemini 額度用完了，已停止，不會自動付費。換一支 Key，或自己填題目與意思", "gemini_fail": "Gemini 沒做成卡，照片還在。可以再試一次，或自己填題目與意思", "gemini_offline": "連不上網路，Gemini 用不了。改用本機做卡（不用網路），或連上網路再試。", "gemini_auth": "Gemini Key 不能用（打錯或沒權限），已停止。檢查 Key，或自己填題目與意思",
         "images_saved": "✓ 已加入 {count} 張圖片卡",
         "photo_answer_required": "請先填寫答案",
         "photo_question_required_hint": "圖片放在答案時，請先填寫題目",
@@ -1289,14 +1291,14 @@ STRINGS: dict[str, dict[str, str]] = {
         "language": "語言",
         "mode": "模式",
         "mode_all": "全部",
-        "mode_due": "到期複習",
+        "mode_due": "今天要複習",
         "mode_missed": "錯題複習",
         "tag": "標籤",
         "all_tags": "全部標籤",
         "shuffle": "洗牌",
-        "reverse": "反向",
+        "reverse": "反過來練（先看答案）",
         "type_answer": "打字作答",
-        "reduce_motion": "減少動態",
+        "reduce_motion": "減少動畫",
         "start": "開始",
         "adjust": "調整",
         "more": "更多",
@@ -1308,10 +1310,10 @@ STRINGS: dict[str, dict[str, str]] = {
         "more_start": "開始練習",
         "more_open_folder": "開啟資料夾",
         "reveal": "顯示答案",
-        "grade_again": "1 再來一次",
-        "grade_hard": "2 困難",
-        "grade_good": "3 良好",
-        "grade_easy": "4 簡單",
+        "grade_again": "1 不會",
+        "grade_hard": "2 有點難",
+        "grade_good": "3 記得",
+        "grade_easy": "4 很熟",
         "stats": "統計",
         "export_csv": "CSV",
         "export_anki": "Anki",
@@ -1341,13 +1343,13 @@ STRINGS: dict[str, dict[str, str]] = {
         "save_export_title": "儲存匯出檔案",
         "stat_total": "總卡數",
         "stat_reviewed": "已複習",
-        "stat_due": "到期",
+        "stat_due": "今天要複習",
         "stat_missed": "錯題",
         "stat_accuracy": "生涯正確率",
         "stat_tags": "標籤統計",
                 "next_review": "下次複習：{days} 天後（{due}）",
         "mode_favorites": "收藏",
-        "dashboard_due": "今日到期",
+        "dashboard_due": "今天要複習",
         "dashboard_total": "總卡數",
         "dashboard_accuracy": "正確率",
         "dashboard_streak": "連續學習",
@@ -1358,7 +1360,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "search_title": "搜尋卡片",
         "assessment_locked": "練習／考試進行中，不能搜尋、瀏覽或編輯卡片",
         "search_hint": "輸入題目、答案或 #標籤",
-        "search_empty": "找不到符合的卡片，換個關鍵字試試。",
+        "search_empty": "找不到符合的卡片，換個關鍵字，或用 #標籤搜尋。",
+        "browser_empty_filter": "這個掌握度還沒有卡，換「全部（不篩選）」看看，或先練習幾張。",
+        "browser_empty_deck": "這個牌組還沒有卡片，先新增卡片或開啟牌組。",
         "search_count": "共 {count} 張",
         "new_card": "新增卡",
         "new_card_title": "新增文字卡",
@@ -1367,6 +1371,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "new_card_save": "儲存卡片",
         "new_card_saved": "✓ 已加入文字卡",
         "new_card_required": "題目和答案都要填寫",
+        "new_card_required_q": "還沒填題目 — 先寫題目再儲存",
+        "new_card_required_a": "還沒填答案 — 先寫答案再儲存",
+        "duplicate_card_warn": "這個牌組已經有一張一樣的題目了。確定還要再加一張，就再按一次儲存；不想重複就改一下題目。",
         "favorite": "收藏",
         "favorited": "已收藏",
         "undo": "復原",
@@ -1410,14 +1417,16 @@ STRINGS: dict[str, dict[str, str]] = {
         "decks_favorite": "收藏牌組",
         "decks_current": "目前牌組",
         "decks_empty": "還沒有紀錄，開啟一個牌組後會出現在這裡。",
-        "deck_meta": "{cards} 張 · 到期 {due}",
+        "deck_meta": "{cards} 張 · 今天要複習 {due} 張",
+        "deck_meta_none": "{cards} 張 · 今天不用複習",
+        "deck_meta_empty": "還沒有卡，先新增或匯入",
         "deck_star": "☆ 收藏",
         "deck_starred": "★ 已收藏",
         "multiple_choice": "選擇題",
         "mc_title": "選擇題 — 選出正確答案",
         "mc_correct": "✓ 答對了",
         "mc_wrong": "✗ 正確答案：{answer}",
-        "mc_unavailable": "牌組卡片太少，無法產生選項，先用一般模式練習。",
+        "mc_unavailable": "卡太少，湊不出選項。先新增幾張卡，或先用學習模式練習。",
         "exam": "計時考試",
         "exam_title": "計時考試",
         "exam_count": "題數",
@@ -1429,26 +1438,26 @@ STRINGS: dict[str, dict[str, str]] = {
         "exam_done_title": "考試成績單",
         "exam_score": "分數 {score} · 答對 {correct}/{total}（{accuracy}）· 用時 {elapsed}",
         "exam_time_up": "時間到，自動交卷。",
-        "exam_missed": "錯題 {count} 張",
-        "exam_retry_missed": "重練錯題",
+        "exam_missed": "答錯或沒作答 {count} 張",
+        "exam_retry_missed": "重練答錯和沒答的",
         "exam_available": "目前範圍 {count} 張 · 題數 1–{count} · 時間 1–180 分鐘",
         "exam_invalid": "題數與時間都要填數字（題數 1–{count}、時間 1–180 分鐘），改好再開始。",
-        "exam_no_missed": "全部答對，沒有錯題。",
-        "exam_missed_more": "…還有 {count} 張錯題（重練錯題會全部練到）",
+        "exam_no_missed": "全部答對，沒有要重練的。",
+        "exam_missed_more": "…還有 {count} 張（重練會全部練到）",
         "learn": "學習模式",
-        "learn_title": "學習模式 — 答對升級、答錯重來（已掌握 {mastered}/{total}）",
-        "learn_reverse_title": "學習模式 — 反向出題：選出題目（已掌握 {mastered}/{total}）",
+        "learn_title": "學習模式 — 答對往前一格、答錯重來（已學會 {mastered}/{total}）",
+        "learn_reverse_title": "學習模式 — 反過來問：先看答案想題目（已學會 {mastered}/{total}）",
         "learn_level": "這張 Lv.{level}/{target}",
         "learn_unavailable": "牌組卡片太少，無法開始學習模式，先用一般模式練習。",
         "learn_done_title": "學習完成",
-        "learn_done": "掌握 {mastered}/{total} · 答對率 {accuracy} · 用時 {elapsed}",
+        "learn_done": "已學會 {mastered}/{total} · 答對率 {accuracy} · 用時 {elapsed}",
         "learn_again": "再學一輪",
         "match": "配對遊戲",
         "match_title": "配對遊戲",
-        "match_status": "⏱ {time} · 已配對 {matched}/{pairs} · 失誤 {mistakes}",
+        "match_status": "⏱ {time} · 已配對 {matched}/{pairs} · 配錯 {mistakes} 次",
         "match_restart": "重玩",
-        "match_unavailable": "可配對的卡片太少（至少 2 對短題目/答案）。",
-        "match_done": "🎉 配對完成！用時 {time} · 失誤 {mistakes} 次",
+        "match_unavailable": "能配對的卡太少，至少要 2 對題目和答案都很短的卡。先新增幾張短卡，再來玩配對。",
+        "match_done": "🎉 配對完成！用時 {time} · 配錯 {mistakes} 次",
         "match_best": "最佳成績 {time}",
         "match_record": "🏆 新紀錄！",
         "practice": "練習",
@@ -1546,8 +1555,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "backup_done_decks": "✓ 已還原進度（{mode}），並匯入 {n} 張牌組卡片",
         "backup_bad": "無法還原：{error}\n\n確認選的是 CardMark 備份 JSON 後再試；"
                       "目前進度沒有被改動。",
-        "mode_leeches": "困難卡",
-        "leech_badge": "⚠ 困難卡",
+        "mode_leeches": "常答錯",
+        "leech_badge": "⚠ 常答錯",
         "library": "卡片庫",
         "browser": "瀏覽器",
         "browser_title": "卡片瀏覽器",
@@ -1570,10 +1579,11 @@ STRINGS: dict[str, dict[str, str]] = {
         "print_title": "儲存列印 HTML",
         "daily_goal": "每日目標",
         "daily_goal_title": "每日目標（張）",
-        "scheduler_title": "排程演算法",
-        "retention_title": "FSRS 目標保留率（%）",
-        "fsrs_optimize": "依我的複習紀錄優化 FSRS",
-        "fsrs_optimize_need": "需要至少 50 筆 FSRS 複習紀錄（目前 {samples} 筆）",
+        "scheduler_title": "複習排程（決定下次何時複習）",
+        "scheduler_hint": "SM-2 是經典排程，不用調；FSRS 會依你的記憶調整間隔，下面的「想記住多少」和間隔調整只在選 FSRS 時有用。",
+        "retention_title": "想記住多少（%）— 越高複習越勤",
+        "fsrs_optimize": "依我的紀錄調整複習間隔",
+        "fsrs_optimize_need": "需要至少 50 筆複習紀錄（目前 {samples} 筆）",
         "fsrs_optimize_done": "✓ 已依 {samples} 筆紀錄優化：間隔倍率 {scale}",
         "fsrs_optimize_keep": "已檢查 {samples} 筆紀錄，預設參數已適合你",
         "goal_progress": "今日目標 {today}/{goal}",
@@ -1592,18 +1602,21 @@ STRINGS: dict[str, dict[str, str]] = {
         "stats_streak": "連續學習",
         "stats_total_reviewed": "總複習數",
         "stats_accuracy": "正確率",
-        "stats_due": "今日到期",
+        "stats_due": "今天要複習",
         "stats_total_cards": "總卡數",
         "stats_heatmap_legend": "顏色越深 = 當天複習越多（0 / 1–4 / 5–9 / 10–19 / 20+ 張），外框是今天",
         "stats_heatmap_less": "少",
         "stats_heatmap_more": "多",
         "stats_week": "近 7 天",
-        "stats_forecast": "未來 14 天到期",
+        "stats_forecast": "未來 14 天要複習",
+        "stats_empty_title": "還沒有學習紀錄",
+        "stats_empty_hint": "回主畫面複習第一張卡，這裡就會開始記錄連續天數與正確率。",
+        "stats_empty_no_cards": "先新增一張卡、開啟牌組，或拍照做卡，複習後這裡就會有紀錄。",
         "stats_cards_unit": "張",
-        "sort_due": "排序：到期",
-        "sort_accuracy": "排序：正確率",
-        "sort_added": "排序：新增",
-        "sort_question": "排序：題目",
+        "sort_due": "排序：先複習的在前",
+        "sort_accuracy": "排序：最弱的在前",
+        "sort_added": "排序：最新加入在前",
+        "sort_question": "排序：題目 A→Z",
         "bulk_favorite": "批量收藏",
         "bulk_delete": "批量刪除",
         "bulk_tag": "加標籤",
@@ -1621,7 +1634,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "folder_edit": "編輯",
         "folder_delete": "刪除資料夾",
         "folder_save": "儲存資料夾",
-        "folder_meta": "{decks} 個牌組 · {cards} 張 · 到期 {due}",
+        "folder_meta": "{decks} 個牌組 · {cards} 張 · 今天要複習 {due} 張",
+        "folder_meta_none": "{decks} 個牌組 · {cards} 張 · 今天不用複習",
+        "folder_meta_empty": "{decks} 個牌組 · 還沒有卡，先加入有卡的牌組",
         "folder_empty": "還沒有資料夾。建立一個，把多個牌組歸在一起，一鍵合併練習。",
         "folder_no_decks": "這個資料夾還沒有牌組，先編輯加入牌組。",
         "folder_limit": "⚠ 資料夾已達上限（{n} 個），先刪除一個再新增",
@@ -1630,11 +1645,11 @@ STRINGS: dict[str, dict[str, str]] = {
         "folder_started": "資料夾「{name}」· {cards} 張合併練習",
         "folder_pick_decks": "勾選要放入這個資料夾的牌組",
         "folder_decks_empty": "還沒有可加入的牌組，先開啟幾個牌組。",
-        "mastery_unseen": "未學",
+        "mastery_unseen": "還沒學過",
         "mastery_learning": "學習中",
-        "mastery_mastered": "已掌握",
-        "mastery_all": "全部掌握度",
-        "mastery_line": "未學 {unseen} · 學習中 {learning} · 已掌握 {mastered}（{percent}%）",
+        "mastery_mastered": "已學會",
+        "mastery_all": "全部（不篩選）",
+        "mastery_line": "還沒學 {unseen} · 學習中 {learning} · 已學會 {mastered} · 熟練度 {percent}%",
         "import_quizlet": "匯入 Quizlet",
         "quizlet_title": "匯入 Quizlet 格式",
         "quizlet_hint": "貼上 Quizlet 匯出的文字（或選檔案），選分隔方式，先預覽再匯入成新牌組。",
@@ -1672,7 +1687,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "shortcuts_hint": "打字輸入時單鍵快捷鍵不會觸發；Ctrl 組合與 Esc 仍可用。",
         "shortcut_shortcuts": "開啟快捷鍵一覽",
         "shortcut_reveal": "顯示答案（只有此按鈕／空白鍵）",
-        "shortcut_grade": "評分：再來一次／困難／良好／簡單",
+        "shortcut_grade": "評分：不會／有點難／記得／很熟",
         "shortcut_option": "選擇題選項 A–D",
         "shortcut_next": "下一題（不評分）",
         "shortcut_hint": "提示",
@@ -1703,7 +1718,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "shortcut_sprint": "打字競速",
         "plan": "學習計畫",
         "plan_title": "學習計畫排程",
-        "plan_hint": "設定目標日期（如考試日）與每日新卡／複習量，CardMark 會依 SM-2 到期分布自動算今日配額與完成預測。",
+        "plan_hint": "設定目標日期（如考試日）與每天想學的新卡／複習量，CardMark 會自動算今天要做多少、預計何時完成。",
         "plan_target": "目標日期（YYYY-MM-DD，可留空）",
         "plan_daily_new": "每日新卡（張）",
         "plan_daily_review": "每日複習（張）",
@@ -1721,15 +1736,15 @@ STRINGS: dict[str, dict[str, str]] = {
         "plan_status_done": "計畫完成",
         "plan_status_past": "目標日期已過，重新設定一個吧",
         "plan_status_none": "",
-        "plan_forecast": "目標 {target}（剩 {days} 天）· 預計 {finish} 完成 · 未學 {unseen} · 今日到期 {due}",
-        "plan_forecast_no_target": "未學 {unseen} · 今日到期 {due} · 預計 {finish} 完成",
+        "plan_forecast": "目標 {target}（剩 {days} 天）· 預計 {finish} 完成 · 還沒學 {unseen} · 今天要複習 {due}",
+        "plan_forecast_no_target": "還沒學 {unseen} · 今天要複習 {due} · 預計 {finish} 完成",
         "plan_ring": "{percent}%",
         "today_title": "今日推薦",
-        "today_mix": "錯題 {mistakes} · 到期 {due} · 新卡 {new}",
+        "today_mix": "錯題 {mistakes} · 要複習 {due} · 新卡 {new}",
         "today_start": "一鍵開始 {count} 張",
-        "today_empty": "今天沒有到期／錯題／新卡，休息一下",
-        "today_started": "今日推薦 {count} 張 · 錯題 {mistakes} · 到期 {due} · 新卡 {new}",
-        "today_none": "今日推薦是空的 — 沒有到期、錯題或新卡",
+        "today_empty": "今天沒有要複習的，也沒有錯題和新卡，休息一下",
+        "today_started": "今日推薦 {count} 張 · 錯題 {mistakes} · 要複習 {due} · 新卡 {new}",
+        "today_none": "今日推薦是空的 — 沒有要複習的、錯題或新卡",
         "cover_title": "牌組封面",
         "cover_hint": "為「{name}」選封面色與圖示（只存在本機，不改牌組檔）。",
         "cover_color": "封面色",
@@ -1741,11 +1756,11 @@ STRINGS: dict[str, dict[str, str]] = {
         "shortcut_today": "今日推薦一鍵開始",
         "reminder_streak_risk": "連續學習 {streak} 天 — 今天還沒開始，今日計畫還差 {remaining} 張，別讓連續紀錄中斷！",
         "reminder_behind": "學習計畫落後了 — 今日還差 {remaining} 張，目標剩 {days} 天。",
-        "reminder_due_today": "今天有 {due} 張到期卡，今日計畫還差 {remaining} 張。",
+        "reminder_due_today": "今天有 {due} 張要複習，今日計畫還差 {remaining} 張。",
         "reminder_today_done": "今日計畫完成！連續學習 {streak} 天。",
         "reminder_plan_done": "學習計畫全部完成，太強了！",
         "reminder_start_new": "今天來學新卡吧，今日計畫還差 {remaining} 張。",
-        "reminder_rest": "今天沒有到期卡，可以休息或預習新卡。",
+        "reminder_rest": "今天沒有要複習的，可以休息或先學新卡。",
         "share": "分享包",
         "share_title": "分享包（.cardmark.json）",
         "share_hint": "把目前牌組匯出成單一分享包檔案，或複製分享文字／分享碼傳給朋友；匯入時會先預覽張數與名稱，確認後才加入。",
@@ -1832,8 +1847,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "bulk_partial": "Only part finished: {done} of {total} cards "
                         "changed, the rest failed to write ({error}). "
                         "The view has reloaded — check and try again.",
-        "photo_saved": "✓ Image card added", "photo_auto": "Gemini auto-make cards (key needed)", "photo_local": "Make on this device (no key, no network)", "photo_local_hint": "Fill in question and meaning yourself, or leave blank; save below.", "photo_gemini_hint": "Needs a Gemini key; fills in question and meaning for you.", "photo_side_hint_q": "You see this photo first, then recall the answer.", "photo_side_hint_a": "You see the question first; the photo appears on reveal.", "photo_auto_done": "✓ Made {n} cards — quiz starts now", "photo_auto_none": "No separable content found; annotate manually",
-        "gemini_key": "Gemini API Key (photo auto-cards, this device only)", "gemini_key_ph": "Paste your Gemini API Key", "gemini_need_key": "Paste a Gemini API Key in More first for full auto cards", "gemini_working": "Gemini is reading the photo…", "gemini_quota": "Gemini quota exhausted — stopped. Notify the owner to switch accounts; no auto payment or account switch", "gemini_fail": "Gemini failed; no cards made. Retry or annotate manually", "gemini_auth": "Gemini key invalid or not permitted — stopped",
+        "photo_saved": "✓ Image card added", "photo_auto": "Gemini auto-make cards (key needed)", "photo_local": "Make on this device (no key, no network)", "photo_local_hint": "Fill in question and meaning yourself, or leave blank; save below.", "photo_gemini_hint": "Needs a Gemini key; fills in question and meaning for you.", "photo_side_hint_q": "You see this photo first, then recall the answer.", "photo_side_hint_a": "You see the question first; the photo appears on reveal.", "photo_auto_done": "✓ Made {n} cards — quiz starts now", "photo_auto_none": "Nothing in this photo could be split into cards. Try a clearer photo, or fill in the card yourself",
+        "gemini_key": "Gemini API Key (photo auto-cards, this device only)", "gemini_key_ph": "Paste your Gemini API Key", "gemini_need_key": "No Gemini key yet — paste one for auto cards, or fill in the card yourself", "gemini_working": "Gemini is reading the photo…", "gemini_quota": "Gemini quota is used up — stopped, no auto payment. Use another key, or fill in the card yourself", "gemini_fail": "Gemini made no cards; your photo is still here. Retry, or fill in the card yourself", "gemini_offline": "Cannot reach the network, so Gemini cannot run. Make the card on this device instead, or reconnect and retry.", "gemini_auth": "That Gemini key does not work (typo or no permission) — stopped. Check the key, or fill in the card yourself",
         "images_saved": "✓ {count} image cards added",
         "photo_answer_required": "Please fill in the answer first",
         "photo_question_required_hint":
@@ -1857,14 +1872,14 @@ STRINGS: dict[str, dict[str, str]] = {
         "language": "Language",
         "mode": "Mode",
         "mode_all": "All",
-        "mode_due": "Due",
+        "mode_due": "To review",
         "mode_missed": "Missed",
         "tag": "Tag",
         "all_tags": "All tags",
         "shuffle": "Shuffle",
-        "reverse": "Reverse",
+        "reverse": "Answer first",
         "type_answer": "Type answer",
-        "reduce_motion": "Reduce motion",
+        "reduce_motion": "Reduce animation",
         "start": "Start",
         "adjust": "Adjust",
         "more": "More",
@@ -1876,9 +1891,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "more_start": "Start session",
         "more_open_folder": "Open folder",
         "reveal": "Show answer",
-        "grade_again": "1 Again",
-        "grade_hard": "2 Hard",
-        "grade_good": "3 Good",
+        "grade_again": "1 Forgot",
+        "grade_hard": "2 Shaky",
+        "grade_good": "3 Got it",
         "grade_easy": "4 Easy",
         "stats": "Stats",
         "export_csv": "CSV",
@@ -1912,7 +1927,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "save_export_title": "Save export file",
         "stat_total": "Total cards",
         "stat_reviewed": "Reviewed",
-        "stat_due": "Due",
+        "stat_due": "To review today",
         "stat_missed": "Missed",
         "stat_accuracy": "Lifetime accuracy",
         "stat_tags": "Tags",
@@ -1929,7 +1944,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "search_title": "Search cards",
         "assessment_locked": "Search, browse and edit are locked during practice/exam",
         "search_hint": "Type a question, answer or #tag",
-        "search_empty": "No cards match — try another keyword.",
+        "search_empty": "No cards match — try another keyword, or search by #tag.",
+        "browser_empty_filter": "No cards at this level yet — switch to All (no filter), or practice a few first.",
+        "browser_empty_deck": "This deck has no cards yet — add a card or open a deck first.",
         "search_count": "{count} card(s)",
         "new_card": "New card",
         "new_card_title": "New text card",
@@ -1938,6 +1955,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "new_card_save": "Save card",
         "new_card_saved": "✓ Text card added",
         "new_card_required": "Fill in both question and answer",
+        "new_card_required_q": "Question is empty — write the question first",
+        "new_card_required_a": "Answer is empty — write the answer first",
+        "duplicate_card_warn": "This deck already has a card with the same question. Press Save again to add it anyway, or change the question.",
         "favorite": "Star",
         "favorited": "Starred",
         "undo": "Undo",
@@ -1981,14 +2001,16 @@ STRINGS: dict[str, dict[str, str]] = {
         "decks_favorite": "Starred decks",
         "decks_current": "Current deck",
         "decks_empty": "Nothing yet — open a deck and it will appear here.",
-        "deck_meta": "{cards} cards · {due} due",
+        "deck_meta": "{cards} cards · {due} to review today",
+        "deck_meta_none": "{cards} cards · nothing to review today",
+        "deck_meta_empty": "No cards yet — add or import some",
         "deck_star": "☆ Star",
         "deck_starred": "★ Starred",
         "multiple_choice": "Multiple choice",
         "mc_title": "Multiple choice — pick the right answer",
         "mc_correct": "✓ Correct",
         "mc_wrong": "✗ Correct answer: {answer}",
-        "mc_unavailable": "Too few cards to build options — use normal mode for now.",
+        "mc_unavailable": "Too few cards to build options. Add a few cards first, or practise in Learn mode.",
         "exam": "Timed exam",
         "exam_title": "Timed exam",
         "exam_count": "Questions",
@@ -2000,26 +2022,26 @@ STRINGS: dict[str, dict[str, str]] = {
         "exam_done_title": "Exam report",
         "exam_score": "Score {score} · {correct}/{total} correct ({accuracy}) · {elapsed}",
         "exam_time_up": "Time is up — handed in automatically.",
-        "exam_missed": "{count} missed",
-        "exam_retry_missed": "Retry missed",
+        "exam_missed": "{count} wrong or unanswered",
+        "exam_retry_missed": "Retry wrong & unanswered",
         "exam_available": "{count} cards in scope · 1-{count} questions · 1-180 minutes",
         "exam_invalid": "Questions and time must be numbers "
                         "(1-{count} questions, 1-180 minutes) — fix them to start.",
-        "exam_no_missed": "All correct — no missed cards.",
-        "exam_missed_more": "…and {count} more missed (Retry missed covers them all)",
+        "exam_no_missed": "All correct — nothing to retry.",
+        "exam_missed_more": "…and {count} more (retry covers them all)",
         "learn": "Learn",
         "learn_title": "Learn — correct levels up, wrong restarts (mastered {mastered}/{total})",
         "learn_reverse_title": "Learn — reversed: pick the question (mastered {mastered}/{total})",
         "learn_level": "This card Lv.{level}/{target}",
         "learn_unavailable": "Too few cards to start Learn — use normal mode for now.",
         "learn_done_title": "Learn complete",
-        "learn_done": "Mastered {mastered}/{total} · accuracy {accuracy} · {elapsed}",
+        "learn_done": "Learned {mastered}/{total} · accuracy {accuracy} · {elapsed}",
         "learn_again": "Learn again",
         "match": "Match",
         "match_title": "Match",
         "match_status": "⏱ {time} · matched {matched}/{pairs} · mistakes {mistakes}",
         "match_restart": "Restart",
-        "match_unavailable": "Too few pairable cards (need 2+ short Q/A pairs).",
+        "match_unavailable": "Too few pairable cards — need 2+ pairs with short questions and answers. Add a few short cards, then play Match.",
         "match_done": "🎉 Matched! Time {time} · {mistakes} mistakes",
         "match_best": "Best {time}",
         "match_record": "🏆 New record!",
@@ -2146,9 +2168,10 @@ STRINGS: dict[str, dict[str, str]] = {
         "print_title": "Save printable HTML",
         "daily_goal": "Daily goal",
         "daily_goal_title": "Daily goal (cards)",
-        "scheduler_title": "Scheduler",
-        "retention_title": "FSRS desired retention (%)",
-        "fsrs_optimize": "Optimize FSRS from my review history",
+        "scheduler_title": "Review schedule (when cards come back)",
+        "scheduler_hint": "SM-2 is the classic schedule, nothing to tune; FSRS adapts spacing to your memory, and the two settings below only apply with FSRS.",
+        "retention_title": "How much you want to remember (%) — higher means reviewing more often",
+        "fsrs_optimize": "Tune review spacing from my history",
         "fsrs_optimize_need": "Needs 50+ logged FSRS reviews (have {samples})",
         "fsrs_optimize_done": "✓ Optimized from {samples} reviews: scale {scale}",
         "fsrs_optimize_keep": "Checked {samples} reviews; defaults already fit",
@@ -2174,12 +2197,15 @@ STRINGS: dict[str, dict[str, str]] = {
         "stats_heatmap_less": "Less",
         "stats_heatmap_more": "More",
         "stats_week": "Last 7 days",
-        "stats_forecast": "Due in the next 14 days",
+        "stats_forecast": "Reviews in the next 14 days",
+        "stats_empty_title": "No study history yet",
+        "stats_empty_hint": "Review your first card on the main screen and your streak and accuracy will start here.",
+        "stats_empty_no_cards": "Add a card, open a deck, or make one from a photo first — records appear after you review.",
         "stats_cards_unit": "cards",
-        "sort_due": "Sort: due",
-        "sort_accuracy": "Sort: accuracy",
-        "sort_added": "Sort: newest",
-        "sort_question": "Sort: question",
+        "sort_due": "Sort: review first",
+        "sort_accuracy": "Sort: weakest first",
+        "sort_added": "Sort: newest first",
+        "sort_question": "Sort: question A-Z",
         "bulk_favorite": "Star selected",
         "bulk_delete": "Delete selected",
         "bulk_tag": "Add tags",
@@ -2198,7 +2224,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "folder_edit": "Edit",
         "folder_delete": "Delete folder",
         "folder_save": "Save folder",
-        "folder_meta": "{decks} decks · {cards} cards · {due} due",
+        "folder_meta": "{decks} decks · {cards} cards · {due} to review today",
+        "folder_meta_none": "{decks} decks · {cards} cards · nothing to review today",
+        "folder_meta_empty": "{decks} decks · no cards yet — add a deck with cards",
         "folder_empty": "No folders yet. Create one to group decks and practise them together in one tap.",
         "folder_no_decks": "This folder has no decks yet — edit it to add some.",
         "folder_limit": "⚠ Folder limit reached ({n}); delete one first",
@@ -2207,11 +2235,11 @@ STRINGS: dict[str, dict[str, str]] = {
         "folder_started": "Folder “{name}” · {cards} cards merged",
         "folder_pick_decks": "Tick the decks that belong in this folder",
         "folder_decks_empty": "No decks to add yet — open a few decks first.",
-        "mastery_unseen": "Unseen",
+        "mastery_unseen": "Not studied yet",
         "mastery_learning": "Learning",
-        "mastery_mastered": "Mastered",
-        "mastery_all": "All mastery",
-        "mastery_line": "Unseen {unseen} · Learning {learning} · Mastered {mastered} ({percent}%)",
+        "mastery_mastered": "Learned",
+        "mastery_all": "All (no filter)",
+        "mastery_line": "Not started {unseen} · Learning {learning} · Learned {mastered} · {percent}% there",
         "import_quizlet": "Import Quizlet",
         "quizlet_title": "Import Quizlet format",
         "quizlet_hint": "Paste a Quizlet export (or pick a file), choose the separators, preview, then import as a new deck.",
@@ -2249,7 +2277,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "shortcuts_hint": "Single-key shortcuts pause while you type; Ctrl combos and Esc still work.",
         "shortcut_shortcuts": "Open this shortcut sheet",
         "shortcut_reveal": "Show answer (button / Space only)",
-        "shortcut_grade": "Grade Again / Hard / Good / Easy",
+        "shortcut_grade": "Grade Forgot / Shaky / Got it / Easy",
         "shortcut_option": "Pick multiple-choice option A–D",
         "shortcut_next": "Next card (no grade)",
         "shortcut_hint": "Hint",
@@ -2280,7 +2308,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "shortcut_sprint": "Typing sprint",
         "plan": "Study plan",
         "plan_title": "Study plan",
-        "plan_hint": "Set a target date (e.g. exam day) and daily new/review budgets; CardMark derives today's quota and a finish forecast from the SM-2 due distribution.",
+        "plan_hint": "Set a target date (e.g. exam day) and how many new/review cards per day; CardMark works out today's amount and when you will finish.",
         "plan_target": "Target date (YYYY-MM-DD, optional)",
         "plan_daily_new": "New cards per day",
         "plan_daily_review": "Reviews per day",
@@ -2298,15 +2326,15 @@ STRINGS: dict[str, dict[str, str]] = {
         "plan_status_done": "Plan complete",
         "plan_status_past": "Target date passed — set a new one",
         "plan_status_none": "",
-        "plan_forecast": "Target {target} ({days} days left) · projected finish {finish} · unseen {unseen} · due today {due}",
-        "plan_forecast_no_target": "Unseen {unseen} · due today {due} · projected finish {finish}",
+        "plan_forecast": "Target {target} ({days} days left) · projected finish {finish} · not started {unseen} · to review today {due}",
+        "plan_forecast_no_target": "Not started {unseen} · to review today {due} · projected finish {finish}",
         "plan_ring": "{percent}%",
         "today_title": "Today's picks",
-        "today_mix": "Mistakes {mistakes} · due {due} · new {new}",
+        "today_mix": "Mistakes {mistakes} · to review {due} · new {new}",
         "today_start": "Start {count} cards",
-        "today_empty": "Nothing due, missed or new today — rest day",
-        "today_started": "Today's picks: {count} cards · mistakes {mistakes} · due {due} · new {new}",
-        "today_none": "Today's picks are empty — nothing due, missed or new",
+        "today_empty": "Nothing to review, no mistakes or new cards today — rest day",
+        "today_started": "Today's picks: {count} cards · mistakes {mistakes} · to review {due} · new {new}",
+        "today_none": "Today's picks are empty — nothing to review, no mistakes or new cards",
         "cover_title": "Deck cover",
         "cover_hint": "Pick a cover colour and icon for \u201c{name}\u201d (stored locally; the deck file is untouched).",
         "cover_color": "Colour",
@@ -2318,11 +2346,11 @@ STRINGS: dict[str, dict[str, str]] = {
         "shortcut_today": "Start today's picks",
         "reminder_streak_risk": "{streak}-day streak — not started today, {remaining} cards left in today's plan. Keep it alive!",
         "reminder_behind": "The study plan is behind — {remaining} cards left today, {days} days to the target.",
-        "reminder_due_today": "{due} cards due today, {remaining} left in today's plan.",
+        "reminder_due_today": "{due} cards to review today, {remaining} left in today's plan.",
         "reminder_today_done": "Today's plan complete! {streak}-day streak.",
         "reminder_plan_done": "Study plan fully complete. Amazing!",
         "reminder_start_new": "Learn some new cards today — {remaining} left in today's plan.",
-        "reminder_rest": "Nothing due today. Rest, or preview new cards.",
+        "reminder_rest": "Nothing to review today. Rest, or learn new cards.",
         "share": "Share pack",
         "share_title": "Share pack (.cardmark.json)",
         "share_hint": "Export the current deck as one share-pack file, or copy share text / a share code for a friend; imports preview name and card count before anything is added.",
@@ -8322,6 +8350,15 @@ class RoundedEntry(tk.Canvas if tk is not None else object):  # type: ignore[mis
         self._focused = False
         self._layout()
 
+    def set_enabled(self, enabled: bool) -> None:
+        # v3.10.391: FSRS-only fields grey out under SM-2
+        # (mobile parity) instead of silently doing nothing.
+        self.entry.configure(
+            state="normal" if enabled else "disabled",
+            fg=COLORS["fg"] if enabled else COLORS["muted"],
+            disabledbackground=self._fill,
+            disabledforeground=COLORS["muted"])
+
     # -- delegated entry API -------------------------------------------
     def get(self) -> str:
         return self.entry.get()
@@ -9555,7 +9592,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         # Magazine masthead: tracked folio line over a display-serif
         # wordmark, status as the quiet standfirst below.
         self._kicker_label = ttk.Label(
-            heading, text=letterspace("Flashcards · SM-2"),
+            heading, text=letterspace("Flashcards"),
             style="Kicker.TLabel")
         self._kicker_label.pack(anchor="w")
         # All-caps wordmark, subtly tracked (Playfair's thin space is
@@ -12139,7 +12176,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 kind = result["error"]
                 self._photo_hint.configure(text=self._t(
                     "gemini_quota" if kind == "quota" else
-                    "gemini_auth" if kind == "auth"
+                    "gemini_auth" if kind == "auth" else
+                    "gemini_offline" if kind == "network"
                     else "gemini_fail"))
                 return
             cards = result.get("cards") or []
@@ -13110,7 +13148,14 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 self.btn_reveal.configure(state="disabled")
                 for btn in self.grade_buttons:
                     btn.configure(state="disabled")
-            if self.practice_kind in ("learn", "test"):
+            if self.practice_kind == "learn":
+                # v3.10.392: Learn is flip + self-grade (like
+                # mobile) — reveal/grades/speak-answer must stay
+                # usable; they were disabled here, leaving only
+                # keyboard Space/1-4.  Hint/skip stay off.
+                self.btn_hint.configure(state="disabled")
+                self.btn_next.configure(state="disabled")
+            if self.practice_kind == "test":
                 # Options/typing are the answer path: no hint/skip/
                 # reveal bypass (reveal+grades hidden by MC panel).
                 self.btn_reveal.configure(state="disabled")
@@ -14271,7 +14316,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self.lbl_mc.configure(
             text=self._mc_feedback,
             font=self._ui_font(self._mc_feedback, 12, semibold=True))
-        delay = 250 if self._reduce_motion else 950
+        delay = flashdrill.mc_feedback_delay_ms(
+            correct, self._reduce_motion)
         # v3.10.16: remember the pending commit so theme
         # rebuild / exam expiry / close can settle it instead
         # of silently dropping (or unlocking) the answer.
@@ -14363,6 +14409,30 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 return
             self._flush_mc_pending()
             if self.practice_kind == "learn":
+                # v3.10.392: record missed unmastered cards
+                # (Again) on early exit so the mistake book
+                # collects them, like mobile exitLearn.
+                if self.learn is not None:
+                    for card in self.learn.report().get(
+                            "missed_cards", []):
+                        record = self.state.stats.setdefault(
+                            card.id, {
+                                "right": 0, "wrong": 0,
+                                "ease": flashdrill.DEFAULT_EASE,
+                                "interval": 0, "reps": 0,
+                                "due": None,
+                                "last_reviewed": None})
+                        record["question"], record["answer"] = \
+                            card.question, card.answer
+                        flashdrill.schedule_update(
+                            record, 1,
+                            algorithm=self.scheduler_algorithm,
+                            retention=self.fsrs_retention,
+                            scale=getattr(
+                                self, "fsrs_scale", 1.0))
+                        flashdrill.record_review_day(
+                            self.state.daily, 1)
+                    self._save_stats_quiet()
                 self._start_session("fade")
             return
         if self._assessment_blocked():
@@ -14379,8 +14449,9 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         session = flashdrill.LearnSession(
             round_cards, pool=self.state.cards)
         question = session.question(random.Random())
-        if not round_cards or question is None \
-                or len(question.get("options") or []) < 2:
+        # v3.10.392: flip + self-grade needs no distractors —
+        # a single card can start Learn, like mobile.
+        if not round_cards or question is None:
             self._flash_summary(self._t("learn_unavailable"), kind="warning")
             return
         if self._adjust_open:
@@ -16031,7 +16102,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             block.pack(fill="x", pady=5)
             row = tk.Frame(block, bg=COLORS["panel"])
             row.pack(fill="x")
-            meta = self._t("deck_meta", cards=cards_n, due=due_n)
+            meta = self._deck_meta_text(cards_n, due_n)
             label = f"{path.name} · {meta} · {section}"
             cover = self._deck_cover(path_text)
             AnimatedButton(
@@ -16078,11 +16149,14 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 icon=CONTROL_ICONS["favorited" if starred
                                     else "favorite"]).pack(side="left")
             mastery_text = self._mastery_line(mastery)
-            tk.Label(block, text=mastery_text, bg=COLORS["panel"],
-                     fg=COLORS["muted"],
-                     font=self._ui_font(mastery_text, 11)).pack(
-                         anchor="w", pady=(4, 3))
-            self._mastery_bar(block, mastery).pack(fill="x")
+            if mastery_text:
+                tk.Label(block, text=mastery_text,
+                         bg=COLORS["panel"],
+                         fg=COLORS["muted"],
+                         font=self._ui_font(
+                             mastery_text, 11)).pack(
+                             anchor="w", pady=(4, 3))
+                self._mastery_bar(block, mastery).pack(fill="x")
         window.bind("<Escape>", lambda _e: close())
         window.protocol("WM_DELETE_WINDOW", close)
 
@@ -17618,6 +17692,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             entry.pack(fill="x")
             entries[key] = entry
         self._new_card_entries = entries
+        self._new_card_dup_warned = None
         hint = tk.Label(body, text="", bg=COLORS["panel"],
                         fg=COLORS["red"],
                         font=self._ui_font(
@@ -17654,11 +17729,24 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         entries = self._new_card_entries
         question = entries["new_card_question"].get().strip()
         answer = entries["new_card_answer"].get().strip()
-        if not question or not answer:
-            self._new_card_hint.configure(
-                text=self._t("new_card_required"))
-            entries["new_card_question" if not question
+        problem = flashdrill.card_form_problem(question, answer)
+        if problem:
+            self._new_card_hint.configure(text=self._t(
+                "new_card_required_q" if problem == "question"
+                else "new_card_required_a"))
+            entries["new_card_question" if problem == "question"
                     else "new_card_answer"].focus_set()
+            return
+        # v3.10.390: duplicate question warns once; pressing
+        # Save again with the same text adds it anyway.
+        target = self.state.text_target_deck()
+        if getattr(self, "_new_card_dup_warned", None) != question \
+                and flashdrill.find_duplicate_question(
+                    [c for c in self.state.cards
+                     if str(c.source) == str(target)], question):
+            self._new_card_dup_warned = question
+            self._new_card_hint.configure(
+                text=self._t("duplicate_card_warn"))
             return
         tags = parse_tag_input(entries["photo_tags"].get())
         try:
@@ -17863,6 +17951,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         hint = tk.Label(body, text="", bg=COLORS["panel"],
                         fg=COLORS["red"], font=self._ui_font("x", 11))
         hint.pack(anchor="w", pady=(8, 0))
+        dup_warned = [None]
 
         def close():
             self._edit_dialog = None
@@ -17873,8 +17962,27 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 "1.0", "end").strip()
             answer = fields["new_card_answer"].get(
                 "1.0", "end").strip()
-            if not question or not answer:
-                hint.configure(text=self._t("new_card_required"))
+            problem = flashdrill.card_form_problem(
+                question, answer)
+            if problem:
+                hint.configure(text=self._t(
+                    "new_card_required_q"
+                    if problem == "question"
+                    else "new_card_required_a"))
+                fields["new_card_question"
+                       if problem == "question"
+                       else "new_card_answer"].focus_set()
+                return
+            # v3.10.390: same duplicate warning as add,
+            # excluding the card being edited.
+            if dup_warned[0] != question and \
+                    flashdrill.find_duplicate_question(
+                        [c for c in self.state.cards
+                         if c.source == card.source],
+                        question, exclude=card):
+                dup_warned[0] = question
+                hint.configure(
+                    text=self._t("duplicate_card_warn"))
                 return
             try:
                 fresh = self.state.edit_card(
@@ -18013,6 +18121,21 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             self._browser_cards = self.state.browser_cards(
                 signature[0], self._browser_sort,
                 mastery=self._browser_mastery)
+            if not self._browser_cards:
+                # v3.10.389: name the cause, like mobile —
+                # empty deck / mastery filter / search.
+                if not self.state.cards:
+                    empty_key = "browser_empty_deck"
+                elif self._browser_mastery and (
+                        not signature[0]
+                        or self.state.search(signature[0])):
+                    empty_key = "browser_empty_filter"
+                else:
+                    empty_key = "search_empty"
+                label = self._browser_empty_frame._empty_label
+                label.configure(text=self._t(empty_key))
+                self._browser_empty_frame._empty_text = \
+                    self._t(empty_key)
             set_empty(not self._browser_cards)
             listbox.delete(0, "end")
             self._browser_rendered = 0
@@ -18323,7 +18446,25 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 ordered.append(path)
         return [Path(p) for p in ordered]
 
+    def _deck_meta_text(self, cards: int, due: int) -> str:
+        # v3.10.394: plain deck info, same as mobile — an
+        # empty deck says what to do next and "review 0"
+        # never shows.
+        key = ("deck_meta" if due > 0 else "deck_meta_none") \
+            if cards > 0 else "deck_meta_empty"
+        return self._t(key, cards=cards, due=due)
+
+    def _folder_meta_text(self, decks: int, cards: int,
+                          due: int) -> str:
+        key = ("folder_meta" if due > 0
+               else "folder_meta_none") \
+            if cards > 0 else "folder_meta_empty"
+        return self._t(key, decks=decks, cards=cards, due=due)
+
     def _mastery_line(self, mastery: dict) -> str:
+        # Empty deck: no wall of zeros under the deck name.
+        if not mastery or not mastery.get("total"):
+            return ""
         return self._t(
             "mastery_line", unseen=mastery.get("unseen", 0),
             learning=mastery.get("learning", 0),
@@ -18464,17 +18605,19 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 bg=COLORS["panel"], fg=COLORS["fg"],
                 font=self._ui_font(folder["name"], 15, True))
             title.pack(anchor="w")
-            meta = self._t("folder_meta",
-                           decks=summary["deck_count"],
-                           cards=summary["cards"],
-                           due=summary["due"]) + " · " + \
-                self._mastery_line(summary["mastery"])
+            meta = " · ".join(part for part in (
+                self._folder_meta_text(
+                    summary["deck_count"], summary["cards"],
+                    summary["due"]),
+                self._mastery_line(summary["mastery"])) if part)
             tk.Label(card, text=meta, bg=COLORS["panel"],
                      fg=COLORS["muted"],
                      font=self._ui_font(meta, 12)).pack(anchor="w",
                                                         pady=(2, 6))
-            self._mastery_bar(card, summary["mastery"]).pack(
-                fill="x", pady=(0, 8))
+            if summary["mastery"].get("total"):
+                self._mastery_bar(
+                    card, summary["mastery"]).pack(
+                        fill="x", pady=(0, 8))
             actions = tk.Frame(card, bg=COLORS["panel"])
             actions.pack(fill="x")
 
@@ -18561,12 +18704,23 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 entry["cards"], self.state.stats)
             row = tk.Frame(body, bg=COLORS["panel"])
             row.pack(fill="x", pady=4)
-            label = (f"{'✓' if key in members else '○'} {path.name}"
-                     f" · {len(entry['cards'])} · "
-                     + self._mastery_line(mastery))
+            # v3.10.394: toggle reuses the same meta suffix —
+            # it used to drop the card count on first tap.
+            meta_suffix = " · ".join(part for part in (
+                self._deck_meta_text(
+                    len(entry["cards"]),
+                    sum(1 for c in entry["cards"]
+                        if not flashdrill.is_suspended_card(
+                            self.state.stats, c)
+                        and flashdrill.is_due(
+                            self.state.stats.get(c.id)))),
+                self._mastery_line(mastery)) if part)
+            label = (f"{'✓' if key in members else '○'} "
+                     f"{path.name} · {meta_suffix}")
             holder = {}
 
-            def toggle(k=key, p=path, m=mastery, h=holder):
+            def toggle(k=key, p=path, suffix=meta_suffix,
+                       h=holder):
                 if k in members:
                     members.discard(k)
                 else:
@@ -18574,7 +18728,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 on = k in members
                 h["btn"].configure(
                     text=(f"{'✓' if on else '○'} {p.name} · "
-                          + self._mastery_line(m))[:72],
+                          + suffix)[:72],
                     fill=COLORS["accent"] if on else COLORS["card"],
                     fg=COLORS["accent_fg"] if on else COLORS["fg"])
 
@@ -19599,7 +19753,12 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         tk.Label(body, text=self._t("scheduler_title"),
                  bg=COLORS["panel"], fg=COLORS["muted"],
                  font=(FONT_CJK, 12)).pack(anchor="w", pady=(18, 6))
+        tk.Label(body, text=self._t("scheduler_hint"),
+                 bg=COLORS["panel"], fg=COLORS["muted"],
+                 font=(FONT_CJK, 12), wraplength=420,
+                 justify="left").pack(anchor="w", pady=(0, 6))
         scheduler = {"value": self.scheduler_algorithm}
+        fsrs_widgets = {}  # filled below; paint_algo greys them
         algo_row = tk.Frame(body, bg=COLORS["panel"])
         algo_row.pack(fill="x")
         algo_buttons = {}
@@ -19610,6 +19769,16 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 button.configure(
                     fill=COLORS["accent"] if on else COLORS["badge"],
                     fg=COLORS["accent_fg"] if on else COLORS["text"])
+            # v3.10.391: retention + spacing tune only affect
+            # FSRS; under SM-2 they used to stay editable and
+            # save silently with no effect (mobile disabled
+            # them).  Grey them out the same way here.
+            fsrs_on = scheduler["value"] == "fsrs"
+            if "retention" in fsrs_widgets:
+                fsrs_widgets["retention"].set_enabled(fsrs_on)
+            if "optimize" in fsrs_widgets:
+                fsrs_widgets["optimize"].configure(
+                    state="normal" if fsrs_on else "disabled")
 
         for value, label in (("sm2", "SM-2"), ("fsrs", "FSRS")):
             button = AnimatedButton(
@@ -19630,6 +19799,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             fill=COLORS["card"], bg=COLORS["panel"],
             radius=RADIUS["input"] + 4)
         retention_entry.pack(fill="x")
+        fsrs_widgets["retention"] = retention_entry
         retention_entry.insert(
             0, str(flashdrill._round_half_up(
                 self.fsrs_retention * 100)))
@@ -19655,11 +19825,14 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                                samples=result["samples"])
             optimize_status.configure(text=text)
 
-        AnimatedButton(
+        optimize_button = AnimatedButton(
             body, self.animator, text=self._t("fsrs_optimize"),
             command=optimize_fsrs, height=44,
             radius=RADIUS["pill"], fill=COLORS["badge"],
-            bg=COLORS["panel"]).pack(fill="x", pady=(14, 0))
+            bg=COLORS["panel"])
+        optimize_button.pack(fill="x", pady=(14, 0))
+        fsrs_widgets["optimize"] = optimize_button
+        paint_algo()  # apply SM-2 greying on open
         optimize_status.pack(anchor="w", pady=(6, 0))
 
         def save():
@@ -19882,6 +20055,26 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             self.daily_goal, match_best)
         pad = 24
         inner_w = w - 2 * pad
+        # v3.10.388: no history yet — guidance only, not a
+        # wall of zero metrics/heatmap (mobile parity).
+        if not data["total_reviewed"]:
+            _round_rect(canvas, pad, 8, inner_w, 220,
+                        RADIUS["panel"], fill=COLORS["panel"],
+                        outline=COLORS["hairline"],
+                        width=HAIRLINE_W * UI_SCALE)
+            title = self._t("stats_empty_title")
+            canvas.create_text(
+                w / 2, 92, anchor="center", text=title,
+                fill=COLORS["fg"], font=self._ui_font(title, 20))
+            hint = self._t("stats_empty_hint"
+                           if data["total_cards"]
+                           else "stats_empty_no_cards")
+            canvas.create_text(
+                w / 2, 140, anchor="center", text=hint,
+                fill=COLORS["muted"], width=max(200, inner_w - 80),
+                font=self._ui_font(hint, 15))
+            canvas.configure(scrollregion=(0, 0, w, 244))
+            return
         # --- today + goal ring panel ---
         panel_h = 214
         _round_rect(canvas, pad, 8, inner_w, panel_h, RADIUS["panel"],
