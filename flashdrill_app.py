@@ -17131,7 +17131,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             "mastery_line", unseen=mastery.get("unseen", 0),
             learning=mastery.get("learning", 0),
             mastered=mastery.get("mastered", 0),
-            percent=round(100 * mastery.get("progress", 0.0)))
+            percent=flashdrill._round_half_up(
+                100 * mastery.get("progress", 0.0)))
 
     def _mastery_bar(self, parent, mastery: dict):
         """Segmented unseen/learning/mastered progress bar."""
@@ -18433,7 +18434,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             radius=RADIUS["input"] + 4)
         retention_entry.pack(fill="x")
         retention_entry.insert(
-            0, str(round(self.fsrs_retention * 100)))
+            0, str(flashdrill._round_half_up(
+                self.fsrs_retention * 100)))
         optimize_status = tk.Label(
             body, text="", bg=COLORS["panel"],
             fg=COLORS["muted"], font=(FONT_CJK, 12),

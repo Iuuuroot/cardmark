@@ -122,7 +122,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import unquote as _url_unquote
 
-__version__ = "3.10.109"
+__version__ = "3.10.134"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 
@@ -1968,6 +1968,15 @@ def _clean_bool(value) -> bool:
     return False
 
 
+def _is_suspended(rec) -> bool:
+    """Suspended = will not appear (v3.10.134): excluded from
+    every practice scope, due/forecast count and plan pool,
+    like mobile filterCards since v3.10.58.  Lifetime totals
+    and the card browser still see the card."""
+    return isinstance(rec, dict) and _clean_bool(
+        rec.get("suspended"))
+
+
 def _scalar_text(value, default: str = "") -> str:
     """A stored scalar as text; containers/huge numbers heal."""
     if isinstance(value, str):
@@ -3133,6 +3142,8 @@ def _mistake_ranked(cards: list[Card], stats: dict[str, dict],
             continue
         seen.add(card_id)
         rec = stats.get(card_id)
+        if _is_suspended(rec):
+            continue
         score = mistake_score(rec)
         if score <= 0:
             continue
@@ -3172,10 +3183,30 @@ def mistake_summary(cards: list[Card],
     unique = {card.id: card for card in _only_cards(cards)}
     stats = _as_stats(stats)
     mistakes = sum(1 for card in unique.values()
-                   if in_mistake_book(stats.get(card.id)))
+                   if in_mistake_book(stats.get(card.id))
+                   and not _is_suspended(stats.get(card.id)))
     total = len(unique)
     return {"total": total, "mistakes": mistakes,
             "fraction": (mistakes / total) if total else 0.0}
+
+
+_FULLWIDTH = {cp: cp - 0xFEE0 for cp in range(0xFF01, 0xFF5F)}
+_FULLWIDTH[0x3000] = 0x20
+
+
+def _search_fold(text: str) -> str:
+    """Fold text for search matching (v3.10.134).
+
+    NFC composes decomposed accents (a pasted cafe + combining
+    acute finds the composed café card) and full-width ASCII
+    folds to half-width (an IME left in full-width mode typed
+    ａｐｐｌｅ and found nothing), then casefold.  Deliberately
+    not NFKC: searching "1" must not match ① and "m2" must not
+    match ㎡.  Mobile searchFold mirrors this plus the casefold
+    expansions JS toLowerCase lacks (ß, final sigma, ligatures).
+    """
+    return unicodedata.normalize("NFC", text) \
+        .translate(_FULLWIDTH).casefold()
 
 
 def search_cards(cards: list[Card], query: str) -> list[Card]:
@@ -3199,7 +3230,7 @@ def search_cards(cards: list[Card], query: str) -> list[Card]:
     cards = _only_cards(cards)
     if not isinstance(query, str):
         query = _scalar_text(query)
-    tokens = sorted({t.casefold() for t in query.split()},
+    tokens = sorted({_search_fold(t) for t in query.split()},
                     key=len, reverse=True)
     if not tokens:
         return cards
@@ -3225,14 +3256,16 @@ def search_cards(cards: list[Card], query: str) -> list[Card]:
             try:
                 haystack = (f"{question} {answer} {hint} "
                             f"{' '.join('#' + tag for tag in tags)} "
-                            f"{' '.join(tags)}").casefold() \
+                            f"{' '.join(tags)}") \
                     if tags else \
-                    f"{question} {answer} {hint}".casefold()
+                    f"{question} {answer} {hint}"
+                haystack = _search_fold(haystack)
             except TypeError:  # junk non-text tag in a hand-built card
                 tags = [_scalar_text(tag) for tag in tags]
                 haystack = (f"{question} {answer} {hint} "
                             f"{' '.join('#' + tag for tag in tags)} "
-                            f"{' '.join(tags)}").casefold()
+                            f"{' '.join(tags)}")
+                haystack = _search_fold(haystack)
             card._search_cache = (card.question, card.answer,
                                   card.hint, list(card.tags or []),
                                   haystack)
@@ -3273,7 +3306,8 @@ def dashboard_stats(cards: list[Card], stats: dict[str, dict],
         raw_right, raw_wrong = _raw_counts(record)
         right += raw_right if raw_right > 0 else 0
         wrong += raw_wrong if raw_wrong > 0 else 0
-        if _is_due(rec, today, today_iso):
+        if _is_due(rec, today, today_iso) \
+                and not _is_suspended(rec):
             due += 1
         if record:
             if rec.get("last_reviewed"):
@@ -3378,7 +3412,7 @@ def sm2_update(rec: dict, grade: int, today: date | None = None) -> dict:
         else:
             # Cap at ~100 years: a corrupt huge interval must not
             # overflow timedelta when computing the due date.
-            rec["interval"] = min(36500, max(1, round(
+            rec["interval"] = min(36500, max(1, _round_half_up(
                 max(0, _safe_int(rec.get("interval", 6))) * ease)))
         rec["right"] = max(0, _safe_int(rec.get("right", 0))) + 1
         rec["due"] = _shift_day(
@@ -3442,8 +3476,15 @@ def _fsrs_init_stability(grade: int) -> float:
 
 
 def _fsrs_init_difficulty(grade: int) -> float:
+    # FSRS-4.5: D0(G) = w4 - (G-3)*w5, so a first "Good"
+    # lands on w4 (5.1618).  v3.10.134: this read (grade-1)
+    # until now, putting every new card 2*w5 (2.46) too easy
+    # and stretching intervals ~2.5x by the fifth Good review
+    # (measured 4/20/83/302/971d vs the correct
+    # 4/15/49/146/393d).  Stored difficulties are left as-is:
+    # they cannot be told apart from ease-seeded migrations.
     return _fsrs_clamp_difficulty(
-        FSRS_WEIGHTS[4] - (grade - 1) * FSRS_WEIGHTS[5])
+        FSRS_WEIGHTS[4] - (grade - 3) * FSRS_WEIGHTS[5])
 
 
 def fsrs_retrievability(elapsed_days: float, stability: float) -> float:
@@ -3452,19 +3493,33 @@ def fsrs_retrievability(elapsed_days: float, stability: float) -> float:
     return (1 + FSRS_FACTOR * elapsed / stability) ** FSRS_DECAY
 
 
+def _round_half_up(value: float) -> int:
+    """Math.round for positive values (v3.10.134).
+
+    Python round() is banker's rounding: interval 1 x ease
+    2.5 gave 2 days on desktop and 3 on mobile (47/2000
+    differential-fuzz mismatches, all exact .5 products), so
+    the same synced deck landed different due dates per end.
+    """
+    return math.floor(value + 0.5)
+
+
 def fsrs_interval(stability: float, retention=DEFAULT_RETENTION) -> int:
     """Whole days until retrievability falls to the target."""
     stability = max(0.01, _safe_float(stability, 1.0))
     target = clean_retention(retention)
     days = stability / FSRS_FACTOR * \
         (target ** (1 / FSRS_DECAY) - 1)
-    return min(36500, max(1, round(days)))
+    return min(36500, max(1, _round_half_up(days)))
 
 
 def _fsrs_next_difficulty(difficulty: float, grade: int) -> float:
     w = FSRS_WEIGHTS
     moved = difficulty - w[6] * (grade - 3)
-    reverted = w[7] * _fsrs_init_difficulty(4) + (1 - w[7]) * moved
+    # FSRS-4.5 mean reversion targets D0(3) = w4 (v3.10.134;
+    # D0(4) is the FSRS-5 target and does not pair with these
+    # 4.5 weights).
+    reverted = w[7] * _fsrs_init_difficulty(3) + (1 - w[7]) * moved
     return _fsrs_clamp_difficulty(reverted)
 
 
@@ -3747,7 +3802,9 @@ def is_leech(rec: dict | None) -> bool:
 
 def leech_cards(cards: list[Card], stats: dict[str, dict]) -> list[Card]:
     stats = _as_stats(stats)
-    return [c for c in _only_cards(cards) if is_leech(stats.get(c.id))]
+    return [c for c in _only_cards(cards)
+            if is_leech(stats.get(c.id))
+            and not _is_suspended(stats.get(c.id))]
 
 
 def clean_daily_goal(value) -> int:
@@ -3813,7 +3870,7 @@ def due_forecast(cards: list[Card], stats: dict[str, dict],
             continue
         seen.add(card.id)
         rec = stats.get(card.id)
-        if not isinstance(rec, dict):
+        if not isinstance(rec, dict) or _is_suspended(rec):
             continue
         due = _parse_day(rec.get("due"))
         if due is None:
@@ -3850,7 +3907,10 @@ def statistics_page_data(cards: list[Card], stats: dict[str, dict],
     total_reviewed = sum(
         _daily_entry(daily, day)["reviewed"] for day in daily
         if _is_iso_day(day))
-    percent = (round(100 * goal_info["today"] / goal_info["goal"])
+    # Half-up percents/scores like mobile Math.round
+    # (v3.10.134): bankers rounding read exam 1/8 as 12
+    # on desktop and 13 on the phone.
+    percent = (_round_half_up(100 * goal_info["today"] / goal_info["goal"])
                if goal_info["goal"] else 100)
     return {
         "date": today.isoformat(),
@@ -3970,6 +4030,8 @@ def filter_cards(cards: list[Card], stats: dict[str, dict],
         rec = stats.get(card.id)
         if not isinstance(rec, dict):
             rec = None
+        if _is_suspended(rec):
+            continue
         if missed_only:
             wrong = _safe_int(rec.get("wrong", 0)) if rec else 0
             if not rec or not (wrong > 0 and wrong
@@ -4586,7 +4648,7 @@ class ExamSession:
             "answered": self.answered,
             "correct": self.correct,
             "accuracy": (self.correct / self.total) if self.total else 0.0,
-            "score": round(100 * self.correct / self.total)
+            "score": _round_half_up(100 * self.correct / self.total)
                      if self.total else 0,
             "elapsed_seconds": elapsed,
             "elapsed_text": f"{minutes}m {seconds:02d}s",
@@ -6847,7 +6909,7 @@ class TestSession:
             "correct": self.correct_count,
             "accuracy": (self.correct_count / self.total
                          if self.total else 0.0),
-            "score": round(100 * self.correct_count / self.total)
+            "score": _round_half_up(100 * self.correct_count / self.total)
                      if self.total else 0,
             "elapsed_seconds": elapsed,
             "elapsed_text": f"{minutes}m {seconds:02d}s",
@@ -7034,7 +7096,7 @@ class BlocksGame:
             return self._event("empty", card)
         self.attempts += 1
         if checked["result"] == "correct":
-            points = 100 + round((1.0 - min(self.y, 1.0)) * 50) \
+            points = 100 + _round_half_up((1.0 - min(self.y, 1.0)) * 50) \
                 + min(self.streak, 10) * 5
             self.score += points
             self.cleared += 1
@@ -7199,8 +7261,12 @@ def study_plan_forecast(cards: list[Card], stats: dict[str, dict],
         target_day = date.fromisoformat(cleaned["target_date"])
     due_before_target = 0
     beyond_target = 0
+    suspended = 0
     for cid in unique:
         rec = _as_rec(stats.get(cid))
+        if _is_suspended(rec):
+            suspended += 1
+            continue
         right, wrong, reps = _record_counts(rec)
         if right + wrong == 0:
             unseen += 1
@@ -7225,7 +7291,7 @@ def study_plan_forecast(cards: list[Card], stats: dict[str, dict],
             due_buckets[today] = due_buckets.get(today, 0) + 1
         else:
             due_buckets[due_day] = due_buckets.get(due_day, 0) + 1
-    total = len(unique)
+    total = len(unique) - suspended
     streak = study_streak_days(daily, today)
     today_done = _daily_entry(daily, today.isoformat())["reviewed"]
     base = {
@@ -7282,7 +7348,10 @@ def study_plan_forecast(cards: list[Card], stats: dict[str, dict],
     if base["today_target"]:
         base["today_ratio"] = min(
             1.0, today_done / base["today_target"])
-        base["today_percent"] = round(
+        # Half-up like mobile Math.round (v3.10.134): Python
+        # round() is banker's, so 112.5% read 112 on desktop
+        # and 113 on the phone for the same plan.
+        base["today_percent"] = _round_half_up(
             100 * today_done / base["today_target"])
     else:
         base["today_ratio"] = 1.0
@@ -8226,6 +8295,8 @@ def today_recommendation(cards: list[Card],
     today_iso = today.isoformat()
     for index, card in enumerate(unique.values()):
         raw_rec = stats.get(card.id)
+        if _is_suspended(raw_rec):
+            continue
         score = mistake_score(raw_rec)
         if score > 0:
             raw_last = _as_rec(raw_rec).get("last_wrong")
@@ -9332,6 +9403,15 @@ def parse_import_text(text: str, fmt: str | None = None,
             continue
         directive = directive_re.match(stripped)
         if not directive:
+            # v3.10.134: a leading # comment (no delimiter) is
+            # skipped, not data — it used to stop the scan and
+            # poison separator detection ("# comment" + TSV
+            # rows imported zero cards).  A # line carrying a
+            # tab/comma is a #-initial card and stays data.
+            if stripped.startswith("#") and "\t" not in stripped \
+                    and "," not in stripped:
+                body_start += 1
+                continue
             break
         name, value = directive.group(1).lower(), directive.group(2)
         # A card whose question merely starts like a directive
