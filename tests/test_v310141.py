@@ -19,7 +19,11 @@ class DeckTagParityTests(unittest.TestCase):
                          ("x", ["2026考試", "a-b/c"]))
     def test_mobile_mirrors(self):
         js = (ROOT / "mobile/app.js").read_text(encoding="utf-8")
-        self.assertIn(r"(?<!\S)#([\p{L}\p{N}][\p{L}\p{N}_\-/]*)", js)
+        # v3.10.472: body also carries combining marks and
+        # the harvest takes a full-width ＃ / node.js / c++.
+        self.assertIn(r'"(?<!\\S)[#＃](" + body +', js)
+        self.assertIn(r'"[\\p{L}\\p{N}\\p{M}][\\p{L}\\p{N}\\p{M}_\\-/]*"',
+                      js)
         self.assertNotIn("#([A-Za-z0-9]", js)
     def test_version(self):
         self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")

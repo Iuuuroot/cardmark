@@ -1134,6 +1134,17 @@ console.log("mobile v3.6.2 dictation/shortcuts tests OK");
   assert.equal(dueOff.reminder.code, "rest");
   assert.equal(m.cleanStudyPlan(null), null);
   assert.equal(m.cleanStudyPlan({}), null);
+  // v3.10.469: a stored "false"/"off" reminder is off
+  // (cleanBool), missing still defaults on.
+  for (const v of ["false", "off", "no", "0", "", 0, null]) {
+    assert.equal(m.cleanStudyPlan(
+      { daily_new: 5, reminder: v }).reminder, false, String(v));
+  }
+  for (const v of ["true", "on", 1, true]) {
+    assert.equal(m.cleanStudyPlan(
+      { daily_new: 5, reminder: v }).reminder, true, String(v));
+  }
+  assert.equal(m.cleanStudyPlan({ daily_new: 5 }).reminder, true);
   assert.equal(m.studyPlanForecast([], {}, {}, null).status,
                "none");
 
@@ -1339,7 +1350,9 @@ console.log("mobile v3.7.2 cover/today/perf tests OK");
   assert.equal(healed.decks[0].cards[0].a, "");
   assert.deepEqual(healed.decks[0].cards[0].tags, []);
   assert.equal(healed.decks[0].cards[0].hint, "9");
-  assert.deepEqual(healed.decks[0].cards[1].tags, ["1", "Geo"]);
+  // v3.10.472: stored tags heal to the canonical spelling
+  // (Geo -> geo), like every tag entry point already did.
+  assert.deepEqual(healed.decks[0].cards[1].tags, ["1", "geo"]);
   assert.deepEqual(healed.decks[1].cards, []);
   assert.equal(healed.lang, "zh");
   assert.equal(healed.theme, "light");
@@ -6235,3 +6248,196 @@ console.log("mobile v3.10.466 card-editing tests OK");
                    { x: 0, y: 90, w: 20, h: 10 });
 }
 console.log("mobile v3.10.467 photo-card tests OK");
+
+// v3.10.468: themes — remembered per-side pick merges
+// across tabs like the theme itself.
+{
+  const base = { lang: "zh", theme: "light",
+    themeLight: "light", themeDark: "night",
+    folders: [], deckCovers: {}, studyPlan: null,
+    activeDeck: 0, stats: {}, daily: {},
+    decks: [{ id: "deck-1", name: "A", cards: [] }] };
+  // Local pending pick sakura; other tab saved unrelated.
+  const local = JSON.parse(JSON.stringify(base));
+  local.theme = "sakura"; local.themeLight = "sakura";
+  const healed = JSON.parse(JSON.stringify(base));
+  healed.lang = "en";
+  const merged = m.mergePendingProgress(local, healed, base);
+  assert.equal(merged.theme, "sakura");
+  assert.equal(merged.themeLight, "sakura");
+  assert.equal(merged.themeDark, "night");
+  assert.equal(merged.lang, "en");
+  // Flip to night and back returns to sakura.
+  const flipped = m.toggleThemeChoice(merged);
+  assert.equal(flipped.theme, "night");
+  assert.equal(m.toggleThemeChoice(flipped).theme, "sakura");
+  // Remote pick adopted when local memory untouched.
+  const local2 = JSON.parse(JSON.stringify(base));
+  local2.dailyGoal = 30;
+  const healed2 = JSON.parse(JSON.stringify(base));
+  healed2.theme = "ocean"; healed2.themeDark = "ocean";
+  const merged2 = m.mergePendingProgress(
+    local2, healed2, base);
+  assert.equal(merged2.theme, "ocean");
+  assert.equal(merged2.themeDark, "ocean");
+  assert.equal(merged2.themeLight, "light");
+}
+console.log("mobile v3.10.468 theme tests OK");
+
+// v3.10.470: mistake book — text recent answers heal, and a
+// future last_wrong caps at today instead of jumping the queue.
+{
+  assert.ok(m.mistakeScore(
+    { recent_results: ["0"], right: 5, wrong: 1, reps: 3 }) > 0);
+  assert.equal(m.mistakeScore(
+    { recent_results: [0, "1"] }), 0.375);
+  assert.equal(m.mistakeScore(
+    { recent_results: ["false", "true", "true"] }), 0);
+  assert.equal(m.recentEntry("１"), 1);
+  assert.equal(m.recentEntry("off"), 0);
+  assert.equal(m.recentEntry("junk"), null);
+  assert.deepEqual(
+    m.cleanStats({ x: { recent_results: ["0", "off", "junk", 1] } })
+      .x.recent_results, [0, 0, 1]);
+  assert.equal(m.lastWrongKey(
+    { last_wrong: "2999-01-01" }, "2026-12-31"), "2026-12-31");
+  assert.equal(m.lastWrongKey(
+    { last_wrong: "junk" }, "2026-12-31"), "");
+  const cards = ["old", "future", "today", "junk"]
+    .map((q) => ({ q, a: "a" }));
+  const stats = {};
+  const stamps = ["2026-12-30", "2999-01-01", "2026-12-31", "junk"];
+  cards.forEach((c, i) => {
+    stats[m.cardId(c)] = { recent_results: [0],
+                           last_wrong: stamps[i] };
+  });
+  assert.deepEqual(
+    m.mistakeCards(cards, stats, undefined, "2026-12-31")
+      .map((c) => c.q),
+    ["future", "today", "old", "junk"]);
+}
+console.log("mobile v3.10.470 mistake-book tests OK");
+{
+  // v3.10.471: print re-checked — code syntax stays
+  // literal, whitespace hint prints no empty line, linked
+  // (non-embedded) images are counted and disclosed.
+  assert.equal(
+    m.printText("Syntax: `{{c1::Paris::city}}` and {{c1::Paris}}"),
+    "Syntax: `{{c1::Paris::city}}` and Paris");
+  assert.equal(
+    m.printText("```\n{{c1::Paris}}\n```\n{{c1::Lyon}}"),
+    "```\n{{c1::Paris}}\n```\nLyon");
+  assert.equal(
+    m.printText("`{{occ:1,2,3,4:heart}}` {{occ:1,2,3,4:heart}}"),
+    "`{{occ:1,2,3,4:heart}}` （遮住的是：heart / covered: heart）");
+  const sheet = m.printableHtml(
+    [{ q: "![c](assets/cat.jpg) ![w](https://x.com/a.jpg) " +
+          "![d](data:image/png;base64,AAA)",
+       a: "a", hint: "  ", tags: [] }]);
+  assert.ok(sheet.includes("有 2 張圖片連到原檔案或網路"));
+  assert.ok(!sheet.includes("提示 / Hint:"));
+  assert.equal(m.printLinkedImages(
+    [{ q: "![d](data:image/png;base64,AAA)", a: "a" }]), 0);
+  assert.ok(!m.printableHtml(
+    [{ q: "![d](data:image/png;base64,AAA)", a: "a", tags: [] }])
+    .includes("連到原檔案或網路"));
+}
+console.log("mobile v3.10.471 print tests OK");
+{
+  // v3.10.472: look-same tags are one tag; inline harvest whole.
+  assert.deepEqual(
+    m.parseTagInput("café cafe\u0301 數學 數\u200b學 ＭＡＴＨ math"),
+    ["café", "math", "數學"]);
+  assert.equal(m.cleanTagName("＃ＭＡＴＨ"), "math");
+  const cards = m.parseDeck(
+    "Q: q ＃數學 #node.js #cafe\u0301\nA: a\n");
+  assert.equal(cards[0].q, "q");
+  assert.deepEqual(cards[0].tags, ["café", "node.js", "數學"]);
+}
+console.log("mobile v3.10.472 tag tests OK");
+{
+  // v3.10.473: Ctrl+? opens the shortcut sheet (a real
+  // keyboard reports Ctrl+Shift+/ as "?"); other
+  // Ctrl+Shift combos still belong to the browser/OS.
+  assert.equal(m.shortcutAction("?",
+    { ctrl: true, shift: true }), "shortcuts");
+  assert.equal(m.shortcutAction("?", { ctrl: true }),
+    "shortcuts");
+  assert.equal(m.shortcutAction("？",
+    { ctrl: true, shift: true }), "shortcuts");
+  assert.equal(m.shortcutAction("Z",
+    { ctrl: true, shift: true }), null);
+  assert.equal(m.shortcutAction("?",
+    { ctrl: true, shift: true, typing: true }), "shortcuts");
+}
+console.log("mobile v3.10.473 shortcut tests OK");
+{
+  // v3.10.474: accessibility — match results and exam
+  // urgency crossings announce (status/timer stay silent);
+  // opening state and the finish line do not double-speak.
+  assert.equal(m.examUrgencyAnnouncement(null, "warning"), null);
+  assert.equal(m.examUrgencyAnnouncement("calm", "calm"), null);
+  assert.equal(
+    m.examUrgencyAnnouncement("calm", "warning"), "warning");
+  assert.equal(
+    m.examUrgencyAnnouncement("warning", "warning"), null);
+  assert.equal(
+    m.examUrgencyAnnouncement("warning", "critical"),
+    "critical");
+  assert.equal(
+    m.examUrgencyAnnouncement("calm", "critical"), "critical");
+  assert.equal(
+    m.examUrgencyAnnouncement("critical", "warning"), null);
+  assert.equal(m.matchAnnounceKind("matched", false), "matched");
+  assert.equal(m.matchAnnounceKind("wrong", false), "wrong");
+  assert.equal(m.matchAnnounceKind("matched", true), null);
+  assert.equal(m.matchAnnounceKind("selected", false), null);
+  assert.equal(m.matchAnnounceKind("same_kind", false), null);
+}
+console.log("mobile v3.10.474 accessibility tests OK");
+{
+  // v3.10.475: performance — bare destinations jump-scan
+  // (a megabyte data: photo path no longer walks char by
+  // char in search/render), and the card-id hash keeps the
+  // exact same ids without copying the photo text.
+  assert.deepEqual(m.scanBareDest("photo(1).jpg)", 0),
+    { end: 12, depth: 0 });
+  assert.deepEqual(m.scanBareDest("a b.png)", 0),
+    { end: 1, depth: 0 });
+  assert.deepEqual(m.scanBareDest("a(b(c).png)", 0),
+    { end: 11, depth: 0 });
+  assert.deepEqual(m.scanBareDest("a.png", 0),
+    { end: 5, depth: 0 });
+  assert.equal(m.cardId({ q: "", a: "" }), "050c5d1f1f0030cd");
+  const photo = "![p](data:image/jpeg;base64," +
+    "A".repeat(500000) + ") what";
+  assert.equal(
+    m.searchCards([{ q: photo, a: "x", tags: [] }], "what")
+      .length, 1);
+  assert.equal(m.normalizeQuestion(photo), "what");
+  assert.ok(m.markdownToHtml("![p](assets/photo(1).jpg)")
+    .includes('class="card-img"'));
+}
+console.log("mobile v3.10.475 performance tests OK");
+{
+  // v3.10.477: flip/reveal animation — the height morph
+  // targets the persistent #card node, so restarting or
+  // switching mode/scope (or rotating) inside it must
+  // cancel it instead of forcing the old card's height
+  // onto the new card; hint/feedback rises are tracked.
+  const src = _rfs(new URL("../mobile/app.js", import.meta.url),
+    "utf8");
+  const slice = (a, b) => src.slice(src.indexOf(a),
+    src.indexOf(b, src.indexOf(a)));
+  assert.ok(slice("function start(jumpTo",
+    "function current()").includes("cancelRevealAnims();"));
+  assert.ok(slice("function slideForModeChange()",
+    "let cardAdvanceAnim")
+    .includes("if (direction) cancelRevealAnims();"));
+  assert.ok(src.includes("revealAnims.push(anim);"));
+  assert.ok(slice('$("hint").addEventListener',
+    '$("next").addEventListener')
+    .includes("revealAnims.push(el.animate(["));
+  assert.ok(src.includes("cancelRevealOnWidthChange"));
+}
+console.log("mobile v3.10.477 flip tests OK");

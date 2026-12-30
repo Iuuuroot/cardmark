@@ -60,7 +60,7 @@ class V310442Print(unittest.TestCase):
     def test_mobile_print_page_aligned(self):
         js = read("mobile", "app.js")
         i = js.index("function printText(")
-        block = js[i:i + 5200]
+        block = js[i:i + 9000]  # v3.10.471 printLinkedImages sits between
         self.assertIn("遮住的是", block)
         self.assertIn("提示 / hint:", block)
         # Junk / non-list / title / language hardening.
@@ -71,7 +71,7 @@ class V310442Print(unittest.TestCase):
         self.assertIn("ul{list-style:none", block)
         self.assertIn("pre{white-space:pre-wrap", block)
         self.assertIn('name="viewport"', block)
-        self.assertIn("printText, parseTagInput, masteryLevel", js)
+        self.assertIn("printText, printLinkedImages, parseTagInput, masteryLevel", js)
         # Empty deck still blocked with plain guidance.
         j = js.index('$("print-export").addEventListener')
         self.assertIn('toast(t("exportEmptyDeck"))', js[j:j + 400])

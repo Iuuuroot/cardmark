@@ -9,7 +9,8 @@ back to ON — the phone notified while desktop stayed
 off.  Daily goal: desktop clean(True)=1, mobile
 parseInt(true)=NaN fell back to the default 20.  Mobile
 now checks key presence for reminder and heals bool
-goals like desktop; string "false" stays truthy on both.
+goals like desktop.  (v3.10.469: string "false"/"off"
+now heals off on both, like other boolean settings.)
 Gemini flash-lite concurred.
 """
 import pathlib, unittest
@@ -26,7 +27,9 @@ class ReminderGoalHealingTests(unittest.TestCase):
         self.assertEqual(f.clean_daily_goal(True), 1)
     def test_mobile_mirrors(self):
         js = (ROOT / "mobile/app.js").read_text(encoding="utf-8")
-        self.assertIn('"reminder" in raw ? !!raw.reminder : true', js)
+        # v3.10.469: cleanBool, so "false"/"off" stays off.
+        self.assertIn(
+            '"reminder" in raw ? cleanBool(raw.reminder)', js)
         self.assertNotIn("reminder: raw.reminder !== false", js)
     def test_version(self):
         self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")

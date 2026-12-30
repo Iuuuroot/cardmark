@@ -87,7 +87,12 @@ class KeyboardRulebookTests(unittest.TestCase):
         self.assertEqual(act("/", ctrl=True, shift=True),
                          "shortcuts")
         self.assertEqual(act("z", ctrl=True), "undo")
-        self.assertEqual(act("z", meta=True), "undo")
+        # v3.10.473: meta is Cmd only on macOS; Win/Super
+        # combos belong to the OS everywhere else.
+        self.assertEqual(
+            act("z", meta=True, platform="darwin"), "undo")
+        self.assertIsNone(act("z", meta=True,
+                              platform="win32"))
         self.assertIsNone(act("n", alt=True))
         self.assertIsNone(act(" ", alt=True))
 
