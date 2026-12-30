@@ -1,4 +1,4 @@
-"""v3.10.249: render attribute writes guarded.
+"""v3.10.255: render attribute writes guarded.
 
 Identical lang/placeholder/aria writes per render tap;
 setAttr + equality checks + cached theme label.
@@ -12,6 +12,6 @@ class SetAttrTests(unittest.TestCase):
         self.assertIn("function setAttr(el, name, value)", js)
         self.assertIn("themeBtn._label", js)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.249")
+        self.assertEqual(f.__version__, "3.10.255")
 if __name__ == "__main__":
     unittest.main()

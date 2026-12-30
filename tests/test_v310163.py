@@ -1,4 +1,4 @@
-"""v3.10.249: cross-tab sync skips the merge-base heal.
+"""v3.10.255: cross-tab sync skips the merge-base heal.
 
 The storage handler parsed+healed the entire last-saved
 state as the three-way merge base on every sync, even when
@@ -17,6 +17,6 @@ class StorageSyncTests(unittest.TestCase):
                         seg.index("healState(JSON.parse(lastSavedJson))"))
         self.assertIn("if (hadPendingWrite && lastSavedJson)", seg)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.249")
+        self.assertEqual(f.__version__, "3.10.255")
 if __name__ == "__main__":
     unittest.main()

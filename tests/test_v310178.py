@@ -1,4 +1,4 @@
-"""v3.10.249: mode-sheet aria writes guarded."""
+"""v3.10.255: mode-sheet aria writes guarded."""
 import pathlib, unittest
 import flashdrill as f
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -8,6 +8,6 @@ class ModeAriaTests(unittest.TestCase):
         self.assertIn('setAttr($("starred-practice"), "aria-pressed"', js)
         self.assertIn('chip.hasAttribute("aria-disabled")', js)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.249")
+        self.assertEqual(f.__version__, "3.10.255")
 if __name__ == "__main__":
     unittest.main()

@@ -1,4 +1,4 @@
-"""v3.10.249: deck memo signature includes suspended.
+"""v3.10.255: deck memo signature includes suspended.
 
 Suspending a card with an existing record changed no
 aggregate in renderDecks' signature, so the header due
@@ -14,6 +14,6 @@ class DeckSigTests(unittest.TestCase):
         self.assertIn("statsSuspended", js)
         self.assertIn("coverEl.dataset.glyph", js)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.249")
+        self.assertEqual(f.__version__, "3.10.255")
 if __name__ == "__main__":
     unittest.main()
