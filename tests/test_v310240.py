@@ -1,4 +1,4 @@
-"""v3.10.249: changelog zh version numbers match headings."""
+"""v3.10.276: changelog zh version numbers match headings."""
 import pathlib, re, unittest
 import flashdrill as f
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -13,6 +13,6 @@ class ChangelogVersionTests(unittest.TestCase):
                 self.assertEqual(m.group(1), ver,
                                  f"{ver} mentions {m.group(1)}")
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.249")
+        self.assertEqual(f.__version__, "3.10.276")
 if __name__ == "__main__":
     unittest.main()

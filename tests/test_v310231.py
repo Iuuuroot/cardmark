@@ -1,4 +1,4 @@
-"""v3.10.249: stats due-day once."""
+"""v3.10.276: stats due-day once."""
 import pathlib, unittest
 import flashdrill as f
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -8,6 +8,6 @@ class StatsDueTests(unittest.TestCase):
         seg = js[js.index("function statsSummary"):js.index("function statsSummary")+2500]
         self.assertIn("dueKey === null || dueKey <= todayKey", seg)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.249")
+        self.assertEqual(f.__version__, "3.10.276")
 if __name__ == "__main__":
     unittest.main()

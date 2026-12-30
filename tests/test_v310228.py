@@ -1,4 +1,4 @@
-"""v3.10.249: due-day parse memoised."""
+"""v3.10.276: due-day parse memoised."""
 import pathlib, unittest
 import flashdrill as f
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -7,6 +7,6 @@ class DayValueCacheTests(unittest.TestCase):
         js = (ROOT / "mobile/app.js").read_text(encoding="utf-8")
         self.assertIn("_dayValueCache", js)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.249")
+        self.assertEqual(f.__version__, "3.10.276")
 if __name__ == "__main__":
     unittest.main()

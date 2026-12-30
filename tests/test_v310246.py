@@ -1,4 +1,4 @@
-"""v3.10.249: desktop hint template not mangled."""
+"""v3.10.276: desktop hint template not mangled."""
 import unittest
 import flashdrill as f
 class HintTests(unittest.TestCase):
@@ -8,6 +8,6 @@ class HintTests(unittest.TestCase):
             card = f.Card(question="q", answer=ans)
             self.assertIn(frag, f.hint_for(card, language="zh" if ans == "字" else "en"))
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.249")
+        self.assertEqual(f.__version__, "3.10.276")
 if __name__ == "__main__":
     unittest.main()

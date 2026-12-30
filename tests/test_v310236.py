@@ -1,4 +1,4 @@
-"""v3.10.249: match-unavailable toast states count and limit."""
+"""v3.10.276: match-unavailable toast states count and limit."""
 import pathlib, unittest
 import flashdrill as f
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -10,6 +10,6 @@ class MatchNoTests(unittest.TestCase):
         self.assertIn("80 characters", js)
         self.assertIn("MATCH_MAX_TEXT = 80", js)
     def test_version(self):
-        self.assertEqual(f.__version__, "3.10.249")
+        self.assertEqual(f.__version__, "3.10.276")
 if __name__ == "__main__":
     unittest.main()
