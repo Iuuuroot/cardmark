@@ -29643,3 +29643,6 @@ if (typeof document !== "undefined") {
   vv.addEventListener("scroll", schedule, { passive: true });
   apply();
 })();
+
+/* three-party merge: Gemini link primary, delete local card creation */
+(function geminiLinkPrimary(){var apply=function(){var add=document.getElementById('add');if(add&&!add.dataset.geminiPrimary){add.dataset.geminiPrimary='1';var c=add.cloneNode(true);c.id='add';c.dataset.geminiPrimary='1';c.textContent='連結 Gemini';c.setAttribute('aria-label','連結 Gemini 建卡');c.addEventListener('click',function(){window.open('https://gemini.google.com/app','_blank','noopener');});add.replaceWith(c);}document.querySelectorAll('button,[role="button"],.more-row').forEach(function(el){var t=(el.textContent||'').trim();if(/^(新增卡片|本機建卡|手動建卡|OCR|拍照建卡|相簿建卡|貼上建卡)/.test(t)){el.style.display='none';el.setAttribute('aria-hidden','true');}});};if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',apply);else apply();new MutationObserver(apply).observe(document.documentElement,{childList:true,subtree:true});})();
