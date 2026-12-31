@@ -1704,7 +1704,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "backup_exported": "✓ 備份已匯出到 {path}",
         "backup_choose_mode": "備份來自 {when}，含 {decks} 副牌組、{cards} 張卡、{stats} 筆進度、{daily} 天紀錄。合併還原不會刪掉你現在的牌組與進度，只把備份裡較新的進度併進來、牌組另外加入；覆蓋還原會用備份取代目前進度（現在的牌組檔案仍保留，備份牌組另外加入）。不確定就選合併。",
         "backup_dropped": "⚠ 這份備份有 {n} 筆損壞資料已被略過，內容不完整；覆蓋會讓遺失變成永久的，選合併比較安全。",
-        "backup_no_decks": "這份備份沒有牌組：只還原進度，你現在的牌組不管選哪種都會保留。",
+        "backup_no_decks": "這份備份沒有牌組：不管選合併或覆蓋，你現在的牌組檔案都保留；備份裡的進度與設定會照你選的方式還原。",
         "backup_merge": "合併還原",
         "backup_overwrite": "覆蓋還原",
         "backup_done": "✓ 已還原進度（{mode}）",
@@ -2339,7 +2339,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "backup_exported": "✓ Backup exported to {path}",
         "backup_choose_mode": "Backup from {when}: {decks} decks, {cards} cards, {stats} progress records, {daily} daily entries. Merge restore never deletes your current decks or progress — it folds in the backup's newer progress and adds its decks alongside; overwrite restore replaces your current progress with the backup (your current deck files stay, backup decks are added alongside). If unsure, choose merge.",
         "backup_dropped": "⚠ This backup had {n} damaged entries that were dropped — it is incomplete; overwriting makes the loss permanent. Merge is safer.",
-        "backup_no_decks": "This backup has no decks: only progress is restored; your current decks stay either way.",
+        "backup_no_decks": "This backup has no decks: your current deck files stay either way; its progress and settings restore the way you choose.",
         "backup_merge": "Merge restore",
         "backup_overwrite": "Overwrite restore",
         "backup_done": "✓ Progress restored ({mode})",
@@ -2655,10 +2655,84 @@ MODES = ("all", "due", "missed", "favorites", "leeches",
          "mistakes")  # v3.6.1: mistake book scope
 
 
+# v3.10.549: English count copy reads the count it shows —
+# "1 cards / 1 decks / 1 days" used to sit beside the one
+# card/deck/day it plainly meant.  Only the template is
+# singularised, before values are substituted, so a deck
+# named "1 cards" keeps its own name (mirrors mobile
+# singularizeCountCopy).
+_COUNT_COPY_SINGULARS = (
+    ("selected cards? They leave", "selected card? It leaves"),
+    ("more cards were", "more card was"),
+    ("more file(s) were", "more file was"),
+    ("damaged entries that were", "damaged entry that was"),
+    ("photo(s); they are", "photo; it is"),
+    ("cover(s); they are", "cover; it is"),
+    ("daily entries", "daily entry"),
+    ("progress records", "progress record"),
+    ("image reference(s)", "image reference"),
+    ("image cards", "image card"),
+    ("deck cards", "deck card"),
+    ("cards are", "card is"),
+    ("cards were", "card was"),
+    ("decks just stop", "deck just stops"),
+    ("file(s) were", "file was"),
+    ("folder(s) were", "folder was"),
+    ("card(s) were", "card was"),
+    ("more decks", "more deck"),
+    ("entries", "entry"),
+    ("duplicates", "duplicate"),
+    ("characters", "character"),
+    ("questions", "question"),
+    ("minutes", "minute"),
+    ("seconds", "second"),
+    ("mistakes", "mistake"),
+    ("reviews", "review"),
+    ("records", "record"),
+    ("folders", "folder"),
+    ("covers", "cover"),
+    ("points", "point"),
+    ("pairs", "pair"),
+    ("decks", "deck"),
+    ("cards", "card"),
+    ("days", "day"),
+    ("rows", "row"),
+    ("card(s)", "card"),
+    ("file(s)", "file"),
+    ("folder(s)", "folder"),
+    ("line(s)", "line"),
+    ("photo(s)", "photo"),
+    ("cover(s)", "cover"),
+    ("pair(s)", "pair"),
+)
+
+
+def singularize_count_copy(template: str, values: dict) -> str:
+    if not isinstance(template, str) or not values:
+        return template
+    out = template
+    for name, value in values.items():
+        one = value == 1 and not isinstance(value, bool) or \
+            (isinstance(value, str) and value.strip() == "1")
+        if not one:
+            continue
+        esc = re.escape(str(name))
+        out = re.sub(r"\b1-\{" + esc + r"\}\s+questions\b",
+                     "1 question", out)
+        for plural, singular in _COUNT_COPY_SINGULARS:
+            out = re.sub(
+                r"(\{" + esc + r"\}\s+)"
+                + re.escape(plural) + r"(?![A-Za-z])",
+                r"\g<1>" + singular, out)
+    return out
+
+
 def translate(language: str, key: str, **kwargs) -> str:
     table = STRINGS.get(language) if isinstance(language, str) \
         else None
     text = (table or STRINGS["zh"]).get(key, key)
+    if kwargs and language == "en":
+        text = singularize_count_copy(text, kwargs)
     return text.format(**kwargs) if kwargs else text
 
 
@@ -6361,6 +6435,34 @@ def parse_exam_config(count_text, minutes_text, available: int):
     return count, minutes, False
 
 
+def exam_error_field(count_text, minutes_text, available: int):
+    """Which exam field is wrong (pure, v3.10.547).
+
+    Returns "exam_count", "exam_minutes", or None when
+    both are valid.  The sheet used to focus the count
+    box even when only the minutes were invalid (phone
+    parity: parseExamConfig's errorField).
+    """
+    try:
+        avail = max(1, int(available))
+    except (TypeError, ValueError, OverflowError):
+        avail = 1
+    try:
+        count = int(str(count_text).strip())
+        count_bad = not 1 <= count <= avail
+    except (TypeError, ValueError):
+        count_bad = True
+    if count_bad:
+        return "exam_count"
+    try:
+        minutes = float(str(minutes_text).strip())
+        minutes_bad = not 1.0 <= minutes <= EXAM_MAX_MINUTES \
+            or minutes != minutes
+    except (TypeError, ValueError):
+        minutes_bad = True
+    return "exam_minutes" if minutes_bad else None
+
+
 def exam_urgent(remaining_seconds: float) -> bool:
     """True in the exam's last minute (pure, v3.8.1): the
     countdown stays quiet muted until then, red only when it
@@ -6594,21 +6696,50 @@ class KeyRepeatGuard:
         "Super_R", "Caps_Lock", "Num_Lock", "Scroll_Lock",
         "ISO_Level3_Shift", "Mode_switch"})
 
+    # v3.10.551: the same physical key under a different
+    # keysym is still held.  Holding 1 graded, then pressing
+    # Shift turned its auto-repeat into "exclam" — a new
+    # keysym the guard had never seen — and Shift+1 grades,
+    # so the next card graded without the digit ever being
+    # released.  Shifted symbols and capitals canonicalise
+    # to the unshifted key (keypad keys are separate physical
+    # keys and stay separate), for press and
+    # release alike (releasing Shift first reports "1").
+    _SHIFTED = {
+        "exclam": "1", "at": "2", "numbersign": "3",
+        "dollar": "4", "percent": "5", "asciicircum": "6",
+        "ampersand": "7", "asterisk": "8", "parenleft": "9",
+        "parenright": "0", "underscore": "minus",
+        "plus": "equal", "braceleft": "bracketleft",
+        "braceright": "bracketright", "bar": "backslash",
+        "colon": "semicolon", "quotedbl": "apostrophe",
+        "less": "comma", "greater": "period",
+        "question": "slash", "asciitilde": "grave",
+    }
+
     def __init__(self) -> None:
         self._held: dict = {}
+
+    @classmethod
+    def _canonical(cls, keysym: str) -> str:
+        key = cls._SHIFTED.get(keysym, keysym)
+        if len(key) == 1 and key.isalpha():
+            key = key.lower()
+        return key
 
     def press(self, keysym: str, now: float = None) -> bool:
         """Register a KeyPress; True when it is auto-repeat."""
         if not keysym or keysym in self._MODIFIERS:
             return False
+        key = self._canonical(keysym)
         moment = time.monotonic() if now is None else now
-        last = self._held.get(keysym)
-        self._held[keysym] = moment
+        last = self._held.get(key)
+        self._held[key] = moment
         return last is not None \
             and moment - last <= self.STALE_SECONDS
 
     def release(self, keysym: str) -> None:
-        self._held.pop(keysym, None)
+        self._held.pop(self._canonical(keysym or ""), None)
 
     def clear(self) -> None:
         self._held.clear()
@@ -16783,7 +16914,10 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 text = self._t("exam_invalid", count=available)
                 hint.configure(text=text, fg=COLORS["red"],
                                font=self._ui_font(text, 12))
-                entries["exam_count"].focus_set()
+                field = exam_error_field(
+                    entries["exam_count"].get(),
+                    entries["exam_minutes"].get(), available)
+                entries[field or "exam_count"].focus_set()
                 return
             close()
             self._start_exam(count, minutes)

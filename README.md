@@ -54,7 +54,7 @@ no cloud, your decks stay plain files you own.
 | 📚 Many decks at once | Multiple files, or a whole directory loaded recursively |
 | ✅ Deck checking | `--check` finds missing answers, duplicates, unclosed fences |
 | 📊 Statistics | `--stats` reports reviewed / due / mastered / accuracy / tags; Statistics page adds heatmap, 7-day bars and a 14-day due forecast |
-| 📤 Export | CSV, or Anki-importable TSV (`--export csv\|anki`) |
+| 📤 Export | CSV, Anki-importable TSV, printable HTML, a share pack or a Markdown deck (`--export csv\|anki\|print\|share\|md`) |
 | 🎨 Terminal polish | Progress bar, colors (`NO_COLOR` honored), streaks, session summary |
 | 🖥️ Desktop GUI | Pure-white light + night themes, tkinter app: clean one-focus layout, whisper-grey floating cards, black/white pill actions, SF Symbols-grade icons, iOS fluid motion, fashion editorial typography (bundled Playfair Display + Inter + rounded jf open huninn for Chinese), EN/繁中 UI |
 | 🪟 Windows EXE | Single-file `cardmark.exe`, examples embedded, no Python needed |
@@ -63,9 +63,9 @@ no cloud, your decks stay plain files you own.
 | 🃏 Show-answer button | Only the **Show answer** button reveals the answer (desktop Space works too) — tapping/clicking the card itself does nothing, no flip or wobble animation. On mobile, swipe left/right grades once the answer is showing; swiping before revealing does nothing |
 | 💡 Hint & ⏭️ Next | **Hint** button under Show answer (deck `Hint:` line, or auto first-letter/length/tags — never the full answer); **Next** skips a card without grading |
 | ↩️ Undo & summary | Undo the last grade (Ctrl+Z / U); end-of-round sheet with accuracy, time and grade distribution |
-| 🌙 24 soft themes | Light, night and 22 soft colour themes (sakura, matcha, lagoon, aurora…), desaturated so nothing shouts; the home screen only toggles light/night, and More/settings opens a roomy two-column picker with a real preview per theme, remembered on desktop and mobile |
+| 🌙 24 soft themes | Light, night and 22 soft colour themes (sakura, matcha, lagoon, aurora…), desaturated so nothing shouts; the home screen only toggles light/night; More → **More themes** opens a roomy two-column picker with a real preview per theme, remembered on desktop and mobile |
 | 📱 Mobile PWA + Android APK | `mobile/` installs to the home screen (offline); every release also carries a sideloadable `cardmark-v<version>.apk` |
-| 📸 Photo cards, two ways | **Gemini auto cards (online, needs your key)** fill in the question and meaning for you — no typing; or **make it on this device (offline, no key, no network)**: cover, draw, crop and annotate the photo yourself, meaning optional. Photo goes on the question side (you see it first) or the answer side (it appears after you flip). Upload one image, many at once, or paste from the clipboard (Ctrl+V); images are copied to `assets/` beside the deck |
+| 📸 Photo cards, two ways | **Gemini auto cards (online, needs your key)** fill in the question and meaning for you — no typing; or **make it on this device (offline, no key, no network)**: ready cards are made on the device with question and answer prefilled (editable), and the quiz starts at once — no typing. Cover/draw/crop tools are still there if you want to adjust a card yourself. Photo goes on the question side (you see it first) or the answer side (it appears after you flip). Upload one image, many at once, or paste from the clipboard (Ctrl+V); images are copied to `assets/` beside the deck |
 | 🪶 Zero dependencies | CLI is Python 3.9+ standard library only; the GUI optionally uses Pillow for image decoding and clipboard paste (bundled in the exe) |
 | 🔊 Text-to-speech (v3.4) | **Read question / Read answer** buttons on desktop + mobile; language auto-detected （中文 zh-TW / English / 日本語 / 한국어). Desktop uses built-in OS voices only (Windows SAPI via PowerShell, macOS `say`, Linux `spd-say`/`espeak-ng`) — zero new dependencies, gentle hint when no voice exists; mobile uses the Web Speech API |
 | 🎯 Multiple choice (v3.4) | Distractors auto-built from other cards' answers (same-tag and similar-length first), shuffled; tap to answer — right grades **Good**, wrong grades **Again**. Small decks degrade gracefully to fewer options or normal mode |
@@ -104,8 +104,9 @@ Four focused modes in the app: Learn, Multiple choice, Timed exam, Match.
 Photo cards come in two plainly labelled ways: **Gemini auto cards
 (online, needs your key)** — the question and meaning are filled in for
 you, no typing, start quizzing immediately — or **make it on this
-device (offline, no key, no network)** — cover, draw, crop and annotate
-the photo yourself. There is no suspend/pause-card feature; cards you
+device (offline, no key, no network)** — ready cards are made on the
+device with question and answer prefilled (editable), and the quiz
+starts at once, no typing. There is no suspend/pause-card feature; cards you
 have not learned simply come back in review.
 
 One deck, many ways to practise it. On desktop the modes live in the
@@ -285,7 +286,8 @@ executable yourself on Windows by double-clicking
 The `mobile/` folder is a self-contained progressive web app with
 the same design language (pure-white background, whisper-grey
 rounded cards, black pill actions, a light/night toggle on the home
-screen plus 24 soft themes in a roomy two-column picker under More,
+screen plus 24 soft themes in a roomy two-column picker under
+More → **More themes**,
 remembered in `localStorage`): built-in sample deck, import `.md`
 decks from the phone file picker, Q/A parsing with tags, cloze and
 Markdown images, Show-answer button to reveal (tapping the card
@@ -590,7 +592,7 @@ both via the official Google Fonts repository, plus **jf open
 | 📚 多牌組 | 可傳入多個檔案，或整個目錄遞迴載入 |
 | ✅ 牌組檢查 | `--check` 找出缺答案、重複卡、未關閉的 code fence |
 | 📊 統計報告 | `--stats` 顯示已複習／到期／已精通／正確率／標籤；統計頁含 heatmap、近 7 天與未來 14 天到期預測 |
-| 📤 匯出 | CSV，或可匯入 Anki 的 TSV（`--export csv\|anki`） |
+| 📤 匯出 | CSV、可匯入 Anki 的 TSV、列印 HTML、分享包或 Markdown 牌組（`--export csv\|anki\|print\|share\|md`） |
 | 🎨 終端體驗 | 進度條、顏色（支援 `NO_COLOR`）、連勝、session 總結 |
 | 🖥️ 桌面 GUI | 純白淺色 + 夜晚主題 tkinter 應用：簡潔單焦點版面、淺灰卡浮層、黑白膠囊主按鈕、SF Symbols 級圖示、iOS 流體動效、時尚編輯排版（內嵌 Playfair Display + Inter + jf open 粉圓圓體中文）、中英雙語介面 |
 | 🪟 Windows EXE | 單檔 `cardmark.exe`，內建範例牌組，不需安裝 Python |
@@ -599,9 +601,9 @@ both via the official Google Fonts repository, plus **jf open
 | 🃏 顯示答案按鈕 | 只有按**顯示答案**才會顯示答案（桌面空白鍵亦可）；點卡片本體完全沒反應，不翻面、不晃動。手機版答案顯示後左右滑評分，未顯示時滑動也不會顯示答案 |
 | 💡 提示與 ⏭️ 下一題 | 顯示答案下有**提示**鈕（牌組 `Hint:` 行，或自動開頭字／字數／標籤，絕不洩漏完整答案）；**下一題**不評分直接跳過 |
 | ↩️ 復原與總結 | 評錯可復原（Ctrl+Z / U）；一輪結束有正確率／用時／評分分布總結與再練一次／只練錯題 |
-| 🌙 24 套柔和主題 | 淺色、夜晚加 22 套柔和彩色主題（櫻吹雪粉、宇治抹茶、晴空潟湖、極光午夜…），降過飽和不突出；主畫面只能切淺色／夜晚，「更多」裡是兩欄大卡選單、每格有真實預覽，會記住，桌面與手機版都有 |
+| 🌙 24 套柔和主題 | 淺色、夜晚加 22 套柔和彩色主題（櫻吹雪粉、宇治抹茶、晴空潟湖、極光午夜…），降過飽和不突出；主畫面只能切淺色／夜晚；「更多」→「更多主題」打開兩欄大卡選單、每格有真實預覽，會記住，桌面與手機版都有 |
 | 📱 手機版 PWA + Android APK | `mobile/` 可加到主畫面離線使用；每個 release 附可直接安裝的 `cardmark-v<version>.apk` |
-| 📸 照片字卡，兩條路 | **Gemini 自動做卡（線上、需 Key）**：題目與意思自動填好，不用打字；或**本機做卡（不用 Key、不用網路）**：自己遮擋、繪製、裁切、標註，意思可補也可留空。照片可放題目面（先看到照片）或答案面（翻面才看到）。可上傳單張、多張批次，或 Ctrl+V 貼上；圖片複製到牌組旁的 `assets/` |
+| 📸 照片字卡，兩條路 | **Gemini 自動做卡（線上、需 Key）**：題目與意思自動填好，不用打字；或**本機做卡（不用 Key、不用網路）**：直接在本機做成字卡、題目和答案先填好（可改），馬上開始測驗，不用自己打。想自己調整時，遮擋／繪製／裁切工具也還在。照片可放題目面（先看到照片）或答案面（翻面才看到）。可上傳單張、多張批次，或 Ctrl+V 貼上；圖片複製到牌組旁的 `assets/` |
 | 🪶 零依賴 | CLI 只用 Python 3.9+ 標準函式庫；GUI 可選 Pillow 解碼圖片與剪貼簿貼上（exe 已內建） |
 | 🔊 語音朗讀（v3.4） | 桌面＋手機都有**朗讀題目／朗讀答案**鈕，自動偵測語言（中文 zh-TW／英文／日文／韓文）。桌面只用系統內建語音（Windows SAPI 經 PowerShell、macOS `say`、Linux `spd-say`/`espeak-ng`），零新依賴，沒語音時溫和提示不崩潰；手機用 Web Speech API |
 | 🎯 選擇題模式（v3.4） | 干擾選項自動取自其他卡的答案（同標籤、長度相近優先）並洗牌；點選即判對錯，答對評 **Good**、答錯評 **Again**。牌組太少自動降級（選項變少或回一般模式） |
@@ -639,7 +641,8 @@ both via the official Google Fonts repository, plus **jf open
 App 裡只有四個專注模式：學習 Learn、選擇題、計時考試、配對 Match。
 照片字卡兩條路講清楚：**Gemini 自動做卡（線上、需 Key）**題目與意思
 自動填好、不用打字、馬上開始測驗；**本機做卡（不用 Key、不用網路）**
-自己遮擋、繪製、裁切、標註。沒有暫停字卡功能 — 還沒學會的卡就是
+直接在本機做成字卡、題目和答案先填好（可改），馬上開始測驗，
+不用自己打。沒有暫停字卡功能 — 還沒學會的卡就是
 之後複習再出現。
 
 同一套牌組，四種練法。桌面版模式在練習列；手機版範圍 chips 留在

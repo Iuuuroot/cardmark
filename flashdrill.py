@@ -123,7 +123,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import unquote as _url_unquote
 
-__version__ = "3.10.546"
+__version__ = "3.10.552"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 
@@ -871,6 +871,20 @@ def _card_speech_norm(card: Card,
         cache[norm_key] = normalize_answer(
             card.answer if answer else card.question)
     return cache[speech_key], cache[norm_key]
+
+
+def _card_mc_equiv(card: Card,
+                   answer: bool = True) -> str | None:
+    """mc_equiv_key of the card's speech side, cached
+    (v3.10.548): MC re-keyed every sampled candidate on
+    every question — the numeric/date parse (BigInt-free
+    here, but a dozen regexes) ran although the speech
+    text it keys was already cached per card."""
+    cache = _card_cache(card)
+    key = "mc_equiv_a" if answer else "mc_equiv_q"
+    if key not in cache:
+        cache[key] = mc_equiv_key(_card_speech(card, answer))
+    return cache[key]
 
 
 def _card_typed_norm(card: Card, answer: bool = True) -> str:
@@ -4820,6 +4834,61 @@ for _cp in (0x27, 0x2018, 0x2019, 0x02BC, 0x2D, 0x2010,
             0xFE58, 0xFE63, 0x2043, 0x0640):
     _SEARCH_FOLD_EXTRA[_cp] = None
 del _cp
+# v3.10.552: invisible format marks copied with the word
+# (word joiner, bidi controls/isolates, Arabic letter mark,
+# variation selectors, interlinear annotation anchors, the
+# keycap combiner) and an emoji's skin-tone modifier are
+# not part of the word a person typed: ❤️ found nothing on
+# a ❤ card, 👋🏽 nothing on a 👋 card, and apple<2060>pie
+# was not applepie.  Greek koronis/psili standalones join
+# like the apostrophes they look like.  Mobile mirrors.
+for _cp in (0x061C, 0x180E, 0x20E3, 0x02BE, 0x1FBD, 0x1FBF,
+            0x1FCD, 0x1FCE, 0x1FDD, 0x1FDE, 0x1FED, 0x1FEE,
+            0x1FFD):
+    _SEARCH_FOLD_EXTRA[_cp] = None
+for _lo, _hi in ((0x202A, 0x202F), (0x2060, 0x2065),
+                 (0x2066, 0x206A), (0xFE00, 0xFE10),
+                 (0xFFF9, 0xFFFC), (0x1F3FB, 0x1F400),
+                 (0xE0100, 0xE01F0)):
+    for _cp in range(_lo, _hi):
+        _SEARCH_FOLD_EXTRA[_cp] = None
+del _cp, _lo, _hi
+# v3.10.552: a digit is the same digit in any script
+# (١٢٣ / १२३ / ๑๒๓ read as 123) and raised or lowered
+# (x², H₂O read as x2, H2O); circled ① and ㎡ still do
+# not read as 1 / m2 (no general NFKC).  Zero points of
+# the decimal-digit blocks; mobile mirrors the list.
+_SEARCH_DIGIT_ZEROS = (
+    0x0660, 0x06F0, 0x07C0, 0x0966, 0x09E6, 0x0A66, 0x0AE6,
+    0x0B66, 0x0BE6, 0x0C66, 0x0CE6, 0x0D66, 0x0DE6, 0x0E50,
+    0x0ED0, 0x0F20, 0x1040, 0x1090, 0x17E0, 0x1810, 0x1946,
+    0x19D0, 0x1A80, 0x1A90, 0x1B50, 0x1BB0, 0x1C40, 0x1C50,
+    0xA620, 0xA8D0, 0xA900, 0xA9D0, 0xA9F0, 0xAA50, 0xABF0,
+    0x104A0, 0x10D30, 0x11066, 0x110F0, 0x11136, 0x111D0,
+    0x112F0, 0x11450, 0x114D0, 0x11650, 0x116C0, 0x11730,
+    0x118E0, 0x11950, 0x11C50, 0x11D50, 0x11DA0, 0x11F50,
+    0x16A60, 0x16AC0, 0x16B50, 0x1D7CE, 0x1D7D8, 0x1D7E2,
+    0x1D7EC, 0x1D7F6, 0x1E140, 0x1E2F0)
+for _zero in _SEARCH_DIGIT_ZEROS:
+    for _digit in range(10):
+        _SEARCH_FOLD_EXTRA[_zero + _digit] = str(_digit)
+for _digit, _cp in enumerate(
+        (0x2070, 0x00B9, 0x00B2, 0x00B3, 0x2074, 0x2075,
+         0x2076, 0x2077, 0x2078, 0x2079)):
+    _SEARCH_FOLD_EXTRA[_cp] = str(_digit)
+    _SEARCH_FOLD_EXTRA[0x2080 + _digit] = str(_digit)
+del _zero, _digit, _cp
+# v3.10.552: a thousands comma and a date's / or . are
+# the same number/date however they are punctuated
+# (1,000 is 1000, 2026/12/31 is 2026-12-31 — the hyphen
+# already joins); a plain pair comma (10,20) and a
+# decimal point (3.14) stay literal.  Mobile mirrors.
+_SEARCH_THOUSANDS_RE = re.compile(
+    r"(?<=\d),(?=\d{3}(?:,\d{3})*(?:\D|$))")
+_SEARCH_DATE_YMD_RE = re.compile(
+    r"(?<!\d)(\d{4})[/.](\d{1,2})[/.](\d{1,2})(?!\d)")
+_SEARCH_DATE_DMY_RE = re.compile(
+    r"(?<!\d)(\d{1,2})[/.](\d{1,2})[/.](\d{4})(?!\d)")
 # Combining diacritics (U+0300–U+036F) plus the optional
 # vowel/cantillation marks people leave out when typing
 # Hebrew, Arabic and Syriac: café is found by cafe and
@@ -4853,15 +4922,25 @@ def _search_fold(text: str) -> str:
     Hebrew/Arabic/Syriac vowel marks drop like accents, and
     look-alike apostrophes, hyphens, a small ＃ and the
     Arabic tatweel read the same as the plain spelling.
+
+    v3.10.552: invisible format marks, variation selectors
+    and emoji skin tones drop (❤️ is ❤, 👋🏽 is 👋), a
+    digit reads the same in any script or raised/lowered
+    (١٢٣ is 123, H₂O is H2O), and a thousands comma or a
+    date's / or . reads as the plain number/date (1,000
+    is 1000, 2026/12/31 is 2026-12-31).
     """
     text = unicodedata.normalize("NFC", text) \
         .translate(_FULLWIDTH).casefold()
     text = unicodedata.normalize("NFD", text)
     text = _SEARCH_DIACRITIC_RE.sub("", text)
-    return unicodedata.normalize(
+    text = unicodedata.normalize(
         "NFC",
         unicodedata.normalize("NFC", text)
         .translate(_SEARCH_FOLD_EXTRA))
+    text = _SEARCH_THOUSANDS_RE.sub("", text)
+    text = _SEARCH_DATE_YMD_RE.sub(r"\1\2\3", text)
+    return _SEARCH_DATE_DMY_RE.sub(r"\1\2\3", text)
 
 
 # Punctuation people wrap a word in when they copy it from a
@@ -7423,7 +7502,7 @@ def make_multiple_choice(card: Card, pool: list[Card], *,
         return None
     correct_norm = _card_normalized(card, not reverse)
     seen = {correct_norm}
-    correct_equiv = mc_equiv_key(correct_clean)
+    correct_equiv = _card_mc_equiv(card, not reverse)
     if correct_equiv:
         seen.add(correct_equiv)
     card_tags = set(card.tags)
@@ -7449,11 +7528,14 @@ def make_multiple_choice(card: Card, pool: list[Card], *,
             # raw markup is never an option (v3.10.427).
             if not clean or not key or key in seen:
                 continue
-            equiv = mc_equiv_key(clean)
+            equiv = _card_mc_equiv(other_card, not reverse)
             if equiv and equiv in seen:
                 continue
+            # v3.10.548: the cached speech key, not a fresh
+            # normalize of the clean text per candidate.
             if _mc_contains_answer(
-                    correct_norm, normalize_answer(clean)):
+                    correct_norm,
+                    _card_speech_key(other_card, not reverse)):
                 continue
             seen.add(key)
             if equiv:
@@ -11913,15 +11995,19 @@ def share_text(pack: dict, language: str = "zh",
         or dropped > 0 or shortened > 0
     if _clean_language(language) == "en":
         lines = [
-            f"📚 CardMark deck: {parsed_name} ({count} cards)",
-            "Import: open CardMark → Share pack → Import, then "
-            "pick the .cardmark.json file"
-            + (" or paste the share code below." if code
-               else "."),
+            f"📚 CardMark deck: {parsed_name} "
+            f"({count} {'card' if count == 1 else 'cards'})",
+            "Import: open CardMark, tap More (on desktop, "
+            "the Share pack button), then Share pack → "
+            "Import pack file and pick the .cardmark.json "
+            "file"
+            + (", or paste the share code below and tap "
+               "Import from code." if code else "."),
         ]
         if image_count:
             lines.append(
-                f"Note: {image_count} image reference(s) are "
+                f"Note: {image_count} image "
+                f"{'reference is' if image_count == 1 else 'references are'} "
                 "listed in the pack; image files are not "
                 "embedded.")
         if truncated:
@@ -11929,12 +12015,20 @@ def share_text(pack: dict, language: str = "zh",
             # out" when only a long card was shortened reads
             # as a contradiction.
             if dropped and shortened:
-                detail = (f"{dropped} card(s) left out, "
-                          f"{shortened} shortened")
+                detail = (
+                    f"{dropped} "
+                    f"{'card' if dropped == 1 else 'cards'} "
+                    f"left out, {shortened} shortened")
             elif dropped:
-                detail = f"{dropped} card(s) left out"
+                detail = (
+                    f"{dropped} "
+                    f"{'card' if dropped == 1 else 'cards'} "
+                    "left out")
             elif shortened:
-                detail = f"{shortened} long card(s) shortened"
+                detail = (
+                    f"{shortened} long "
+                    f"{'card' if shortened == 1 else 'cards'} "
+                    "shortened")
             else:
                 detail = "some content was cut"
             lines.append(
@@ -11943,9 +12037,11 @@ def share_text(pack: dict, language: str = "zh",
     else:
         lines = [
             f"📚 CardMark 牌組：{parsed_name}（{count} 張卡）",
-            "匯入方式：開啟 CardMark → 分享包 → 匯入，選擇 "
-            ".cardmark.json 檔案"
-            + ("，或貼上下方的分享碼。" if code else "。"),
+            "匯入方式：開啟 CardMark，點「更多」（桌面版點"
+            "「分享包」按鈕）→「分享包」→「匯入分享包"
+            "檔案」，選擇 .cardmark.json 檔案"
+            + ("；或貼上下方的分享碼，再點「用分享碼匯入」。"
+               if code else "。"),
         ]
         if image_count:
             lines.append(
@@ -13518,6 +13614,12 @@ def _clean_backup_decks(raw, *, complete: bool = False) -> list[dict]:
                 text = tag if complete else tag[:64]
                 if text and text not in clean_tags:
                     clean_tags.append(text)
+            if not complete:
+                # v3.10.550: _tag_list's limit returns one
+                # extra tag for truncation detection, so a
+                # restore kept 33 tags where the phone and
+                # share packs keep 32.
+                clean_tags = clean_tags[:32]
             cards.append({"q": q, "a": a, "tags": clean_tags,
                           "hint": hint if complete
                           else hint[:100_000],
