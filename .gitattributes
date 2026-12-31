@@ -1,0 +1,13 @@
+# v3.10.606: keep text files LF on every checkout (Windows
+# core.autocrlf otherwise rewrites them to CRLF and the
+# multi-line source assertions in tests/test_mobile.mjs
+# fail in the Windows EXE build).
+*.py text eol=lf
+*.js text eol=lf
+*.mjs text eol=lf
+*.css text eol=lf
+*.html text eol=lf
+*.md text eol=lf
+*.json text eol=lf
+*.toml text eol=lf
+*.yml text eol=lf

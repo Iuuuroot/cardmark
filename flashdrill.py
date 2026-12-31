@@ -123,7 +123,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import unquote as _url_unquote
 
-__version__ = "3.10.601"
+__version__ = "3.10.606"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 
@@ -3246,6 +3246,17 @@ def _record_fold(key) -> str:
 
 _RECORD_KEY_BY_FOLD = {_record_fold(name): name
                        for name in _RECORD_KEYS}
+# v3.10.602: a progress record naming its card the way a
+# card itself is written (q/a, front/back, 題目/答案) is
+# the same face — only question/answer re-keyed on
+# restore, so progress under q/a stayed under its old key
+# beside the card it plainly names, split in two.
+for _alias in _QUESTION_KEYS:
+    _RECORD_KEY_BY_FOLD.setdefault(
+        _record_fold(_alias), "question")
+for _alias in _ANSWER_KEYS:
+    _RECORD_KEY_BY_FOLD.setdefault(
+        _record_fold(_alias), "answer")
 
 
 def _canonical_record_key(key) -> str | None:
@@ -3530,6 +3541,18 @@ def _canonicalize_record(rec: dict) -> dict:
                     break
             if chosen is not None:
                 out[canon] = chosen
+        elif canon in ("question", "answer"):
+            # v3.10.602: lines / {text: ...} sides read
+            # like a card side; a junk canonical side
+            # falls through to a usable q/a twin.
+            keys = _QUESTION_KEYS if canon == "question" \
+                else _ANSWER_KEYS
+            chosen = ""
+            for value in exact + aliases:
+                chosen = _side_text(value, keys)
+                if chosen.strip():
+                    break
+            out[canon] = chosen
         else:  # dates / plain text
             chosen = None
             for value in exact + aliases:
@@ -3868,6 +3891,19 @@ def _shift_day(day: date, days: int) -> date:
     return date.fromordinal(ordinal)
 
 
+# v3.10.602: a daily count under the words it reads as
+# (total / 複習, right / 答對) is the same count — only
+# reviewed/correct spellings read, so a hand-edited
+# backup's day restored as 0/0 beside its counts.
+_DAILY_COUNT_ALIASES = {
+    "reviewed": ("reviewed", "reviews", "total",
+                 "複習", "總複習", "複習數", "已複習",
+                 "複習張數"),
+    "correct": ("correct", "right", "答對", "正確",
+                "答對數", "答對張數"),
+}
+
+
 def _daily_count(entry: dict, name: str) -> int:
     """One daily count under any look-alike spelling.
 
@@ -3879,30 +3915,16 @@ def _daily_count(entry: dict, name: str) -> int:
     number, like twin day keys in _clean_daily.  Mobile
     dailyCount mirrors this.
     """
+    aliases = _DAILY_COUNT_ALIASES.get(name, (name,))
+    folded_aliases = {_backup_fold(a) for a in aliases}
     best = 0
     for key, value in entry.items():
         if type(key) is not str:
             continue
-        if key == name:
+        if key in aliases:
             best = max(best, _safe_int(value))
             continue
-        # First-letter prefilter like _is_favorite_key:
-        # folding only strips, drops zero-width and folds
-        # full-width/lowercase.
-        if key and key[0].isascii() and key[0].isalpha() \
-                and key[0].lower() != name[0]:
-            continue
-        # v3.10.562 perf: plain ASCII word folds by case only.
-        if key.isascii() and key.isalpha():
-            if key.lower() == name:
-                best = max(best, _safe_int(value))
-            continue
-        text = "".join(
-            chr(ord(ch) - 0xFEE0)
-            if "\uff01" <= ch <= "\uff5e" else ch
-            for ch in key.strip()
-            if ch not in "\u200b\u200c\u200d\ufeff")
-        if text.lower() == name:
+        if _backup_fold(key) in folded_aliases:
             best = max(best, _safe_int(value))
     return max(0, best)
 
@@ -4431,6 +4453,39 @@ def merge_stats_external(local_stats, local_daily,
     return stats, daily
 
 
+def _reorder_by_local(items, local_ids, base_ids,
+                      existing_ids, id_of):
+    """v3.10.603: order is a change too (phone mirror,
+    v3.10.574) — when this side reordered the shared ids
+    and the file did not, the pending order wins;
+    additions the file made keep their relative place
+    after the shared ids."""
+    def seq(ids, keep):
+        return [i for i in ids if i in keep]
+    base_set = set(base_ids)
+    if seq(local_ids, base_set) == \
+            seq(base_ids, set(local_ids)):
+        return items
+    if seq(existing_ids, base_set) != \
+            seq(base_ids, set(existing_ids)):
+        return items
+    positions = {}
+    for i, item_id in enumerate(local_ids):
+        positions.setdefault(item_id, []).append(i)
+    seen = {}
+    keyed = []
+    for i, item in enumerate(items):
+        item_id = id_of(item)
+        rank = seen.get(item_id, 0)
+        seen[item_id] = rank + 1
+        ranks = positions.get(item_id) or []
+        at = ranks[rank] if rank < len(ranks) else None
+        keyed.append((at if at is not None
+                      else len(local_ids) + i, i, item))
+    keyed.sort(key=lambda entry: (entry[0], entry[1]))
+    return [entry[2] for entry in keyed]
+
+
 def _merge_folders_external(local, existing, base):
     """Per-folder three-way merge (v3.10.559, phone mirror):
     folder ids are the next free folder-N, so two instances
@@ -4493,7 +4548,13 @@ def _merge_folders_external(local, existing, base):
             **folder,
             "name": loc["name"] if loc["name"] != bas["name"]
                     else folder["name"],
-            "decks": decks[:MAX_FOLDER_DECKS]})
+            # v3.10.603: membership order is a change too
+            # (phone mirror) — reordering a folder's decks
+            # here lost to the file merely renaming it.
+            "decks": _reorder_by_local(
+                decks, loc["decks"], bas["decks"],
+                folder["decks"],
+                lambda deck_id: deck_id)[:MAX_FOLDER_DECKS]})
     for folder in local_list:
         if any(f["id"] == folder["id"] for f in folders):
             continue
@@ -4501,6 +4562,14 @@ def _merge_folders_external(local, existing, base):
         if bas is not None and folder == bas:
             continue  # deleted in file, untouched locally
         folders.append(folder)
+    # v3.10.603: the folder list's own order is a change
+    # too — the phone kept a pending reorder since
+    # v3.10.574, here it lost to any file-side folder edit.
+    folders = _reorder_by_local(
+        folders, [f["id"] for f in local_list],
+        [f["id"] for f in base_list],
+        [f["id"] for f in existing_list],
+        lambda folder: folder["id"])
     return folders[:MAX_FOLDERS]
 
 
@@ -4677,20 +4746,35 @@ def merge_settings_external(local, existing, base):
             # (phone mirror) — the file's field vanished.
             # Per field three-way; made on both sides,
             # fields union with this side winning a clash.
-            bas = base.get(key) \
-                if isinstance(base.get(key), dict) else {}
-            out = dict(merged[key])
-            for field in set(bas) | set(local[key]) \
-                    | set(merged[key]):
-                if local[key].get(field) == bas.get(field) \
-                        and (field in local[key]) \
-                        == (field in bas):
-                    continue
-                if field in local[key]:
-                    out[field] = local[key][field]
-                else:
-                    out.pop(field, None)
-            merged[key] = out
+            # v3.10.603: per field all the way down
+            # (phone mirror) — a nested structured field
+            # both sides changed landed whole from this
+            # process, losing the file's subfield.
+            def merge_extra(loc, hea, bas, depth=0):
+                out = dict(hea)
+                for field in set(bas) | set(loc) | set(hea):
+                    if loc.get(field) == bas.get(field) \
+                            and (field in loc) \
+                            == (field in bas):
+                        continue
+                    if field not in loc:
+                        out.pop(field, None)
+                    elif depth < 32 \
+                            and isinstance(loc[field], dict) \
+                            and isinstance(hea.get(field),
+                                           dict):
+                        out[field] = merge_extra(
+                            loc[field], hea[field],
+                            bas[field]
+                            if isinstance(bas.get(field), dict)
+                            else {}, depth + 1)
+                    else:
+                        out[field] = loc[field]
+                return out
+            merged[key] = merge_extra(
+                local[key], merged[key],
+                base[key] if isinstance(base.get(key), dict)
+                else {})
         elif key in local:
             merged[key] = local[key]
         else:
@@ -14284,6 +14368,12 @@ _SETTING_KEY_ALIASES = {
     "favouritedecks": "favorite_decks",
     "starreddecks": "favorite_decks",
     "收藏牌組": "favorite_decks",
+    # v3.10.602: recent decks under 最近使用 / 最近牌組
+    # survived as unknown keys while the recent list
+    # restored empty beside them.
+    "最近使用": "recent_decks",
+    "最近牌組": "recent_decks",
+    "recentdeckslist": "recent_decks",
     # v3.10.527: the once-a-day stamp under its other
     # names is the same stamp — reminded_date /
     # last_reminded / 提醒日期 survived as unknown keys
@@ -14495,6 +14585,17 @@ def canonical_settings(settings) -> dict:
             key for key, value in favs.items()
             if isinstance(key, str) and key.strip()
             and _clean_bool(value)]
+    # v3.10.602: recent/history as a
+    # {deck: true} map heal to the list like favourites
+    # (v3.10.521) — the string/map rode through restore
+    # and the list cleaner dropped it wholesale.
+    for _key in ("recent_decks", "deck_history"):
+        _value = out.get(_key)
+        if isinstance(_value, dict):
+            out[_key] = [
+                key for key, value in _value.items()
+                if isinstance(key, str) and key.strip()
+                and _clean_bool(value)]
     return out
 
 

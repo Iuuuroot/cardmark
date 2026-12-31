@@ -1701,6 +1701,10 @@ STRINGS: dict[str, dict[str, str]] = {
         "blocks_near": "差一點點！拼字接近了",
         "blocks_wrong": "✗ 不對，再想想",
         "blocks_landed": "💥 方塊落地！正確答案：{answer}",
+        "blocks_lives_left": "還剩 {n} 條命",
+        "browser_due": "到期 {date}",
+        "browser_new": "還沒學過",
+        "browser_accuracy": "答對率 {n}%",
         "blocks_game_over": "遊戲結束！分數 {score} · 消除 {cleared} · Lv.{level}",
         "blocks_hint": "方塊落地前打出答案消除它，速度會越來越快。",
         "backup": "備份",
@@ -2336,6 +2340,10 @@ STRINGS: dict[str, dict[str, str]] = {
         "blocks_near": "Almost! The spelling is close",
         "blocks_wrong": "✗ Not quite — think again",
         "blocks_landed": "💥 It landed! Correct answer: {answer}",
+        "blocks_lives_left": "{n} lives left",
+        "browser_due": "Due {date}",
+        "browser_new": "Not studied yet",
+        "browser_accuracy": "{n}% correct",
         "blocks_game_over": "Game over! Score {score} · cleared {cleared} · Lv.{level}",
         "blocks_hint": "Type the answer before the block lands — it keeps speeding up.",
         "backup": "Backup",
@@ -2672,6 +2680,7 @@ _COUNT_COPY_SINGULARS = (
     ("missed card(s)", "missed card"),
     ("pairable pair(s)", "pairable pair"),
     ("active days", "active day"),
+    ("lives left", "life left"),
     ("new cards are", "new card is"),
     ("damaged entries in saved data were", "damaged entry in saved data was"),
     ("cover(s) (hidden until you flip it); they are", "cover (hidden until you flip it); it is"),
@@ -16742,9 +16751,13 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             if event["result"] == "game_over":
                 self._finish_blocks()
                 return
+            # v3.10.605: lives were hearts in the status
+            # line only; say how many are left in words.
             self._set_blocks_feedback(
                 self._t("blocks_landed",
-                        answer=event["expected"]), "bad")
+                        answer=event["expected"]) + " · " +
+                self._t("blocks_lives_left",
+                        n=max(0, game.lives)), "bad")
         self._draw_blocks()
         self._refresh_blocks_status()
         self._blocks_after = self._after(50, self._blocks_tick)
@@ -19691,7 +19704,11 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             marks = ("★ " if flashdrill._record_favorite(rec)
                      else "") + \
                 ("⚠ " if flashdrill.is_leech(rec) else "")
-            meta = f"due {rec.get('due') or 'new'}"
+            # v3.10.605: English "due/new" sat in a Chinese
+            # UI; the row meta reads in the UI language.
+            meta = (self._t("browser_due", date=rec["due"])
+                    if rec.get("due")
+                    else self._t("browser_new"))
             if acc is not None:
                 meta += f" · {acc:.0%}"
             tags = " ".join("#" + t for t in card.tags)
