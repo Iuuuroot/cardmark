@@ -210,7 +210,7 @@ class IconEdgeAudit(unittest.TestCase):
                 CSS):
             glyphs[m.group(1)] = urllib.parse.unquote(
                 m.group(2)).replace("'", '"')
-        self.assertEqual(len(glyphs), 27)
+        self.assertEqual(len(glyphs), 28)
         for name, svg in glyphs.items():
             self.assert_inside(f"more {name}", svg)
 

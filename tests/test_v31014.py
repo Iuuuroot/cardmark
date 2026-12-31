@@ -49,8 +49,8 @@ class V31014(unittest.TestCase):
         self.assertEqual(len(names), 34, names)
         html = read("mobile", "index.html")
         icons = re.findall(r'data-icon="([^"]+)"', html)
-        self.assertEqual(len(icons), 27)
-        self.assertEqual(len(set(icons)), 27)
+        self.assertEqual(len(icons), 28)
+        self.assertEqual(len(set(icons)), 28)
 
     def test_mobile_remote_lock_and_exam_fixes(self):
         js = read("mobile", "app.js")

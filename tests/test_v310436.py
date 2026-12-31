@@ -51,7 +51,7 @@ class V310436Themes(unittest.TestCase):
                 r'\.more-row\[data-icon="(\w+)"\]'
                 r'\{--chip:(#[0-9a-f]{6})', css):
             eff[icon] = chip
-        self.assertEqual(len(eff), 27)
+        self.assertEqual(len(eff), 28)
         for icon, chip in eff.items():
             self.assertGreaterEqual(
                 _contrast("#ffffff", chip), 4.5,

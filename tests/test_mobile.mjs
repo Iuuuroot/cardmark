@@ -7753,3 +7753,54 @@ console.log("mobile v3.10.509 settings tests OK");
   assert.ok(!("theme_dark" in junk.settings));
 }
 console.log("mobile v3.10.510 theme tests OK");
+{
+  // v3.10.511 theme page: one More row opens its own sheet;
+  // a pick moves ring/check in place (no grid rebuild, no
+  // redrawn names) and the picker flips without blur.
+  const html = _rfs(new URL("../mobile/index.html",
+    import.meta.url), "utf8");
+  const js = _rfs(new URL("../mobile/app.js",
+    import.meta.url), "utf8");
+  const css = _rfs(new URL("../mobile/style.css",
+    import.meta.url), "utf8");
+  const more = html.slice(html.indexOf('id="more-sheet"'),
+                          html.indexOf('id="theme-sheet"'));
+  assert.ok(more.includes('id="theme-open"'));
+  assert.ok(more.includes('id="theme-current"'));
+  assert.ok(!more.includes('id="theme-grid"'),
+    "theme grid must not live inline in More");
+  assert.ok(html.includes('id="theme-sheet"'));
+  assert.ok(html.includes('id="theme-close"'));
+  assert.ok(js.includes("function openThemeSheet()"));
+  assert.ok(js.includes("function syncThemeSelection()"));
+  assert.ok(js.includes("grid.replaceChildren(frag)"));
+  assert.ok(js.includes("grid.dataset.lang === state.lang"));
+  assert.ok(!js.includes("refreshAfterLangTheme();\n        renderThemePicker();"),
+    "pick must not rebuild the grid a second time");
+  assert.ok(css.includes(
+    ".theme-grid{grid-template-columns:repeat(2,minmax(0,1fr))}"));
+  assert.ok(css.includes("html.theme-switching #theme-sheet"));
+  assert.ok(css.includes(".theme-swatch{min-width:0;width:100%"));
+}
+console.log("mobile v3.10.511 theme page tests OK");
+{
+  // v3.10.512 local photo cards: made ready, no typing.
+  const ocr = m.localPhotoCards("data:x",
+    [{ text: "apple 蘋果", x: 10, y: 20, w: 30, h: 10 }],
+    [], {});
+  assert.equal(ocr.length, 1);
+  assert.equal(ocr[0].a, "apple 蘋果");
+  assert.ok(ocr[0].q.includes("{{occ:"));
+  const bands = m.localPhotoCards("data:x", [],
+    [{ y: 10, h: 20, crop: "data:crop" }], {});
+  assert.equal(bands[0].a, "![photo](data:crop)");
+  const bare = m.localPhotoCards("data:x", [], [], {});
+  assert.ok(bare[0].q && bare[0].a, "never blank");
+  const js = _rfs(new URL("../mobile/app.js",
+    import.meta.url), "utf8");
+  const handler = js.slice(js.indexOf('$("photo-local")'),
+                           js.indexOf('$("photo-auto")'));
+  assert.ok(handler.includes("start(cards[0])"));
+  assert.ok(js.includes("if (!a && frontPhoto)"));
+}
+console.log("mobile v3.10.512 local photo tests OK");
