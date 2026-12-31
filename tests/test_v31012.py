@@ -122,7 +122,7 @@ class V31012(unittest.TestCase):
         # v3.10.384 superseded the delete: q/a stay for orphan
         # reconnect; makeBackup refreshes matched faces instead.
         self.assertIn("entry.question && entry.answer", js)
-        self.assertIn("displaySafe(shareScalar(question", js)
+        self.assertIn("shareFieldText(shareScalar(question", js)
         self.assertIn('icon: "cards"', js)
         self.assertIn("#haptics-toggle::after{content:none}", css)
 

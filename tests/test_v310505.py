@@ -135,7 +135,7 @@ class V310505Backup(unittest.TestCase):
         for needle in ("function backupFold",
                        "function aliasField",
                        "stripBackupSecrets(settings)",
-                       "stripBackupSecrets(cleanSettings)",
+                       "stripBackupSecrets(\n    canonicalSettings(backup.settings))",
                        "backupKindOk(data.kind)"):
             self.assertIn(needle, js)
 

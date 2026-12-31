@@ -7607,7 +7607,7 @@ console.log("mobile v3.10.505 backup tests OK");
     .includes("SECRET"));
   // Share message reads look-alike fields.
   const msg = m.shareText(
-    { Name: "N", Cards: [1, 2], Images: [1],
+    { Name: "N", Cards: [{q:"a",a:"b"},{q:"c",a:"d"}], Images: ["x.png"],
       Dropped_Cards: 3 }, "zh", false);
   assert.ok(msg.includes("N（2 張卡）"));
   assert.ok(msg.includes("3 張卡未包含"));
@@ -8919,3 +8919,235 @@ console.log("mobile v3.10.551 shortcut/gesture tests OK");
                     "\u0085").length, 1);
 }
 console.log("mobile v3.10.552 search tests OK");
+
+// v3.10.553: import — MIME/plain-word formats, person-
+// labelled headers, plain directives, web-copy line
+// separators and plain Quizlet separator names.
+{
+  const imp = (t, fmt) => m.parseImportText(t, fmt, []).cards;
+  assert.equal(imp("apple,蘋果\t好吃", "text/csv")[0].a,
+               "蘋果\t好吃");
+  assert.equal(imp("apple\t蘋果,好吃",
+                   "text/tab-separated-values")[0].a,
+               "蘋果,好吃");
+  assert.deepEqual(
+    imp("Prompt,Response,Labels\napple,蘋果,fruit", "csv")
+      .map((c) => [c.q, c.a, c.tags]),
+    [["apple", "蘋果", ["fruit"]]]);
+  assert.equal(imp("#separator:\\t\napple\t蘋果", null)
+                 .length, 1);
+  assert.equal(imp("#separator:分號\napple;蘋果", null)
+                 .length, 1);
+  assert.deepEqual(
+    imp("#separator:pipe\n#columns:Front|Back|Tags\n" +
+        "apple|蘋果|fruit", null)[0].tags, ["fruit"]);
+  assert.equal(imp("#html:關閉\n<b>apple</b>\t蘋果", null)
+                 [0].q, "<b>apple</b>");
+  assert.deepEqual(
+    imp("apple\t蘋果\u2028banana\t香蕉", "tsv")
+      .map((c) => c.q), ["apple", "banana"]);
+  assert.deepEqual(
+    m.parseQuizletText("apple\t蘋果", "tab鍵", "換行", [])
+      .cards.map((c) => c.q), ["apple"]);
+  assert.equal(m.decodeSeparator("；", "term"), "；");
+}
+console.log("mobile v3.10.553 import tests OK");
+
+// v3.10.554: export — deck name travels, 填空: 開啟 is
+// cloze, web-copy line separators stay inside the card.
+{
+  const cards = [
+    { q: "a\u2028b\u0085c\vd\fe", a: "x", "填空": "開啟" },
+    { q: "The [...] end", a: "Paris", "填空": "開啟" },
+    { q: "The [...] end", a: "Paris", cloze: "關閉" }];
+  assert.deepEqual(
+    m.exportCardRows(cards).map((c) => c.cloze),
+    [true, true, false]);
+  const anki = m.exportCardsAnki(cards);
+  assert.ok(anki.startsWith(
+    "a<br>b<br>c<br>d<br>e\tx\t\n"));
+  assert.equal(anki.split("\n").length, 4);
+  const md = m.formatDeck(cards);
+  assert.ok(md.includes("Q: a\nb\nc\nd\ne\nA: x"));
+  assert.ok(md.includes("Q: The {{Paris}} end"));
+  assert.ok(md.includes("Q: The [...] end"));
+  assert.ok(m.formatDeck(
+    { "牌組名稱": ["My", "Deck"], "卡片": cards })
+    .startsWith("# My Deck\n\n"));
+  assert.ok(m.formatDeck(cards, "Explicit")
+    .startsWith("# Explicit\n\n"));
+}
+console.log("mobile v3.10.554 export tests OK");
+
+// v3.10.555: print — code cover syntax stays literal,
+// web-copy separators break lines, plain address labels
+// are not repeated, tall rows may break, counts agree.
+{
+  const html = m.printableHtml([
+    { q: "`{{occ:1,2,3,4:cat}}`",
+      a: "[example.com](https://example.com) " +
+         "[docs](https://e.com/d)" },
+    { q: "- one\u0085- two\u2028- three", a: "x\vy\fz" },
+    { q: Array.from({length: 10},
+        (_, i) => `![p${i}](assets/${i}.png)`).join(" "),
+      a: "x" }]);
+  assert.ok(html.includes(
+    "<code>{{occ:1,2,3,4:cat}}</code>"));
+  assert.ok(!html.includes("(https://example.com)"));
+  assert.ok(html.includes("(https://e.com/d)"));
+  assert.ok(html.includes("<li>• one</li><li>• two</li>"));
+  assert.ok(html.includes("x<br>y<br>z"));
+  assert.ok(!html.includes("\ufffd"));
+  assert.ok(html.includes('<tr class="long">'));
+  assert.ok(html.includes("3 張 / cards"));
+  assert.ok(m.printableHtml([{ q: "q", a: "a" }])
+    .includes("1 張 / card</p>"));
+  assert.ok(m.markdownToHtml(
+    "```\n{{occ:1,2,3,4:cat}}\n```")
+    .includes("{{occ:1,2,3,4:cat}}"));
+  assert.ok(!m.markdownToHtml("{{occ:1,2,3,4:cat}} x")
+    .includes("occ:"));
+}
+console.log("mobile v3.10.555 print tests OK");
+
+// v3.10.556: share pack — separators break lines, nested
+// keys never ride, message counts what lands, hint
+// images listed, 答案面/第2張 read as written.
+{
+  const pack = m.makeSharePack([
+    { q: "a\u0085b\u2028c", a: "x\vy",
+      hint: "h\u0085![h](hint.png)" }], "D");
+  assert.equal(pack.cards[0].question, "a\nb\nc");
+  assert.equal(pack.cards[0].answer, "x\ny");
+  assert.ok(pack.cards[0].hint.startsWith("h\n"));
+  assert.deepEqual(pack.images.map((i) => i.side),
+                   ["hint"]);
+  const code = m.encodeShareCode({ ...pack,
+    cards: [{ ...pack.cards[0], api_key: "SECRET" }] });
+  assert.ok(!Buffer.from(code.slice(4), "base64url")
+    .toString("utf8").includes("SECRET"));
+  const text = m.shareText({ name: "D",
+    cards: [{ q: "", a: "" }, { q: "q", a: "a" }],
+    images: [{ junk: 1 }, "x.png", ""] }, "zh", false);
+  assert.ok(text.includes("（1 張卡）"));
+  assert.ok(text.includes("列出 1 個圖片引用"));
+  const parsed = m.parseSharePack({ ...pack,
+    images: [{ card_index: "第2張", side: "答案面",
+               reference: "x.png" }] });
+  assert.equal(parsed.images[0].card_index, 1);
+  assert.equal(parsed.images[0].side, "answer");
+}
+console.log("mobile v3.10.556 share tests OK");
+
+// v3.10.557: backup — nested keys never ride, separators
+// break lines, folder/cover shapes land, 第2副 counts.
+{
+  const b = { kind: "cardmark-backup", backup_version: 1,
+    stats: { k: { question: "Q\u2028x\u000by\u202ez",
+      answer: "A\u0085B", right: 1,
+      gemini_api_key: "SECRET1",
+      nested: { api_key: "SECRET2" } } },
+    daily: {},
+    settings: { gemini: { api_key: "SECRET3" },
+      folders: { f1: { name: "F", decks: ["d1"] } },
+      deck_covers: [{ id: "d1", color: "sky",
+                      icon: "star" }] },
+    decks: [{ name: "D", id: "d1", cards: [
+      { q: "Q\u2028x\u000by", a: "A\u0085B",
+        hint: "H\u2029I", gemini_api_key: "SECRET6" }] },
+      { name: "E", id: "d2", cards: [{ q: "q2", a: "a2" }] }],
+    active_deck: "第2副" };
+  const parsed = m.parseBackup(b);
+  assert.ok(!JSON.stringify(parsed).includes("SECRET"));
+  assert.equal(parsed.decks[0].cards[0].q, "Q\nx\ny");
+  assert.equal(parsed.decks[0].cards[0].a, "A\nB");
+  assert.equal(parsed.decks[0].cards[0].hint, "H\nI");
+  assert.equal(parsed.stats.k.question, "Q\nx\ny\ufffdz");
+  assert.equal(parsed.settings.folders.length, 1);
+  assert.equal(parsed.settings.deck_covers.d1.color, "sky");
+  assert.equal(parsed.active_deck, 1);
+  const made = m.makeBackup({ decks: b.decks,
+    stats: b.stats, daily: {}, activeDeck: 0 });
+  assert.ok(!JSON.stringify(made).includes("SECRET"));
+}
+console.log("mobile v3.10.557 backup tests OK");
+
+// v3.10.558: restore merge — one card one record, same
+// deck any order, star lands, plain-word modes count.
+{
+  const cur = { stats: { k: { right: 5, question: "q",
+                              answer: "a" } }, daily: {} };
+  const merged = m.mergeBackupData(cur,
+    { stats: { x: { right: 1, wrong: 9, question: "q",
+                    answer: "a", favorite: true } },
+      daily: {} }, "保留兩邊");
+  assert.equal(Object.keys(merged.stats).length, 1);
+  const only = Object.values(merged.stats)[0];
+  assert.equal(only.right + only.wrong, 10);
+  assert.equal(only.favorite, true);
+  assert.equal(m.cleanRestoreMode("Merge（合併）"), "merge");
+  assert.equal(m.cleanRestoreMode("取代"), "overwrite");
+  assert.equal(m.cleanRestoreMode("junk"), null);
+  const ex = [{ id: "d1", name: "D", cards: [
+    { q: "a", a: "1", tags: ["x", "y"] },
+    { q: "b", a: "2" }] }];
+  const plan = m.planBackupDeckMerge(["D"],
+    [{ id: "d2", name: "D", favorite: true, cards: [
+      { q: "b", a: "2" },
+      { q: "a", a: "1", tags: ["y", "x"] }] }], ex);
+  assert.equal(plan.decks.length, 0);
+  assert.deepEqual(plan.skipped, ["D"]);
+  assert.deepEqual(plan.favorites, ["d1"]);
+}
+console.log("mobile v3.10.558 restore merge tests OK");
+
+// v3.10.559: cross-tab sync — minted-id collisions keep
+// both decks/folders, same name merges, card fields and
+// identical copies merge, a clear clears side keys.
+{
+  const clone559 = (o) => JSON.parse(JSON.stringify(o));
+  const st559 = (decks, extra = {}) => ({ decks, stats: {},
+    daily: {}, folders: [], deckCovers: {}, activeDeck: 0,
+    ...extra });
+  const baseDeck559 = { id: "deck-1", name: "Base",
+    favorite: false, cards: [{ q: "q1", a: "a1" }] };
+  const base559 = st559([clone559(baseDeck559)]);
+  const merged559 = m.mergePendingProgress(
+    st559([clone559(baseDeck559),
+      { id: "deck-2", name: "LocalNew", favorite: false,
+        cards: [{ q: "lq", a: "la" }] }],
+      { activeDeck: 1,
+        folders: [{ id: "folder-1", name: "LF",
+                    decks: ["deck-2"] }] }),
+    st559([clone559(baseDeck559),
+      { id: "deck-2", name: "RemoteNew", favorite: false,
+        cards: [{ q: "rq", a: "ra" }] }],
+      { folders: [{ id: "folder-1", name: "RF",
+                    decks: ["deck-2"] }] }),
+    base559);
+  assert.deepEqual(merged559.decks.map((d) => d.name),
+    ["Base", "RemoteNew", "LocalNew"]);
+  assert.equal(
+    merged559.decks[merged559.activeDeck].name, "LocalNew");
+  assert.deepEqual(
+    merged559.folders.map((x) => [x.name, x.decks]),
+    [["RF", ["deck-2"]], ["LF", ["deck-3"]]]);
+  const card559 = { q: "q", a: "a", hint: "h0",
+                    tags: ["t0"], cloze: false };
+  const mergedField559 = m.mergePendingProgress(
+    st559([{ id: "deck-1", name: "D", favorite: false,
+             cards: [{ ...card559, hint: "hLocal" }] }]),
+    st559([{ id: "deck-1", name: "D", favorite: false,
+             cards: [{ ...card559, tags: ["tRemote"] }] }]),
+    st559([{ id: "deck-1", name: "D", favorite: false,
+             cards: [clone559(card559)] }]));
+  assert.equal(mergedField559.decks[0].cards[0].hint,
+               "hLocal");
+  assert.deepEqual(mergedField559.decks[0].cards[0].tags,
+                   ["tRemote"]);
+  const src559 = _rfs(new URL("../mobile/app.js",
+                              import.meta.url), "utf8");
+  assert.ok(src559.includes("firstRunDismissed = false;"));
+  assert.ok(src559.includes('keyInput.value = "";'));
+}
+console.log("mobile v3.10.559 cross-tab sync tests OK");

@@ -128,9 +128,11 @@ class VersionTest(unittest.TestCase):
                       read("CHANGELOG.md"))
         for wf in ("build-apk.yml", "build-exe.yml"):
             notes = read(".github", "workflows", wf)
+            # v3.10.555: release notes keep only the
+            # latest five; this entry lives in CHANGELOG.
             self.assertIn(
                 "v3.10.550 — Desktop parity re-checked",
-                notes)
+                read("CHANGELOG.md"))
             self.assertIn("plain words", notes)
             self.assertIn("Gemini photo cards", notes)
 

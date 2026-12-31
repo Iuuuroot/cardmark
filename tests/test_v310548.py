@@ -143,10 +143,12 @@ class VersionTest(unittest.TestCase):
                 'app_version: "%s"' % version), 2)
         self.assertIn("## [%s]" % version,
                       read("CHANGELOG.md"))
+        # v3.10.553: release notes keep only the latest
+        # five; this version's entry lives in CHANGELOG.
+        self.assertIn("v3.10.548 — Performance re-checked",
+                      read("CHANGELOG.md"))
         for wf in ("build-apk.yml", "build-exe.yml"):
             notes = read(".github", "workflows", wf)
-            self.assertIn("v3.10.548 — Performance re-checked",
-                          notes)
             self.assertIn("plain words", notes)
             self.assertIn("Gemini photo cards", notes)
 

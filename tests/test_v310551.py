@@ -113,9 +113,11 @@ console.log("ok");
                       read("CHANGELOG.md"))
         for wf in ("build-apk.yml", "build-exe.yml"):
             notes = read(".github", "workflows", wf)
+            # v3.10.556: notes keep only the latest five;
+            # the v551 entry lives in CHANGELOG now.
             self.assertIn(
                 "v3.10.551 — Shortcuts and gestures re-checked",
-                notes)
+                read("CHANGELOG.md"))
             self.assertIn("plain words", notes)
             self.assertIn("Gemini photo cards", notes)
 

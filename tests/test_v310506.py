@@ -121,7 +121,8 @@ class V310506Share(unittest.TestCase):
         self.assertNotIn("SECRET", f.encode_share_code(pack))
         self.assertNotIn("SECRET", f.share_pack_json(pack))
         text = f.share_text(
-            {"Name": "N", "Cards": [1, 2], "Images": [1],
+            {"Name": "N", "Cards": [{"q": "a", "a": "b"},
+             {"q": "c", "a": "d"}], "Images": ["x.png"],
              "Dropped_Cards": 3}, include_code=False)
         self.assertIn("N（2 張卡）", text)
         self.assertIn("3 張卡未包含", text)
@@ -131,7 +132,7 @@ class V310506Share(unittest.TestCase):
         for needle in ("backupKindOk(data.kind)",
                        "function shareTokenFold",
                        "function sharePackOut",
-                       "stripBackupSecrets({ ...pack })",
+                       "BACKUP_SECRET_KEYS.has(backupFold(key))",
                        "mobile v3.10.506 share tests OK"):
             self.assertIn(
                 needle,
