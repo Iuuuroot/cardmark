@@ -123,7 +123,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import unquote as _url_unquote
 
-__version__ = "3.10.559"
+__version__ = "3.10.566"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 
@@ -283,6 +283,7 @@ _TITLE_RE = re.compile(r"^#\s+")
 _LIST_RE = re.compile(r"^(\s*)(?:[-*+]|\d+[.)])\s+(\S.*?)\s*$")
 _SEPARATOR_RE = re.compile(r"-{3,}|\*{3,}|_{3,}")
 _SURROGATE_RE = re.compile(r"[\ud800-\udfff]")
+_CARD_ID_RE = re.compile(r"[0-9a-f]{16}\Z")
 
 
 def _heal_surrogates(text: str) -> str:
@@ -2624,6 +2625,11 @@ def _is_favorite_key(key) -> bool:
         return False
     if key in _FAVORITE_KEYS:
         return True
+    # v3.10.562 perf: a plain ASCII word folds only by
+    # lower-casing ("interval" was rebuilt character by
+    # character on every whole-deck sweep).
+    if key.isascii() and key.isalpha():
+        return key.lower() in _FAVORITE_KEYS
     # v3.10.500 perf: this runs over every key of every
     # stats record in aggregate scans (20,000 records,
     # ~188ms a scan).  Folding only strips, drops
@@ -2663,8 +2669,12 @@ def _record_favorite(rec) -> bool:
     """The star on a stats record / deck, any spelling."""
     if not isinstance(rec, dict):
         return False
+    # v3.10.562 perf: canonical progress fields are never
+    # star spellings; skip them without a fold.  Exact and
+    # look-alike star keys still take the full check.
     return any(_star_value(value) for key, value in rec.items()
-               if _is_favorite_key(key))
+               if key not in _RECORD_KEY_SET
+               and _is_favorite_key(key))
 
 
 def _pop_favorite_keys(rec: dict) -> None:
@@ -2692,6 +2702,10 @@ def _is_hint_key(key) -> str | None:
         return None
     if key in _HINT_KEYS:
         return key
+    # v3.10.562 perf: plain ASCII word, see _is_favorite_key.
+    if key.isascii() and key.isalpha():
+        lowered = key.lower()
+        return lowered if lowered in _HINT_KEYS else None
     # v3.10.500 perf: first-letter prefilter like
     # _is_favorite_key — only h/e/s (hint/example/
     # sentence) or a non-ASCII first character can fold
@@ -2972,7 +2986,9 @@ def _is_suspended(rec) -> bool:
     # and every other scope.  First-letter prefilter keeps
     # whole-deck sweeps cheap (v3.10.500).
     for key, value in rec.items():
-        if key == "suspended" or type(key) is not str:
+        # v3.10.562 perf: a canonical field other than
+        # "suspended" itself cannot alias to it.
+        if key in _RECORD_KEY_SET or type(key) is not str:
             continue
         head = key.strip()[:1]
         if head in ("s", "S", "ｓ", "Ｓ") and \
@@ -3098,6 +3114,12 @@ _RECORD_KEY_SET = frozenset(_RECORD_KEYS)
 def _record_fold(key) -> str:
     if type(key) is not str:
         return ""
+    # v3.10.562 perf: already-folded keys (the common
+    # stored spelling) are themselves; rebuilding them
+    # character by character dominated whole-deck sweeps
+    # through _canonical_stats_key / _canonical_record_key.
+    if key.isascii() and key.isalnum() and key.islower():
+        return key
     text = "".join(
         chr(ord(ch) - 0xFEE0) if "\uff01" <= ch <= "\uff5e"
         else ch for ch in key.strip()
@@ -3128,7 +3150,10 @@ def _record_count(rec: dict, name: str) -> int:
     if value:
         return value
     for key, raw in rec.items():
-        if key != name and _canonical_record_key(key) == name:
+        # v3.10.562 perf: canonical fields cannot alias to
+        # another counter; only look-alike keys need folding.
+        if key not in _RECORD_KEY_SET \
+                and _canonical_record_key(key) == name:
             value = max(value, _safe_int(raw))
     return max(0, value)
 
@@ -3140,12 +3165,17 @@ def _canonical_stats_key(key) -> str:
     upper-case, full-width, padded or with a zero-width
     character glued in is the same card.  Anything that does
     not fold to that shape keeps its exact spelling."""
+    # v3.10.562 perf: the stored id already in canonical
+    # shape is itself -- _alias_stats_index asks this of
+    # every stats key on every dashboard/forecast/Learn
+    # sweep (10,000 ids, ~43ms a sweep before).
+    if type(key) is str and _CARD_ID_RE.match(key):
+        return key
     text = key if type(key) is str and (
         key.isascii() or not _SURROGATE_RE.search(key)) \
         else _scalar_text(key)
     folded = _record_fold(text)
-    if len(folded) == 16 and all(
-            ch in "0123456789abcdef" for ch in folded):
+    if _CARD_ID_RE.match(folded):
         return folded
     return text
 
@@ -3193,7 +3223,7 @@ def _record_day(rec, *names):
         if parsed is not None:
             return parsed
     for key, value in rec.items():
-        if key not in names and \
+        if key not in _RECORD_KEY_SET and \
                 _canonical_record_key(key) in names:
             parsed = _parse_day(value)
             if parsed is not None:
@@ -3223,7 +3253,8 @@ def _raw_counts(rec: dict) -> tuple[int, int]:
         if value:
             return value
         for key, item in rec.items():
-            if key != name and _canonical_record_key(key) == name:
+            if key not in _RECORD_KEY_SET \
+                    and _canonical_record_key(key) == name:
                 value = _safe_int(item)
                 if value:
                     return value
@@ -3706,6 +3737,11 @@ def _daily_count(entry: dict, name: str) -> int:
         # full-width/lowercase.
         if key and key[0].isascii() and key[0].isalpha() \
                 and key[0].lower() != name[0]:
+            continue
+        # v3.10.562 perf: plain ASCII word folds by case only.
+        if key.isascii() and key.isalpha():
+            if key.lower() == name:
+                best = max(best, _safe_int(value))
             continue
         text = "".join(
             chr(ord(ch) - 0xFEE0)
@@ -5085,6 +5121,24 @@ _SEARCH_DATE_YMD_RE = re.compile(
     r"(?<!\d)(\d{4})[/.](\d{1,2})[/.](\d{1,2})(?!\d)")
 _SEARCH_DATE_DMY_RE = re.compile(
     r"(?<!\d)(\d{1,2})[/.](\d{1,2})[/.](\d{4})(?!\d)")
+# v3.10.566: a vulgar fraction reads as the fraction typed
+# (\u00bd is 1/2, \u215c is 3/8) and a spaced slash between
+# digits is the same fraction (1 / 2 is 1/2); a dot between
+# letters joins like a hyphen (node.js is nodejs, U.S.A. is
+# usa) while a decimal point stays (3.14 is not 314).
+# Mobile mirrors.
+_SEARCH_FRACTIONS = {
+    0xBC: "1/4", 0xBD: "1/2", 0xBE: "3/4", 0x2150: "1/7",
+    0x2151: "1/9", 0x2152: "1/10", 0x2153: "1/3",
+    0x2154: "2/3", 0x2155: "1/5", 0x2156: "2/5",
+    0x2157: "3/5", 0x2158: "4/5", 0x2159: "1/6",
+    0x215A: "5/6", 0x215B: "1/8", 0x215C: "3/8",
+    0x215D: "5/8", 0x215E: "7/8", 0x215F: "1/",
+    0x2189: "0/3"}
+_SEARCH_FOLD_EXTRA.update(_SEARCH_FRACTIONS)
+_SEARCH_LETTER_DOT_RE = re.compile(
+    r"(?<=[^\W\d_])\.(?=[^\W\d_])")
+_SEARCH_SPACED_SLASH_RE = re.compile(r"(?<=\d)\s*/\s*(?=\d)")
 # Combining diacritics (U+0300–U+036F) plus the optional
 # vowel/cantillation marks people leave out when typing
 # Hebrew, Arabic and Syriac: café is found by cafe and
@@ -5125,6 +5179,12 @@ def _search_fold(text: str) -> str:
     (١٢٣ is 123, H₂O is H2O), and a thousands comma or a
     date's / or . reads as the plain number/date (1,000
     is 1000, 2026/12/31 is 2026-12-31).
+
+    v3.10.566: a vulgar fraction is the fraction typed
+    (½ is 1/2), a spaced slash between digits joins
+    (1 / 2 is 1/2), and a dot between letters joins like
+    a hyphen (node.js is nodejs, U.S.A. is usa) while a
+    decimal point stays literal.
     """
     text = unicodedata.normalize("NFC", text) \
         .translate(_FULLWIDTH).casefold()
@@ -5136,7 +5196,9 @@ def _search_fold(text: str) -> str:
         .translate(_SEARCH_FOLD_EXTRA))
     text = _SEARCH_THOUSANDS_RE.sub("", text)
     text = _SEARCH_DATE_YMD_RE.sub(r"\1\2\3", text)
-    return _SEARCH_DATE_DMY_RE.sub(r"\1\2\3", text)
+    text = _SEARCH_DATE_DMY_RE.sub(r"\1\2\3", text)
+    text = _SEARCH_LETTER_DOT_RE.sub("", text)
+    return _SEARCH_SPACED_SLASH_RE.sub("/", text)
 
 
 # Punctuation people wrap a word in when they copy it from a
@@ -5269,13 +5331,40 @@ def search_cards(cards: list[Card], query: str) -> list[Card]:
     cards = _only_cards(cards)
     if not isinstance(query, str):
         query = _scalar_text(query)
-    tokens = sorted(set(_search_tokens(query)),
-                    key=len, reverse=True)
+    tokens = list(dict.fromkeys(_search_tokens(query)))
     if not tokens:
         return cards if not query.strip() else []
     result: list[Card] = []
     append = result.append
-    single = tokens[0] if len(tokens) == 1 else None
+
+    def matches(haystack, tagset) -> bool:
+        # v3.10.566: "#math 101" as shown on the card is
+        # the multi-word tag, so a # token may consume the
+        # plain words after it when they join into a tag
+        # the card carries; otherwise each token must
+        # match on its own (#math alone is not #math101,
+        # and "#food apple" still means tag + keyword
+        # when no "food apple" tag exists).
+        def go(at: int) -> bool:
+            if at >= len(tokens):
+                return True
+            token = tokens[at]
+            if token == "#":
+                return bool(tagset) and go(at + 1)
+            if token.startswith("#"):
+                if token in tagset and go(at + 1):
+                    return True
+                joined = token
+                for nxt in range(at + 1, len(tokens)):
+                    if tokens[nxt].startswith("#"):
+                        break
+                    joined += tokens[nxt]
+                    if joined in tagset and go(nxt + 1):
+                        return True
+                return False
+            return token in haystack and go(at + 1)
+        return go(0)
+
     for card in cards:
         cached = card._search_cache
         if cached is not None and len(cached) > 5 \
@@ -5305,34 +5394,22 @@ def search_cards(cards: list[Card], query: str) -> list[Card]:
             # token from well-known finds "well known" (and
             # applepie finds "apple pie").
             haystack += " " + "".join(haystack.split())
+            # v3.10.566: a multi-word tag ("Math 101", shown
+            # as #MATH 101) also reads joined (#math101 /
+            # #math-101), and "#math 101" typed as shown
+            # consumes the following words in the matcher
+            # below; #math alone still is not that tag.
             tagset = frozenset(
-                "#" + folded for tag in tags
+                form for tag in tags
                 if (folded := _search_fold(
-                    _scalar_text(tag)).lstrip("#")))
+                    _scalar_text(tag)).lstrip("#"))
+                for form in ("#" + folded,
+                             "#" + "".join(folded.split())))
             card._search_cache = (card.question, card.answer,
                                   card.hint, list(card.tags or []),
                                   haystack, tagset)
-        if single is not None:
-            if single == "#":
-                if tagset:
-                    append(card)
-            elif single.startswith("#"):
-                if single in tagset:
-                    append(card)
-            elif single in haystack:
-                append(card)
-        else:
-            for token in tokens:
-                if token == "#":
-                    if not tagset:
-                        break
-                elif token.startswith("#"):
-                    if token not in tagset:
-                        break
-                elif token not in haystack:
-                    break
-            else:
-                append(card)
+        if matches(haystack, tagset):
+            append(card)
     return result
 
 
@@ -15173,12 +15250,18 @@ IMPORT_MAX_CARDS = SHARE_MAX_CARDS
 _IMPORT_MAX_WARNINGS = 100
 
 
+def _count_noun(count, singular: str, plural: str = "") -> str:
+    # v3.10.563: direct count copy reads the count it shows
+    # ("1 warning", not "1 warning(s)").
+    return singular if count == 1 else (plural or singular + "s")
+
+
 def _cap_import_warnings(warnings: list[str]) -> list[str]:
     if len(warnings) <= _IMPORT_MAX_WARNINGS:
         return warnings
     suppressed = len(warnings) - _IMPORT_MAX_WARNINGS
     return warnings[:_IMPORT_MAX_WARNINGS] + [
-        f"... and {suppressed} more warning(s) suppressed"
+        f"... and {suppressed} more {_count_noun(suppressed, 'warning')} suppressed"
         f"（另有 {suppressed} 則警告未顯示）"]
 
 # Warning kinds import_summary recognises, keyed on the stable
@@ -15259,7 +15342,12 @@ def import_summary(cards, warnings) -> dict:
         # lead, like the per-row kinds, so a skipped question
         # that merely reads like one cannot reclassify.
         bulk = re.match(
-            r"(\d+) (duplicate note\(s\) skipped|"
+            r"(\d+) (duplicate notes? skipped|"
+            r"cards? already in your decks skipped|"
+            r"notes? with empty question/answer skipped|"
+            r"image-only cards? skipped|"
+            r"image-occlusion notes? skipped|"
+            r"duplicate note\(s\) skipped|"
             r"card\(s\) already in your decks skipped|"
             r"note\(s\) with empty question/answer skipped|"
             r"image-only card\(s\) skipped|"
@@ -15267,9 +15355,9 @@ def import_summary(cards, warnings) -> dict:
         if bulk:
             amount = int(bulk.group(1))
             lead = bulk.group(2)
-            if lead.startswith(("duplicate", "card(s) already")):
+            if lead.startswith(("duplicate", "card")):
                 counts["duplicate"] += amount
-            elif lead.startswith("note(s) with empty"):
+            elif lead.startswith("note") and "with empty" in lead:
                 counts["empty"] += amount
             else:
                 counts["other_skipped"] += amount
@@ -15310,10 +15398,10 @@ def import_summary(cards, warnings) -> dict:
         headline_en = "Import failed — nothing was imported"
         headline_zh = "匯入失敗，沒有匯入任何卡片"
     elif imported and not texts:
-        headline_en = f"Imported {imported} card(s)"
+        headline_en = f"Imported {imported} {_count_noun(imported, 'card')}"
         headline_zh = f"已匯入 {imported} 張卡"
     elif imported:
-        headline_en = f"Imported {imported} card(s)"
+        headline_en = f"Imported {imported} {_count_noun(imported, 'card')}"
         headline_zh = f"已匯入 {imported} 張卡"
         if skipped:
             headline_en += f"; {skipped} skipped"
@@ -15339,7 +15427,7 @@ def import_summary(cards, warnings) -> dict:
     detail_parts_zh: list[str] = []
     if counts["duplicate"]:
         detail_parts_en.append(
-            f"{counts['duplicate']} duplicate(s)")
+            f"{counts['duplicate']} {_count_noun(counts['duplicate'], 'duplicate')}")
         detail_parts_zh.append(f"重複 {counts['duplicate']} 列")
     if counts["empty"]:
         detail_parts_en.append(f"{counts['empty']} empty")
@@ -15356,11 +15444,11 @@ def import_summary(cards, warnings) -> dict:
             f"純照片／遮擋 {counts['other_skipped']} 列")
     if counts["other"]:
         detail_parts_en.append(
-            f"{counts['other']} other warning(s)")
+            f"{counts['other']} other {_count_noun(counts['other'], 'warning')}")
         detail_parts_zh.append(f"其他警告 {counts['other']} 則")
     if suppressed:
         detail_parts_en.append(
-            f"{suppressed} more warning(s) not shown")
+            f"{suppressed} more {_count_noun(suppressed, 'warning')} not shown")
         detail_parts_zh.append(f"另有 {suppressed} 則警告未顯示")
     return {
         "imported": imported,
@@ -15559,22 +15647,26 @@ def parse_apkg(path) -> tuple[list[Card], list[str]]:
             break
     if media:
         warnings.append(
-            f"{len(media)} media file(s) in .apkg not imported "
+            f"{len(media)} media {_count_noun(len(media), 'file')} in .apkg not imported "
             "（.apkg 內的媒體檔未匯入）")
     _skip_labels = {
-        "occlusion": "image-occlusion note(s) skipped "
-                     "（圖片遮擋筆記已略過）",
-        "image": "image-only card(s) skipped "
-                 "（純圖片卡已略過）",
-        "empty": "note(s) with empty question/answer skipped "
-                 "（題目或答案為空的筆記已略過）",
-        "duplicate": "duplicate note(s) skipped "
-                     "（重複筆記已略過）",
+        "occlusion": ("image-occlusion note",
+                      "（圖片遮擋筆記已略過）"),
+        "image": ("image-only card", "（純圖片卡已略過）"),
+        "empty": ("note with empty question/answer",
+                  "（題目或答案為空的筆記已略過）"),
+        "duplicate": ("duplicate note", "（重複筆記已略過）"),
     }
     for kind in ("occlusion", "image", "empty", "duplicate"):
         if skipped[kind]:
+            noun, zh = _skip_labels[kind]
+            if kind == "empty":
+                noun = ("note" if skipped[kind] == 1 else "notes") \
+                    + " with empty question/answer"
+            else:
+                noun = _count_noun(skipped[kind], noun)
             warnings.append(
-                f"{skipped[kind]} {_skip_labels[kind]}")
+                f"{skipped[kind]} {noun} skipped {zh}")
     return cards, warnings
 
 
@@ -15889,7 +15981,7 @@ def parse_import_text(text: str, fmt: str | None = None,
             if remaining > 0:
                 warnings.append(
                     f"import truncated at {IMPORT_MAX_CARDS} "
-                    f"cards; {remaining} more row(s) not imported"
+                    f"cards; {remaining} more {_count_noun(remaining, 'row')} not imported"
                     f"（一次最多匯入 {IMPORT_MAX_CARDS} 張，"
                     f"還有 {remaining} 列未匯入，"
                     "可以分批匯入）")
@@ -16085,7 +16177,7 @@ def parse_quizlet_text(text: str, term_sep: str = "tab",
             if remaining > 0:
                 warnings.append(
                     f"import truncated at {IMPORT_MAX_CARDS} "
-                    f"cards; {remaining} more card(s) not "
+                    f"cards; {remaining} more {_count_noun(remaining, 'card')} not "
                     "imported"
                     f"（一次最多匯入 {IMPORT_MAX_CARDS} 張，"
                     f"還有 {remaining} 張未匯入，"
@@ -18094,7 +18186,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.output:
             if not _cli_write_text(args.output, deck_text):
                 return 2
-            print(f"Imported {parsed['card_count']} card(s) "
+            print(f"Imported {parsed['card_count']} "
+                  f"{_count_noun(parsed['card_count'], 'card')} "
                   f"from share pack '{parsed['name']}' "
                   f"to {args.output}.（已從分享包匯入）")
         else:
@@ -18124,8 +18217,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.output:
             if not _cli_write_text(args.output, deck_text):
                 return 2
-            print(f"Split {len(split_cards)} card(s) to "
-                  f"{args.output} ({split_skipped} line(s) "
+            print(f"Split {len(split_cards)} {_count_noun(len(split_cards), 'card')} to "
+                  f"{args.output} ({split_skipped} {_count_noun(split_skipped, 'line')} "
                   "skipped).（切卡完成）")
         else:
             sys.stdout.write(deck_text)
@@ -18173,8 +18266,10 @@ def main(argv: list[str] | None = None) -> int:
         if args.output:
             if not _cli_write_text(args.output, deck_text):
                 return 2
-            print(f"Imported {len(imported)} card(s) to {args.output} "
-                  f"({len(warnings)} warning(s)).（匯入完成）")
+            print(f"Imported {len(imported)} "
+                  f"{_count_noun(len(imported), 'card')} to {args.output} "
+                  f"({len(warnings)} "
+                  f"{_count_noun(len(warnings), 'warning')}).（匯入完成）")
             summary = import_summary(imported, warnings)
             if summary["detail_en"]:
                 print(f"  {summary['detail_en']}"
@@ -18215,10 +18310,10 @@ def main(argv: list[str] | None = None) -> int:
         if problems:
             for problem in problems:
                 print(str(problem))
-            print(f"\n{len(problems)} problem(s) found in {len(cards)} card(s)."
+            print(f"\n{len(problems)} {_count_noun(len(problems), 'problem')} found in {len(cards)} {_count_noun(len(cards), 'card')}."
                   "（檢查發現問題）")
             return 1
-        print(f"OK: {len(cards)} card(s), no problems found.（檢查通過）")
+        print(f"OK: {len(cards)} {_count_noun(len(cards), 'card')}, no problems found.（檢查通過）")
         return 0
 
     # A deck that could not be read (e.g. not UTF-8) is skipped
@@ -18276,7 +18371,7 @@ def main(argv: list[str] | None = None) -> int:
             scoped, stats, daily, {
                 "daily_new": args.daily_new,
                 "daily_review": args.daily_review})
-        print(f"Today's recommendation: {rec['total']} card(s) "
+        print(f"Today's recommendation: {rec['total']} {_count_noun(rec['total'], 'card')} "
               f"(mistakes {rec['mistakes']} · due {rec['due']} · "
               f"new {rec['new']})（今日推薦：錯題／到期／新卡）",
               file=sys.stderr if (args.export
@@ -18346,7 +18441,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.output:
             if not _cli_write_text(args.output, output):
                 return 2
-            print(f"Exported {len(selected)} card(s) to {args.output}.（匯出完成）")
+            print(f"Exported {len(selected)} {_count_noun(len(selected), 'card')} to {args.output}.（匯出完成）")
         else:
             sys.stdout.write(output)
         return 0
@@ -18380,7 +18475,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if result["reviewed"]:
         accuracy = result["correct"] / result["reviewed"] * 100
-        print(f"\nDone! Reviewed {result['reviewed']} card(s): "
+        print(f"\nDone! Reviewed {result['reviewed']} {_count_noun(result['reviewed'], 'card')}: "
               f"{result['correct']} right, "
               f"{result['reviewed'] - result['correct']} missed "
               f"({accuracy:.0f}% accuracy).（完成！正確率）")

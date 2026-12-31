@@ -2662,6 +2662,15 @@ MODES = ("all", "due", "missed", "favorites", "leeches",
 # named "1 cards" keeps its own name (mirrors mobile
 # singularizeCountCopy).
 _COUNT_COPY_SINGULARS = (
+    ("missed card(s)", "missed card"),
+    ("pairable pair(s)", "pairable pair"),
+    ("active days", "active day"),
+    ("new cards are", "new card is"),
+    ("damaged entries in saved data were", "damaged entry in saved data was"),
+    ("cover(s) (hidden until you flip it); they are", "cover (hidden until you flip it); it is"),
+    ("duplicate(s)", "duplicate"),
+    ("warning(s)", "warning"),
+    ("warnings", "warning"),
     ("selected cards? They leave", "selected card? It leaves"),
     ("more cards were", "more card was"),
     ("more file(s) were", "more file was"),
@@ -3896,7 +3905,8 @@ class AppState:
                 not in known]
         if len(kept) < len(imported):
             warnings = [*warnings,
-                        f"{len(imported) - len(kept)} card(s) "
+                        f"{len(imported) - len(kept)} "
+                        f"{'card' if len(imported) - len(kept) == 1 else 'cards'} "
                         "already in your decks skipped "
                         "（已有相同題目，已略過）"]
         return kept, warnings
@@ -6632,6 +6642,28 @@ def shortcut_modifiers(state: int) -> dict:
             "meta": bool(state & 0x40)}
 
 
+def key_chord_blocked(state: int) -> bool:
+    """True when a key press carries a modifier chord.
+
+    v3.10.565: activation/navigation bindings are the plain
+    key only (mobile plainKeyPress twin).  Ctrl+Space on a
+    focused button activated it instead of toggling the IME,
+    Ctrl+Enter submitted typed answers and confirm fields,
+    and Ctrl/Alt+arrows stepped segmented/switch/dropdown
+    controls instead of belonging to the OS.  Caps/Num/Scroll
+    Lock are not chords.  Intentional chords (search
+    Ctrl+Home/End, browser Shift+Down extend) keep their own
+    explicit bindings and never consult this.
+    """
+    mods = shortcut_modifiers(state)
+    return any(mods.values())
+
+
+def plain_key_event(event) -> bool:
+    return not key_chord_blocked(
+        getattr(event, "state", 0) or 0)
+
+
 def desktop_shortcut_action(key: str, *, ctrl: bool = False,
                             meta: bool = False,
                             shift: bool = False,
@@ -7925,6 +7957,10 @@ class AnimatedButton(tk.Canvas if tk is not None else object):  # type: ignore[m
         self.bind("<Leave>", self._on_leave)
         self.bind("<ButtonPress-1>", self._on_press)
         self.bind("<ButtonRelease-1>", self._on_release)
+        # v3.10.565: a right-button chord mid-press cancels,
+        # like the phone gesture chord rule — releasing the
+        # left button after the menu used to still activate.
+        self.bind("<ButtonPress-3>", self._on_chord_cancel)
         # v3.6.2 accessibility: Tab reaches every button, the
         # focus ring is drawn in _draw, Enter/Space activates.
         self.bind("<FocusIn>", self._on_focus)
@@ -8045,10 +8081,19 @@ class AnimatedButton(tk.Canvas if tk is not None else object):  # type: ignore[m
         self._focused = False
         self._draw()
 
+    def _on_chord_cancel(self, _event) -> None:
+        self._pressed = False
+        if self._scale != 1.0:
+            self.animator.animate(self._key, self._scale, 1.0,
+                                  PRESS_OUT_MS, IOS_EASE,
+                                  self._set_scale)
+
     def _on_activate_key(self, event):
         # Holding Space/Enter activates once: auto-repeat must
         # not grade through the deck or, after this button's
         # sheet closes, reveal the card behind it (v3.8.3).
+        if not plain_key_event(event):
+            return None
         if KEY_REPEAT_GUARD.press(
                 getattr(event, "keysym", "") or ""):
             return "break"
@@ -8382,10 +8427,14 @@ class SegmentedControl(tk.Canvas if tk is not None else object):  # type: ignore
         self.bind("<Leave>", self._on_leave)
         self.bind("<FocusIn>", lambda _e: self._set_focus(True))
         self.bind("<FocusOut>", lambda _e: self._set_focus(False))
-        self.bind("<Left>", lambda _e: self._step(-1))
-        self.bind("<Right>", lambda _e: self._step(1))
-        self.bind("<KP_Left>", lambda _e: self._step(-1))
-        self.bind("<KP_Right>", lambda _e: self._step(1))
+        self.bind("<Left>", lambda _e: self._step(-1)
+                  if plain_key_event(_e) else None)
+        self.bind("<Right>", lambda _e: self._step(1)
+                  if plain_key_event(_e) else None)
+        self.bind("<KP_Left>", lambda _e: self._step(-1)
+                  if plain_key_event(_e) else None)
+        self.bind("<KP_Right>", lambda _e: self._step(1)
+                  if plain_key_event(_e) else None)
         # Space/Return must not fall through to the global
         # Show-answer shortcut while a segment has focus (v3.7.5):
         # the control is adjusted with Left/Right or a tap only.
@@ -8613,6 +8662,7 @@ class IOSSwitch(tk.Canvas if tk is not None else object):  # type: ignore[misc]
         self.bind("<ButtonPress-1>", self._on_press)
         self.bind("<B1-Motion>", self._on_drag)
         self.bind("<ButtonRelease-1>", self._on_release)
+        self.bind("<ButtonPress-3>", self._on_chord_cancel)
         self.bind("<FocusIn>", lambda _e: self._set_focus(True))
         self.bind("<FocusOut>", lambda _e: self._set_focus(False))
         self.bind("<space>", self._on_toggle_key)
@@ -8620,10 +8670,14 @@ class IOSSwitch(tk.Canvas if tk is not None else object):  # type: ignore[misc]
         self.bind("<KP_Enter>", self._on_toggle_key)
         # Left/Right set the switch instead of leaking to the
         # global next-card / scope shortcuts (v3.7.9).
-        self.bind("<Left>", lambda _e: self._set_key(False))
-        self.bind("<Right>", lambda _e: self._set_key(True))
-        self.bind("<KP_Left>", lambda _e: self._set_key(False))
-        self.bind("<KP_Right>", lambda _e: self._set_key(True))
+        self.bind("<Left>", lambda _e: self._set_key(False)
+                  if plain_key_event(_e) else None)
+        self.bind("<Right>", lambda _e: self._set_key(True)
+                  if plain_key_event(_e) else None)
+        self.bind("<KP_Left>", lambda _e: self._set_key(False)
+                  if plain_key_event(_e) else None)
+        self.bind("<KP_Right>", lambda _e: self._set_key(True)
+                  if plain_key_event(_e) else None)
         self.bind("<Map>", lambda _e: self._fit_width()
                   if getattr(self, "_fit_dirty", False) else None)
         if variable is not None:
@@ -8679,9 +8733,21 @@ class IOSSwitch(tk.Canvas if tk is not None else object):  # type: ignore[misc]
             self.command()
         return changed
 
+    def _on_chord_cancel(self, _event) -> None:
+        if self._press_x is None:
+            return
+        self._press_x = None
+        self.animator.animate(f"{self._key}-stretch",
+                              self._stretch, 0.0,
+                              PRESS_OUT_MS, IOS_EASE,
+                              self._set_stretch)
+        self.set(getattr(self, "_press_value", self.get()))
+
     def _on_toggle_key(self, event):
         # Holding Space toggles once, never flip-flops on
         # auto-repeat (v3.8.3, mobile repeat rule).
+        if not plain_key_event(event):
+            return None
         if KEY_REPEAT_GUARD.press(
                 getattr(event, "keysym", "") or ""):
             return "break"
@@ -9193,11 +9259,22 @@ class RoundedPopover(tk.Canvas if tk is not None else object):  # type: ignore[m
         tk.Misc.lift(self)  # Canvas.lift is tag_raise
         self.bind("<Motion>", self._on_motion)
         self.bind("<ButtonPress-1>", self._on_press)
-        self.bind("<Escape>", lambda _e: self.close() or "break")
-        self.bind("<Up>", lambda _e: self._move(-1) or "break")
-        self.bind("<Down>", lambda _e: self._move(1) or "break")
-        self.bind("<KP_Up>", lambda _e: self._move(-1) or "break")
-        self.bind("<KP_Down>", lambda _e: self._move(1) or "break")
+        self.bind("<Escape>", lambda _e: self.close() or "break"
+                  if not (shortcut_modifiers(
+                      getattr(_e, "state", 0))["ctrl"]
+                      or shortcut_modifiers(
+                          getattr(_e, "state", 0))["alt"]
+                      or shortcut_modifiers(
+                          getattr(_e, "state", 0))["meta"])
+                  else None)
+        self.bind("<Up>", lambda _e: self._move(-1) or "break"
+                  if plain_key_event(_e) else None)
+        self.bind("<Down>", lambda _e: self._move(1) or "break"
+                  if plain_key_event(_e) else None)
+        self.bind("<KP_Up>", lambda _e: self._move(-1) or "break"
+                  if plain_key_event(_e) else None)
+        self.bind("<KP_Down>", lambda _e: self._move(1) or "break"
+                  if plain_key_event(_e) else None)
         self.bind("<Return>", self._choose_key)
         self.bind("<KP_Enter>", self._choose_key)
         self.bind("<space>", self._choose_key)
@@ -9206,19 +9283,27 @@ class RoundedPopover(tk.Canvas if tk is not None else object):  # type: ignore[m
         # search listbox — long More/tag menus were Up/Down
         # only, one row per press.
         self.bind("<Home>",
-                  lambda _e: self.set_hover(0) or "break")
+                  lambda _e: self.set_hover(0) or "break"
+                  if plain_key_event(_e) else None)
         self.bind("<End>",
                   lambda _e: self.set_hover(
-                      len(self.items) - 1) or "break")
-        self.bind("<Next>", lambda _e: self._page(1))
-        self.bind("<Prior>", lambda _e: self._page(-1))
+                      len(self.items) - 1) or "break"
+                  if plain_key_event(_e) else None)
+        self.bind("<Next>", lambda _e: self._page(1)
+                  if plain_key_event(_e) else None)
+        self.bind("<Prior>", lambda _e: self._page(-1)
+                  if plain_key_event(_e) else None)
         self.bind("<KP_Home>",
-                  lambda _e: self.set_hover(0) or "break")
+                  lambda _e: self.set_hover(0) or "break"
+                  if plain_key_event(_e) else None)
         self.bind("<KP_End>",
                   lambda _e: self.set_hover(
-                      len(self.items) - 1) or "break")
-        self.bind("<KP_Next>", lambda _e: self._page(1))
-        self.bind("<KP_Prior>", lambda _e: self._page(-1))
+                      len(self.items) - 1) or "break"
+                  if plain_key_event(_e) else None)
+        self.bind("<KP_Next>", lambda _e: self._page(1)
+                  if plain_key_event(_e) else None)
+        self.bind("<KP_Prior>", lambda _e: self._page(-1)
+                  if plain_key_event(_e) else None)
         # Plain keys belong to the menu while it is open: they must
         # not fall through to grade/reveal shortcuts underneath.
         self.bind("<KeyPress>", self._on_key)
@@ -9278,6 +9363,8 @@ class RoundedPopover(tk.Canvas if tk is not None else object):  # type: ignore[m
     def _choose_key(self, event):
         # Holding Space/Enter chooses once; the repeats must
         # not land on the window behind and reveal (v3.8.3).
+        if not plain_key_event(event):
+            return None
         if KEY_REPEAT_GUARD.press(
                 getattr(event, "keysym", "") or ""):
             return "break"
@@ -9591,17 +9678,26 @@ class RoundedDropdown(tk.Canvas if tk is not None else object):  # type: ignore[
         attach_repeat_guard(self, ("<space>", "<Return>",
                                    "<KP_Enter>", "<Down>",
                                    "<KP_Down>"))
-        self.bind("<Return>", lambda _e: self._open() or "break")
-        self.bind("<KP_Enter>", lambda _e: self._open() or "break")
-        self.bind("<space>", lambda _e: self._open() or "break")
-        self.bind("<Down>", lambda _e: self._open() or "break")
-        self.bind("<KP_Down>", lambda _e: self._open() or "break")
+        self.bind("<Return>", lambda _e: self._open() or "break"
+                  if plain_key_event(_e) else None)
+        self.bind("<KP_Enter>", lambda _e: self._open() or "break"
+                  if plain_key_event(_e) else None)
+        self.bind("<space>", lambda _e: self._open() or "break"
+                  if plain_key_event(_e) else None)
+        self.bind("<Down>", lambda _e: self._open() or "break"
+                  if plain_key_event(_e) else None)
+        self.bind("<KP_Down>", lambda _e: self._open() or "break"
+                  if plain_key_event(_e) else None)
         # Left/Right step the value instead of leaking to the
         # global next-card shortcut while adjusting (v3.7.9).
-        self.bind("<Left>", lambda _e: self._step(-1))
-        self.bind("<Right>", lambda _e: self._step(1))
-        self.bind("<KP_Left>", lambda _e: self._step(-1))
-        self.bind("<KP_Right>", lambda _e: self._step(1))
+        self.bind("<Left>", lambda _e: self._step(-1)
+                  if plain_key_event(_e) else None)
+        self.bind("<Right>", lambda _e: self._step(1)
+                  if plain_key_event(_e) else None)
+        self.bind("<KP_Left>", lambda _e: self._step(-1)
+                  if plain_key_event(_e) else None)
+        self.bind("<KP_Right>", lambda _e: self._step(1)
+                  if plain_key_event(_e) else None)
 
     def _set_focus(self, focused: bool) -> None:
         self._focused = focused
@@ -10467,9 +10563,13 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self.dashboard.bind("<FocusOut>",
                             self._on_dashboard_blur)
         self.dashboard.bind(
-            "<Left>", lambda _e: self._step_dashboard_region(-1))
+            "<Left>", lambda _e:
+            self._step_dashboard_region(-1)
+            if plain_key_event(_e) else None)
         self.dashboard.bind(
-            "<Right>", lambda _e: self._step_dashboard_region(1))
+            "<Right>", lambda _e:
+            self._step_dashboard_region(1)
+            if plain_key_event(_e) else None)
         self.dashboard.bind("<Return>",
                             self._activate_dashboard_region)
         self.dashboard.bind("<KP_Enter>",
@@ -10943,7 +11043,9 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             fill=COLORS["panel"], bg=COLORS["bg"],
             radius=RADIUS["input"] + 6)
         self.ent_typed.pack(side="left", fill="x", expand=True)
-        self.ent_typed.bind("<Return>", lambda _e: self._check_typed())
+        self.ent_typed.bind("<Return>", lambda _e:
+                            self._check_typed()
+                            if plain_key_event(_e) else None)
         self.btn_check_typed = AnimatedButton(
             self.typed_frame, anim, command=self._check_typed, height=40,
             radius=RADIUS["pill"], icon=CONTROL_ICONS["check_answer"],
@@ -14942,6 +15044,11 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                     pass
 
             def pick(_event=None, theme_id=swatch["id"]):
+                if _event is not None and getattr(
+                        _event, "keysym", "") in (
+                        "Return", "KP_Enter", "space") \
+                        and not plain_key_event(_event):
+                    return None
                 self._set_theme(theme_id)
                 return "break"
 
@@ -16923,7 +17030,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             self._start_exam(count, minutes)
 
         for entry in entries.values():
-            entry.bind("<Return>", lambda _e: begin())
+            entry.bind("<Return>", lambda _e: begin()
+                       if plain_key_event(_e) else None)
         actions = tk.Frame(body, bg=COLORS["panel"])
         actions.pack(fill="x", pady=(22, 0))
         start = AnimatedButton(
@@ -18179,6 +18287,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
     def _activate_dashboard_region(self, event):
         # Holding Space/Enter activates once; repeats must not
         # land on the main window and reveal the card.
+        if not plain_key_event(event):
+            return None
         if KEY_REPEAT_GUARD.press(
                 getattr(event, "keysym", "") or ""):
             return "break"
@@ -18870,6 +18980,10 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             return "break"
 
         def choose(_event=None):
+            if _event is not None and getattr(
+                    _event, "keysym", "") in ("Return", "KP_Enter") \
+                    and not plain_key_event(_event):
+                return None
             flush_pending()
             selection = listbox.curselection()
             if not selection and self._search_results:
@@ -19680,6 +19794,10 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             window.destroy()
 
         def jump(_event=None):
+            if _event is not None and getattr(
+                    _event, "keysym", "") in ("Return", "KP_Enter") \
+                    and not plain_key_event(_event):
+                return None
             flush_pending()
             cards = selected()
             if not cards and self._browser_cards:
@@ -19800,7 +19918,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         # v3.10.417: Enter in the tag field adds the tags,
         # like mobile; before it did nothing.
         tag_entry.bind("<Return>",
-                       lambda _e: bulk_tag() or "break")
+                       lambda _e: bulk_tag() or "break"
+                       if plain_key_event(_e) else None)
         entry.bind("<Down>", lambda _e: move(1))
         entry.bind("<Up>", lambda _e: move(-1))
         entry.bind("<Shift-Down>", lambda _e: move(1, extend=True))
@@ -20005,7 +20124,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
 
         # v3.10.417: Enter in the name field creates, like
         # mobile; before it did nothing.
-        name_entry.bind("<Return>", lambda _e: create() or "break")
+        name_entry.bind("<Return>", lambda _e: create() or "break"
+                        if plain_key_event(_e) else None)
         AnimatedButton(
             create_row, self.animator, text=self._t("folder_new"),
             command=create, height=46, bold=True,
@@ -21008,7 +21128,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             close()
             self._open_share_preview(parsed)
 
-        paste_entry.bind("<Return>", lambda _e: import_code())
+        paste_entry.bind("<Return>", lambda _e: import_code()
+                         if plain_key_event(_e) else None)
         actions = tk.Frame(body, bg=COLORS["panel"])
         actions.pack(fill="x", pady=(14, 0))
         AnimatedButton(
@@ -21512,9 +21633,11 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             radius=RADIUS["pill"], fill=COLORS["accent"],
             fg=COLORS["accent_fg"], bg=COLORS["panel"]).pack(
                 side="left", fill="x", expand=True)
-        entry.bind("<Return>", lambda _e: save())
+        entry.bind("<Return>", lambda _e: save()
+                       if plain_key_event(_e) else None)
         # v3.10.417: Enter in the retention field saves too.
-        retention_entry.bind("<Return>", lambda _e: save())
+        retention_entry.bind("<Return>", lambda _e: save()
+                       if plain_key_event(_e) else None)
         window.bind("<Escape>", lambda _e: window.destroy())
         entry.focus_set()
 
