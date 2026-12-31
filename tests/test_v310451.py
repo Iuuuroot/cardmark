@@ -44,8 +44,8 @@ class PlainWordsSweep(unittest.TestCase):
         self.assertIn("另存為 UTF-8", JS)
         self.assertNotIn("（Big5/GB18030）", JS)
         # Desktop Gemini key explained like mobile.
-        self.assertIn("Gemini 的鑰匙（API Key", APP)
-        self.assertIn("Gemini 的鑰匙（API Key", JS)
+        self.assertIn("Gemini 連結（拍照自動做卡", APP)
+        self.assertIn("Gemini 連結（拍照自動做卡", JS)
 
     def test_schedule_buttons_say_what_they_do(self):
         self.assertIn('schedulerClassic: "經典排程 SM-2"', JS)

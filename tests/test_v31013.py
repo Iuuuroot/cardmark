@@ -157,8 +157,8 @@ class V31013(unittest.TestCase):
         self.assertEqual(len(names), 34)
         html = read("mobile/index.html")
         icons = re.findall(r'data-icon="([^"]+)"', html)
-        self.assertEqual(len(icons), 28)
-        self.assertEqual(len(set(icons)), 28)
+        self.assertEqual(len(icons), 30)
+        self.assertEqual(len(set(icons)), 30)
         css = read("mobile/style.css")
         for icon in set(icons):
             self.assertIn(f'data-icon="{icon}"', css)

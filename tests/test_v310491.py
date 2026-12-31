@@ -114,7 +114,7 @@ class V310491Hints(unittest.TestCase):
         self.assertIn("function cardHint(rec)", js)
         self.assertIn("cleanTextField(cardHint(raw))", js)
         self.assertIn("cardHint(src)", js)
-        self.assertIn("geminiCleanText(cardHint(r), 200)", js)
+        self.assertIn("clean(cardHint(r), 200)", js)  # v618
         self.assertIn("(?:hint|ｈｉｎｔ|提示欄|提示|例句|example", js)
         # Behavioural check through node.
         script = """

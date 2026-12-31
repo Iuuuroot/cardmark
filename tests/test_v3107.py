@@ -20,7 +20,7 @@ class V3107(unittest.TestCase):
     def test_all_icons_have_glyph(self):
         html = read("mobile/index.html"); css = read("mobile/style.css")
         used = set(re.findall(r'data-icon="([^"]+)"', html))
-        self.assertEqual(len(used), 28)
+        self.assertEqual(len(used), 30)
         for name in used:
             self.assertIn(f'[data-icon="{name}"]', css, name)
             self.assertRegex(css, rf'\[data-icon="{name}"\][^}}]*--glyph:url\("data:image/svg')

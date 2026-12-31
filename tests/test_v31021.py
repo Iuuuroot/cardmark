@@ -78,7 +78,7 @@ class V31021(unittest.TestCase):
         glyphs = set(re.findall(
             r'\[data-icon="([a-z]+)"\][^{]*\{[^}]*--glyph', css,
             re.S))
-        self.assertEqual(len(data_icons), 28)
+        self.assertEqual(len(data_icons), 30)
         self.assertEqual(data_icons, glyphs)
         js = read("mobile", "app.js")
         registry = re.search(

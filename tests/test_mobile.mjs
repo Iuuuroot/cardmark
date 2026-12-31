@@ -10703,3 +10703,62 @@ console.log("mobile v3.10.615 print tests OK");
   assert.ok(wf.includes("dist/cardmark-setup-*.exe"));
 }
 console.log("mobile v3.10.616 setup tests OK");
+
+// v3.10.617 on-device card making, simplified: one-tap
+// Gemini link + paste-and-link extraction, encrypted key
+// storage (no plaintext write), local OCR fallback.
+{
+  const key = "AIza" + "A".repeat(35);
+  assert.equal(m.extractGeminiKey(`your key is ${key} ok`), key);
+  assert.equal(m.extractGeminiKey(key), key);
+  assert.equal(m.extractGeminiKey("hello"), "");
+  assert.equal(m.extractGeminiKey(""), "");
+  assert.ok(m.geminiKeyLooksValid(key));
+  assert.ok(!m.geminiKeyLooksValid("nope"));
+  assert.equal(m.GEMINI_LINK_URL,
+    "https://aistudio.google.com/apikey");
+  const app = _rfs(new URL("../mobile/app.js", import.meta.url), "utf8");
+  assert.ok(app.includes("cardmark-secure"));
+  assert.ok(app.includes("AES-GCM"));
+  assert.ok(!app.includes(
+    'localStorage.setItem("cardmark.gemini.key.v1"'),
+    "key never written as plaintext");
+  assert.ok(app.includes("fallbackLocal"));
+  const html = _rfs(new URL("../mobile/index.html", import.meta.url), "utf8");
+  assert.ok(html.includes('id="gemini-link"'));
+  assert.ok(html.includes('id="gemini-paste"'));
+}
+console.log("mobile v3.10.617 gemini link tests OK");
+
+// v3.10.618 Gemini fuller: cloze/example/pronunciation/
+// distractors fold into normal fields, dedupe vs deck.
+{
+  const rows = [{
+    q: "apple", a: "蘋果",
+    cloze: "I eat an {{apple}} a day.",
+    example: "蘋果很好吃", pronunciation: "/ˈæp.əl/",
+    distractors: ["香蕉", "蘋果", "梨子", "香蕉"],
+    hint: "一種水果", tags: ["食物"],
+  }, { q: "Apple", a: "蘋果" },
+     { q: "banana", a: "香蕉" }];
+  const cards = m.parseGeminiCards(
+    JSON.stringify(rows), [{ q: "banana", a: "香蕉" }]);
+  assert.equal(cards.length, 1);
+  assert.equal(cards[0].q, "I eat an {{apple}} a day.");
+  assert.equal(cards[0].a, "蘋果");
+  assert.ok(cards[0].hint.includes("發音 /ˈæp.əl/"));
+  assert.ok(cards[0].hint.includes("例句：____很好吃"));
+  assert.ok(cards[0].hint.includes("容易混淆：香蕉、梨子"));
+  assert.ok(!cards[0].hint.includes("蘋果"),
+    "hint never spells the answer");
+  assert.deepEqual(cards[0].tags, ["食物"]);
+  assert.equal(m.parseGeminiCards(JSON.stringify(rows),
+    [{ q: "apple", a: "蘋果" }]).length, 1);
+  assert.ok(m.GEMINI_PROMPT.includes("OCR"));
+  assert.ok(m.GEMINI_PROMPT.includes("distractors"));
+  const app = _rfs(new URL("../mobile/app.js",
+    import.meta.url), "utf8");
+  assert.ok(app.includes("existingDeck.cards"));
+  assert.ok(app.includes("fallbackLocal"));
+}
+console.log("mobile v3.10.618 gemini fuller tests OK");

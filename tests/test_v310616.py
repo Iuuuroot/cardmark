@@ -119,7 +119,7 @@ class SetupInstallerTest(unittest.TestCase):
             self.assertIn(f"v{version} —", entries[0])
             self.assertIn("plain words", entries[0])
             self.assertIn("Gemini photo cards", entries[0])
-            self.assertNotIn("v3.10.611 —", notes)
+            self.assertNotIn("v3.10.612 —", notes)
 
 
 if __name__ == "__main__":

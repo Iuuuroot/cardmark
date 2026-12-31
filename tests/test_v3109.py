@@ -48,7 +48,7 @@ class V3109(unittest.TestCase):
     def test_icons_evidence_complete(self):
         html = read("mobile/index.html"); css = read("mobile/style.css")
         used = set(re.findall(r'data-icon="([^"]+)"', html))
-        self.assertEqual(len(used), 28)
+        self.assertEqual(len(used), 30)
         for name in sorted(used):
             m = re.search(rf'\[data-icon="{name}"\][^}}]*--glyph:url\("data:image/svg[^"]*"\)', css)
             self.assertIsNotNone(m, name)

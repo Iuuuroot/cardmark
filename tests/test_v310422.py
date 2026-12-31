@@ -23,8 +23,8 @@ class SaveRecovery(unittest.TestCase):
         # give the next step; the warning fires once.
         self.assertIn("Key 沒存下來", JS)
         self.assertIn("The key was not saved", JS)
-        self.assertIn('toast(t("geminiKeySaveFail"))', JS)
-        self.assertIn("keyInput._saveWarned", JS)
+        self.assertIn('"geminiKeyMemoryOnly"', JS)
+        self.assertIn("saveGeminiKeySecure", JS)
 
     def test_desktop_warns_once_per_episode(self):
         self.assertIn("def _warn_save_failed(self)", APP)

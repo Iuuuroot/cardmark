@@ -88,8 +88,8 @@ class V310435PhotoCards(unittest.TestCase):
                 "等 Gemini 等太久了",
                 "Gemini is busy right now",
                 "Gemini took too long",
-                'kind === "busy" ? "geminiBusy"',
-                '"geminiTimeout" : "geminiOffline"',
+                "fallbackLocal()",
+                "geminiFallbackLocal",
                 # Empty/blocked reply is a failure, and the
                 # fraction scaling is wired in.
                 'if (!String(text || "").trim())',

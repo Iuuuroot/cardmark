@@ -68,7 +68,7 @@ class IconAudit(unittest.TestCase):
         css_icons = set(re.findall(
             r'\.more-row\[data-icon="([^"]+)"\]', CSS))
         self.assertEqual(html_icons, css_icons)
-        self.assertEqual(len(html_icons), 28)
+        self.assertEqual(len(html_icons), 30)
         # Registry glyphs keep a safe margin from the
         # viewBox edge (stroke 1.9, half is 0.95).
         registry = re.search(
