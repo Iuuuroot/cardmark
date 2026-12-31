@@ -123,7 +123,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import unquote as _url_unquote
 
-__version__ = "3.10.572"
+__version__ = "3.10.578"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 
@@ -1903,8 +1903,10 @@ def hint_for(card: Card, language: str = "zh",
         parts.append(f"開頭是「{first}」" if zh
                      else f"Starts with \u201c{first}\u201d")
     if compact:
+        # v3.10.578: one character reads as one.
         parts.append(f"共 {len(compact)} 字" if zh
-                     else f"{len(compact)} characters")
+                     else f"{len(compact)} character"
+                     + ("" if len(compact) == 1 else "s"))
     words = text.split()
     if len(words) >= 3:
         parts.append(f"{len(words)} 個詞" if zh
@@ -4458,6 +4460,17 @@ def _merge_covers_external(local, existing, base):
         if bas is None:
             if cur is None:
                 covers[deck_id] = cover
+            else:
+                # v3.10.574: a cover made in both instances
+                # kept only the file's half (phone mirror) —
+                # a half differing from the derived default
+                # is the half that side chose.
+                fallback = _cover_default(deck_id)
+                covers[deck_id] = {
+                    field: cover[field]
+                    if cover[field] != fallback[field]
+                    else cur[field]
+                    for field in ("color", "icon")}
             continue
         if cover == bas:
             continue
@@ -4483,8 +4496,28 @@ def _merge_plan_external(local, existing, base):
         # Deleted here, edited in the file: the edit stays.
         return existing_plan if existing_plan != base_plan \
             else None
-    if existing_plan is None or base_plan is None:
+    if existing_plan is None:
         return local_plan
+    if base_plan is None:
+        # v3.10.574: a plan made in both instances landed
+        # whole from this one (phone mirror) — a field
+        # still at its default is the field this side did
+        # not choose, so the file's value fills it.
+        return {
+            **existing_plan,
+            "target_date": local_plan["target_date"]
+                           or existing_plan["target_date"],
+            "daily_new": local_plan["daily_new"]
+                if local_plan["daily_new"] != PLAN_DEFAULT_NEW
+                else existing_plan["daily_new"],
+            "daily_review": local_plan["daily_review"]
+                if local_plan["daily_review"]
+                   != PLAN_DEFAULT_REVIEW
+                else existing_plan["daily_review"],
+            "reminder": False
+                if local_plan["reminder"] is False
+                else existing_plan["reminder"],
+        }
     merged = dict(existing_plan)
     for field in ("target_date", "daily_new",
                   "daily_review", "reminder"):
@@ -5249,6 +5282,25 @@ _SEARCH_DIACRITIC_RE = re.compile(
     "\u0730-\u074a]")
 
 
+# v3.10.577: plain text (ASCII without the joining /
+# number punctuation, CJK, hiragana, Hangul) folds by
+# case alone — none of the script rules below can touch
+# it — so it skips every normalize/translate/regex pass.
+# First search over a 10,000-card deck folded every card
+# through all of them (~290ms locally; the phone paid
+# ~260ms in its forty-odd replaces).  Anything else
+# takes the full fold, with identical results.  Mobile
+# searchFold mirrors this fast path.
+_SEARCH_FOLD_PLAIN_RE = re.compile(
+    r"\A[\x00-\x26\x28-\x2b\x30-\x5e\x61-\x7f"
+    r"\u3001\u3002\u3008-\u3011\u3014-\u301f"
+    r"\u3041-\u3096\u309d-\u309f\u30fb"
+    r"\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7a3"
+    r"\U00020000-\U0002a6df\U0002a700-\U0002b73f"
+    r"\U0002b740-\U0002b81f\U0002b820-\U0002ceaf"
+    r"\U0002ceb0-\U0002ebef\U00030000-\U0003134f]*\Z")
+
+
 def _search_fold(text: str) -> str:
     """Fold text for search matching (v3.10.384, v3.10.460).
 
@@ -5284,6 +5336,8 @@ def _search_fold(text: str) -> str:
     a hyphen (node.js is nodejs, U.S.A. is usa) while a
     decimal point stays literal.
     """
+    if _SEARCH_FOLD_PLAIN_RE.match(text):
+        return text.casefold()
     text = unicodedata.normalize("NFC", text) \
         .translate(_FULLWIDTH).casefold()
     text = unicodedata.normalize("NFD", text)
@@ -7349,8 +7403,10 @@ def stats_report(cards: list[Card], stats: dict[str, dict],
     ]
     if daily:
         week = last_n_days(daily, 7, today)
+        streak = study_streak_days(daily, today)
         lines.append(
-            f"Study streak:   {study_streak_days(daily, today)} day(s)"
+            f"Study streak:   {streak} "
+            f"{_count_noun(streak, 'day')}"
             "（連續學習天數）")
         # Date-labelled, oldest first (v3.8.4): seven bare
         # numbers gave a screen-reader user no way to tell
@@ -14819,17 +14875,22 @@ def backup_summary(backup) -> dict:
     mirrors mobile backupSummary) so overwrite is never
     chosen blind on desktop either."""
     b = backup if isinstance(backup, dict) else {}
-    decks = b.get("decks") if isinstance(b.get("decks"), list) else []
+    # v3.10.573: counts read as what lands — junk decks /
+    # cards counted raw and decks in the map / bare shapes
+    # restore reads counted as none (mobile backupSummary
+    # mirrors this).
+    decks = _clean_backup_decks(
+        _backup_decks_list(b.get("decks")))
     settings = canonical_settings(b.get("settings"))
     dropped = b.get("dropped") \
         if isinstance(b.get("dropped"), dict) else {}
     return {
         "decks": len(decks),
-        "cards": sum(len(deck["cards"]) for deck in decks
-                     if isinstance(deck, dict)
-                     and isinstance(deck.get("cards"), list)),
-        "stats": len(_clean_stats(b.get("stats"))),
-        "daily": len(_clean_daily(b.get("daily"))),
+        "cards": sum(len(deck["cards"]) for deck in decks),
+        "stats": len(_clean_stats(
+            _backup_stats_map(b.get("stats")) or {})),
+        "daily": len(_clean_daily(
+            _backup_daily_map(b.get("daily")) or {})),
         "folders": len(clean_folders(
             _folders_list(settings.get("folders")))),
         "covers": len(clean_deck_covers(
@@ -18307,7 +18368,8 @@ def run_drill(cards: list[Card], stats: dict[str, dict], *,
             else:
                 streak = 0
             print_fn(palette.dim(
-                f"Next review in {rec['interval']} day(s) "
+                f"Next review in {rec['interval']} "
+                f"{_count_noun(rec['interval'], 'day')} "
                 f"(due {rec['due']}, ease {rec['ease']})"
                 "（下次複習間隔／到期日／難度係數）"))
     except (KeyboardInterrupt, EOFError):
@@ -18366,7 +18428,7 @@ def build_parser() -> argparse.ArgumentParser:
                     "（把 Markdown Q:/A: 筆記變成終端機字卡練習，"
                     "支援 SM-2 間隔重複）")
     parser.add_argument("decks", nargs="*", type=Path,
-                        help="Markdown deck file(s) or directorie(s) "
+                        help="Markdown deck files or folders "
                              "(directories are searched recursively)"
                              "（Markdown 牌組檔案或資料夾，資料夾會遞迴搜尋）")
     parser.add_argument("--version", action="version",

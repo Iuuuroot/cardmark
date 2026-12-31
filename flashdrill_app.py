@@ -2662,6 +2662,7 @@ MODES = ("all", "due", "missed", "favorites", "leeches",
 # named "1 cards" keeps its own name (mirrors mobile
 # singularizeCountCopy).
 _COUNT_COPY_SINGULARS = (
+    ("file(s), but they contain", "file, but it contains"),
     ("missed card(s)", "missed card"),
     ("pairable pair(s)", "pairable pair"),
     ("active days", "active day"),
@@ -2715,6 +2716,32 @@ _COUNT_COPY_SINGULARS = (
     ("pair(s)", "pair"),
 )
 
+# v3.10.578: the plural side reads as the count too —
+# "2 card(s) / 2 file(s)" beside two plain cards/files.
+_COUNT_COPY_PLURALS = (
+    ("file(s), but they contain", "files, but they contain"),
+    ("missed card(s)", "missed cards"),
+    ("pairable pair(s)", "pairable pairs"),
+    ("cover(s) (hidden until you flip it); they are",
+     "covers (hidden until you flip it); they are"),
+    ("duplicate(s)", "duplicates"),
+    ("warning(s)", "warnings"),
+    ("more file(s) were", "more files were"),
+    ("photo(s); they are", "photos; they are"),
+    ("cover(s); they are", "covers; they are"),
+    ("image reference(s)", "image references"),
+    ("file(s) were", "files were"),
+    ("folder(s) were", "folders were"),
+    ("card(s) were", "cards were"),
+    ("card(s)", "cards"),
+    ("file(s)", "files"),
+    ("folder(s)", "folders"),
+    ("line(s)", "lines"),
+    ("photo(s)", "photos"),
+    ("cover(s)", "covers"),
+    ("pair(s)", "pairs"),
+)
+
 
 def singularize_count_copy(template: str, values: dict) -> str:
     if not isinstance(template, str) or not values:
@@ -2723,9 +2750,14 @@ def singularize_count_copy(template: str, values: dict) -> str:
     for name, value in values.items():
         one = value == 1 and not isinstance(value, bool) or \
             (isinstance(value, str) and value.strip() == "1")
-        if not one:
-            continue
         esc = re.escape(str(name))
+        if not one:
+            for bracketed, plural in _COUNT_COPY_PLURALS:
+                out = re.sub(
+                    r"(\{" + esc + r"\}\s+)"
+                    + re.escape(bracketed) + r"(?![A-Za-z])",
+                    r"\g<1>" + plural, out)
+            continue
         out = re.sub(r"\b1-\{" + esc + r"\}\s+questions\b",
                      "1 question", out)
         for plural, singular in _COUNT_COPY_SINGULARS:
@@ -4196,14 +4228,36 @@ class AppState:
                     pass
 
         def signature(name, cards):
+            # v3.10.573: the same deck reads as itself on
+            # desktop too — cards in another order, a
+            # full-width / look-alike name and tags written
+            # Food / ＦＯＯＤ renamed the identical deck
+            # into a second file (mobile fixed the order
+            # in v3.10.558; this signature stayed exact).
             def norm(text):
                 return _re.sub(
                     r"!\[([^\]]*)\]\([^)]+\)",
                     r"![\1](IMAGE)", str(text or "")).strip()
-            return (str(name or "").strip().lower(), tuple(
-                (norm(c.question), norm(c.answer),
-                 tuple(sorted(c.tags)), norm(c.hint),
-                 bool(c.cloze)) for c in cards))
+            return (flashdrill.deck_name_key(name), tuple(
+                sorted(
+                    (norm(c.question), norm(c.answer),
+                     tuple(sorted({
+                         flashdrill._clean_tag_name(tag)
+                         for tag in c.tags
+                         if flashdrill._clean_tag_name(tag)})),
+                     norm(c.hint), bool(c.cloze))
+                    for c in cards)))
+
+        existing_by_signature: dict[tuple, Path] = {}
+        if target_dir.is_dir():
+            for path in target_dir.glob("*.md"):
+                try:
+                    existing_by_signature.setdefault(
+                        signature(path.stem,
+                                  flashdrill.parse_deck(path)),
+                        path)
+                except (OSError, ValueError):
+                    pass
 
         open_by_signature: dict[tuple, Path] = {}
         grouped: dict[str, list] = {}
@@ -4283,6 +4337,17 @@ class AppState:
                 if already_open is not None:
                     note(deck, already_open)
                     continue
+                # v3.10.573: written by an earlier restore
+                # with its cards in another order — the
+                # byte digest missed it and wrote a second
+                # copy; load the file that is already there.
+                already_written = existing_by_signature.get(sig)
+                if already_written is not None:
+                    if already_written not in imported_paths:
+                        imported_paths.append(already_written)
+                        imported_cards += len(cards)
+                    note(deck, already_written)
+                    continue
                 text = flashdrill.cards_to_deck_text(
                     cards, title=stem)
                 digest = _hashlib.sha256(
@@ -4304,6 +4369,7 @@ class AppState:
                     suffix += 1
                 atomic_write_text(target, text)
                 existing_by_digest[digest] = target
+                existing_by_signature.setdefault(sig, target)
                 open_by_signature[sig] = target
                 imported_paths.append(target)
                 imported_cards += len(cards)
@@ -22361,7 +22427,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         prog="cardmark",
         description="CardMark desktop GUI (Markdown flashcards, SM-2).")
     parser.add_argument("decks", nargs="*", type=Path,
-                        help="Deck file(s)/folder(s) to open at startup")
+                        help="Deck files/folders to open at startup")
     parser.add_argument("--stats-file", type=Path, default=None,
                         help="Override the stats file location")
     parser.add_argument("--language", choices=["zh", "en"], default="zh",
