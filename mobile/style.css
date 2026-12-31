@@ -4630,3 +4630,8 @@ html.reduce-motion *::after{
   .more-card{width:min(760px,100%)}
   .more-group{grid-template-columns:repeat(2,minmax(0,1fr))}
   .more-group>*{min-width:0}}
+
+/* scroll fix priority: restore vertical scroll everywhere */
+html,body{overflow-y:auto!important;overflow-x:clip!important;height:auto!important;touch-action:pan-y!important;-webkit-overflow-scrolling:touch}
+#more-sheet,#image-sheet,#theme-sheet,[id$="-sheet"]{overflow-y:auto!important;overflow-x:clip!important;-webkit-overflow-scrolling:touch;touch-action:pan-y!important;overscroll-behavior:contain}
+.more-card,.sheet-card{overflow-y:auto!important;overflow-x:clip!important;max-height:calc(100dvh - 32px)!important;-webkit-overflow-scrolling:touch;touch-action:pan-y!important}
