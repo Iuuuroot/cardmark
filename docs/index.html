@@ -57,12 +57,48 @@ footer{padding:70px 24px;text-align:center;color:var(--muted);border-top:1px sol
 .reveal{opacity:0;transform:translateY(26px);transition:opacity .7s ease,transform .7s cubic-bezier(.22,1,.36,1)}
 .reveal.in{opacity:1;transform:none}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto}.reveal{opacity:1;transform:none}}
+nav a{white-space:nowrap}nav{flex-wrap:nowrap;overflow:hidden}
+@media(max-width:640px){nav{padding:12px 16px;gap:12px}nav a{display:none}nav b{font-size:18px}section{padding:64px 0 10px}.hero{padding-top:56px}}
+/* 直接用的 CardMark */
+#app{padding-top:70px}
+.appbox{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:28px 24px;box-shadow:0 24px 60px rgba(0,0,0,.07)}
+.appbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.appbar select,.appbar input[type=search]{font:inherit;padding:10px 14px;border:1px solid var(--border);border-radius:14px;background:var(--bg);color:var(--text);max-width:100%}
+.appbar .sp{flex:1}.saved{color:var(--muted);font-size:13px}
+.modes{display:flex;gap:8px;flex-wrap:wrap;margin:20px 0}
+.modes button{padding:10px 20px;font-size:16px}
+.modes button[aria-pressed="true"]{background:var(--accent);color:#fff;border-color:var(--accent)}
+.stage{min-height:300px;border:1px solid var(--border);border-radius:22px;background:var(--bg);padding:34px 24px;text-align:center;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px}
+.stage .big{font-size:clamp(28px,5vw,42px);font-weight:700;line-height:1.3;word-break:break-word}
+.stage .ans{font-size:clamp(20px,3.6vw,28px);color:var(--muted);word-break:break-word}
+.stage img{max-width:100%;max-height:280px;border-radius:16px}
+.stage .meta{color:var(--muted);font-size:14px}
+.row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+.row button{padding:12px 22px;font-size:16px}
+.row button.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
+.opts{display:grid;grid-template-columns:1fr 1fr;gap:12px;width:100%;max-width:640px}
+.opts button{padding:18px 14px;font-size:18px;border-radius:18px;background:var(--surface);word-break:break-word}
+.opts button.right{background:#e6f4ea;border-color:#34a853}.opts button.wrong{background:#fdecea;border-color:#d93025}
+.match{display:grid;grid-template-columns:1fr 1fr;gap:12px;width:100%;max-width:640px}
+.match button{padding:16px 12px;font-size:17px;border-radius:18px;background:var(--surface);word-break:break-word}
+.match button.sel{border-color:var(--accent);background:#e8f1fd}.match button.done{opacity:.35}
+.tools{margin-top:26px;display:grid;gap:18px}
+.tools details{border:1px solid var(--border);border-radius:20px;padding:16px 20px;background:var(--bg)}
+.tools summary{font-size:18px;font-weight:600;cursor:pointer}
+.tools textarea,.tools input[type=text]{width:100%;font:inherit;padding:12px 14px;border:1px solid var(--border);border-radius:14px;background:var(--surface);color:var(--text);margin-top:10px}
+.tools .row{justify-content:flex-start;margin-top:12px}
+.cardlist{margin-top:14px;display:grid;gap:10px}
+.cardrow{display:flex;gap:10px;align-items:center;background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:12px 16px}
+.cardrow .txt{flex:1;min-width:0;word-break:break-word}.cardrow .txt small{display:block;color:var(--muted)}
+.toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%) translateY(20px);background:#1d1d1f;color:#fff;padding:13px 24px;border-radius:999px;opacity:0;pointer-events:none;transition:opacity .3s,transform .3s cubic-bezier(.22,1,.36,1);z-index:50;max-width:92vw;text-align:center}
+.toast.in{opacity:1;transform:translateX(-50%)}
 </style>
 </head>
 <body>
 <nav>
   <img src="assets/icon-512.png" alt="CardMark 圖示">
   <b>CardMark</b>
+  <a href="#app" data-zh="直接用" data-en="Use now">直接用</a>
   <a href="#features" data-zh="功能" data-en="Features">功能</a>
   <a href="#themes" data-zh="主題" data-en="Themes">主題</a>
   <a href="#download" data-zh="下載" data-en="Download">下載</a>
@@ -73,8 +109,59 @@ footer{padding:70px 24px;text-align:center;color:var(--muted);border-top:1px sol
     <img class="appicon" src="assets/icon-512.png" alt="CardMark App 圖示">
     <h1 data-zh="拍照，自己做成字卡。" data-en="Snap a photo. Cards make themselves.">拍照，自己做成字卡。</h1>
     <p class="lead" data-zh="不用一個一個打字。拍下課本或筆記，CardMark 自動拆成題目和答案，意思先填好、可以改，匯入後直接開始測驗。" data-en="No typing card by card. Photograph a textbook or notes and CardMark splits it into questions and answers, pre-filled and editable, ready to study right away.">不用一個一個打字。拍下課本或筆記，CardMark 自動拆成題目和答案，意思先填好、可以改，匯入後直接開始測驗。</p>
-    <a class="cta" href="#download" data-zh="免費下載" data-en="Download free">免費下載</a>
-    <a class="cta ghost" href="#ios" data-zh="iOS 直接用" data-en="Use on iOS">iOS 直接用</a>
+    <a class="cta" href="#app" data-zh="直接開始用" data-en="Start using now">直接開始用</a>
+    <a class="cta ghost" href="#download" data-zh="免費下載 App" data-en="Download the app">免費下載 App</a>
+  </section>
+
+  <section id="app">
+    <h2 data-zh="直接用 CardMark" data-en="Use CardMark right here">直接用 CardMark</h2>
+    <p class="lead" data-zh="不用下載、不用登入，這一頁就能做卡和測驗。牌組和進度自動保存在這台裝置，關掉重開還在。" data-en="No download, no sign-in — make cards and study on this page. Decks and progress auto-save on this device.">不用下載、不用登入，這一頁就能做卡和測驗。牌組和進度自動保存在這台裝置，關掉重開還在。</p>
+    <div class="appbox" id="appbox">
+      <div class="appbar">
+        <select id="deckSel" aria-label="選牌組"></select>
+        <button id="deckAdd" type="button">＋牌組</button>
+        <button id="deckRename" type="button">改名</button>
+        <button id="deckDel" type="button">刪除牌組</button>
+        <span class="sp"></span>
+        <span class="saved" id="savedAt"></span>
+      </div>
+      <div class="modes" role="group" aria-label="學習模式">
+        <button type="button" data-mode="learn" aria-pressed="true">學習</button>
+        <button type="button" data-mode="mc" aria-pressed="false">選擇題</button>
+        <button type="button" data-mode="exam" aria-pressed="false">計時考試</button>
+        <button type="button" data-mode="match" aria-pressed="false">配對</button>
+      </div>
+      <div class="stage" id="stage" aria-live="polite"></div>
+      <div class="tools">
+        <details open>
+          <summary>做卡：拍照／貼上文字／自己打</summary>
+          <div class="row">
+            <label class="row"><input type="file" id="photoIn" accept="image/*" hidden><button type="button" id="photoBtn">📷 拍照或選照片做卡</button></label>
+            <span class="saved" id="photoNote">照片會先在這台裝置辨識文字，拆成題目和答案給你確認。</span>
+          </div>
+          <div id="photoPreview"></div>
+          <textarea id="pasteIn" rows="4" placeholder="貼上筆記，一行一張卡。例：&#10;apple 蘋果&#10;banana：香蕉&#10;water&#9;水"></textarea>
+          <div class="row"><button type="button" id="pasteBtn" class="primary">貼上文字自動做卡</button></div>
+          <input type="text" id="newQ" placeholder="題目（例：apple）">
+          <input type="text" id="newA" placeholder="答案／意思（例：蘋果）">
+          <div class="row"><button type="button" id="addCardBtn">＋加一張卡</button></div>
+        </details>
+        <details>
+          <summary>我的卡（搜尋、改、刪）</summary>
+          <input type="text" id="searchIn" placeholder="搜尋題目或答案">
+          <div class="cardlist" id="cardList"></div>
+        </details>
+        <details>
+          <summary>匯入／匯出備份</summary>
+          <div class="row">
+            <label><input type="file" id="importIn" accept=".json,.csv,.md,.txt" hidden><button type="button" id="importBtn">匯入檔案</button></label>
+            <button type="button" id="exportJson">匯出備份</button>
+            <button type="button" id="exportCsv">匯出 CSV</button>
+          </div>
+          <p class="saved">自動保存只在這台裝置的瀏覽器裡，換裝置或清除瀏覽資料前，先匯出備份。</p>
+        </details>
+      </div>
+    </div>
   </section>
 
   <section id="features" class="reveal">
@@ -105,12 +192,14 @@ footer{padding:70px 24px;text-align:center;color:var(--muted);border-top:1px sol
       <div class="card"><h3>Android APK</h3><p data-zh="手機直接安裝使用。" data-en="Install directly on your phone.">手機直接安裝使用。</p><div class="size">5.76 MB</div><a class="dl" href="https://github.com/Iuuuroot/cardmark/releases/tag/v3.10.616" data-zh="前往下載 →" data-en="Download →">前往下載 →</a></div>
       <div class="card"><span class="badge" data-zh="推薦" data-en="Recommended">推薦</span><h3>Windows Setup</h3><p data-zh="安裝版：可選安裝資料夾、桌面與開始捷徑、真正的解除安裝；升級不動你的牌組和進度。" data-en="Installer: choose the folder, desktop &amp; Start shortcuts, real uninstall; upgrades never touch your decks or progress.">安裝版：可選安裝資料夾、桌面與開始捷徑、真正的解除安裝；升級不動你的牌組和進度。</p><div class="size">25.4 MB</div><a class="dl" href="https://github.com/Iuuuroot/cardmark/releases/tag/v3.10.616" data-zh="前往下載 →" data-en="Download →">前往下載 →</a></div>
       <div class="card"><h3 data-zh="Windows 免安裝版" data-en="Windows portable">Windows 免安裝版</h3><p data-zh="單一 EXE，點開就用。" data-en="A single EXE — just open it.">單一 EXE，點開就用。</p><div class="size">23.8 MB</div><a class="dl" href="https://github.com/Iuuuroot/cardmark/releases/tag/v3.10.616" data-zh="前往下載 →" data-en="Download →">前往下載 →</a></div>
-      <div class="card"><h3 data-zh="iOS 網頁版" data-en="iOS web version">iOS 網頁版</h3><p data-zh="不用安裝，Safari 打開就能用，資料自動保存在這台裝置。" data-en="No install: open in Safari and study; data auto-saves on this device.">不用安裝，Safari 打開就能用，資料自動保存在這台裝置。</p><a class="dl" href="#ios" data-zh="看怎麼用 →" data-en="See how →">看怎麼用 →</a></div>
+      <div class="card"><h3 data-zh="iOS 網頁版" data-en="iOS web version">iOS 網頁版</h3><p data-zh="不用安裝，Safari 打開就能用，資料自動保存在這台裝置。" data-en="No install: open in Safari and study; data auto-saves on this device.">不用安裝，Safari 打開就能用，資料自動保存在這台裝置。</p><a class="dl" href="#app" data-zh="直接開始用 →" data-en="Start now →">直接開始用 →</a></div>
     </div>
   </section>
 
   <section id="ios" class="reveal">
     <h2 data-zh="iOS 直接用" data-en="Use it on iOS">iOS 直接用</h2>
+    <p class="lead" data-zh="在這一頁往上滑到「直接用 CardMark」就能做卡和測驗，不用安裝。想像 App 一樣全螢幕用，再照下面加入主畫面。" data-en="Scroll up to “Use CardMark right here” to make cards and study — no install. For a full-screen app feel, add it to your home screen below.">在這一頁往上滑到「直接用 CardMark」就能做卡和測驗，不用安裝。想像 App 一樣全螢幕用，再照下面加入主畫面。</p>
+    <div class="row" style="justify-content:flex-start;margin:22px 0"><a class="cta" style="margin:0" href="#app" data-zh="直接開始用" data-en="Start using now">直接開始用</a></div>
     <ol class="steps">
       <li data-zh="用 Safari 打開這個網站。" data-en="Open this site in Safari.">用 Safari 打開這個網站。</li>
       <li data-zh="點分享按鈕，選「加入主畫面」。" data-en="Tap Share, then “Add to Home Screen”.">點分享按鈕，選「加入主畫面」。</li>
@@ -158,6 +247,327 @@ footer{padding:70px 24px;text-align:center;color:var(--muted);border-top:1px sol
     var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target);}});},{threshold:.12});
     document.querySelectorAll('.reveal').forEach(function(el){io.observe(el);});
   }else{document.querySelectorAll('.reveal').forEach(function(el){el.classList.add('in');});}
+})();
+</script>
+<div class="toast" id="toast" role="status"></div>
+<script>
+(function(){
+"use strict";
+var KEY="cardmark-web-v1";
+function uid(){return Date.now().toString(36)+Math.random().toString(36).slice(2,8);}
+function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
+function sample(){return{id:uid(),name:"範例牌組",cards:[
+["apple","蘋果"],["banana","香蕉"],["water","水"],["book","書"],["school","學校"],["friend","朋友"]
+].map(function(p){return{id:uid(),q:p[0],a:p[1],due:0,interval:0,ease:2.5,reps:0};})};}
+var state;
+try{state=JSON.parse(localStorage.getItem(KEY)||"null");}catch(e){state=null;}
+if(!state||!Array.isArray(state.decks)||!state.decks.length){state={decks:[sample()],active:0};}
+if(typeof state.active!=="number"||!state.decks[state.active])state.active=0;
+var mode="learn",queue=[],cur=null,flipped=false,exam=null,matchState=null,photoImg="";
+var $=function(id){return document.getElementById(id);};
+var stage=$("stage");
+function deck(){return state.decks[state.active];}
+function save(){
+  try{localStorage.setItem(KEY,JSON.stringify(state));
+    var d=new Date();$("savedAt").textContent="已自動保存 "+String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0");
+  }catch(e){$("savedAt").textContent="保存失敗：瀏覽器空間不足，先匯出備份";}
+}
+var toastTimer=null;
+function toast(msg){var t=$("toast");t.textContent=msg;t.classList.add("in");clearTimeout(toastTimer);toastTimer=setTimeout(function(){t.classList.remove("in");},2600);}
+function shuffle(a){a=a.slice();for(var i=a.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1));var t=a[i];a[i]=a[j];a[j]=t;}return a;}
+function dueCards(){var now=Date.now();return deck().cards.filter(function(c){return !c.due||c.due<=now;});}
+function renderDecks(){
+  var sel=$("deckSel");sel.innerHTML="";
+  state.decks.forEach(function(d,i){var o=document.createElement("option");o.value=i;o.textContent=d.name+"（"+d.cards.length+" 張）";sel.appendChild(o);});
+  sel.value=state.active;
+}
+function meta(){var d=deck();return esc(d.name)+" · 共 "+d.cards.length+" 張 · 現在可複習 "+dueCards().length+" 張";}
+function emptyStage(msg){
+  stage.innerHTML='<div class="big">'+esc(msg)+'</div><div class="meta">'+meta()+'</div>'+
+  '<div class="row"><button type="button" class="primary" id="goMake">去做卡</button></div>';
+  $("goMake").onclick=function(){$("pasteIn").scrollIntoView({behavior:"smooth",block:"center"});$("pasteIn").focus();};
+}
+/* 學習 */
+function startLearn(){
+  queue=shuffle(dueCards().length?dueCards():deck().cards);flipped=false;nextLearn();
+}
+function nextLearn(){
+  cur=queue.shift()||null;
+  if(!cur){
+    stage.innerHTML='<div class="big">這一輪學完了 🎉</div><div class="meta">'+meta()+'</div>'+
+    '<div class="row"><button type="button" class="primary" id="again">再學一輪</button></div>';
+    $("again").onclick=startLearn;return;
+  }
+  flipped=false;drawLearn();
+}
+function drawLearn(){
+  var img=cur.img&&flipped?'<img src="'+cur.img+'" alt="答案面的照片">':"";
+  stage.innerHTML='<div class="meta">'+meta()+' · 還剩 '+(queue.length+1)+' 張</div>'+
+    '<div class="big">'+esc(cur.q)+'</div>'+img+
+    (flipped?'<div class="ans">'+esc(cur.a)+'</div>'+
+      '<div class="row"><button type="button" data-rate="0">不會</button><button type="button" data-rate="1">有點難</button>'+
+      '<button type="button" data-rate="2" class="primary">會了</button><button type="button" data-rate="3">太簡單</button></div>'
+    :'<div class="row"><button type="button" class="primary" id="flip">看答案</button></div>');
+  var f=$("flip");if(f)f.onclick=function(){flipped=true;drawLearn();};
+  stage.querySelectorAll("[data-rate]").forEach(function(b){b.onclick=function(){rate(+b.dataset.rate);};});
+}
+function rate(r){
+  var c=cur;c.reps=(c.reps||0)+1;
+  if(r===0){c.interval=0;c.ease=Math.max(1.3,(c.ease||2.5)-0.2);c.due=Date.now()+10*60*1000;queue.push(c);}
+  else{
+    if(r===1){c.ease=Math.max(1.3,(c.ease||2.5)-0.15);c.interval=c.interval?Math.max(1,Math.round(c.interval*1.2)):1;}
+    if(r===2){c.interval=c.interval?Math.round(c.interval*(c.ease||2.5)):1;}
+    if(r===3){c.ease=(c.ease||2.5)+0.15;c.interval=c.interval?Math.round(c.interval*(c.ease)*1.3):4;}
+    c.due=Date.now()+c.interval*24*60*60*1000;
+  }
+  save();nextLearn();
+}
+/* 選擇題 */
+function mcOptions(card){
+  var others=shuffle(deck().cards.filter(function(c){return c.id!==card.id&&c.a!==card.a;})).slice(0,3);
+  return shuffle(others.concat([card]));
+}
+function startMc(){queue=shuffle(deck().cards);nextMc();}
+function nextMc(){
+  cur=queue.shift()||null;
+  if(!cur){stage.innerHTML='<div class="big">選擇題做完了 🎉</div><div class="meta">'+meta()+'</div><div class="row"><button type="button" class="primary" id="again">再來一輪</button></div>';$("again").onclick=startMc;return;}
+  if(deck().cards.length<2){emptyStage("選擇題至少要 2 張卡，先做幾張卡吧");return;}
+  var opts=mcOptions(cur);
+  stage.innerHTML='<div class="meta">'+meta()+' · 還剩 '+(queue.length+1)+' 題</div><div class="big">'+esc(cur.q)+'</div>'+
+    '<div class="opts">'+opts.map(function(o){return '<button type="button" data-id="'+o.id+'">'+esc(o.a)+'</button>';}).join("")+'</div>'+
+    '<div class="meta" id="mcMsg"></div>';
+  stage.querySelectorAll(".opts button").forEach(function(b){
+    b.onclick=function(){
+      var right=b.dataset.id===cur.id;
+      stage.querySelectorAll(".opts button").forEach(function(x){x.disabled=true;if(x.dataset.id===cur.id)x.classList.add("right");});
+      if(!right)b.classList.add("wrong");
+      $("mcMsg").innerHTML=(right?"答對了！":"答錯了，正確答案是「"+esc(cur.a)+"」。")+
+        ' <button type="button" id="mcNext">下一題</button>';
+      $("mcNext").onclick=nextMc;
+    };
+  });
+}
+/* 計時考試 */
+function startExam(){
+  if(deck().cards.length<2){emptyStage("計時考試至少要 2 張卡，先做幾張卡吧");return;}
+  stage.innerHTML='<div class="big">計時考試</div><div class="meta">10 題，每題選出正確答案，計時開始後不能暫停。</div>'+
+    '<div class="row"><button type="button" class="primary" id="examGo">開始考試</button></div>';
+  $("examGo").onclick=function(){
+    exam={qs:shuffle(deck().cards).slice(0,Math.min(10,deck().cards.length)),i:0,score:0,start:Date.now(),timer:null};
+    exam.timer=setInterval(function(){var el=$("examTime");if(el)el.textContent="已用 "+Math.floor((Date.now()-exam.start)/1000)+" 秒";},500);
+    drawExam();
+  };
+}
+function drawExam(){
+  if(!exam||exam.i>=exam.qs.length){
+    if(exam&&exam.timer)clearInterval(exam.timer);
+    var secs=exam?Math.floor((Date.now()-exam.start)/1000):0;
+    stage.innerHTML='<div class="big">考試結束：'+(exam?exam.score:0)+' / '+(exam?exam.qs.length:0)+' 分</div>'+
+      '<div class="meta">用了 '+secs+' 秒 · '+meta()+'</div>'+
+      '<div class="row"><button type="button" class="primary" id="again">再考一次</button></div>';
+    exam=null;$("again").onclick=startExam;return;
+  }
+  cur=exam.qs[exam.i];
+  var opts=mcOptions(cur);
+  stage.innerHTML='<div class="meta">第 '+(exam.i+1)+' / '+exam.qs.length+' 題 · <span id="examTime">已用 0 秒</span></div>'+
+    '<div class="big">'+esc(cur.q)+'</div>'+
+    '<div class="opts">'+opts.map(function(o){return '<button type="button" data-id="'+o.id+'">'+esc(o.a)+'</button>';}).join("")+'</div>'+
+    '<div class="row"><button type="button" id="examQuit">結束考試</button></div>';
+  stage.querySelectorAll(".opts button").forEach(function(b){
+    b.onclick=function(){if(b.dataset.id===cur.id)exam.score++;exam.i++;drawExam();};
+  });
+  $("examQuit").onclick=function(){exam.i=exam.qs.length;drawExam();};
+}
+/* 配對 */
+function startMatch(){
+  var cards=shuffle(deck().cards).slice(0,6);
+  if(cards.length<2){emptyStage("配對至少要 2 張卡，先做幾張卡吧");return;}
+  matchState={left:cards,right:shuffle(cards),sel:null,done:0,total:cards.length,start:Date.now()};
+  drawMatch("點左邊的題目，再點右邊的答案。");
+}
+function drawMatch(msg){
+  var m=matchState;
+  stage.innerHTML='<div class="meta">'+esc(msg)+' · 已配對 '+m.done+' / '+m.total+'</div><div class="match">'+
+    m.left.map(function(c){return '<button type="button" data-side="q" data-id="'+c.id+'"'+(c._done?' class="done" disabled':(m.sel===c.id?' class="sel"':""))+'>'+esc(c.q)+'</button>';}).join("")+
+    m.right.map(function(c){return '<button type="button" data-side="a" data-id="'+c.id+'"'+(c._done?' class="done" disabled':"")+'>'+esc(c.a)+'</button>';}).join("")+
+    '</div>';
+  stage.querySelectorAll(".match button").forEach(function(b){
+    b.onclick=function(){
+      if(b.dataset.side==="q"){m.sel=b.dataset.id;drawMatch("再點右邊的答案。");return;}
+      if(!m.sel){drawMatch("先點左邊的題目。");return;}
+      if(b.dataset.id===m.sel){
+        m.left.forEach(function(c){if(c.id===m.sel)c._done=true;});m.done++;m.sel=null;
+        if(m.done>=m.total){
+          var secs=Math.floor((Date.now()-m.start)/1000);
+          m.left.forEach(function(c){delete c._done;});
+          stage.innerHTML='<div class="big">配對完成 🎉</div><div class="meta">用了 '+secs+' 秒 · '+meta()+'</div>'+
+            '<div class="row"><button type="button" class="primary" id="again">再玩一次</button></div>';
+          $("again").onclick=startMatch;return;
+        }
+        drawMatch("配對成功！");
+      }else{drawMatch("不對，再試一次。");}
+    };
+  });
+}
+function startMode(){
+  if(exam&&exam.timer)clearInterval(exam.timer);exam=null;
+  if(!deck().cards.length){emptyStage("這個牌組還沒有卡，先做幾張吧");return;}
+  if(mode==="learn")startLearn();else if(mode==="mc")startMc();
+  else if(mode==="exam")startExam();else startMatch();
+}
+document.querySelectorAll(".modes button").forEach(function(b){
+  b.onclick=function(){
+    mode=b.dataset.mode;
+    document.querySelectorAll(".modes button").forEach(function(x){x.setAttribute("aria-pressed",x===b?"true":"false");});
+    startMode();
+  };
+});
+/* 牌組 */
+$("deckSel").onchange=function(){state.active=+$("deckSel").value;save();renderList();startMode();};
+$("deckAdd").onclick=function(){
+  var name=prompt("新牌組名稱");if(!name||!name.trim())return;
+  state.decks.push({id:uid(),name:name.trim(),cards:[]});state.active=state.decks.length-1;
+  save();renderDecks();renderList();startMode();toast("牌組建好了，開始做卡吧");
+};
+$("deckRename").onclick=function(){
+  var name=prompt("牌組新名稱",deck().name);if(!name||!name.trim())return;
+  deck().name=name.trim();save();renderDecks();startMode();
+};
+$("deckDel").onclick=function(){
+  if(state.decks.length<2){toast("至少要留一個牌組");return;}
+  if(!confirm("確定刪除牌組「"+deck().name+"」和裡面 "+deck().cards.length+" 張卡？"))return;
+  state.decks.splice(state.active,1);state.active=0;save();renderDecks();renderList();startMode();toast("牌組刪掉了");
+};
+/* 做卡 */
+function addCards(pairs,img){
+  var seen={};deck().cards.forEach(function(c){seen[c.q+"\u0000"+c.a]=1;});
+  var added=0;
+  pairs.forEach(function(p){
+    var q=(p[0]||"").trim(),a=(p[1]||"").trim();
+    if(!q||!a||seen[q+"\u0000"+a])return;
+    seen[q+"\u0000"+a]=1;
+    var card={id:uid(),q:q,a:a,due:0,interval:0,ease:2.5,reps:0};
+    if(img)card.img=img;
+    deck().cards.push(card);added++;
+  });
+  save();renderDecks();renderList();
+  return added;
+}
+function splitLine(line){
+  line=line.trim();if(!line)return null;
+  var m=line.split(/\t| {2,}|[：:＝=]|\s[-–—]\s/);
+  if(m.length>=2&&m[0].trim()&&m.slice(1).join(" ").trim())return[m[0],m.slice(1).join(" ")];
+  m=line.match(/^(\S+)\s+(.+)$/);
+  if(m)return[m[1],m[2]];
+  return[line,"____"];
+}
+$("pasteBtn").onclick=function(){
+  var pairs=$("pasteIn").value.split(/\r?\n/).map(splitLine).filter(Boolean);
+  if(!pairs.length){toast("先貼上文字，一行一張卡");return;}
+  var n=addCards(pairs);
+  $("pasteIn").value="";startMode();
+  toast(n?("做好 "+n+" 張卡，直接開始測驗"):"這些卡已經有了，沒有重複加");
+};
+$("addCardBtn").onclick=function(){
+  var q=$("newQ").value.trim(),a=$("newA").value.trim();
+  if(!q||!a){toast("題目和答案都要填");return;}
+  var n=addCards([[q,a]],photoImg||null);
+  $("newQ").value="";$("newA").value="";photoImg="";$("photoPreview").innerHTML="";
+  startMode();toast(n?"卡加好了":"這張卡已經有了");
+};
+/* 拍照做卡：本機辨識，讀不出來老實說 */
+$("photoBtn").onclick=function(){$("photoIn").click();};
+$("photoIn").onchange=function(){
+  var file=$("photoIn").files[0];if(!file)return;
+  var reader=new FileReader();
+  reader.onload=function(){
+    photoImg=reader.result;
+    $("photoPreview").innerHTML='<img src="'+photoImg+'" alt="你選的照片" style="max-width:100%;max-height:260px;border-radius:16px;margin-top:12px">';
+    var note=$("photoNote");
+    function manual(msg){
+      note.textContent=msg+" 照片會放在答案面，你填題目和答案就好。";
+      $("newQ").focus();
+    }
+    if(!("TextDetector" in window)){manual("這台裝置的瀏覽器不能在本機辨識照片文字。");return;}
+    note.textContent="正在辨識照片文字…";
+    var img=new Image();
+    img.onload=function(){
+      new window.TextDetector().detect(img).then(function(blocks){
+        var lines=blocks.map(function(b){return (b.rawValue||"").trim();}).filter(Boolean);
+        var pairs=lines.map(splitLine).filter(function(p){return p&&p[1]!=="____";});
+        if(!pairs.length){manual("這張照片讀不出可以拆成題目和答案的文字，沒有做成卡。換一張清楚一點的，或自己填。");photoImg="";return;}
+        var n=addCards(pairs);photoImg="";$("photoPreview").innerHTML="";
+        note.textContent="辨識完成。";
+        startMode();toast("從照片做好 "+n+" 張一般文字卡");
+      }).catch(function(){manual("辨識失敗，沒有做成卡。");photoImg="";});
+    };
+    img.onerror=function(){manual("照片打不開。");photoImg="";};
+    img.src=photoImg;
+  };
+  reader.readAsDataURL(file);
+  $("photoIn").value="";
+};
+/* 卡片清單 */
+function renderList(){
+  var kw=($("searchIn").value||"").trim().toLowerCase();
+  var cards=deck().cards.filter(function(c){return !kw||c.q.toLowerCase().includes(kw)||c.a.toLowerCase().includes(kw);});
+  $("cardList").innerHTML=cards.length?cards.map(function(c){
+    return '<div class="cardrow"><div class="txt">'+esc(c.q)+'<small>'+esc(c.a)+'</small></div>'+
+      '<button type="button" data-edit="'+c.id+'">改</button><button type="button" data-del="'+c.id+'">刪</button></div>';
+  }).join(""):'<p class="saved">沒有符合的卡。</p>';
+  $("cardList").querySelectorAll("[data-del]").forEach(function(b){
+    b.onclick=function(){
+      deck().cards=deck().cards.filter(function(c){return c.id!==b.dataset.del;});
+      save();renderDecks();renderList();startMode();toast("卡刪掉了");
+    };
+  });
+  $("cardList").querySelectorAll("[data-edit]").forEach(function(b){
+    b.onclick=function(){
+      var c=deck().cards.find(function(x){return x.id===b.dataset.edit;});if(!c)return;
+      var q=prompt("題目",c.q);if(q===null)return;
+      var a=prompt("答案／意思",c.a);if(a===null)return;
+      if(!q.trim()||!a.trim()){toast("題目和答案都不能空白");return;}
+      c.q=q.trim();c.a=a.trim();save();renderList();startMode();toast("改好了");
+    };
+  });
+}
+$("searchIn").oninput=renderList;
+/* 匯入匯出 */
+function download(name,text,type){
+  var a=document.createElement("a");
+  a.href=URL.createObjectURL(new Blob([text],{type:type}));a.download=name;a.click();
+  setTimeout(function(){URL.revokeObjectURL(a.href);},2000);
+}
+$("exportJson").onclick=function(){download("cardmark-backup.json",JSON.stringify(state,null,2),"application/json");toast("備份下載好了");};
+$("exportCsv").onclick=function(){
+  var csv=deck().cards.map(function(c){return '"'+c.q.replace(/"/g,'""')+'","'+c.a.replace(/"/g,'""')+'"';}).join("\n");
+  download(deck().name+".csv",csv,"text/csv");toast("CSV 下載好了");
+};
+$("importBtn").onclick=function(){$("importIn").click();};
+$("importIn").onchange=function(){
+  var file=$("importIn").files[0];if(!file)return;
+  var reader=new FileReader();
+  reader.onload=function(){
+    var text=String(reader.result||"");
+    try{
+      var data=JSON.parse(text);
+      if(data&&Array.isArray(data.decks)&&data.decks.length){
+        state=data;if(!state.decks[state.active])state.active=0;
+        save();renderDecks();renderList();startMode();toast("備份匯入好了");return;
+      }
+    }catch(e){}
+    var pairs=text.split(/\r?\n/).map(function(line){
+      var m=line.match(/^"((?:[^"]|"")*)","((?:[^"]|"")*)"/);
+      if(m)return[m[1].replace(/""/g,'"'),m[2].replace(/""/g,'"')];
+      return splitLine(line.replace(/^[-*]\s*/,""));
+    }).filter(Boolean);
+    var n=addCards(pairs);startMode();
+    toast(n?("匯入 "+n+" 張卡"):"這個檔案讀不出卡片");
+  };
+  reader.readAsText(file);
+  $("importIn").value="";
+};
+renderDecks();renderList();save();startMode();
 })();
 </script>
 </body>
