@@ -1363,7 +1363,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "bulk_partial": "只完成一部分：{done}／{total} 張已改動，"
                         "其餘牌組寫入失敗（{error}）。畫面已重新"
                         "載入，請確認後再試。",
-        "photo_saved": "✓ 已加入圖片卡", "photo_auto": "Gemini 自動做卡（需 Key）", "photo_local": "本機做卡（不用 Key、不用網路）", "photo_local_hint": "照片不會傳出去。自己填題目與意思，也可以先留空；用下方儲存。", "photo_gemini_hint": "照片會上傳給 Gemini（需要網路和 Key），自動填好題目與意思；不想上傳就用本機做卡。", "photo_save_fail": "卡片還沒存下來，照片還在這裡。清出磁碟空間或檢查檔案權限，再按一次儲存。", "photo_auto_save_fail": "Gemini 做好的卡還沒存下來，照片還在這裡。清出磁碟空間或檢查檔案權限，再按一次「Gemini 自動做卡」（會再辨識一次），或改用本機做卡自己填。", "photo_side_hint_q": "測驗時會先看到這張照片，再想答案。", "photo_side_hint_a": "測驗時先看題目，翻面才會看到這張照片。", "photo_auto_done": "✓ 已自動做成 {n} 張卡，開始測驗", "photo_auto_none": "這張照片找不到可以切成卡的內容。換一張清楚一點的，或自己填題目與意思",
+        "photo_saved": "✓ 已加入圖片卡", "photo_auto": "Gemini 自動做卡（需 Key）", "photo_local": "本機做卡（不用 Key、不用網路）", "photo_local_hint": "照片不會傳出去。按「本機做卡」直接做成字卡、題目和答案先填好（可改），馬上開始測驗，不用自己打。", "photo_gemini_hint": "照片會上傳給 Gemini（需要網路和 Key），自動填好題目與意思；不想上傳就用本機做卡。", "photo_save_fail": "卡片還沒存下來，照片還在這裡。清出磁碟空間或檢查檔案權限，再按一次儲存。", "photo_auto_save_fail": "Gemini 做好的卡還沒存下來，照片還在這裡。清出磁碟空間或檢查檔案權限，再按一次「Gemini 自動做卡」（會再辨識一次），或改用本機做卡自己填。", "photo_side_hint_q": "測驗時會先看到這張照片，再想答案。", "photo_side_hint_a": "測驗時先看題目，翻面才會看到這張照片。", "photo_auto_done": "✓ 已自動做成 {n} 張卡，開始測驗", "photo_auto_none": "這張照片找不到可以切成卡的內容。換一張清楚一點的，或自己填題目與意思",
         "gemini_key": "Gemini 的鑰匙（API Key，拍照自動做卡，只存這台裝置）", "gemini_key_ph": "貼上你的 Gemini API Key", "gemini_need_key": "還沒貼 Gemini Key — 貼上才能自動做卡；不想用 Key 就自己填題目與意思", "gemini_working": "Gemini 辨識中…", "gemini_quota": "Gemini 額度用完了，已停止，不會自動付費。換一支 Key，或自己填題目與意思", "gemini_fail": "Gemini 沒做成卡，照片還在。可以再試一次，或自己填題目與意思", "gemini_busy": "Gemini 現在忙不過來（不是你的照片或 Key 的問題），照片還在。等一下再試，或自己填題目與意思", "gemini_timeout": "等 Gemini 等太久了，照片還在。可以再試一次，或自己填題目與意思", "gemini_offline": "連不上網路，Gemini 用不了。改用本機做卡（不用網路），或連上網路再試。", "gemini_auth": "Gemini Key 不能用（打錯或沒權限），已停止。檢查 Key，或自己填題目與意思",
         "images_saved": "✓ 已加入 {count} 張圖片卡",
         "photo_answer_required": "請先填寫答案",
@@ -1984,7 +1984,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "bulk_partial": "Only part finished: {done} of {total} cards "
                         "changed, the rest failed to write ({error}). "
                         "The view has reloaded — check and try again.",
-        "photo_saved": "✓ Image card added", "photo_auto": "Gemini auto-make cards (key needed)", "photo_local": "Make on this device (no key, no network)", "photo_local_hint": "The photo never leaves this device. Fill in question and meaning yourself, or leave blank; save below.", "photo_gemini_hint": "The photo is uploaded to Gemini (network and key needed); it fills in question and meaning. Use on-device making if you do not want to upload.", "photo_save_fail": "The card was not saved yet; your photo is still here. Free disk space or check file permissions, then save again.", "photo_auto_save_fail": "The cards Gemini made were not saved yet; your photo is still here. Free disk space or check file permissions, then tap Gemini auto-make again (it reads the photo again), or fill in the card yourself.", "photo_side_hint_q": "You see this photo first, then recall the answer.", "photo_side_hint_a": "You see the question first; the photo appears on reveal.", "photo_auto_done": "✓ Made {n} cards — quiz starts now", "photo_auto_none": "Nothing in this photo could be split into cards. Try a clearer photo, or fill in the card yourself",
+        "photo_saved": "✓ Image card added", "photo_auto": "Gemini auto-make cards (key needed)", "photo_local": "Make on this device (no key, no network)", "photo_local_hint": "The photo never leaves this device. Tap Make on this device for ready cards — question and answer prefilled (editable), quiz starts at once, no typing.", "photo_gemini_hint": "The photo is uploaded to Gemini (network and key needed); it fills in question and meaning. Use on-device making if you do not want to upload.", "photo_save_fail": "The card was not saved yet; your photo is still here. Free disk space or check file permissions, then save again.", "photo_auto_save_fail": "The cards Gemini made were not saved yet; your photo is still here. Free disk space or check file permissions, then tap Gemini auto-make again (it reads the photo again), or fill in the card yourself.", "photo_side_hint_q": "You see this photo first, then recall the answer.", "photo_side_hint_a": "You see the question first; the photo appears on reveal.", "photo_auto_done": "✓ Made {n} cards — quiz starts now", "photo_auto_none": "Nothing in this photo could be split into cards. Try a clearer photo, or fill in the card yourself",
         "gemini_key": "Gemini API Key (photo auto-cards, this device only)", "gemini_key_ph": "Paste your Gemini API Key", "gemini_need_key": "No Gemini key yet — paste one for auto cards, or fill in the card yourself", "gemini_working": "Gemini is reading the photo…", "gemini_quota": "Gemini quota is used up — stopped, no auto payment. Use another key, or fill in the card yourself", "gemini_fail": "Gemini made no cards; your photo is still here. Retry, or fill in the card yourself", "gemini_busy": "Gemini is busy right now (not your photo or key); your photo is still here. Wait and retry, or fill in the card yourself", "gemini_timeout": "Gemini took too long; your photo is still here. Retry, or fill in the card yourself", "gemini_offline": "Cannot reach the network, so Gemini cannot run. Make the card on this device instead, or reconnect and retry.", "gemini_auth": "That Gemini key does not work (typo or no permission) — stopped. Check the key, or fill in the card yourself",
         "images_saved": "✓ {count} image cards added",
         "photo_answer_required": "Please fill in the answer first",
@@ -7317,6 +7317,7 @@ MORE_CHIP_COLORS = {
     "browser": "#5e5ce6", "study_plan": "#d70015",
     "share_pack": "#c21847", "print_export": "#636366",
     "backup_export": "#636366", "backup_import": "#12805c",
+    "theme": "#7c3aed",
 }
 
 # The image popover, in order: taking/uploading a phone photo leads
@@ -11870,7 +11871,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                      "_test_dialog", "_blocks_dialog",
                      "_folders_dialog", "_folder_edit_dialog",
                      "_quizlet_dialog", "_shortcuts_dialog",
-                     "_more_dialog",
+                     "_more_dialog", "_theme_dialog",
                      "_plan_dialog", "_share_dialog",
                      "_sprint_dialog", "_notice_dialog",
                      "_cover_dialog"):
@@ -12621,6 +12622,10 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             entry.pack(fill="x")
             entries[key] = entry
         self._photo_entries = entries
+        # v3.10.512: meaning prefilled (editable) — local
+        # making never opens on a blank required answer.
+        entries["photo_answer"].insert(
+            0, filename_answer(image_path))
         self._photo_image_path = Path(image_path)
         self._refresh_placement_labels()
         self._photo_hint = tk.Label(
@@ -12637,8 +12642,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 bg=COLORS["panel"], icon=CONTROL_ICONS["image_upload_many"])
             quick.pack(fill="x", pady=(4, 0))
 
-        for _key in ("photo_gemini_hint", "photo_local",
-                     "photo_local_hint"):
+        for _key in ("photo_gemini_hint", "photo_local_hint"):
             _txt = self._t(_key)
             tk.Label(body, text=_txt, bg=COLORS["panel"],
                      fg=COLORS["fg"] if _key == "photo_local"
@@ -12647,6 +12651,13 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                      font=self._ui_font(_txt, 11,
                                         semibold=_key == "photo_local")
                      ).pack(anchor="w", pady=(8, 0))
+        btn_local = AnimatedButton(
+            body, self.animator, text=self._t("photo_local"),
+            command=self._local_photo_cards, height=44,
+            radius=RADIUS["pill"], fill=COLORS["badge"],
+            bg=COLORS["panel"])
+        btn_local.pack(fill="x", pady=(10, 0))
+        self._photo_local_btn = btn_local
         btn_auto = AnimatedButton(
             body, self.animator, text=self._t("photo_auto"),
             command=self._auto_photo_cards, height=44,
@@ -12689,6 +12700,75 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
 
     def _gemini_key(self) -> str:
         return load_gemini_key(gemini_key_path(self.settings_file))
+
+    def _local_photo_cards(self) -> None:
+        """v3.10.512: on-device making makes ready cards.
+
+        Ink bands (Pillow) become cover-the-band cards with
+        the typed/prefilled meaning on the first card; no
+        bands still makes one photo card.  Never a blank
+        required answer, quiz starts at once (shared finish
+        path with Gemini)."""
+        image_path = Path(self._photo_image_path)
+        question = self._photo_entries[
+            "photo_question"].get().strip()
+        answer = self._photo_entries[
+            "photo_answer"].get().strip() or filename_answer(
+                image_path)
+        bands = []
+        if Image is not None:
+            try:
+                with Image.open(image_path) as im:
+                    im = ImageOps.exif_transpose(im).convert("L")
+                    im.thumbnail((200, 1200))
+                    px = list(im.getdata())
+                    w, h = im.size
+                    rows = []
+                    for y in range(h):
+                        row = px[y * w:(y + 1) * w]
+                        rows.append(
+                            sum(1 for v in row if v < 140)
+                            / max(1, w))
+                # contentBands twin (mobile): ink rows group,
+                # small gaps merge, noise drops, cap 12.
+                mean = sum(rows) / len(rows) if rows else 0
+                if mean > 0.6:
+                    rows = [1 - v for v in rows]
+                start, gap = -1, 0
+                min_gap = max(4, round(len(rows) * 0.012))
+                raw = []
+                for y, v in enumerate(rows):
+                    if v > 0.004:
+                        if start < 0:
+                            start = y
+                        gap = 0
+                    elif start >= 0:
+                        gap += 1
+                        if gap > min_gap:
+                            raw.append((start, y - gap))
+                            start, gap = -1, 0
+                if start >= 0:
+                    raw.append((start, len(rows) - 1))
+                min_h = max(6, len(rows) * 0.015)
+                bands = [{"y": a / len(rows) * 100,
+                          "h": (b - a) / len(rows) * 100}
+                         for a, b in raw
+                         if b - a >= min_h][:12]
+            except Exception:
+                bands = []
+        if bands:
+            cards = [{
+                "q": question,
+                "a": answer if i == 0 else
+                     "照片答案（可修改）/ photo answer (editable)",
+                "hint": "", "tags": ["auto"],
+                "occ": {"x": 0, "y": band["y"], "w": 100,
+                        "h": band["h"]},
+            } for i, band in enumerate(bands)]
+        else:
+            cards = [{"q": question, "a": answer, "hint": "",
+                      "tags": ["auto"], "occ": None}]
+        self._finish_gemini_cards(image_path, cards)
 
     def _auto_photo_cards(self) -> None:
         """Gemini full-auto cards (mobile v3.10.384 parity):
@@ -14319,6 +14399,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 ("check", "check", self._show_check),
                 ("shortcuts_title", "shortcuts",
                  self._open_shortcuts),
+                ("theme", "theme", self._open_theme_picker),
             )),
         )
         scroll_frame = tk.Frame(body, bg=COLORS["panel"])
@@ -14415,6 +14496,118 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 card.configure(
                     height=scaled_px(20) + len(items) * (
                         scaled_px(self.MORE_ROW_H) + scaled_px(4)))
+        # Gemini key (mobile parity): password field, saved to
+        # this device only as it is typed; never in settings,
+        # backups or share packs.
+        key_title = self._t("gemini_key")
+        key_label = tk.Label(
+            content, text=key_title, bg=COLORS["panel"],
+            fg=COLORS["muted"], wraplength=460, justify="left",
+            font=self._ui_font(key_title, 11))
+        key_label.pack(anchor="w", pady=(18, 6))
+        self._more_group_labels.append(("gemini_key", key_label))
+        key_entry = RoundedEntry(
+            content, font=(FONT_CJK, 13), height=44,
+            fill=COLORS["card"], bg=COLORS["panel"],
+            radius=RADIUS["input"] + 4)
+        key_entry.pack(fill="x")
+        key_entry.entry.configure(show="•")
+        existing_key = self._gemini_key()
+        if existing_key:
+            key_entry.insert(0, existing_key)
+        self._gemini_key_entry = key_entry
+
+        def save_key(_event=None):
+            try:
+                save_gemini_key(
+                    key_entry.get(),
+                    gemini_key_path(self.settings_file))
+            except OSError:
+                pass
+        key_entry.bind("<KeyRelease>", save_key)
+        key_entry.bind("<FocusOut>", save_key)
+        tk.Frame(content, bg=COLORS["panel"], height=6).pack(fill="x")
+        # Cancel pinned to the bottom, outside the scroll area,
+        # but created last so Tab walks the menu rows first and
+        # reaches Cancel last, as drawn (v3.7.7).
+        close_btn = AnimatedButton(
+            body, self.animator, text=self._t("cancel"),
+            command=self._close_more, height=44, bold=True,
+            radius=RADIUS["pill"], fill=COLORS["accent"],
+            fg=COLORS["accent_fg"], bg=COLORS["panel"])
+        # Reserve the scrollbar gutter: the scrolled group cards
+        # end SCROLLBAR_W short of the body edge, and Cancel now
+        # ends on that same line instead of protruding (v3.8.0).
+        close_btn.pack(fill="x", side="bottom", pady=(14, 0),
+                       padx=(0, SCROLLBAR_W))
+        self._more_close_btn = close_btn
+        window.bind("<Escape>", lambda _e: self._close_more())
+        window.protocol("WM_DELETE_WINDOW", self._close_more)
+        window.update_idletasks()
+        _layout()
+        if self._more_buttons:
+            self._more_buttons[0][1].focus_set()
+
+    def _open_theme_picker(self) -> None:
+        """Theme page behind one More row (v3.10.511, mobile
+        parity): the 24 cards used to live inline in More,
+        where a pick rebuilt the whole More window and the
+        names repainted over each other.  One row opens this
+        sheet; a pick rebuilds only it (registered reopen),
+        ringed on the new theme."""
+        existing = getattr(self, "_theme_dialog", None)
+        if existing is not None:
+            try:
+                existing.lift()
+                self._grab_top_sheet(existing)
+                return
+            except Exception:
+                self._theme_dialog = None
+        window, body, header = self._sheet_dialog(
+            "theme", "560x720", reopen=self._open_theme_picker,
+            sync_language=self._sync_theme_language)
+        self._theme_dialog = window
+        badge = IconBadge(header, self.animator,
+                          CONTROL_ICONS["theme"], bg=COLORS["panel"])
+        badge.pack(side="left", padx=(0, SHEET_BADGE_GAP),
+                   before=window._sheet_title_label)
+        scroll_frame = tk.Frame(body, bg=COLORS["panel"])
+        scroll_frame.pack(fill="both", expand=True)
+        canvas = tk.Canvas(scroll_frame, bg=COLORS["panel"],
+                           highlightthickness=0, bd=0, takefocus=0)
+        scrollbar = tk.Scrollbar(
+            scroll_frame, orient="vertical", command=canvas.yview,
+            width=SCROLLBAR_W, bg=COLORS["track"],
+            troughcolor=COLORS["panel"],
+            activebackground=COLORS["faint"],
+            highlightthickness=0, bd=0, takefocus=0)
+        style_scrollbar(scrollbar, COLORS["panel"])
+        autohide_scrollbar(canvas, scrollbar)
+        scrollbar.pack(side="right", fill="y")
+        canvas.pack(side="left", fill="both", expand=True)
+        content = tk.Frame(canvas, bg=COLORS["panel"])
+        content_id = canvas.create_window(
+            (0, 0), window=content, anchor="nw")
+
+        def _layout(_event=None):
+            try:
+                canvas.itemconfigure(
+                    content_id, width=max(10, canvas.winfo_width()))
+                canvas.configure(scrollregion=canvas.bbox("all"))
+            except Exception:
+                pass
+        content.bind("<Configure>", _layout)
+        canvas.bind("<Configure>", _layout)
+
+        def _wheel(event):
+            delta = getattr(event, "delta", 0)
+            step = -1 if delta > 0 or getattr(event, "num", 0) == 4 \
+                else 1
+            canvas.yview_scroll(step, "units")
+            return "break"
+        window.bind("<MouseWheel>", _wheel)
+        window.bind("<Button-4>", _wheel)
+        window.bind("<Button-5>", _wheel)
         # Theme picker (mobile parity): 24 themes in a roomy
         # 2-column menu, each with a real preview sample; tapping one
         # applies + persists instantly and the sheet reopens
@@ -14429,7 +14622,6 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                   "bold" if contains_cjk(pick_title)
                   else "normal"))
         pick_label.pack(anchor="w", pady=(18, 8))
-        self._more_group_labels.append(("theme_pick", pick_label))
         grid = tk.Frame(content, bg=COLORS["panel"])
         grid.pack(fill="x")
         for col in range(2):
@@ -14494,57 +14686,50 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             cell.bind("<Return>", pick)
             cell.bind("<space>", pick)
             self._theme_swatches.append((swatch["id"], cell, draw))
-        # Gemini key (mobile parity): password field, saved to
-        # this device only as it is typed; never in settings,
-        # backups or share packs.
-        key_title = self._t("gemini_key")
-        key_label = tk.Label(
-            content, text=key_title, bg=COLORS["panel"],
-            fg=COLORS["muted"], wraplength=460, justify="left",
-            font=self._ui_font(key_title, 11))
-        key_label.pack(anchor="w", pady=(18, 6))
-        self._more_group_labels.append(("gemini_key", key_label))
-        key_entry = RoundedEntry(
-            content, font=(FONT_CJK, 13), height=44,
-            fill=COLORS["card"], bg=COLORS["panel"],
-            radius=RADIUS["input"] + 4)
-        key_entry.pack(fill="x")
-        key_entry.entry.configure(show="•")
-        existing_key = self._gemini_key()
-        if existing_key:
-            key_entry.insert(0, existing_key)
-        self._gemini_key_entry = key_entry
-
-        def save_key(_event=None):
-            try:
-                save_gemini_key(
-                    key_entry.get(),
-                    gemini_key_path(self.settings_file))
-            except OSError:
-                pass
-        key_entry.bind("<KeyRelease>", save_key)
-        key_entry.bind("<FocusOut>", save_key)
         tk.Frame(content, bg=COLORS["panel"], height=6).pack(fill="x")
-        # Cancel pinned to the bottom, outside the scroll area,
-        # but created last so Tab walks the menu rows first and
-        # reaches Cancel last, as drawn (v3.7.7).
         close_btn = AnimatedButton(
             body, self.animator, text=self._t("cancel"),
-            command=self._close_more, height=44, bold=True,
+            command=self._close_theme_picker, height=44, bold=True,
             radius=RADIUS["pill"], fill=COLORS["accent"],
             fg=COLORS["accent_fg"], bg=COLORS["panel"])
-        # Reserve the scrollbar gutter: the scrolled group cards
-        # end SCROLLBAR_W short of the body edge, and Cancel now
-        # ends on that same line instead of protruding (v3.8.0).
         close_btn.pack(fill="x", side="bottom", pady=(14, 0),
                        padx=(0, SCROLLBAR_W))
-        self._more_close_btn = close_btn
-        window.bind("<Escape>", lambda _e: self._close_more())
-        window.protocol("WM_DELETE_WINDOW", self._close_more)
+        self._theme_close_btn = close_btn
+        window.bind("<Escape>",
+                    lambda _e: self._close_theme_picker())
+        window.protocol("WM_DELETE_WINDOW",
+                        self._close_theme_picker)
         window.update_idletasks()
         _layout()
-        if self._more_buttons:
-            self._more_buttons[0][1].focus_set()
+
+    def _sync_theme_language(self) -> None:
+        """Redraw the open theme page in the new language."""
+        if getattr(self, "_theme_dialog", None) is None:
+            return
+        for _theme_id, cell, draw in getattr(
+                self, "_theme_swatches", []):
+            try:
+                if cell.winfo_exists():
+                    draw()
+            except Exception:
+                pass
+        close_btn = getattr(self, "_theme_close_btn", None)
+        if close_btn is not None:
+            try:
+                if close_btn.winfo_exists():
+                    close_btn.configure(text=self._t("cancel"))
+            except Exception:
+                pass
+
+    def _close_theme_picker(self) -> None:
+        window = getattr(self, "_theme_dialog", None)
+        self._theme_dialog = None
+        self._theme_swatches = []
+        if window is not None:
+            try:
+                window.destroy()
+            except Exception:
+                pass
 
     def _sync_more_language(self) -> None:
         """Retitle the open More sheet in place (v3.7.5): same
