@@ -4,7 +4,7 @@
 // tests/test_v360.py + tests/test_mobile.mjs cross-check this
 // list against mobile/ on disk and OFFLINE_SHELL in app.js, so
 // a new asset can never silently miss the precache.
-const CACHE = "cardmark-v3.10.539";
+const CACHE = "cardmark-v3.10.546";
 const SHELL = ["./", "index.html", "style.css", "app.js",
                "manifest.json", "icon-180.png", "icon-192.png", "icon-512.png",
                "icon-maskable-512.png",
@@ -13,6 +13,46 @@ const SHELL = ["./", "index.html", "style.css", "app.js",
 // The shell trio the app cannot boot without.  Icons, the
 // manifest and the font degrade gracefully; these do not.
 const CORE = ["index.html", "style.css", "app.js"];
+// v3.10.546: only OLDER cardmark caches may lend an asset
+// or be cleaned up.  A newer cache is an update still
+// downloading: borrowing from it pairs new code with this
+// shell, and deleting it on activate destroys that
+// update's precache mid-install.
+function cacheVersion(name) {
+  const m = /^cardmark-v(\d+)\.(\d+)\.(\d+)$/
+    .exec(name || "");
+  return m ? [Number(m[1]), Number(m[2]), Number(m[3])]
+           : null;
+}
+function cacheCmp(name) {
+  const v = cacheVersion(name), cur = cacheVersion(CACHE);
+  if (!v || !cur) return null;
+  for (let i = 0; i < 3; i++) {
+    if (v[i] !== cur[i]) return v[i] < cur[i] ? -1 : 1;
+  }
+  return 0;
+}
+function olderCaches(keys) {
+  return keys.filter((k) => cacheCmp(k) === -1)
+    .sort((a, b) => {
+      const va = cacheVersion(a), vb = cacheVersion(b);
+      for (let i = 0; i < 3; i++) {
+        if (va[i] !== vb[i]) return vb[i] - va[i];
+      }
+      return 0;
+    });
+}
+// Newest older cache first; never another app's cache on
+// this origin (the old global caches.match fill could
+// borrow a same-named icon/font from one).
+function matchOlder(request) {
+  return caches.keys().then((keys) =>
+    olderCaches(keys).reduce((chain, key) =>
+      chain.then((found) => found || caches.open(key)
+        .then((cache) => cache.match(request,
+                                      { ignoreSearch: true }))),
+      Promise.resolve(null)));
+}
 
 self.addEventListener("install", (e) => {
   // v3.10.21: the precache is atomic.  Each asset is
@@ -36,7 +76,7 @@ self.addEventListener("install", (e) => {
           // non-core asset must not reject the whole
           // install — it counts as missing, like the
           // fetch failure that led here.
-          return caches.match(url).then((hit) => hit
+          return matchOlder(url).then((hit) => hit
             ? cache.put(url, hit).then(() => null,
                                        () => url)
             : url).catch(() => url);
@@ -63,7 +103,8 @@ self.addEventListener("activate", (e) => {
         if (hits.some((hit) => !hit)) return null;
         return caches.keys().then((keys) => Promise.all(
           keys.filter((k) => k.startsWith("cardmark-") &&
-                              k !== CACHE)
+                              k !== CACHE &&
+                              cacheCmp(k) !== 1)
             .map((k) => caches.delete(k))));
       })
       .then(() => self.clients.claim()));
@@ -94,13 +135,7 @@ function matchShell(request) {
   return caches.open(CACHE)
     .then((cache) => cache.match(request,
                                  { ignoreSearch: true }))
-    .then((hit) => hit || caches.keys().then((keys) =>
-      keys.filter((k) => k.startsWith("cardmark-") &&
-                         k !== CACHE).reverse()
-        .reduce((chain, key) => chain.then((found) =>
-          found || caches.open(key).then((cache) =>
-            cache.match(request, { ignoreSearch: true }))),
-          Promise.resolve(null))));
+    .then((hit) => hit || matchOlder(request));
 }
 
 self.addEventListener("fetch", (e) => {
@@ -147,4 +182,13 @@ self.addEventListener("fetch", (e) => {
         }
         return Response.error();
       })));
+});
+
+// v3.10.546: "Update now" asks a waiting worker to take
+// over before the page reloads; reloading alone left it
+// waiting and the same notice came back.
+self.addEventListener("message", (e) => {
+  if (e.data && e.data.type === "SKIP_WAITING") {
+    self.skipWaiting();
+  }
 });

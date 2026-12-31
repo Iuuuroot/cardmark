@@ -1720,7 +1720,9 @@ function cleanCard(raw) {
                  hint: cleanTextField(cardHint(raw)) };
   delete card.question;
   delete card.answer;
-  const clozeFound = aliasField(raw, ["cloze"]);
+  const clozeFound = Object.keys(raw).some((key) =>
+    ["cloze", "iscloze", "clozecard", "填空",
+     "填空卡"].includes(backupFold(key)));
   for (const key of Object.keys(card)) {
     if (key !== "hint" && isHintKey(key)) delete card[key];
     // v3.10.505: look-alike spellings canonicalise away,
@@ -1729,12 +1731,14 @@ function cleanCard(raw) {
              ["q", "question", "front", "題目", "問題",
               "正面", "a", "answer", "back", "答案",
               "背面", "tags", "tag", "標籤", "labels",
-              "label", "cloze"].some((name) =>
-               backupFold(key) === backupFold(name))) {
+              "label", "cloze", "填空", "填空卡"].some(
+               (name) =>
+                 backupFold(key) === backupFold(name))) {
       delete card[key];
     }
   }
-  if (clozeFound[0]) card.cloze = cleanBool(clozeFound[1]);
+  // v3.10.542: 填空: 開啟 is the same cloze card.
+  if (clozeFound) card.cloze = shareCloze(raw);
   return card;
 }
 function cleanCards(raw) {
@@ -2315,7 +2319,14 @@ function uniqueDeckName(name, takenNames) {
   return `${base} (${n})`;
 }
 function planMdImport(existingNames, parsed) {
-  const taken = [...(existingNames || [])];
+  // v3.10.544: incoming/existing decks as a {key: deck}
+  // map or one bare deck merge as the decks they hold;
+  // one existing name as a bare string is one name, not
+  // one name per character.
+  const taken = [...(Array.isArray(existingNames)
+    ? existingNames
+    : typeof existingNames === "string" && existingNames
+      ? [existingNames] : [])];
   const decks = [], renamed = [];
   let total = 0;
   for (const entry of parsed || []) {
@@ -3360,10 +3371,53 @@ function restoreCloze(question, answer) {
   let i = 0;
   return q.replace(/\[\.\.\.\]/g, () => "{{" + parts[i++] + "}}");
 }
+/* v3.10.540: export rows, any stored shape (mirrors
+   desktop _export_card_list).  Restore already reads a
+   card written 題目/答案, a side stored as lines or
+   {text: ...}, tags as one string or a {food: true}
+   map, and a hint as lines — but export read only
+   c.q/c.a/c.tags raw, so the same card crashed on a
+   string tags field, exported "[object Object]" for a
+   {text} side, and a null entry took the whole export
+   down.  Junk entries sit out; a stored tag list keeps
+   its first spelling like desktop. */
+function exportCardRows(cards) {
+  const rows = [];
+  // v3.10.541: the deck itself prints/exports too —
+  // a deck object (牌組名稱 / 卡片, title / items),
+  // a {key: card} map or one bare card, the shapes
+  // restore reads (v3.10.538), used to export as an
+  // empty sheet beside the cards it plainly holds
+  // (mirrors desktop _export_card_list).
+  if (cards && typeof cards === "object" &&
+      !Array.isArray(cards)) {
+    const inner = deckCards(cards);
+    cards = inner !== null ? inner : deckCardsList(cards);
+  }
+  for (const c of Array.isArray(cards) ? cards : []) {
+    if (!c || typeof c !== "object" || Array.isArray(c)) {
+      continue;
+    }
+    const rawTags = Array.isArray(c.tags) &&
+      c.tags.every((t) => t == null ||
+        (typeof t !== "object")) ? c.tags : cardTagList(c);
+    const [, source] = aliasField(
+      c, ["source", "來源", "出處"],
+      (v) => !!cleanTextField(v).trim());
+    rows.push({
+      q: cardQuestion(c), a: cardAnswer(c), tags: rawTags,
+      hint: cardHint(c), source: cleanTextField(source),
+      cloze: cleanBool(aliasField(c, ["cloze"])[1]) });
+  }
+  return rows;
+}
 function formatDeck(cards) {
   // v3.10.384: field lines escape like the desktop writer,
   // so multiline answers with blank/marker lines round-trip.
-  return cards.map((c) => {
+  // v3.10.540: blank/junk cards sit out like desktop
+  // cards_to_deck_text; alias shapes export as read.
+  return exportCardRows(cards)
+    .filter((c) => c.q.trim() && c.a.trim()).map((c) => {
     // Flag only (v3.10.384): a literal [...] in a plain
     // question must not be rewritten as cloze on export.
     const question = c.cloze ? restoreCloze(c.q, c.a) : c.q;
@@ -6370,6 +6424,156 @@ function createBlocksGame(cards, rng = Math.random,
    question/answer so the other side can re-key it with its own
    card-id function. */
 const BACKUP_KIND = "cardmark-backup";
+// v3.10.543: the backup written the way it reads is
+// the same backup (mirrors flashdrill
+// _normalize_backup_data).  類型: 備份 / 版本: v1,
+// 牌組 / 學習進度 / 每日紀錄 / 設定, decks as a
+// {key: deck} map or one bare deck, and stats/daily/
+// settings as a list were rejected as not a backup /
+// damaged or restored with settings gone; a junk
+// canonical field blocked a good twin beside it.
+const BACKUP_FIELD_ALIASES = {
+  kind: ["kind", "type", "類型", "種類"],
+  backup_version: ["backup_version", "version",
+                   "版本", "備份版本"],
+  app_version: ["app_version", "程式版本",
+                "應用程式版本"],
+  exported_at: ["exported_at", "exported",
+                "created_at", "匯出時間", "備份時間",
+                "建立時間"],
+  stats: ["stats", "progress", "records",
+          "學習進度", "進度"],
+  daily: ["daily", "daily_history", "每日紀錄",
+          "每日"],
+  decks: ["decks", "deck_list", "牌組", "牌組清單"],
+  settings: ["settings", "設定", "偏好"],
+  active_deck: ["active_deck", "current_deck",
+                "目前牌組"],
+  app: ["app", "應用程式", "程式"],
+};
+function backupKindOk(value) {
+  return [backupFold(BACKUP_KIND), "backup", "備份",
+          "cardmark備份"].includes(backupFold(value));
+}
+function backupVersionOf(value) {
+  if (typeof value === "number" &&
+      Number.isInteger(value)) return value;
+  if (typeof value === "string") {
+    const digits = value
+      .replace(/[​-‍﻿]/g, "")
+      .replace(/\p{Nd}/gu, (ch) => ch.normalize("NFKC"))
+      .trim();
+    const match = /^(?:[vV]|第)?([+-]?\d+)(?:\.0+)?版?$/
+      .exec(digits);
+    if (match) return Number(match[1]);
+  }
+  return NaN;
+}
+function backupDecksList(raw) {
+  if (Array.isArray(raw)) return raw;
+  if (raw && typeof raw === "object") {
+    if (deckCards(raw) !== null || deckName(raw).trim()) {
+      return [raw];
+    }
+    const decks = [];
+    for (const [key, deck] of Object.entries(raw)) {
+      if (deck && typeof deck === "object" &&
+          !Array.isArray(deck)) {
+        decks.push(!deckIdValue(deck) && key.trim()
+          ? { ...deck, id: key } : deck);
+      }
+    }
+    return decks;
+  }
+  return null;
+}
+function backupStatsMap(raw) {
+  if (raw && typeof raw === "object" &&
+      !Array.isArray(raw)) return raw;
+  if (Array.isArray(raw)) {
+    const out = {};
+    for (const rec of raw) {
+      if (!rec || typeof rec !== "object" ||
+          Array.isArray(rec)) continue;
+      const [found, value] = aliasField(
+        rec, ["id", "card_id", "key", "編號",
+              "卡片編號"],
+        (v) => !!cleanTextField(v).trim());
+      const key = (found ? cleanTextField(value)
+                         : cardQuestion(rec)).trim();
+      if (key) out[key] = rec;
+    }
+    return Object.keys(out).length ? out : null;
+  }
+  return null;
+}
+function backupDailyMap(raw) {
+  if (raw && typeof raw === "object" &&
+      !Array.isArray(raw)) return raw;
+  if (Array.isArray(raw)) {
+    const out = {};
+    for (const entry of raw) {
+      if (!entry || typeof entry !== "object" ||
+          Array.isArray(entry)) continue;
+      const [found, value] = aliasField(
+        entry, ["date", "day", "日期", "日子"],
+        (v) => !!cleanTextField(v).trim());
+      if (found) out[cleanTextField(value).trim()] = entry;
+    }
+    return Object.keys(out).length ? out : null;
+  }
+  return null;
+}
+function backupSettingsMap(raw) {
+  if (raw && typeof raw === "object" &&
+      !Array.isArray(raw)) return raw;
+  if (Array.isArray(raw)) {
+    const out = {};
+    for (const entry of raw) {
+      if (entry && typeof entry === "object" &&
+          !Array.isArray(entry)) Object.assign(out, entry);
+    }
+    return out;
+  }
+  return {};
+}
+function normalizeBackupData(data) {
+  const usable = {
+    kind: backupKindOk,
+    backup_version: (v) =>
+      Number.isInteger(backupVersionOf(v)),
+    stats: (v) => !!backupStatsMap(v) &&
+      !!Object.keys(backupStatsMap(v)).length,
+    daily: (v) => !!backupDailyMap(v) &&
+      !!Object.keys(backupDailyMap(v)).length,
+    decks: (v) => !!backupDecksList(v) &&
+      !!backupDecksList(v).length,
+    settings: (v) =>
+      !!Object.keys(backupSettingsMap(v)).length,
+    app_version: (v) => !!cleanTextField(v).trim(),
+    exported_at: (v) => !!cleanTextField(v).trim(),
+    active_deck: (v) => typeof v === "number" &&
+      Number.isFinite(v),
+    app: (v) => !!cleanTextField(v).trim(),
+  };
+  const out = { ...data };
+  for (const [canon, names] of
+       Object.entries(BACKUP_FIELD_ALIASES)) {
+    const [found, value] = aliasField(
+      data, names, usable[canon]);
+    if (found) out[canon] = value;
+  }
+  const decks = backupDecksList(out.decks);
+  if (decks !== null) out.decks = decks;
+  const stats = backupStatsMap(out.stats);
+  if (stats !== null) out.stats = stats;
+  const daily = backupDailyMap(out.daily);
+  if (daily !== null) out.daily = daily;
+  if ("settings" in out) {
+    out.settings = backupSettingsMap(out.settings);
+  }
+  return out;
+}
 // v3.10.505: a look-alike key is the same secret —
 // Gemini_Api_Key, the full-width key and gemini-api-key
 // rode through the exact-spelling strip into the next
@@ -6413,7 +6617,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.539",
+    app_version: "3.10.546",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -6459,17 +6663,11 @@ function parseBackup(data) {
   // v3.10.505: top-level fields under look-alike keys
   // (Stats, Ｄｅｃｋｓ, backupVersion) are the same
   // fields; the canonical spelling wins over a twin.
-  data = { ...data };
-  for (const canon of ["kind", "backup_version",
-                       "app_version", "exported_at",
-                       "stats", "daily", "decks",
-                       "settings", "active_deck", "app"]) {
-    if (!(canon in data)) {
-      const [found, value] = aliasField(data, [canon]);
-      if (found) data[canon] = value;
-    }
-  }
-  if (backupFold(data.kind) !== backupFold(BACKUP_KIND)) {
+  // v3.10.543: 類型 / 牌組 / 學習進度 and the map/bare/
+  // list shapes are the same backup too; a junk
+  // canonical field no longer blocks a good twin.
+  data = normalizeBackupData(data);
+  if (!backupKindOk(data.kind)) {
     throw new Error("not a CardMark backup file");
   }
   // v3.6.1: junk backup_version (list/text) is a damaged backup,
@@ -6479,22 +6677,11 @@ function parseBackup(data) {
   // version", and -3 passed — the same file then restored
   // on one side and failed on the other with a misleading
   // reason.  Absent still means 0; "1" stays legal.
-  const rawVersion = "backup_version" in data
-    ? data.backup_version : 0;
-  let version = NaN;
-  if (typeof rawVersion === "number" &&
-      Number.isInteger(rawVersion)) {
-    version = rawVersion;
-  } else if (typeof rawVersion === "string") {
-    // v3.10.505: full-width / other-script digits are
-    // the same number — desktop accepted "１" while the
-    // phone called the same file damaged.
-    const digits = rawVersion
-      .replace(/[​-‍﻿]/g, "")
-      .replace(/\p{Nd}/gu, (ch) => ch.normalize("NFKC"))
-      .trim();
-    if (/^[+-]?\d+$/.test(digits)) version = Number(digits);
-  }
+  // v3.10.505: full-width / other-script digits are
+  // the same number.  v3.10.543: "v1" / "1.0" / 第1版
+  // read as 1 (see backupVersionOf).
+  const version = backupVersionOf(
+    "backup_version" in data ? data.backup_version : 0);
   if (!Number.isInteger(version) || version < 0) {
     throw new Error("backup file is damaged (bad version)");
   }
@@ -6541,14 +6728,14 @@ function parseBackup(data) {
     // the backup when nothing usable remains); mirror that.
     // A legit empty deck carries cards: [] and stays.
     // v3.10.505: Cards spelled look-alike still counts.
-    const deckCards = (d) => aliasField(
-      d, ["cards"], Array.isArray)[1];
+    // v3.10.543: cards as a map / bare card count too.
+    const cardsOf = (d) => deckCards(d);
     decks = cleanDecks(data.decks.filter((d) =>
       d && typeof d === "object" && !Array.isArray(d) &&
-      Array.isArray(deckCards(d))));
+      Array.isArray(cardsOf(d))));
     const rawCards = data.decks.reduce(
-      (sum, d) => sum + (d && Array.isArray(deckCards(d))
-        ? deckCards(d).length : 0), 0);
+      (sum, d) => sum + (d && Array.isArray(cardsOf(d))
+        ? cardsOf(d).length : 0), 0);
     const cleanCardsTotal = decks.reduce(
       (sum, d) => sum + d.cards.length, 0);
     if ((data.decks.length && !decks.length) ||
@@ -6833,10 +7020,94 @@ function clampDaily(daily) {
   return out;
 }
 
+function cleanRestoreMode(mode) {
+  // v3.10.544: 合併 / 覆蓋 are the words on the restore
+  // sheet, and Merge / Overwrite with capitals, full-width
+  // letters or stray spaces is the same choice; only the
+  // exact merge/overwrite used to count (desktop
+  // clean_restore_mode mirrors this). Junk returns null.
+  if (mode && typeof mode === "object" &&
+      !Array.isArray(mode)) {
+    mode = aliasField(mode,
+      ["mode", "restore_mode", "還原方式", "方式"])[1];
+  } else if (Array.isArray(mode)) {
+    mode = mode[0];
+  }
+  const folded = backupFold(
+    typeof mode === "string" ? mode : "");
+  if (["merge", "mergerestore", "restorebymerging",
+       "合併", "合併還原", "還原合併"].includes(folded)) {
+    return "merge";
+  }
+  if (["overwrite", "overwriterestore",
+       "restorebyoverwriting", "覆蓋", "覆蓋還原",
+       "還原覆蓋"].includes(folded)) {
+    return "overwrite";
+  }
+  return null;
+}
+function foldersList(raw) {
+  // v3.10.544: a {key: folder} map or one bare folder
+  // merges as the folders it plainly holds.
+  if (Array.isArray(raw)) return raw;
+  if (raw && typeof raw === "object") {
+    const [hasDecks] = aliasField(raw,
+      ["decks", "members", "牌組", "成員"]);
+    const [hasName, name] = aliasField(raw,
+      ["name", "title", "名稱", "資料夾"]);
+    if (hasDecks || (hasName &&
+        cleanTextField(name).trim())) return [raw];
+    const folders = [];
+    for (const [key, folder] of Object.entries(raw)) {
+      if (folder && typeof folder === "object" &&
+          !Array.isArray(folder)) {
+        folders.push(!cleanTextField(folder.id).trim() &&
+          key.trim() ? { ...folder, id: key } : folder);
+      }
+    }
+    return folders;
+  }
+  return [];
+}
+function coversMap(raw) {
+  // v3.10.544: a list of {id, color, icon} covers merges
+  // as the covers it plainly holds.
+  if (raw && typeof raw === "object" &&
+      !Array.isArray(raw)) return raw;
+  if (Array.isArray(raw)) {
+    const out = {};
+    for (const entry of raw) {
+      if (!entry || typeof entry !== "object" ||
+          Array.isArray(entry)) continue;
+      const [found, key] = aliasField(entry,
+        ["id", "deck_id", "deck", "key", "編號",
+         "牌組編號"],
+        (v) => !!cleanTextField(v).trim());
+      if (!found) continue;
+      const [hasCover, cover] = aliasField(entry,
+        ["cover", "封面"]);
+      setOwn(out, cleanTextField(key).trim(),
+             hasCover ? cover : entry);
+    }
+    return out;
+  }
+  return {};
+}
 function mergeBackupData(current, backup, mode = "merge") {
-  if (mode !== "merge" && mode !== "overwrite") {
+  // v3.10.544: the mode written the way the buttons read
+  // (合併 / 覆蓋 / Merge) is the same choice, and a backup
+  // in the alias fields / list / map shapes parseBackup
+  // reads merges as the same backup — direct merge used
+  // to reject the mode and silently leave progress,
+  // daily, settings and decks behind.
+  const cleanedMode = cleanRestoreMode(mode);
+  if (!cleanedMode) {
     throw new Error("unknown restore mode: " + mode);
   }
+  mode = cleanedMode;
+  backup = backup && typeof backup === "object" &&
+    !Array.isArray(backup) ? normalizeBackupData(backup) : {};
+  current = current && typeof current === "object" ? current : {};
   const incoming = {};
   for (const [key, rec] of Object.entries(backup.stats || {})) {
     if (!rec || typeof rec !== "object") continue;
@@ -6861,28 +7132,35 @@ function mergeBackupData(current, backup, mode = "merge") {
     if (!Object.keys(incoming).length
         && !Object.keys(cleanDaily(backup.daily)).length
         && !(Array.isArray(backup.decks) && backup.decks.length)
-        && (Object.keys(current.stats || {}).length
-            || Object.keys(current.daily || {}).length)) {
+        && (Object.keys(backupStatsMap(current.stats) || {}).length
+            || Object.keys(
+              backupDailyMap(current.daily) || {}).length)) {
       throw new Error("backup is empty; overwrite blocked");
     }
     // v3.10.16: absent stats/daily keep local progress;
     // only a present field (even empty) replaces it.  A
     // decks-only backup used to erase all progress here.
-    stats = backup.hasStats === false
-      ? cleanStats(JSON.parse(JSON.stringify(current.stats || {})))
+    stats = backup.hasStats === false &&
+        !Object.keys(incoming).length
+      ? cleanStats(JSON.parse(JSON.stringify(
+          backupStatsMap(current.stats) || {})))
       : incoming;
-    daily = backup.hasDaily === false
+    daily = backup.hasDaily === false &&
+        !Object.keys(cleanDaily(backup.daily)).length
       ? clampDaily(cleanDaily(
-          JSON.parse(JSON.stringify(current.daily || {}))))
+          JSON.parse(JSON.stringify(
+            backupDailyMap(current.daily) || {}))))
       : clampDaily(cleanDaily(backup.daily));
   } else {
     stats = cleanStats(
-      JSON.parse(JSON.stringify(current.stats || {})));
+      JSON.parse(JSON.stringify(
+        backupStatsMap(current.stats) || {})));
     for (const [id, entry] of Object.entries(incoming)) {
       keepStronger(stats, id, entry);
     }
     daily = cleanDaily(
-      JSON.parse(JSON.stringify(current.daily || {})));
+      JSON.parse(JSON.stringify(
+        backupDailyMap(current.daily) || {})));
     // v3.7.2 QA: merge only cleaned daily entries — junk day
     // keys ("__proto__", "2026-13-99", string counts) can no
     // longer pollute the prototype or the streak/heatmap.
@@ -6899,6 +7177,17 @@ function mergeBackupData(current, backup, mode = "merge") {
     ? cleanDecks(backup.decks) : null;
   const cleanSettings = canonicalSettings(backup.settings);
   stripBackupSecrets(cleanSettings);
+  // v3.10.544: folders as a map / bare folder and covers
+  // as a list ride along in the shapes the restore union
+  // reads, not dropped beside them.
+  if ("folders" in cleanSettings) {
+    cleanSettings.folders =
+      cleanFolders(foldersList(cleanSettings.folders));
+  }
+  if ("deck_covers" in cleanSettings) {
+    cleanSettings.deck_covers =
+      cleanDeckCovers(coversMap(cleanSettings.deck_covers));
+  }
   return { stats, daily,
            settings: cleanSettings,
            decks,
@@ -6920,7 +7209,8 @@ function planBackupDeckMerge(existingNames, incomingDecks,
   // Same name with different cards still renames and keeps.
   const signature = (d) => deckNameKey(d.name) + "\u0000" +
     JSON.stringify(d.cards || []);
-  const existing = cleanDecks(existingDecks || []);
+  const existing = cleanDecks(
+    backupDecksList(existingDecks) || []);
   const seen = new Map(existing.map((d) => [signature(d), d]));
   // v3.10.13: folder membership and covers key off deck ids.
   // An incoming id that collides with a local deck (or an
@@ -6937,7 +7227,8 @@ function planBackupDeckMerge(existingNames, incomingDecks,
     usedIds.add(id);
     return id;
   };
-  for (const deck of cleanDecks(incomingDecks)) {
+  for (const deck of cleanDecks(
+       backupDecksList(incomingDecks) || [])) {
     const deckSig = signature(deck);
     const duplicate = seen.get(deckSig);
     if (duplicate) {
@@ -7003,13 +7294,14 @@ function backupSummary(backup) {
 // landing on an unrelated local deck.
 function remapDeckRefs(folders, covers, idMap) {
   const map = idMap && typeof idMap === "object" ? idMap : {};
-  const remappedFolders = cleanFolders(folders).map((folder) => ({
+  const remappedFolders = cleanFolders(
+    foldersList(folders)).map((folder) => ({
     ...folder,
     decks: folder.decks.map((id) => map[id]).filter(Boolean),
   })).filter((folder) => folder.decks.length);
   const remappedCovers = {};
   for (const [id, cover] of
-       Object.entries(cleanDeckCovers(covers))) {
+       Object.entries(cleanDeckCovers(coversMap(covers)))) {
     if (map[id]) setOwn(remappedCovers, map[id], cover);
   }
   return { folders: remappedFolders, covers: remappedCovers };
@@ -7020,9 +7312,10 @@ function remapDeckRefs(folders, covers, idMap) {
 // no local cover yet.
 function mergeFoldersCovers(localFolders, localCovers,
                             incomingFolders, incomingCovers) {
-  const folders = cleanFolders(localFolders);
+  const folders = cleanFolders(foldersList(localFolders));
   const usedIds = new Set(folders.map((f) => f.id));
-  for (const incoming of cleanFolders(incomingFolders)) {
+  for (const incoming of cleanFolders(
+       foldersList(incomingFolders))) {
     const same = folders.find((f) =>
       deckNameKey(f.name) === deckNameKey(incoming.name));
     if (same) {
@@ -7040,9 +7333,10 @@ function mergeFoldersCovers(localFolders, localCovers,
       folders.push({ ...incoming, id });
     }
   }
-  const covers = cleanDeckCovers(localCovers);
+  const covers = cleanDeckCovers(coversMap(localCovers));
   for (const [id, cover] of
-       Object.entries(cleanDeckCovers(incomingCovers))) {
+       Object.entries(cleanDeckCovers(
+         coversMap(incomingCovers)))) {
     if (!(id in covers)) setOwn(covers, id, cover);
   }
   return { folders: cleanFolders(folders),
@@ -8643,7 +8937,7 @@ function exportCardsCsv(cards) {
   };
   const rows = [["question", "answer", "tags", "source",
                  "hint"]];
-  for (const card of cards || []) {
+  for (const card of exportCardRows(cards)) {
     // Export-shaped tags like desktop: a raw "my tag" or
     // "x;y" cell re-imported as two tags each.
     rows.push([card.q, card.a, exportTags(card.tags).join(";"),
@@ -8659,8 +8953,19 @@ function exportCardsCsv(cards) {
 // leading # drops, duplicates/empties go — so an exported
 // tag re-imports as exactly itself.
 function exportTags(tags) {
+  // v3.10.540: tags stored the way restore reads them —
+  // one string, a {food: true} map, member objects or
+  // nested lists — crashed here (string/map not iterable
+  // as a list) or exported "[object_Object]".
+  if (typeof tags === "string" ||
+      (tags && typeof tags === "object" &&
+       !Array.isArray(tags)) ||
+      (Array.isArray(tags) && tags.some(
+        (t) => t && typeof t === "object"))) {
+    tags = tagList(tags);
+  }
   const clean = [], seen = new Set();
-  for (const tag of tags || []) {
+  for (const tag of Array.isArray(tags) ? tags : []) {
     const text = String(tag ?? "").trim().replace(/^[;,]+|[;,]+$/g, "")
       .trim().replace(/^[#＃]+/, "").trim()
       .replace(/^[;,]+|[;,]+$/g, "").trim()
@@ -8700,7 +9005,7 @@ function ankiField(text) {
 // Re-importable here and in Anki; hint/source have no Anki
 // column, exactly like desktop.
 function exportCardsAnki(cards) {
-  const lines = (cards || []).map((card) => [
+  const lines = exportCardRows(cards).map((card) => [
     ankiField(card.q), ankiField(card.a),
     exportTags(card.tags).join(" ")].join("\t"));
   return lines.length ? lines.join("\n") + "\n" : "";
@@ -9622,7 +9927,9 @@ function printLinkedImages(cards) {
   // relative or web photo may not show once the file is
   // moved or offline, so the sheet says so.
   let count = 0;
-  for (const c of cards) {
+  // v3.10.541: alias/container cards count their
+  // linked photos too, like the rows they print as.
+  for (const c of exportCardRows(cards)) {
     for (const text of [c.q, c.a, c.hint]) {
       // v3.10.501: code is the lesson, not a picture.
       const raw = printProse(text);
@@ -9648,16 +9955,31 @@ function printableHtml(cards, title = "CardMark", lang = "zh") {
   // fenced code block's <pre> blew the page wide — the
   // desktop sheet had all of these fixed, the phone copy
   // had drifted.  Empty deck is blocked by the caller.
-  const list = Array.isArray(cards)
-    ? cards.filter((c) => c && typeof c === "object") : [];
+  // v3.10.541: print rows are export rows — an alias
+  // card (題目/答案, side as lines or {text: ...},
+  // tags as one string or a map, hint as lines) used
+  // to print as a blank row on the phone while the
+  // desktop sheet (v3.10.540) printed the card, junk
+  // entries counted in the header, and a title stored
+  // as lines or {text: ...} printed "[object Object]"
+  // / "My,Deck"; 簡體中文 / cht read as English.
+  const deckTitle = cards && typeof cards === "object" &&
+    !Array.isArray(cards) ? deckName(cards) : "";
+  const list = exportCardRows(cards);
   // v3.10.501: slice by character, not UTF-16 unit — a
   // 200-unit cut through an emoji left a lone surrogate
   // in the title.
-  const cleanTitle = [...displaySafe(String(title ?? ""))
-    .replace(/\s+/g, " ").trim()].slice(0, 200).join("")
-    || "CardMark";
-  const zh = String(lang || "").trim().toLowerCase()
-    .replace(/_/g, "-").split("-")[0] === "zh";
+  let cleanTitle = [...displaySafe(
+    sideText(title, DECK_NAME_KEYS))
+    .replace(/\s+/g, " ").trim()].slice(0, 200).join("");
+  if ((!cleanTitle || cleanTitle === "CardMark") &&
+      deckTitle) {
+    cleanTitle = [...displaySafe(deckTitle)]
+      .slice(0, 200).join("");
+  }
+  cleanTitle = cleanTitle || "CardMark";
+  const zh = cleanLanguage(sideText(
+    lang, ["language", "lang", "語言"])) === "zh";
   const rows = list.length ? list.map((c, i) => {
     // v3.10.501: look-alike tags are one tag (v3.10.472)
     // — the sheet printed #Food #food #Ｆｏｏｄ thrice.
@@ -10292,8 +10614,66 @@ const SHARE_IMAGE_NOTE =
 // share text; a name with newlines could inject a fake
 // "分享碼：" line ahead of the real one (desktop _single_line
 // already collapsed them, the phone kept them).
+// v3.10.542: the share pack written the way it reads
+// is the same pack (mirrors flashdrill _share_on /
+// _share_cloze / _share_images_list): 類型: 分享包 /
+// 版本: v1, images as one note or a map, an image
+// under src / 圖片 on the 答案 side, 填空: 開啟, a
+// deck object / map / bare card and a lines/{text}
+// name in the maker and message, and a standard-
+// base64 or CM1：… code all read the same; junk
+// still counts as junk.
+const SHARE_ON_WORDS = new Set([
+  "enabled", "enable", "開啟", "開", "啟用", "是",
+  "✓", "✔", "☑", "填空", "cloze"]);
+function shareOn(value) {
+  return cleanBool(value) ||
+    (typeof value === "string" &&
+     SHARE_ON_WORDS.has(backupFold(value)));
+}
+function shareCloze(card) {
+  if (!card || typeof card !== "object") return false;
+  for (const key of Object.keys(card)) {
+    if (["cloze", "iscloze", "clozecard", "填空",
+         "填空卡"].includes(backupFold(key)) &&
+        shareOn(card[key])) return true;
+  }
+  return false;
+}
+const SHARE_IMAGE_REF_KEYS = [
+  "reference", "src", "url", "path", "file",
+  "圖片", "路徑", "檔案", "連結"];
+const SHARE_IMAGE_SIDES = {
+  question: "question", q: "question",
+  front: "question", "題目": "question",
+  "問題": "question", "正面": "question",
+  answer: "answer", a: "answer", back: "answer",
+  "答案": "answer", "背面": "answer" };
+function shareImagesList(value) {
+  if (Array.isArray(value)) return value;
+  if (typeof value === "string") {
+    return value.trim() ? [value] : [];
+  }
+  if (value && typeof value === "object") {
+    const [found] = aliasField(
+      value, SHARE_IMAGE_REF_KEYS,
+      (v) => !!sideText(v, SHARE_IMAGE_REF_KEYS).trim());
+    if (found) return [value];
+    return Object.values(value).filter(
+      (item) => typeof item === "string" ||
+        (item && typeof item === "object" &&
+         !Array.isArray(item)));
+  }
+  return [];
+}
+function shareImageCount(pack) {
+  const [found, value] = aliasField(
+    pack || {}, ["images", "圖片"]);
+  return found ? shareImagesList(value).length : 0;
+}
 function shareSingleLine(v) {
-  return displaySafe(shareScalar(v)).replace(/\s+/g, " ").trim();
+  return displaySafe(
+    sideText(v, DECK_NAME_KEYS)).replace(/\s+/g, " ").trim();
 }
 function shareSliceField(text) {
   // Cap by code point like desktop, never splitting a
@@ -10347,7 +10727,7 @@ function shareCardFields(card) {
       displaySafe(shareScalar(answer))),
     tags: tags.slice(0, 32),
     hint: shareSliceField(displaySafe(shareScalar(cardHint(src)))),
-    cloze: cleanBool(aliasField(src, ["cloze"])[1]),
+    cloze: shareCloze(src),
   };
 }
 function extractImageRefs(text) {
@@ -10360,6 +10740,16 @@ function extractImageRefs(text) {
   return out;
 }
 function makeSharePack(cards, name = "", exportedAt = null) {
+  // v3.10.542: a deck object / {key: card} map / bare
+  // card makes the same pack, keeping the deck's name.
+  if (cards && typeof cards === "object" &&
+      !Array.isArray(cards)) {
+    if (!sideText(name, DECK_NAME_KEYS).trim()) {
+      name = deckName(cards);
+    }
+    const inner = deckCards(cards);
+    cards = inner !== null ? inner : deckCardsList(cards);
+  }
   const entries = [], images = [];
   let eligible = 0, truncatedCards = 0, totalCards = 0;
   for (const card of cards || []) {
@@ -10385,7 +10775,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   const cleanName = shareSingleLine(name);
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.539",
+    share_version: SHARE_VERSION, app_version: "3.10.546",
     name: [...cleanName].slice(0, 120).join("") ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -10429,23 +10819,44 @@ function parseSharePack(data) {
       if (found) data[canon] = value;
     }
   }
-  if (backupFold(data.kind) !== backupFold(SHARE_KIND)) {
+  // v3.10.542: 類型 / type and 版本 / version are the
+  // same fields; a junk canonical kind/version no
+  // longer blocks a good twin beside it.
+  const kindOk = (v) => [
+    backupFold(SHARE_KIND), "share", "分享包",
+    "cardmark分享包"].includes(backupFold(v));
+  if (!kindOk(data.kind)) {
+    const [found, value] = aliasField(
+      data, ["kind", "type", "類型", "種類"], kindOk);
+    if (found) data.kind = value;
+  }
+  if (!kindOk(data.kind)) {
     throw new Error("not a CardMark share pack file");
   }
   // One version reading, phone and desktop: a whole number
   // from 1 up, plain or full-width digits ("１" = "1" = 1);
   // "1abc" / 1.5 / 0 / missing / True are damaged packs.
-  const rawVersion = data.share_version;
-  let version = NaN;
-  if (typeof rawVersion === "number" &&
-      Number.isInteger(rawVersion)) {
-    version = rawVersion;
-  } else if (typeof rawVersion === "string") {
-    const digits = rawVersion
-      .replace(/[\u200b-\u200d\ufeff]/g, "")
-      .replace(/\p{Nd}/gu, (ch) => ch.normalize("NFKC"))
-      .trim();
-    if (/^[+-]?\d+$/.test(digits)) version = Number(digits);
+  // v3.10.542: "v1" / "1.0" / 第1版 read as 1.
+  const versionOf = (value) => {
+    if (typeof value === "number" &&
+        Number.isInteger(value)) return value;
+    if (typeof value === "string") {
+      const digits = value
+        .replace(/[\u200b-\u200d\ufeff]/g, "")
+        .replace(/\p{Nd}/gu, (ch) => ch.normalize("NFKC"))
+        .trim();
+      const match = digits.match(
+        /^(?:[vV]|第)?([+-]?\d+)(?:\.0+)?版?$/);
+      if (match) return Number(match[1]);
+    }
+    return NaN;
+  };
+  let version = versionOf(data.share_version);
+  if (!Number.isInteger(version)) {
+    const [found, value] = aliasField(
+      data, ["share_version", "version", "版本"],
+      (v) => Number.isInteger(versionOf(v)));
+    if (found) version = versionOf(value);
   }
   if (!Number.isInteger(version) || version < 1) {
     throw new Error("share pack is damaged (bad version)");
@@ -10474,30 +10885,47 @@ function parseSharePack(data) {
   if (!cards.length) {
     throw new Error("share pack contains no usable cards");
   }
-  // v3.7.2 QA: a non-array images field is a friendly error,
-  // not a string iterated character by character.
-  if (data.images != null && !Array.isArray(data.images)) {
-    throw new Error("share pack images are damaged");
-  }
+  // v3.10.542: one note, a {key: note} map or a bare
+  // reference string are the same images (desktop
+  // parity — the phone used to call the same pack
+  // damaged); a junk canonical field falls through
+  // to a 圖片 twin, and junk still derives from text.
+  const [imagesFound, rawImages] = aliasField(
+    data, ["images", "圖片"],
+    (v) => shareImagesList(v).length > 0);
   let images = [];
-  for (const entry of data.images || []) {
+  let imagesTruncated = false;
+  for (let entry of imagesFound
+       ? shareImagesList(rawImages) : []) {
     // v3.10.458: cap like desktop — a hostile pack listed
     // 50,000 image references and the preview repeated the
     // inflated count (and held them all in memory).
-    if (images.length >= 2 * SHARE_MAX_CARDS) break;
+    if (images.length >= 2 * SHARE_MAX_CARDS) {
+      imagesTruncated = true;
+      break;
+    }
+    if (typeof entry === "string") {
+      entry = { reference: entry };
+    }
     // v3.10.506: Reference/Side/Alt/CardIndex spellings are
-    // the same image note.
+    // the same image note; v3.10.542 adds src / 圖片,
+    // the 答案 side and lines/{text} alt text.
     const ref = entry && typeof entry === "object"
-      ? aliasField(entry, ["reference"])[1] : null;
-    if (typeof ref === "string" && ref) {
+      ? sideText(aliasField(
+          entry, SHARE_IMAGE_REF_KEYS)[1],
+          SHARE_IMAGE_REF_KEYS).trim() : "";
+    if (ref) {
+      if (ref.length > 2000) imagesTruncated = true;
       images.push({
-        card_index: safeNum(
-          aliasField(entry, ["card_index"])[1]),
-        side: String(
-          aliasField(entry, ["side"])[1] || "question"),
-        alt: displaySafe(String(
-          aliasField(entry, ["alt"])[1] || "")),
-        reference: displaySafe(String(ref)).slice(0, 2000),
+        card_index: safeNum(aliasField(
+          entry, ["card_index", "index", "編號"])[1]),
+        side: SHARE_IMAGE_SIDES[backupFold(
+          aliasField(entry, ["side", "面", "位置"])[1])] ||
+          "question",
+        alt: displaySafe(sideText(aliasField(
+          entry, ["alt", "說明", "替代文字"])[1],
+          ["alt", "說明", "替代文字"])),
+        reference: displaySafe(ref).slice(0, 2000),
       });
     }
   }
@@ -10528,9 +10956,17 @@ function parseSharePack(data) {
           rawCards.length)),
     truncatedCards: truncatedCards +
       Math.max(0, safeNum(data.truncated_cards)),
-    exportedAt: displaySafe(String(data.exported_at || "")),
-    appVersion: displaySafe(String(data.app_version || "")),
-    imageNote: String(data.image_note || SHARE_IMAGE_NOTE),
+    // v3.10.542: the truncated flag rides along like
+    // desktop (the phone preview never carried it).
+    truncated: truncatedCards > 0 || imagesTruncated ||
+      safeNum(data.truncated_cards) > 0 ||
+      shareOn(data.truncated),
+    exportedAt: displaySafe(sideText(
+      data.exported_at, ["exported_at"])),
+    appVersion: displaySafe(sideText(
+      data.app_version, ["app_version"])),
+    imageNote: sideText(data.image_note, ["image_note"]) ||
+      SHARE_IMAGE_NOTE,
   };
 }
 function sharePackPreview(data) {
@@ -10541,6 +10977,7 @@ function sharePackPreview(data) {
     (card) => previewSample(card.q));
   return { name: parsed.name, cardCount: parsed.cardCount,
            droppedCards: parsed.droppedCards,
+           truncated: parsed.truncated,
            truncatedCards: parsed.truncatedCards,
            imageCount: parsed.images.length,
            tags: tags.slice(0, 12), tagCount: tags.length,
@@ -10559,6 +10996,7 @@ function utf8ToBase64Url(text) {
     .replace(/=+$/, "");
 }
 function base64UrlToUtf8(token) {
+  token = token.replace(/=+$/, "");
   const padded = token.replace(/-/g, "+").replace(/_/g, "/") +
     "=".repeat((4 - token.length % 4) % 4);
   const binary = atob(padded);
@@ -10575,7 +11013,7 @@ function sharePackTextFloor(pack) {
   // stringifying + base64-encoding a whole photo deck just
   // to throw the result away.
   let floor = 0;
-  for (const card of (pack && pack.cards) || []) {
+  for (const card of (pack && deckCards(pack)) || []) {
     const textOk = (v) => !!shareScalar(v).trim();
     floor += String(aliasField(card || {},
       ["question", "q"], textOk)[1] ?? "").length +
@@ -10624,10 +11062,13 @@ function decodeShareCode(text) {
   const src = String(text || "");
   const tokenChars =
     "A-Za-z0-9_Ａ-Ｚａ-ｚ" +
-    "０-９＿－-";
+    // v3.10.542: standard base64 (+/ and = padding,
+    // full-width spellings too) is the same code.
+    "０-９＿－+/=＋／＝-";
   const re = new RegExp(
     "[Cc\uFF23\uFF43][Mm\uFF2D\uFF4D][1\uFF11]" +
-    "[.\uFF0E\u3002]([" + tokenChars + "]+)", "g");
+    "[.\uFF0E\u3002:\uFF1A-]\\s*([" +
+    tokenChars + "]+)", "g");
   const contRe = new RegExp(
     "^\\s+([" + tokenChars + "]+)");
   let match, lastError = null, found = false;
@@ -10642,7 +11083,7 @@ function decodeShareCode(text) {
       const seg = shareTokenFold(cont[1]);
       const after = src[pos + cont[0].length] || "";
       if (seg.toUpperCase() === "CM1" &&
-          ".\uFF0E\u3002".includes(after)) break;
+          ".\uFF0E\u3002:\uFF1A-".includes(after)) break;
       segments.push(seg);
       total += seg.length;
       pos += cont[0].length;
@@ -10678,15 +11119,17 @@ function decodeShareCode(text) {
 function shareText(pack, language = "zh", includeCode = true) {
   // v3.10.506: Name/Cards/Images spellings are the same pack.
   const field = (n) => aliasField(pack || {}, [n])[1];
-  const name = shareSingleLine(field("name")) ||
-    "CardMark deck";
+  // v3.10.542: 牌組名稱 / title, a lines/{text} name,
+  // 卡片 / a map / one bare card and one image note
+  // read the same in the message too.
+  const name = deckName(pack || {}) || "CardMark deck";
   // The actual card list outranks a hand-written card_count
   // (desktop parity): a lying count printed "999 cards".
-  const rawCards = field("cards");
-  const count = Array.isArray(rawCards)
+  const rawCards = deckCards(pack || {});
+  const count = rawCards !== null
     ? rawCards.length
     : Math.max(0, safeNum(field("card_count")));
-  const imageCount = (field("images") || []).length;
+  const imageCount = shareImageCount(pack || {});
   let code = "";
   if (includeCode && sharePackTextFloor(pack) <= 6000) {
     try { code = encodeShareCode(pack); }
@@ -10716,7 +11159,8 @@ function shareText(pack, language = "zh", includeCode = true) {
   const dropped = Math.max(0, safeNum(field("dropped_cards")));
   const shortened =
     Math.max(0, safeNum(field("truncated_cards")));
-  if (field("truncated") || dropped > 0 || shortened > 0) {
+  if (shareOn(field("truncated")) ||
+      dropped > 0 || shortened > 0) {
     // Say which limit bit: "0 cards left out" when only a
     // long card was shortened reads as a contradiction.
     const detail = dropped > 0 && shortened > 0
@@ -12978,6 +13422,28 @@ function cardAdvancePlan(reducedMotion) {
 // answered again (nothing was graded yet); a written answer
 // was already consumed by its session, so it settles by
 // advancing to the next item instead of being re-asked.
+// v3.10.545: what a storage event means for this tab.
+// A removal (newValue null) or a clear() (key null) used
+// to fall through every check, so this tab kept its stale
+// copy and the next save silently resurrected data the
+// other tab had cleared.  The Gemini key and first-run
+// flag live on side keys and sync too.
+function storageSyncPlan(event, keys) {
+  const e = event && typeof event === "object" ? event : {};
+  const k = keys && typeof keys === "object" ? keys : {};
+  if (e.key == null) return "cleared";
+  if (e.key === k.assessment ||
+      (k.assessment &&
+       String(e.key).startsWith(k.assessment + "."))) {
+    return "lock";
+  }
+  if (e.key === k.geminiKey) return "gemini-key";
+  if (e.key === k.firstRun) return "first-run";
+  if (e.key !== k.state) return "ignore";
+  if (e.newValue == null) return "cleared";
+  if (e.newValue === k.lastSavedJson) return "same";
+  return "adopt";
+}
 function storageSyncPendingActions(pending) {
   const o = pending && typeof pending === "object" ? pending : {};
   const actions = [];
@@ -13245,9 +13711,15 @@ function mergePendingProgress(local, healed, base) {
       // v3.10.20: same question edited on both sides (answer
       // here, hint/tags there) is one card, not two — the
       // remote-changed base card folds into the local edit.
+      // v3.10.545: both sides rewriting the ANSWER (or both
+      // adding the same question) also folded nowhere — the
+      // remote card's new id is not in base, so the deck
+      // ended with the same question twice, splitting its
+      // progress.  Any remote-only card with this question
+      // folds into the pending local one (local answer
+      // wins, remote hint/tags fill gaps, like settings).
       const twin = cards.findIndex((c) =>
-        c.q === card.q && baseCards.has(cardId(c)) &&
-        !localCards.has(cardId(c)));
+        c.q === card.q && !localCards.has(cardId(c)));
       if (twin >= 0) {
         const remote = cards[twin];
         cards[twin] = { ...card,
@@ -13601,7 +14073,7 @@ if (typeof module !== "undefined" && module.exports) {
                      mcEquivKey, mcContainsAnswer, normalizeChoice,
                      mcBuildableCards,
                      examReport, examElapsedLabel, examTimeUp, parseExamConfig,
-                     examAvailableCount, EXAM_MAX_MINUTES, makeBackup, parseBackup, mergeBackupData, backupFold, aliasField, canonicalSettings,
+                     examAvailableCount, EXAM_MAX_MINUTES, makeBackup, parseBackup, mergeBackupData, cleanRestoreMode, backupFold, aliasField, canonicalSettings,
                      cleanLanguage, suspendedCards, THEME_IDS, cleanTheme, themeIdOrNull, cleanThemeSide, cleanThemeMemory, toggleThemeChoice, formatClockTenths, clozeSpans,
                      deckSummary, deckMetaKind, classifyCardGesture, swipeThreshold,
                      swipeDragOffset, gestureVelocity,
@@ -13611,7 +14083,7 @@ if (typeof module !== "undefined" && module.exports) {
                      updateRetryAt, updateTellPlan, dueForecast, normalizeQuestion,
                      duplicateQuestions, removeCardOccurrences,
                      cardAccuracy, sortCards,
-                     parseImportText, sniffImportSeparator, importFold, exportCardsCsv, exportCardsAnki, decodeTextBytes,
+                     parseImportText, sniffImportSeparator, importFold, exportCardsCsv, exportCardsAnki, exportCardRows, decodeTextBytes,
                      exportTags,
                      isFormulaCell, csvEscapeCell, csvUnescapeCell,
                      csvUnescapeCell, escapeHtml, markdownToHtml,
@@ -13721,6 +14193,7 @@ if (typeof module !== "undefined" && module.exports) {
                      CARD_ADVANCE_EXIT_MS, CARD_ADVANCE_ENTER_MS,
                      mcFeedbackPauseMs, cardAdvancePlan,
                      recoveryEntryVisible, storageSyncPendingActions,
+                     storageSyncPlan,
                      mergePendingProgress, removeOneCard, restoreRemovedCards,
                      pickRemoteAssessmentLock,
                      gameEntryBlockedKind, speakableText, ttsErrorKind,
@@ -13993,6 +14466,8 @@ if (typeof document !== "undefined") {
       folderNameTooLong: "⚠ 資料夾名稱太長 — 最多 60 個字，縮短一點再存，原本沒有改",
       importRenamed: "同名牌組已保留，匯入的改名為「{names}」",
       storageSynced: "✓ 已同步其他分頁的更新",
+      storageCleared: "其他分頁清除了本機資料，這個分頁也回到範例牌組",
+      storageDamaged: "其他分頁存的資料損壞，已保留原檔；這個分頁的資料照舊",
       storageExamEnded: "⚠ 其他分頁更新了牌組，進行中的考試已結束，請重新開始",
       moreNoCard: "目前沒有可編輯或刪除的卡片 — 先新增卡或匯入牌組，再回來操作。",
       shuffleOn: "洗牌已開啟，順序已重新打亂",
@@ -14521,6 +14996,8 @@ if (typeof document !== "undefined") {
       folderNameTooLong: "⚠ Folder name is too long — 60 characters at most; shorten it and save again, nothing was changed",
       importRenamed: "Existing deck kept; import renamed to \u201c{names}\u201d",
       storageSynced: "✓ Synced changes from another tab",
+      storageCleared: "Another tab cleared the saved data — this tab is back to the sample deck too",
+      storageDamaged: "Another tab saved damaged data — the original is kept aside and this tab's data is unchanged",
       storageExamEnded: "⚠ Another tab changed the deck — the exam/assessment in progress has ended; please start again",
       moreNoCard: "No card to edit or delete right now — add a card or import a deck first.",
       shuffleOn: "Shuffle on — order reshuffled",
@@ -22376,6 +22853,9 @@ if (typeof document !== "undefined") {
   });
   function applyPendingBackup(mode) {
     if (!pendingBackup || assessmentBlocked()) return;
+    // v3.10.544: 合併 / Merge is the same choice in the
+    // deck/settings branches below, not only in merge.
+    mode = cleanRestoreMode(mode) || mode;
     const snapshot = snapshotState();
     let backupNotes = [];
     let merged;
@@ -25517,8 +25997,12 @@ if (typeof document !== "undefined") {
   // JSON is marked as already-saved so render()'s save() does
   // not write it straight back (no cross-tab ping-pong).
   window.addEventListener("storage", (e) => {
-    if (e.key === ASSESSMENT_KEY ||
-        (e.key && e.key.startsWith(ASSESSMENT_KEY + "."))) {
+    const plan = storageSyncPlan(e, {
+      state: KEY, assessment: ASSESSMENT_KEY,
+      geminiKey: "cardmark.gemini.key.v1",
+      firstRun: "cardmark.firstRun.v1", lastSavedJson });
+    if (plan === "ignore" || plan === "same") return;
+    if (plan === "lock" || plan === "cleared") {
       remoteAssessmentLock = readRemoteAssessmentLock();
       refreshExamLock();
       if (remoteAssessmentLock) {
@@ -25526,14 +26010,84 @@ if (typeof document !== "undefined") {
         if (!$("browser-sheet").hidden) renderBrowser();
         if (!$("quizlet-sheet").hidden) refreshQuizletPreview();
       }
+      if (plan === "lock") return;
+    }
+    if (plan === "gemini-key") {
+      // The key box in an open More sheet must not keep
+      // showing (and later re-saving) the old key.
+      const keyInput = $("gemini-key");
+      if (keyInput && document.activeElement !== keyInput) {
+        keyInput.value = e.newValue || "";
+      }
       return;
     }
-    if (e.key !== KEY || e.newValue == null) return;
-    if (e.newValue === lastSavedJson) return;
+    if (plan === "first-run") {
+      if (e.newValue === "done") {
+        firstRunDismissed = true;
+        renderFirstRun();
+      }
+      return;
+    }
+    if (plan === "cleared") {
+      // v3.10.545: the other tab removed/cleared the saved
+      // state — adopt the clear (back to the sample deck,
+      // like a first boot) instead of resurrecting the
+      // stale copy on the next save.  lastSavedJson marks
+      // the sample as already-saved so nothing is written
+      // back until the user actually changes something.
+      persistScheduler.cancel();
+      sessionScheduler.cancel();
+      if (chromeSaveTimer) {
+        clearTimeout(chromeSaveTimer);
+        chromeSaveTimer = null;
+      }
+      folderPractice = null;
+      state = healState({ decks: [{ name: "範例牌組",
+          favorite: false, cards: parseDeck(SAMPLE_DECK) }],
+        stats: {}, daily: {}, lang: state.lang,
+        mode: "all", shuffle: false, theme: "light" });
+      queueIdsCache = null;
+      lastDashCounts = null;
+      lastScopeCounts = null;
+      lastCardHtmlKey = null;
+      deckListMemo = null;
+      examAvailable = null;
+      bumpSession();
+      applyTheme();
+      lastSavedJson = snapshotState();
+      if (!$("match-page").hidden) closeMatch();
+      if (!$("blocks-page").hidden) closeBlocks();
+      if (!$("sprint-page").hidden) closeSprint();
+      if (!$("browser-sheet").hidden) renderBrowser();
+      if (!$("folder-sheet").hidden) renderFolders();
+      if (!$("deck-sheet").hidden) renderDecks(true);
+      if (!$("mode-sheet").hidden) refreshModeSheet();
+      if (!$("stats-page").hidden) renderStats();
+      start();
+      toast(t("storageCleared"));
+      return;
+    }
     let healed = null;
     try { healed = healState(JSON.parse(e.newValue)); }
-    catch (err) { return; }  // damaged write: keep local state
-    if (!healed) return;
+    catch (err) { healed = null; }
+    if (!healed) {
+      // v3.10.545: a damaged synced write used to be
+      // silently dropped here and then overwritten by
+      // this tab's next save — the only copy gone with
+      // no word said.  Quarantine it like boot does;
+      // local state stays, and a failed quarantine holds
+      // the text and pauses saves (corrupt-held flow).
+      const attempt = attemptQuarantine(
+        localStorage, KEY, e.newValue);
+      if (attempt.ok) {
+        toast(t("storageDamaged"));
+      } else {
+        corruptHeld.set(attempt.held.key, attempt.held);
+        syncRecoveryEntry();
+        showRecoveryNotice("corrupt-held");
+      }
+      return;
+    }
     if (healed.healDropped > 0) {
       // v3.10.439: quarantine the synced original before
       // adopting it — this path never did, so the next save
@@ -25791,6 +26345,26 @@ if (typeof document !== "undefined") {
     // front re-shows it.  Reloading is still the user's
     // tap, never forced mid-card.
     let updatePending = false;
+    let swReg = null;
+    let updateReloadArmed = false;
+    // v3.10.546: tapping Update now only reloaded; a
+    // worker still waiting to take over stayed waiting,
+    // so the reload landed on the old version and the
+    // same notice came back.  Ask it to take over first
+    // and reload when it does (fallback reload if the
+    // takeover never lands, so the tap is never hollow).
+    const applyUpdate = () => {
+      const waiting = swReg && swReg.waiting;
+      if (waiting) {
+        updateReloadArmed = true;
+        try {
+          waiting.postMessage({ type: "SKIP_WAITING" });
+        } catch (err) { /* fallback below still reloads */ }
+        setTimeout(() => location.reload(), 3000);
+        return;
+      }
+      location.reload();
+    };
     const tellUpdate = () => {
       updatePending = true;
       const showing = $("toast").classList.contains("show")
@@ -25798,10 +26372,15 @@ if (typeof document !== "undefined") {
       if (updateTellPlan(updatePending, showing) ===
           "already") return;
       toast(t("updateReady"), t("updateNow"),
-            () => location.reload(), undefined, "update");
+            applyUpdate, undefined, "update");
     };
     navigator.serviceWorker.addEventListener(
       "controllerchange", () => {
+        if (updateReloadArmed) {
+          updateReloadArmed = false;
+          location.reload();
+          return;
+        }
         // First install also fires this; only a takeover of an
         // existing controller means a new version is ready.
         if (hadController) tellUpdate();
@@ -25814,8 +26393,8 @@ if (typeof document !== "undefined") {
     // attached after it succeeded.  Listeners attach now;
     // registration and failed checks retry in five minutes
     // (updateRetryAt) instead of an hour or never.
-    let swReg = null;
     let swRegistering = false;
+    let swPlainRegister = false;
     let lastCheck = 0;
     const retryLater = () => {
       lastCheck = updateRetryAt(Date.now());
@@ -25831,7 +26410,16 @@ if (typeof document !== "undefined") {
     const tryRegister = () => {
       if (swReg || swRegistering) return;
       swRegistering = true;
-      navigator.serviceWorker.register("sw.js").then((reg) => {
+      // v3.10.546: fetch the worker script fresh — a
+      // browser-cached sw.js (host cache headers) made
+      // update checks compare against the old script
+      // and miss the new version.  A browser that
+      // rejects the option falls back to a plain
+      // register once instead of failing every retry.
+      navigator.serviceWorker.register("sw.js",
+        swPlainRegister ? undefined
+                        : { updateViaCache: "none" })
+        .then((reg) => {
         swRegistering = false;
         swReg = reg;
         lastCheck = Date.now();
@@ -25862,6 +26450,11 @@ if (typeof document !== "undefined") {
         });
       }).catch(() => {
         swRegistering = false;
+        if (!swPlainRegister) {
+          swPlainRegister = true;
+          tryRegister();
+          return;
+        }
         retryLater();
       });
     };
@@ -25878,6 +26471,18 @@ if (typeof document !== "undefined") {
       maybeCheck();
       if (updatePending) tellUpdate();
     });
+    // v3.10.546: a page restored from the back-forward
+    // cache fires neither visibilitychange nor online,
+    // and an app left in the foreground for days fired
+    // neither either — neither checked for an update
+    // nor re-showed the pending notice.  Both do now
+    // (still throttled by updateCheckDue).
+    window.addEventListener("pageshow", (e) => {
+      if (!e.persisted) return;
+      maybeCheck();
+      if (updatePending) tellUpdate();
+    });
+    setInterval(maybeCheck, UPDATE_CHECK_MS);
     maybeCheck();
   }
   try {
