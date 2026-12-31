@@ -38,9 +38,8 @@ class ImeEnter(unittest.TestCase):
                 f'enterConfirms("{pair[0]}", "{pair[1]}")', JS)
             self.assertIn("enterkeyhint=", HTML)
         # Desktop twins: folder create, bulk tag, retention.
-        self.assertIn(
-            'name_entry.bind("<Return>", '
-            'lambda _e: create() or "break")', APP)
+        self.assertIn('name_entry.bind("<Return>"', APP)
+        self.assertIn("plain_key_event(_e)", APP)
         self.assertIn("tag_entry.bind(\"<Return>\"", APP)
         self.assertIn("retention_entry.bind(\"<Return>\"", APP)
 

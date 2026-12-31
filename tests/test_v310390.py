@@ -42,7 +42,7 @@ class V310390(unittest.TestCase):
             self.assertIn(text, app)
         # Mobile: specific toast + focus, duplicate guard wired.
         self.assertIn('t(qEmpty ? "requiredQ" : "requiredA")', js)
-        self.assertIn('$(qEmpty ? "f-q" : "f-a").focus()', js)
+        self.assertIn('markFieldInvalid(qEmpty ? "f-q" : "f-a")', js)
         self.assertIn("dupWarned", js)
         self.assertIn('toast(t("duplicateCard"))', js)
         # Photo/occlusion side counts as filled.

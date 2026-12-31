@@ -58,7 +58,7 @@ class V310497PwaUpdate(unittest.TestCase):
         self.assertIn("if (rel === null) return;", sw)
         # Fresh shell assets are served, not stored into
         # this version's cache; non-shell still caches.
-        self.assertIn("if (!isShell && res.ok", sw)
+        self.assertIn("if (!isShell && !ranged && res.ok", sw)
         # Evicted entry falls back to a previous cache.
         self.assertIn("function matchShell(request)", sw)
         self.assertIn('k.startsWith("cardmark-")', sw)

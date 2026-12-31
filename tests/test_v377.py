@@ -265,7 +265,7 @@ class ImportCapTests(unittest.TestCase):
         self.assertEqual(len(cards), flashdrill.IMPORT_MAX_CARDS)
         self.assertEqual(len(warnings), 1)
         self.assertIn("truncated", warnings[0])
-        self.assertIn("5 more row(s)", warnings[0])
+        self.assertIn("5 more rows", warnings[0])
 
     def test_quizlet_import_cap_and_warning(self):
         text = "\n".join(

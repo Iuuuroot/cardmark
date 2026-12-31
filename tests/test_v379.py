@@ -159,11 +159,11 @@ class ImportWarningTests(unittest.TestCase):
             flashdrill.IMPORT_MAX_CARDS = old
         self.assertEqual(len(cards), 5)
         self.assert_bilingual(warnings[0], "truncated",
-                              "5 more row(s)")
+                              "5 more rows")
         capped = flashdrill._cap_import_warnings(
             [f"w{i}" for i in range(150)])
         self.assertEqual(len(capped), 101)
-        self.assert_bilingual(capped[-1], "50 more warning(s)")
+        self.assert_bilingual(capped[-1], "50 more warnings")
 
 
 class CliMessageTests(unittest.TestCase):

@@ -180,7 +180,8 @@ class SourceTokenTests(unittest.TestCase):
         self.assertIn("_visible_rows", SRC)
         self.assertIn("_max_scroll", SRC)
         self.assertIn('self.bind("<space>", lambda _e: self._open()'
-                      ' or "break")', SRC)
+                      ' or "break"', SRC)
+        self.assertIn("plain_key_event(_e)", SRC)
 
     def test_huninn_coverage_tokens(self):
         self.assertIn('font=self._ui_font("字", 17)', SRC)  # v3.8.4 row a11y

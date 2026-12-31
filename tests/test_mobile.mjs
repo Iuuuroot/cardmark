@@ -2248,7 +2248,8 @@ console.log("mobile v3.7.6 core-mirror tests OK");
       fail: ["icon-512.png"],
       seed: { [oldCacheName]: ["icon-512.png"] } });
     await dispatch("install");
-    assert.equal(calls.skip, 1);
+    // v3.10.560: the update waits for the tap.
+    assert.equal(calls.skip, 0);
     assert.ok(stores.get(cacheName).has("icon-512.png"));
   }
   { // activate with partial core: old cache survives
@@ -8728,7 +8729,7 @@ console.log("mobile v3.10.545 cross-tab sync tests OK");
   assert.ok(src.includes("updateReloadArmed"));
   const sw = _rfs(new URL("../mobile/sw.js", import.meta.url),
                   "utf8");
-  assert.ok(sw.includes("function matchOlder(request)"));
+  assert.ok(sw.includes("function matchOlder(request, ignoreSearch)"));
   assert.ok(sw.includes("cacheCmp(k) !== 1"));
   assert.ok(!sw.includes("caches.match(url)"));
   assert.ok(sw.includes('e.data.type === "SKIP_WAITING"'));
@@ -9151,3 +9152,178 @@ console.log("mobile v3.10.558 restore merge tests OK");
   assert.ok(src559.includes('keyInput.value = "";'));
 }
 console.log("mobile v3.10.559 cross-tab sync tests OK");
+
+// v3.10.560: PWA update — the new worker waits for the
+// tap, non-shell files are network-first exact-URL.
+{
+  const sw560 = _rfs(new URL("../mobile/sw.js",
+    import.meta.url), "utf8");
+  assert.equal(
+    (sw560.match(/self\.skipWaiting\(\)/g) || []).length, 1);
+  assert.ok(sw560.includes("function matchRuntime(request)"));
+  assert.ok(sw560.includes("{ ignoreSearch: false }"));
+  assert.ok(sw560.includes('e.request.cache === "reload"'));
+  assert.ok(sw560.includes("const RUNTIME_MAX = 64;"));
+  const src560 = _rfs(new URL("../mobile/app.js",
+    import.meta.url), "utf8");
+  assert.ok(src560.includes(
+    'waiting.postMessage({ type: "SKIP_WAITING" })'));
+}
+console.log("mobile v3.10.560 pwa-update tests OK");
+
+// v3.10.561: accessibility — one dialog at a time for
+// assistive tech, form errors mark the wrong field.
+{
+  assert.deepEqual(m.modalIsolationPlan([], []),
+                   { top: null, inert: [] });
+  assert.deepEqual(
+    m.modalIsolationPlan(["more-sheet", "folder-sheet"],
+                         ["more-sheet", "folder-sheet"]),
+    { top: "folder-sheet", inert: ["more-sheet"] });
+  assert.deepEqual(
+    m.modalIsolationPlan(["stats-page", "goal-sheet"],
+                         ["stats-page", "goal-sheet"]),
+    { top: "goal-sheet", inert: ["stats-page"] });
+  assert.deepEqual(
+    m.modalIsolationPlan(["a-sheet", "b-sheet"],
+                         ["b-sheet", "a-sheet"], "b-sheet"),
+    { top: "b-sheet", inert: ["a-sheet"] });
+  const src561 = _rfs(new URL("../mobile/app.js",
+    import.meta.url), "utf8");
+  assert.ok(src561.includes("function syncModalIsolation"));
+  assert.ok(!src561.includes("syncBackgroundInert"));
+  assert.ok(src561.includes(
+    'el.id === "toast" || el.id === "sr-announcer"'));
+  assert.ok(src561.includes("function markFieldInvalid"));
+  assert.ok(src561.includes('markFieldInvalid("share-paste")'));
+  assert.ok(src561.includes(
+    't("folderDelete") + "\\uFF1A" + folder.name'));
+}
+console.log("mobile v3.10.561 accessibility tests OK");
+
+// v3.10.562: performance — canonical ids/field names take
+// a fast path in whole-deck sweeps, look-alikes still fold.
+{
+  assert.equal(m.canonicalStatsKey("abcdef0123456789"),
+               "abcdef0123456789");
+  assert.equal(m.canonicalStatsKey("ABCDEF0123456789"),
+               "abcdef0123456789");
+  assert.equal(m.recordFavorite({ interval: 6, right: 1 }),
+               false);
+  assert.equal(
+    m.recordFavorite({ interval: 6, Favorite: "★" }), true);
+  assert.equal(m.recordSuspended({ interval: 6, right: 1 }),
+               false);
+  assert.equal(
+    m.recordSuspended({ interval: 6, Suspended: true }),
+    true);
+  assert.equal(
+    m.recordCount({ right: 0, interval: 6, Right: 3 },
+                  "right"), 3);
+  const src562 = _rfs(new URL("../mobile/app.js",
+                              import.meta.url), "utf8");
+  assert.ok(src562.includes("const RECORD_KEY_SET"));
+  assert.ok(!src562.includes("RECORD_KEYS.includes(key)"));
+}
+console.log("mobile v3.10.562 performance tests OK");
+
+// v3.10.563: copy — one reads as one, adjective or not.
+{
+  const one = (s, vars) => m.singularizeCountCopy(s, vars);
+  assert.equal(one("{n} missed card(s) saved", { n: 1 }),
+               "{n} missed card saved");
+  assert.equal(one("Only {n} pairable pair(s)", { n: 1 }),
+               "Only {n} pairable pair");
+  assert.equal(one("{days} active days", { days: 1 }),
+               "{days} active day");
+  assert.equal(one("{n} new cards are ready", { n: 1 }),
+               "{n} new card is ready");
+  assert.equal(
+    one("{n} damaged entries in saved data were skipped",
+        { n: 1 }),
+    "{n} damaged entry in saved data was skipped");
+  assert.equal(one("{n} missed card(s) saved", { n: 2 }),
+               "{n} missed card(s) saved");
+  const capped = m.capImport(
+    [], Array.from({ length: 101 }, (_, i) => "w" + i));
+  assert.equal(capped.warnings.at(-1),
+               "...and 1 more warning");
+}
+console.log("mobile v3.10.563 copy tests OK");
+
+// v3.10.564: desktop parity — caps count whole characters,
+// not UTF-16 units (astral chars are never halved).
+{
+  const a = "\u{20000}";
+  assert.equal([...m.capChars(a.repeat(70), 64)].length, 64);
+  assert.equal(m.capChars("ab" + a + "cd", 3), "ab" + a);
+  assert.equal([...m.cleanFolders(
+    [{ id: a.repeat(70), name: "F", decks: [] }])[0].id].length,
+    64);
+  const s = m.makePersistedSession(
+    { practiceKind: "normal", queueIds: [a.repeat(150), "b"],
+      index: 0, deckId: a.repeat(205),
+      deckName: a.repeat(205) }, 123456);
+  assert.equal(s.queueIds.length, 2);
+  assert.equal([...s.deckId].length, 200);
+  assert.equal([...s.deckName].length, 200);
+  const list = m.parseDeck("- " + a.repeat(60) + ": answer\n");
+  assert.equal(list.length, 1);
+  assert.equal([...list[0].q].length, 60);
+}
+console.log("mobile v3.10.564 parity tests OK");
+
+// v3.10.565: chords belong to the system/text, held label
+// Space acts once, context-menu chord cancels gestures.
+{
+  assert.equal(m.plainKeyPress({}), true);
+  for (const mod of ["ctrlKey", "metaKey", "altKey",
+                     "shiftKey"]) {
+    assert.equal(m.plainKeyPress({ [mod]: true }), false);
+  }
+  assert.equal(m.plainKeyPress(null), false);
+  const mod = { modified: true };
+  assert.equal(m.paletteNavIndex("Home", 5, 40, mod), 5);
+  assert.equal(m.paletteNavIndex("Home", 5, 40), 0);
+  assert.equal(m.listNavIndex("ArrowDown", 0, 100, mod), null);
+  assert.equal(m.gridNavIndex("ArrowRight", 0, 24, 2, mod),
+               null);
+  assert.equal(m.resultNavIndex("End", 0, 30, mod), null);
+  assert.equal(m.searchKeyAction("Enter",
+    { count: 3, modified: true }), null);
+  assert.equal(m.searchKeyAction("Escape",
+    { hasValue: true, modified: true }), null);
+  const src = _rfs(new URL("../mobile/app.js", import.meta.url),
+                   "utf8");
+  assert.ok(src.includes("e.repeat || !plainKeyPress(e)"));
+  assert.ok(src.includes('cardEl.addEventListener("contextmenu"'));
+  assert.ok(src.includes('sheet.addEventListener("contextmenu"'));
+  assert.ok(src.includes('page.addEventListener("contextmenu"'));
+  assert.ok(src.includes('canvas.addEventListener("contextmenu"'));
+}
+console.log("mobile v3.10.565 shortcut/gesture tests OK");
+
+// v3.10.566: multi-word tag as shown, fraction as typed,
+// letter dot joins; decimal stays literal.
+{
+  const cards = [
+    { q: "Math", a: "algebra",
+      tags: ["Math 101", "food", "node.js"] },
+    { q: "node.js U.S.A.", a: "½ cup, 1 / 2 tsp", tags: [] },
+    { q: "3.14", a: "pi", tags: [] },
+  ];
+  const n = (q) => m.searchCards(cards, q).length;
+  assert.equal(n("#math 101"), 1);
+  assert.equal(n("#math101"), 1);
+  assert.equal(n("#math-101"), 1);
+  assert.equal(n("#math"), 0);
+  assert.equal(n("#food algebra"), 1);
+  assert.equal(n("#nodejs"), 1);
+  assert.equal(n("1/2"), 1);
+  assert.equal(n("½"), 1);
+  assert.equal(n("nodejs"), 2);
+  assert.equal(n("usa"), 1);
+  assert.equal(n("314"), 0);
+  assert.equal(n("3.14"), 1);
+}
+console.log("mobile v3.10.566 search tests OK");

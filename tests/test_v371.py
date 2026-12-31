@@ -217,7 +217,7 @@ class TodayRecommendationTests(unittest.TestCase):
                      "--stats-file", str(Path(tmp) / "s.json")])
             self.assertEqual(code, 0)
             self.assertEqual(len(drilled["cards"]), 1)
-            self.assertIn("Today's recommendation: 1 card(s)",
+            self.assertIn("Today's recommendation: 1 card ",
                           out.getvalue())
 
 

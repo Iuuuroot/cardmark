@@ -23,10 +23,10 @@ def read(*parts):
 class V310498KeyboardNav(unittest.TestCase):
     def test_list_and_grid_arithmetic_exported(self):
         js = read("mobile", "app.js")
-        self.assertIn("function listNavIndex(key, index, count)",
+        self.assertIn("function listNavIndex(key, index, count, opts)",
                       js)
         self.assertIn(
-            "function gridNavIndex(key, index, count, cols)", js)
+            "function gridNavIndex(key, index, count, cols, opts)", js)
         self.assertIn("listNavIndex,", js)
         self.assertIn("gridNavIndex,", js)
         # Search results + palette gained Home/End/Page jumps.

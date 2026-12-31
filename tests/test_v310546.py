@@ -149,7 +149,7 @@ const fullShell = (tag) => Object.fromEntries(
     out.claimed = w.claimed;
   }
   // Install: a failed non-core asset fills from the
-  // older cache only, then skipWaiting fires.
+  // older cache only (v3.10.560: no skipWaiting).
   {
     const seed = {};
     seed[OLDER] = { "icon.svg": { body: "OLDER-ICON" } };
@@ -200,7 +200,9 @@ class V310546PwaUpdate(unittest.TestCase):
         self.assertEqual(out["claimed"], 1)
         # Install fill: older icon, not newer/other-app.
         self.assertEqual(out["filledIcon"], "OLDER-ICON")
-        self.assertEqual(out["installSkipped"], 1)
+        # v3.10.560: install no longer skipWaiting — the
+        # update waits for the Update-now tap.
+        self.assertEqual(out["installSkipped"], 0)
         # Waiting worker takes over on request only.
         self.assertEqual(out["junkSkipped"], 0)
         self.assertEqual(out["messageSkipped"], 1)
@@ -226,7 +228,7 @@ class V310546PwaUpdate(unittest.TestCase):
         self.assertIn("updateReloadArmed", js)
         sw = read("mobile", "sw.js")
         self.assertNotIn("caches.match(url)", sw)
-        self.assertIn("function matchOlder(request)", sw)
+        self.assertIn("function matchOlder(request, ignoreSearch)", sw)
         self.assertIn("cacheCmp(k) !== 1", sw)
 
     def test_version_consistent(self):
