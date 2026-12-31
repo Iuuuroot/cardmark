@@ -958,14 +958,51 @@ GEMINI_MODEL = "gemini-3.5-flash-lite"
 GEMINI_ENDPOINT = ("https://generativelanguage.googleapis.com"
                    f"/v1beta/models/{GEMINI_MODEL}:generateContent")
 GEMINI_KEY_FILENAME = ".cardmark-gemini-key"
+GEMINI_LINK_URL = "https://aistudio.google.com/apikey"
+
+
+def extract_gemini_key(text) -> str:
+    """Pull a Gemini key out of pasted/clipboard text."""
+    import re as _re
+    found = _re.search(r"AIza[0-9A-Za-z_-]{20,}",
+                       str(text or ""))
+    if found:
+        return found.group(0)
+    bare = str(text or "").strip()
+    return bare if _re.fullmatch(
+        r"[0-9A-Za-z_-]{20,}", bare) else ""
+
+
+def _dpapi(data: bytes, protect: bool):
+    """Windows DPAPI encrypt/decrypt; None off Windows."""
+    if os.name != "nt":
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class _Blob(ctypes.Structure):
+            _fields_ = [("cbData", wintypes.DWORD),
+                        ("pbData", ctypes.POINTER(
+                            ctypes.c_byte))]
+        buf = ctypes.create_string_buffer(data, len(data))
+        src = _Blob(len(data), ctypes.cast(
+            buf, ctypes.POINTER(ctypes.c_byte)))
+        dst = _Blob()
+        fn = (ctypes.windll.crypt32.CryptProtectData
+              if protect else
+              ctypes.windll.crypt32.CryptUnprotectData)
+        if not fn(ctypes.byref(src), None, None, None,
+                  None, 0, ctypes.byref(dst)):
+            return None
+        try:
+            return ctypes.string_at(dst.pbData, dst.cbData)
+        finally:
+            ctypes.windll.kernel32.LocalFree(dst.pbData)
+    except Exception:
+        return None
 GEMINI_PROMPT = (
-    "把這張照片做成字卡。只回 JSON 陣列，"
-    "最多 20 張，每張 {q,a,hint,tags,occ}。"
-    "q 是問題或挖空題，a 是答案與意思（全部填好，"
-    "使用者不用打字，之後可修改），hint 簡短提示，"
-    "tags 陣列。occ 是要遮住的區域百分比 "
-    "{x,y,w,h}（0-100），不遮就 null。"
-    "語言跟照片內容一致，意思用繁體中文說明。")
+    "先完整 OCR 讀出照片裡所有文字，再拆成字卡。只回 JSON 陣列，最多 20 張，每張 {q,a,cloze,example,pronunciation,distractors,hint,tags,occ}。q 是問題，a 是答案與意思（全部填好，使用者不用打字，之後可修改）。cloze 是挖空句：把要考的詞用 {{詞}} 包起來，沒有就 null。example 是一句例句，pronunciation 是發音（IPA 或注音，沒有就 null），distractors 是 3 個容易混淆但錯誤的選項（不能等於答案），hint 簡短提示（不要寫出答案），tags 陣列（主題標籤）。occ 是要遮住的區域百分比 {x,y,w,h}（0-100），不遮就 null。同一張照片裡不要重複出同一題；產出的是一般文字卡，q 不要寫照片或圖片。語言跟照片內容一致，意思用繁體中文說明。")
 
 
 class GeminiError(Exception):
@@ -984,11 +1021,25 @@ def gemini_key_path(settings_file: Optional[Path] = None) -> Path:
 
 
 def load_gemini_key(path: Optional[Path] = None) -> str:
+    target = Path(path or gemini_key_path())
     try:
-        return Path(path or gemini_key_path()) \
-            .read_text(encoding="utf-8").strip()
+        raw = target.read_text(encoding="utf-8").strip()
     except (OSError, UnicodeError):
         return ""
+    if raw.startswith("DPAPI1:"):
+        import base64
+        try:
+            plain = _dpapi(base64.b64decode(raw[7:]), False)
+        except Exception:
+            plain = None
+        return plain.decode("utf-8").strip() if plain else ""
+    if raw and os.name == "nt":
+        # Migrate a legacy plaintext key to DPAPI at once.
+        try:
+            save_gemini_key(raw, target)
+        except OSError:
+            pass
+    return raw
 
 
 def save_gemini_key(key: str, path: Optional[Path] = None) -> None:
@@ -1001,15 +1052,48 @@ def save_gemini_key(key: str, path: Optional[Path] = None) -> None:
         except OSError:
             pass
         return
-    atomic_write_text(target, key + "\n", new_file_mode=0o600)
+    key = extract_gemini_key(key) or key
+    stored = key + "\n"
+    if os.name == "nt":
+        # v3.10.617: never plaintext on Windows — DPAPI
+        # ties the ciphertext to this Windows user.
+        protected = _dpapi(key.encode("utf-8"), True)
+        if protected:
+            import base64
+            stored = ("DPAPI1:" + base64.b64encode(
+                protected).decode("ascii") + "\n")
+    atomic_write_text(target, stored, new_file_mode=0o600)
     try:  # an existing file kept its old mode; tighten it
         os.chmod(target, 0o600)
     except OSError:
         pass
 
 
-def parse_gemini_cards(text) -> list[dict]:
-    """Gemini JSON -> [{q,a,hint,tags,occ}] (mobile parity)."""
+def _gemini_field(row, names):
+    for name in names:
+        if name in row and row[name] not in (None, ""):
+            return row[name]
+    return None
+
+
+def _gemini_dedupe_key(question, answer):
+    fold = flashdrill._search_fold
+    return (re.sub(r"\s+", "", fold(question or "")),
+            re.sub(r"\s+", "", fold(answer or "")))
+
+
+def parse_gemini_cards(text, existing=None) -> list[dict]:
+    """Gemini JSON -> normal cards (mobile parity).
+
+    v3.10.618: the reply may carry cloze / example /
+    pronunciation / distractors beside q/a/hint/tags/occ.
+    They fold into the normal card fields -- cloze becomes
+    the question (native {{word}} masking), pronunciation,
+    a non-leaking example and the wrong options join the
+    hint -- so every card stays a plain editable card.
+    Cards already in the deck (``existing`` q/a rows) and
+    repeats inside the batch are dropped by folded key.
+    """
     data = None
     try:
         data = json.loads(str(text or ""))
@@ -1027,23 +1111,57 @@ def parse_gemini_cards(text) -> list[dict]:
         return str(value) if isinstance(
             value, (str, int, float)) and not isinstance(
                 value, bool) else ""
-    def clean(value, cap):
+    def clean(value, cap, keep_cloze=False):
         text = scalar(value)
         text = re.sub(r"!\[[^\]]*\]\([^)]*\)", " ", text)
         text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text)
-        text = re.sub(r"\{\{[^}]*\}\}", " ", text)
+        if not keep_cloze:
+            text = re.sub(r"\{\{[^}]*\}\}", " ", text)
         text = re.sub(r"https?://\S+", " ", text)
         return re.sub(r"[ \t]+", " ", text).strip()[:cap]
-    out, seen = [], set()
+    def blank_answer(text, answer):
+        # A hint/example spelling the answer out would be
+        # suppressed whole by hint_for; blank just that.
+        if answer and (len(answer) >= 2 or ord(answer[0]) > 127):
+            text = text.replace(answer, "____")
+        return text
+    seen = set()
+    for card in existing or []:
+        if isinstance(card, dict):
+            eq = flashdrill._card_question(card)
+            ea = flashdrill._card_answer(card)
+        else:
+            eq = getattr(card, "q", "")
+            ea = getattr(card, "a", "")
+        if eq or ea:
+            seen.add(_gemini_dedupe_key(eq, ea))
+    out = []
     for row in rows[:20]:
         if not isinstance(row, dict):
             continue
         question = clean(flashdrill._card_question(row), 500)
         answer = clean(flashdrill._card_answer(row)
                        or row.get("meaning"), 1000)
-        if not answer or (question, answer) in seen:
+        cloze = clean(_gemini_field(
+            row, ("cloze", "cloze_sentence", "挖空", "挖空句")),
+            500, keep_cloze=True)
+        if cloze and ("{{" in cloze or "____" in cloze):
+            # Native cloze masking hides {{word}}; a plain
+            # blank must not spell the answer beside it.
+            if "{{" not in cloze:
+                cloze = blank_answer(cloze, answer)
+            question = cloze
+        if not answer:
             continue
-        seen.add((question, answer))
+        # The same item may return as a plain question and
+        # as a cloze sentence; either spelling dedupes.
+        keys = {_gemini_dedupe_key(question, answer),
+                _gemini_dedupe_key(
+                    clean(flashdrill._card_question(row), 500),
+                    answer)}
+        if keys & seen:
+            continue
+        seen |= keys
         occ = None
         raw_occ = row.get("occ") or row.get("occlusion")
         if isinstance(raw_occ, dict):
@@ -1053,27 +1171,53 @@ def parse_gemini_cards(text) -> list[dict]:
             except (KeyError, TypeError, ValueError):
                 x = y = w = h = float("nan")
             if all(math.isfinite(v) for v in (x, y, w, h)):
-                # v3.10.435: 0-1 fractions (despite the percent
-                # prompt) used to shrink under the 2% floor.
                 if max(x, y, w, h) <= 1:
                     x, y, w, h = x * 100, y * 100, w * 100, h * 100
-                # v3.10.467: intersect with the photo — a box
-                # entirely outside used to be shifted back in
-                # (x=-50,w=10 became a cover at 0..10).
                 left, top = max(0.0, x), max(0.0, y)
                 w = min(100.0, x + w) - left
                 h = min(100.0, y + h) - top
                 x, y = left, top
                 if w >= 2 and h >= 2:
                     occ = {"x": x, "y": y, "w": w, "h": h}
-        # v3.10.520: tags under any spelling/shape (tag/
-        # 標籤, one string, a map), deduped like mobile.
         tags = flashdrill._card_tags(row)
+        parts = []
+        base_hint = blank_answer(
+            clean(flashdrill._card_hint(row), 200), answer)
+        if base_hint:
+            parts.append(base_hint)
+        pronunciation = clean(_gemini_field(
+            row, ("pronunciation", "phonetic", "ipa",
+                  "發音", "音標")), 80)
+        if pronunciation:
+            parts.append(f"發音 {pronunciation}")
+        example = blank_answer(clean(_gemini_field(
+            row, ("example", "example_sentence", "例句")),
+            300), answer)
+        if example:
+            # _card_hint also reads example as a hint alias;
+            # do not say the same sentence twice.
+            if parts and parts[0] == example:
+                parts.pop(0)
+            parts.append(f"例句：{example}")
+        raw_distractors = _gemini_field(
+            row, ("distractors", "options", "choices",
+                  "干擾選項", "選項"))
+        if isinstance(raw_distractors, str):
+            raw_distractors = re.split(
+                r"[、,，;；|/]", raw_distractors)
+        wrong = []
+        if isinstance(raw_distractors, (list, tuple)):
+            for item in raw_distractors:
+                option = clean(item, 60)
+                if (option and option != answer
+                        and option not in wrong):
+                    wrong.append(option)
+        if wrong:
+            parts.append(
+                "容易混淆：" + "、".join(wrong[:3]))
         out.append({
             "q": question, "a": answer,
-            # v3.10.491: hint under any spelling (提示 /
-            # example / full-width key), like q/a aliases.
-            "hint": clean(flashdrill._card_hint(row), 200),
+            "hint": "；".join(parts)[:400],
             "tags": list(dict.fromkeys(
                 tag for tag in (
                     re.sub(r"[^\w-]+", "-",
@@ -1083,7 +1227,6 @@ def parse_gemini_cards(text) -> list[dict]:
                 if tag))[:5],
             "occ": occ})
     return out
-
 
 def gemini_error_kind(status: int, body_text) -> str:
     body = str(body_text or "")
@@ -1104,7 +1247,7 @@ def gemini_error_kind(status: int, body_text) -> str:
 
 def gemini_request_cards(image_bytes: bytes, mime_type: str,
                          api_key: str, opener=None,
-                         timeout: float = 60.0) -> list[dict]:
+                         timeout: float = 60.0, existing=None) -> list[dict]:
     """One Gemini call -> parsed cards; raises GeminiError.
 
     Exactly one attempt: on quota/auth/network failure the
@@ -1161,7 +1304,7 @@ def gemini_request_cards(image_bytes: bytes, mime_type: str,
                        if isinstance(part, dict))
     except (ValueError, KeyError, IndexError, TypeError):
         raise GeminiError("other") from None
-    return parse_gemini_cards(text)
+    return parse_gemini_cards(text, existing)
 
 
 def gemini_card_blocks(cards: Sequence[dict],
@@ -1425,7 +1568,7 @@ STRINGS: dict[str, dict[str, str]] = {
                         "其餘牌組寫入失敗（{error}）。畫面已重新"
                         "載入，請確認後再試。",
         "photo_saved": "✓ 已加入圖片卡", "photo_auto": "Gemini 自動做卡（需 Key）", "photo_local": "本機做卡（不用 Key、不用網路）", "photo_local_hint": "照片不會傳出去。按「本機做卡」直接讀出照片裡的文字、做成跟一般卡片一樣的文字卡（題目和答案先填好、可改），馬上開始測驗，不用自己打。", "photo_local_none": "這台電腦讀不到這張照片裡的文字，所以沒有做卡，也不會拿圖片條冒充。換一張清楚一點的照片、改用 Gemini 自動做卡，或自己填題目與意思再儲存。", "photo_gemini_hint": "照片會上傳給 Gemini（需要網路和 Key），自動填好題目與意思；不想上傳就用本機做卡。", "photo_save_fail": "卡片還沒存下來，照片還在這裡。清出磁碟空間或檢查檔案權限，再按一次儲存。", "photo_auto_save_fail": "Gemini 做好的卡還沒存下來，照片還在這裡。清出磁碟空間或檢查檔案權限，再按一次「Gemini 自動做卡」（會再辨識一次），或改用本機做卡自己填。", "photo_side_hint_q": "測驗時會先看到這張照片，再想答案。", "photo_side_hint_a": "測驗時先看題目，翻面才會看到這張照片。", "photo_auto_done": "✓ 已自動做成 {n} 張卡，開始測驗", "photo_auto_none": "這張照片找不到可以切成卡的內容。換一張清楚一點的，或自己填題目與意思",
-        "gemini_key": "Gemini 的鑰匙（API Key，拍照自動做卡，只存這台裝置）", "gemini_key_ph": "貼上你的 Gemini API Key", "gemini_need_key": "還沒貼 Gemini Key — 貼上才能自動做卡；不想用 Key 就自己填題目與意思", "gemini_working": "Gemini 辨識中…", "gemini_quota": "Gemini 額度用完了，已停止，不會自動付費。換一支 Key，或自己填題目與意思", "gemini_fail": "Gemini 沒做成卡，照片還在。可以再試一次，或自己填題目與意思", "gemini_busy": "Gemini 現在忙不過來（不是你的照片或 Key 的問題），照片還在。等一下再試，或自己填題目與意思", "gemini_timeout": "等 Gemini 等太久了，照片還在。可以再試一次，或自己填題目與意思", "gemini_offline": "連不上網路，Gemini 用不了。改用本機做卡（不用網路），或連上網路再試。", "gemini_auth": "Gemini Key 不能用（打錯或沒權限），已停止。檢查 Key，或自己填題目與意思",
+        "gemini_key": "Gemini 連結（拍照自動做卡；鑰匙加密存在這台裝置，不用打字）", "gemini_key_ph": "已連結就不用再貼", "gemini_link": "一鍵連結自己的 Gemini", "gemini_paste": "貼上並連結", "gemini_linked": "✓ Gemini 已連結，拍照就能自動做卡", "gemini_paste_fail": "剪貼簿裡找不到 Gemini 鑰匙 — 先按「一鍵連結」在 Google 頁面複製鑰匙，再回來貼上；或直接用本機做卡", "gemini_need_key": "還沒貼 Gemini Key — 貼上才能自動做卡；不想用 Key 就自己填題目與意思", "gemini_working": "Gemini 辨識中…", "gemini_quota": "Gemini 額度用完了，已停止，不會自動付費。換一支 Key，或自己填題目與意思", "gemini_fail": "Gemini 沒做成卡，照片還在。可以再試一次，或自己填題目與意思", "gemini_busy": "Gemini 現在忙不過來（不是你的照片或 Key 的問題），照片還在。等一下再試，或自己填題目與意思", "gemini_timeout": "等 Gemini 等太久了，照片還在。可以再試一次，或自己填題目與意思", "gemini_offline": "連不上網路，Gemini 用不了。改用本機做卡（不用網路），或連上網路再試。", "gemini_auth": "Gemini Key 不能用（打錯或沒權限），已停止。檢查 Key，或自己填題目與意思",
         "images_saved": "✓ 已加入 {count} 張圖片卡",
         "photo_answer_required": "請先填寫答案",
         "photo_question_required_hint": "圖片放在答案時，請先填寫題目",
@@ -2051,7 +2194,7 @@ STRINGS: dict[str, dict[str, str]] = {
                         "changed, the rest failed to write ({error}). "
                         "The view has reloaded — check and try again.",
         "photo_saved": "✓ Image card added", "photo_auto": "Gemini auto-make cards (key needed)", "photo_local": "Make on this device (no key, no network)", "photo_local_hint": "The photo never leaves this device. Tap Make on this device to read the words in the photo and make normal text cards — question and answer prefilled (editable), quiz starts at once, no typing.", "photo_local_none": "This computer could not read words in this photo, so no card was made — no image strip pretending to be one. Try a clearer photo, use Gemini auto-make, or fill in the question and meaning yourself and save.", "photo_gemini_hint": "The photo is uploaded to Gemini (network and key needed); it fills in question and meaning. Use on-device making if you do not want to upload.", "photo_save_fail": "The card was not saved yet; your photo is still here. Free disk space or check file permissions, then save again.", "photo_auto_save_fail": "The cards Gemini made were not saved yet; your photo is still here. Free disk space or check file permissions, then tap Gemini auto-make again (it reads the photo again), or fill in the card yourself.", "photo_side_hint_q": "You see this photo first, then recall the answer.", "photo_side_hint_a": "You see the question first; the photo appears on reveal.", "photo_auto_done": "✓ Made {n} cards — quiz starts now", "photo_auto_none": "Nothing in this photo could be split into cards. Try a clearer photo, or fill in the card yourself",
-        "gemini_key": "Gemini API Key (photo auto-cards, this device only)", "gemini_key_ph": "Paste your Gemini API Key", "gemini_need_key": "No Gemini key yet — paste one for auto cards, or fill in the card yourself", "gemini_working": "Gemini is reading the photo…", "gemini_quota": "Gemini quota is used up — stopped, no auto payment. Use another key, or fill in the card yourself", "gemini_fail": "Gemini made no cards; your photo is still here. Retry, or fill in the card yourself", "gemini_busy": "Gemini is busy right now (not your photo or key); your photo is still here. Wait and retry, or fill in the card yourself", "gemini_timeout": "Gemini took too long; your photo is still here. Retry, or fill in the card yourself", "gemini_offline": "Cannot reach the network, so Gemini cannot run. Make the card on this device instead, or reconnect and retry.", "gemini_auth": "That Gemini key does not work (typo or no permission) — stopped. Check the key, or fill in the card yourself",
+        "gemini_key": "Gemini link (photo auto-cards; the key is stored encrypted on this device, no typing)", "gemini_key_ph": "Already linked — nothing to paste", "gemini_link": "Link your own Gemini in one tap", "gemini_paste": "Paste and link", "gemini_linked": "✓ Gemini linked — photo auto-cards are ready", "gemini_paste_fail": "No Gemini key found on the clipboard — tap Link, copy the key on Google’s page, then paste it here; or make the card on this device", "gemini_need_key": "No Gemini key yet — paste one for auto cards, or fill in the card yourself", "gemini_working": "Gemini is reading the photo…", "gemini_quota": "Gemini quota is used up — stopped, no auto payment. Use another key, or fill in the card yourself", "gemini_fail": "Gemini made no cards; your photo is still here. Retry, or fill in the card yourself", "gemini_busy": "Gemini is busy right now (not your photo or key); your photo is still here. Wait and retry, or fill in the card yourself", "gemini_timeout": "Gemini took too long; your photo is still here. Retry, or fill in the card yourself", "gemini_offline": "Cannot reach the network, so Gemini cannot run. Make the card on this device instead, or reconnect and retry.", "gemini_auth": "That Gemini key does not work (typo or no permission) — stopped. Check the key, or fill in the card yourself",
         "images_saved": "✓ {count} image cards added",
         "photo_answer_required": "Please fill in the answer first",
         "photo_question_required_hint":
@@ -13284,7 +13427,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             try:
                 data, mime = self._gemini_image_bytes(image_path)
                 result["cards"] = gemini_request_cards(
-                    data, mime, self._gemini_key())
+                    data, mime, self._gemini_key(),
+                    existing=list(self.state.cards))
             except GeminiError as error:
                 result["error"] = error.kind
             except Exception:
@@ -15028,18 +15172,55 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         key_entry.entry.configure(show="•")
         existing_key = self._gemini_key()
         if existing_key:
-            key_entry.insert(0, existing_key)
+            key_entry.insert(0, "••••••••")
         self._gemini_key_entry = key_entry
 
         def save_key(_event=None):
+            value = key_entry.get().strip()
+            if not value or set(value) == {"•"}:
+                return
             try:
                 save_gemini_key(
-                    key_entry.get(),
+                    value,
                     gemini_key_path(self.settings_file))
             except OSError:
                 pass
-        key_entry.bind("<KeyRelease>", save_key)
         key_entry.bind("<FocusOut>", save_key)
+
+        def open_gemini_link():
+            import webbrowser
+            webbrowser.open(GEMINI_LINK_URL)
+
+        def paste_gemini_link():
+            try:
+                found = extract_gemini_key(
+                    self.clipboard_get())
+            except Exception:
+                found = ""
+            if not found:
+                self._show_toast(self._t("gemini_paste_fail"))
+                return
+            try:
+                save_gemini_key(
+                    found,
+                    gemini_key_path(self.settings_file))
+            except OSError:
+                pass
+            key_entry.delete(0, "end")
+            key_entry.insert(0, "••••••••")
+            self._show_toast(self._t("gemini_linked"))
+
+        for label_key, command in (
+                ("gemini_link", open_gemini_link),
+                ("gemini_paste", paste_gemini_link)):
+            link_btn = AnimatedButton(
+                content, self.animator,
+                text=self._t(label_key), command=command,
+                height=40, radius=RADIUS["pill"],
+                fill=COLORS["card"], bg=COLORS["panel"],
+                fg=COLORS["text"])
+            link_btn.pack(fill="x", pady=2)
+            self._more_buttons.append((label_key, link_btn))
         tk.Frame(content, bg=COLORS["panel"], height=6).pack(fill="x")
         # Cancel pinned to the bottom, outside the scroll area,
         # but created last so Tab walks the menu rows first and
