@@ -123,7 +123,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import unquote as _url_unquote
 
-__version__ = "3.10.529"
+__version__ = "3.10.539"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 
@@ -624,9 +624,11 @@ def _clean_language(language) -> str:
     with an English voice).  Only the primary subtag decides;
     anything not Chinese keeps the historical English labels.
     """
-    text = language.strip().lower().replace("_", "-") \
-        if isinstance(language, str) else ""
-    return "zh" if text.split("-", 1)[0] == "zh" else "en"
+    # v3.10.535: the words the switch itself shows count
+    # too — "中文" read as English here while the stored
+    # setting beside it read Chinese, and "英文" / "en-US"
+    # fell through label checks that only knew "en".
+    return clean_language(language) or "en"
 
 
 # Display-unsafe characters (v3.8.4): C0/C1 controls (NUL, ESC
@@ -2739,6 +2741,124 @@ def _card_hint(rec) -> str:
     return ""
 
 
+# v3.10.537: the question/answer written the way the
+# edit form reads is the same side.  Only q/question and
+# a/answer were read, so a hand-edited backup or another
+# app's export carrying 題目/答案 (the words on the form),
+# 問題, or front/back / 正面/背面 (the deck markers)
+# restored with the whole card gone, and a side stored
+# as lines (["line1", "line2"]) or {"text": ...} — the
+# shapes hint/tags already read — dropped the same way.
+# A blank or junk canonical side falls through to a
+# usable twin; junk still counts as junk.  Mobile
+# cardQuestion / cardAnswer mirror this.
+_QUESTION_KEYS = ("q", "question", "front",
+                  "題目", "問題", "正面")
+_ANSWER_KEYS = ("a", "answer", "back", "答案", "背面")
+
+
+def _side_text(value, keys, _depth: int = 0) -> str:
+    """A stored question/answer value as text, any shape."""
+    if _depth > 4:
+        return ""
+    if isinstance(value, (list, tuple)):
+        lines = [_side_text(item, keys, _depth + 1)
+                 for item in value]
+        return "\n".join(line for line in lines
+                          if line.strip())
+    if isinstance(value, dict):
+        wanted = {_backup_fold(key) for key in keys}
+        for key, item in value.items():
+            if type(key) is str and (
+                    _backup_fold(key) in wanted or
+                    key.strip().lower()
+                    in ("text", "value", "content")):
+                text = _side_text(item, keys, _depth + 1)
+                if text.strip():
+                    return text
+        return ""
+    return _scalar_text(value)
+
+
+def _card_side(rec, keys) -> str:
+    if not isinstance(rec, dict):
+        return ""
+    _found, value = _backup_field(
+        rec, keys,
+        lambda v: bool(_side_text(v, keys).strip()))
+    return _side_text(value, keys)
+
+
+def _card_question(rec) -> str:
+    return _card_side(rec, _QUESTION_KEYS)
+
+
+def _card_answer(rec) -> str:
+    return _card_side(rec, _ANSWER_KEYS)
+
+
+# v3.10.538: the deck written the way the deck form
+# reads is the same deck.  Only name/cards/id were
+# read, so a hand-edited backup or another app's
+# export carrying 牌組名稱 / 卡片 (the words on the
+# form), title / items, or deck_id restored with the
+# whole deck gone (backup) or as an empty deck called
+# "Deck" (phone), a name stored as lines or
+# {text: ...} healed to "Deck", and cards stored as
+# a {key: card} map or one bare card object dropped
+# the same way.  A blank or junk canonical field
+# falls through to a usable twin; junk still counts
+# as junk.  Mobile cleanDeck / parseSharePack mirror
+# this.
+_DECK_NAME_KEYS = ("name", "title", "deck_name",
+                   "牌組名稱", "牌組名", "名稱", "名字")
+_DECK_CARDS_KEYS = ("cards", "items", "notes",
+                    "卡片", "字卡")
+_DECK_ID_KEYS = ("id", "deck_id", "編號")
+
+
+def _deck_name(rec) -> str:
+    if not isinstance(rec, dict):
+        return ""
+    _found, value = _backup_field(
+        rec, _DECK_NAME_KEYS,
+        lambda v: bool(_side_text(
+            v, _DECK_NAME_KEYS).strip()))
+    return _single_line(
+        _side_text(value, _DECK_NAME_KEYS))
+
+
+def _deck_cards_list(value):
+    """Stored deck cards as a list, or None for junk."""
+    if isinstance(value, (list, tuple)):
+        return list(value)
+    if isinstance(value, dict):
+        if _card_question(value).strip() \
+                or _card_answer(value).strip():
+            return [value]
+        return [item for item in value.values()
+                if isinstance(item, (dict, Card))]
+    return None
+
+
+def _deck_cards(rec):
+    if not isinstance(rec, dict):
+        return None
+    _found, value = _backup_field(
+        rec, _DECK_CARDS_KEYS,
+        lambda v: _deck_cards_list(v) is not None)
+    return _deck_cards_list(value)
+
+
+def _deck_id(rec) -> str:
+    if not isinstance(rec, dict):
+        return ""
+    _found, value = _backup_field(
+        rec, _DECK_ID_KEYS,
+        lambda v: bool(_scalar_text(v).strip()))
+    return _scalar_text(value).strip()
+
+
 def _recent_entry(item) -> int | None:
     """One recent_results entry as 1/0, or None for junk.
 
@@ -3041,6 +3161,30 @@ def _stats_record(stats: dict, alias: dict | None, card_id: str):
     if rec is None and alias is not None:
         rec = alias.get(card_id)
     return rec
+
+
+def _record_day(rec, *names):
+    """A stored day under any look-alike spelling (v3.10.530).
+
+    The forecast bars read only the exact "due" key and the
+    reviewed count only "last_reviewed", so progress stored
+    as Due / LastReviewed / last counted as due and answered
+    beside the chart yet the bars stayed empty and the card
+    read as new.  Exact spelling wins when usable, then the
+    first usable alias, like _canonicalize_record."""
+    if not isinstance(rec, dict):
+        return None
+    for name in names:
+        parsed = _parse_day(rec.get(name))
+        if parsed is not None:
+            return parsed
+    for key, value in rec.items():
+        if key not in names and \
+                _canonical_record_key(key) in names:
+            parsed = _parse_day(value)
+            if parsed is not None:
+                return parsed
+    return None
 
 
 def _record_counts(rec: dict) -> tuple[int, int, int]:
@@ -4882,7 +5026,7 @@ def dashboard_stats(cards: list[Card], stats: dict[str, dict],
                 and not _is_suspended(rec):
             due += 1
         if record:
-            if rec.get("last_reviewed"):
+            if _record_day(rec, "last_reviewed", "last"):
                 reviewed_cards += 1
             if _record_favorite(rec):
                 favorites += 1
@@ -5087,15 +5231,93 @@ MAX_RETENTION = 0.97
 SCHEDULER_ALGORITHMS = ("sm2", "fsrs")
 
 
+def _scheduler_markers(value):
+    """(fsrs?, sm2?) markers in a scheduler spelling.
+
+    v3.10.533: the choice written the way the sheet shows
+    it — 依記憶調整 FSRS / Memory-based FSRS / 經典排程
+    SM-2 / Classic SM-2 — used to heal back to SM-2 (or
+    drop on restore), silently un-choosing FSRS beside
+    the label the user picked."""
+    if not isinstance(value, str):
+        return False, False
+    folded = _backup_fold(value)
+    fsrs = "fsrs" in folded or "依記憶" in value \
+        or folded in ("memory", "memorybased")
+    sm2 = "sm2" in folded or "經典" in value \
+        or folded in ("classic", "sm")
+    return fsrs, sm2
+
+
+def scheduler_algorithm_setting_ok(value) -> bool:
+    """A scheduler spelling worth adopting on restore:
+    exactly one side named, junk keeps the local pick."""
+    fsrs, sm2 = _scheduler_markers(value)
+    return fsrs != sm2
+
+
 def clean_scheduler_algorithm(value) -> str:
     """"fsrs" only when explicitly chosen; anything else is SM-2,
     so old settings/backups keep the historical behaviour.
 
     v3.10.509: a look-alike spelling is the same choice —
     "ＦＳＲＳ" (IME left in full-width mode) used to heal
-    back to SM-2, silently un-choosing FSRS on restore."""
-    return "fsrs" if isinstance(value, str) and \
-        _backup_fold(value) == "fsrs" else "sm2"
+    back to SM-2, silently un-choosing FSRS on restore.
+    v3.10.533: the displayed label is the same choice."""
+    fsrs, sm2 = _scheduler_markers(value)
+    return "fsrs" if fsrs and not sm2 else "sm2"
+
+
+def _fsrs_number(value):
+    """(number, was_percent) for an FSRS setting, or None.
+
+    v3.10.533: "95%" / "９５％" / "95 percent" used to
+    heal to the 90% default (and drop on restore) though
+    the box itself is labelled in percent, and a boolean
+    healed to 97% / 80% (float(True) is 1) instead of
+    counting as junk.  A scale written "150%" / "x1.5"
+    is the same scale too."""
+    if isinstance(value, bool) or value is None \
+            or isinstance(value, (list, dict)):
+        return None
+    if isinstance(value, (int, float)):
+        number = float(value)
+        return (number, False) if number == number \
+            and abs(number) != float("inf") else None
+    if not isinstance(value, str):
+        return None
+    # v3.10.534: a full-width dot is the decimal point it
+    # reads as — "０．９５" healed to the default beside
+    # the 0.95 it plainly says.
+    text = _fold_nd_digits(value.strip()).replace("％", "%") \
+        .replace("．", ".")
+    text = text.replace("＋", "+").replace("－", "-") \
+        .replace("−", "-")
+    percent = False
+    if text.endswith("%"):
+        percent, text = True, text[:-1].strip()
+    elif text.casefold().endswith("percent"):
+        percent, text = True, text[:-7].strip()
+    if text[:1] in ("x", "X", "×"):
+        text = text[1:].strip()
+    elif text[-1:] in ("x", "X", "×"):
+        text = text[:-1].strip()
+    try:
+        number = float(text)
+    except ValueError:
+        return None
+    return (number, percent) if number == number \
+        and abs(number) != float("inf") else None
+
+
+def retention_setting_ok(value) -> bool:
+    """A retention spelling worth adopting on restore."""
+    return _fsrs_number(value) is not None
+
+
+def fsrs_scale_setting_ok(value) -> bool:
+    """A scale spelling worth adopting on restore."""
+    return _fsrs_number(value) is not None
 
 
 def clean_language(value):
@@ -5108,22 +5330,39 @@ def clean_language(value):
     if not isinstance(value, str):
         return None
     folded = _backup_fold(value)
-    if folded in ("en", "english"):
+    text = value.strip()
+    # v3.10.535: a language written the way it reads is
+    # the same language — "en-US" / "eng" / "英文" and
+    # "zh-Hans" / "zh-CN" / "cht" / "簡體中文" healed to
+    # Chinese (or dropped) beside the choice they plainly
+    # say, flipping an English UI on restore.
+    if folded in ("en", "eng") \
+            or re.fullmatch(r"en[a-z]{2,6}", folded) \
+            or re.fullmatch(r"english(us|uk|gb|au|ca|nz|in|sg|hk|tw|language)?", re.sub(r"[^a-z]", "", folded)) \
+            or text.startswith(("英文", "英語", "英语")):
         return "en"
-    if folded in ("zh", "zhtw", "zhhant", "chinese") \
-            or value.strip() in ("中文", "繁體中文", "繁体中文"):
+    if folded in ("zh", "zho", "chi", "cht", "chs") \
+            or re.fullmatch(r"zh[a-z]{2,8}", folded) \
+            or re.fullmatch(r"chinese(traditional|simplified|language|taiwan|hongkong)?", re.sub(r"[^a-z]", "", folded)) \
+            or any(word in text for word in (
+                "中文", "漢語", "汉语", "華語", "华语",
+                "國語", "国语", "繁體", "繁体",
+                "簡體", "简体", "正體")):
         return "zh"
     return None
 
 
 def clean_retention(value) -> float:
     """Desired retention clamped to 0.80-0.97 (default 0.90).
-    Values above 1 read as percents (90 -> 0.90)."""
-    number = _safe_float(value, DEFAULT_RETENTION)
-    if number > 1:
-        number /= 100.0
-    if number != number or number in (float("inf"), float("-inf")):
+    Values above 1 read as percents (90 -> 0.90); "95%"
+    and full-width spellings are the same percent, a
+    boolean is junk (v3.10.533)."""
+    parsed = _fsrs_number(value)
+    if parsed is None:
         return DEFAULT_RETENTION
+    number, percent = parsed
+    if percent or number > 1:
+        number /= 100.0
     return min(MAX_RETENTION, max(MIN_RETENTION, number))
 
 
@@ -5168,6 +5407,13 @@ def retention_input_problem(value) -> str | None:
     typing 10 or 999 silently clamped to 80/97 while the
     dialog closed as if saved exactly as typed.
     """
+    # v3.10.533: the box is labelled 80-97%, so "90%"
+    # typed in it is the percent it reads as, not invalid.
+    if isinstance(value, str):
+        value = value.strip().replace("＋", "+") \
+            .replace("－", "-").replace("−", "-")
+        if value.endswith(("%", "％")):
+            value = value[:-1].strip()
     return _typed_int_problem(
         value, round(MIN_RETENTION * 100),
         round(MAX_RETENTION * 100))
@@ -5274,10 +5520,15 @@ def _fsrs_ease_mirror(difficulty: float) -> float:
 
 def clean_fsrs_scale(value) -> float:
     """Personalised stability scale from the optimizer,
-    clamped to 0.5-2.0 (1.0 = published default weights)."""
-    number = _safe_float(value, 1.0)
-    if number != number or number in (float("inf"), float("-inf")):
+    clamped to 0.5-2.0 (1.0 = published default weights).
+    "150%" / "x1.5" are the same scale; a boolean is
+    junk, not the 0.5 floor (v3.10.533)."""
+    parsed = _fsrs_number(value)
+    if parsed is None:
         return 1.0
+    number, percent = parsed
+    if percent:
+        number /= 100.0
     return min(2.0, max(0.5, number))
 
 
@@ -5388,7 +5639,7 @@ def next_review_label(days, lang="zh") -> str:
     nobody anything, so long gaps read as months/years.
     """
     n = max(1, _safe_int(days))
-    en = str(lang).lower().startswith("en")
+    en = _clean_language(lang) == "en"  # v3.10.535
     if n == 1:
         return "tomorrow" if en else "明天"
     if n < 30:
@@ -5590,7 +5841,8 @@ def leech_cards(cards: list[Card], stats: dict[str, dict]) -> list[Card]:
             and not _is_suspended(stats.get(c.id))]
 
 
-def _daily_goal_value(value, sentinel: int = 999) -> int | None:
+def _daily_goal_value(value, sentinel: int = 999,
+                      shapes: bool = False) -> int | None:
     """One stored goal spelling, healed (v3.10.487).
 
     Numbers truncate; text must be a plain integer
@@ -5607,8 +5859,31 @@ def _daily_goal_value(value, sentinel: int = 999) -> int | None:
         if value != value or abs(value) == float("inf"):
             return None
         return int(value)
+    # v3.10.531: a goal written the way the box reads
+    # ("30張" / "30 cards", full-width sign) or in the
+    # shape another app exports ({cards: 30}, [30]) is
+    # the same goal — it used to restore as junk and
+    # heal to 20 over the local goal.
+    # Containers only for the goal itself (shapes=True):
+    # a plan quota written [30] stays junk (v3.10.488).
+    if shapes and isinstance(value, (list, tuple)):
+        return (_daily_goal_value(value[0], sentinel, True)
+                if len(value) == 1 else None)
+    if shapes and isinstance(value, dict):
+        for key, item in value.items():
+            if type(key) is str and _backup_fold(key) in (
+                    "cards", "card", "goal", "target",
+                    "value", "amount", "count", "張數",
+                    "每日目標"):
+                return _daily_goal_value(item, sentinel, True)
+        return None
     if isinstance(value, str):
         text = _fold_nd_digits(value.strip())
+        text = text.replace("＋", "+").replace(
+            "－", "-").replace("−", "-")
+        text = re.sub(
+            r"\s*(?:張|題|個|cards?|questions?)\s*$",
+            "", text, flags=re.IGNORECASE)
         if not re.fullmatch(r"[+-]?\d(?:_?\d)*", text):
             return None
         digits = text.lstrip("+-").replace("_", "").lstrip("0")
@@ -5619,7 +5894,7 @@ def _daily_goal_value(value, sentinel: int = 999) -> int | None:
 
 
 def clean_daily_goal(value) -> int:
-    goal = _daily_goal_value(value)
+    goal = _daily_goal_value(value, shapes=True)
     if goal is None:
         return DEFAULT_DAILY_GOAL
     return max(1, min(500, goal))
@@ -5635,7 +5910,7 @@ def daily_goal_setting_ok(value) -> bool:
     """
     if isinstance(value, bool):
         return False
-    return _daily_goal_value(value) is not None
+    return _daily_goal_value(value, shapes=True) is not None
 
 
 def daily_goal_input_problem(value) -> str | None:
@@ -5646,6 +5921,15 @@ def daily_goal_input_problem(value) -> str | None:
     500 (typed 9999): the dialog stays open and says so.
     Returns None when the typed goal is usable as-is.
     """
+    # v3.10.531: the box is labelled 每日目標（張）, so
+    # typing "30張" / "30 cards" / "＋３０" is the goal
+    # it reads as, not an invalid entry.
+    if isinstance(value, str):
+        value = re.sub(
+            r"\s*(?:張|題|個|cards?|questions?)\s*$", "",
+            value.strip().replace("＋", "+").replace(
+                "－", "-").replace("−", "-"),
+            flags=re.IGNORECASE)
     return _typed_int_problem(value, 1, 500)
 
 
@@ -5706,14 +5990,17 @@ def due_forecast(cards: list[Card], stats: dict[str, dict],
     stats = _as_stats(stats)
     counts = [0] * days
     seen: set[str] = set()
+    # v3.10.530: look-alike id / Due spelling is the same
+    # card and day the dashboard beside the bars reads.
+    alias_stats = _alias_stats_index(stats)
     for card in _only_cards(cards):
         if card.id in seen:
             continue
         seen.add(card.id)
-        rec = stats.get(card.id)
+        rec = _stats_record(stats, alias_stats, card.id)
         if not isinstance(rec, dict) or _is_suspended(rec):
             continue
-        due = _parse_day(rec.get("due"))
+        due = _record_day(rec, "due")
         if due is None:
             continue
         offset = (due - today).days
@@ -5841,8 +6128,7 @@ def statistics_page_data(cards: list[Card], stats: dict[str, dict],
 def card_accuracy(rec: dict | None) -> float | None:
     if not isinstance(rec, dict) or not rec:
         return None
-    right = max(0, _safe_int(rec.get("right", 0)))
-    wrong = max(0, _safe_int(rec.get("wrong", 0)))
+    right, wrong, _reps = _record_counts(rec)
     return right / (right + wrong) if (right + wrong) else None
 
 
@@ -6276,6 +6562,7 @@ def stats_report(cards: list[Card], stats: dict[str, dict],
     # on the raw (unclamped) counters exactly as is_leech
     # reads them.
     seen: set[str] = set()
+    alias_stats = _alias_stats_index(stats)
     total = reviewed = right = wrong = due = mastered = 0
     favourites = leeches = 0
     tag_counts: dict[str, int] = {}
@@ -6286,19 +6573,19 @@ def stats_report(cards: list[Card], stats: dict[str, dict],
             continue
         seen.add(card_id)
         total += 1
-        rec = stats.get(card_id)
+        rec = _stats_record(stats, alias_stats, card_id)
         record = rec if isinstance(rec, dict) else {}
         raw_right, raw_wrong = _raw_counts(record)
         right += raw_right if raw_right > 0 else 0
         wrong += raw_wrong if raw_wrong > 0 else 0
-        if record.get("last_reviewed"):
+        if _record_day(record, "last_reviewed", "last"):
             reviewed += 1
-        if not _clean_bool(record.get("suspended")) \
+        if not _is_suspended(record) \
                 and _is_due(rec, today, today_iso):
             due += 1
         if _mastery_level_from_counts(
                 max(0, raw_right), max(0, raw_wrong),
-                max(0, _safe_int(record.get("reps", 0)))) >= 3:
+                _record_count(record, "reps")) >= 3:
             mastered += 1
         if _record_favorite(record):
             favourites += 1
@@ -6562,6 +6849,17 @@ _SPEECH_SCRIPT_RANGES = (
 # і/ї/є/ґ inside Cyrillic, Persian پ/چ/گ/ژ inside Arabic.
 _SPEECH_SCRIPT_MARKERS = (
     ("ru-RU", "uk-UA", frozenset("іїєґІЇЄҐ")),
+    # v3.10.534: letters only one Cyrillic language uses —
+    # Macedonian ѓ/ќ, Serbian ђ/ћ/џ and Kazakh ә/ғ/қ/ң/ұ/һ
+    # used to read as Russian.  Urdu/Pashto letters did
+    # the same inside Arabic script: an Urdu card carrying
+    # ٹ/ڈ/ڑ read as Persian (پ is an Urdu letter too), so
+    # the Urdu/Pashto markers are checked first.
+    ("ru-RU", "mk-MK", frozenset("ѓќЃЌ")),
+    ("ru-RU", "sr-RS", frozenset("ђћџЂЋЏ")),
+    ("ru-RU", "kk-KZ", frozenset("әғқңұһӘҒҚҢҰҺ")),
+    ("ar-SA", "ps-AF", frozenset("ښږڅځډړڼېۍ")),
+    ("ar-SA", "ur-PK", frozenset("ٹڈڑےھ")),
     ("ar-SA", "fa-IR", frozenset("پچگژ")),
 )
 # Latin-script languages with letters/punctuation English
@@ -6573,7 +6871,15 @@ _SPEECH_LATIN_MARKERS = (
     ("tr-TR", frozenset("ğĞışİ")),
     ("pl-PL", frozenset("ąćęłńśźżĄĆĘŁŃŚŹŻ")),
     ("hu-HU", frozenset("őűŐŰ")),
-    ("cs-CZ", frozenset("řůěŘŮĚ")),
+    # v3.10.534: č/ď/ň/š/ť/ž are Czech/Slovak letters
+    # English never uses — "čau" used to read as English.
+    ("cs-CZ", frozenset("řůěčďňšťžŘŮĚČĎŇŠŤŽ")),
+    ("is-IS", frozenset("þðÞÐ")),
+    ("mt-MT", frozenset("ħĦ")),
+    ("lv-LV", frozenset("ģķļņĢĶĻŅ")),
+    ("lt-LT", frozenset("ėįųĖĮŲ")),
+    ("cy-GB", frozenset("ŵŷŴŶ")),
+    ("eo", frozenset("ĉĝĥĵŝŭĈĜĤĴŜŬ")),
     ("ro-RO", frozenset("ășțĂȘȚ")),
     ("pt-PT", frozenset("ãõÃÕ")),
     ("vi-VN", frozenset("đơưĐƠƯ")),
@@ -6623,6 +6929,140 @@ def detect_speech_language(text: str) -> str:
         if n > best_n:
             best_tag, best_n = tag, n
     return best_tag
+
+
+# v3.10.534: a read-aloud language written the way it
+# reads is the same language.  Only the exact BCP-47
+# spelling detect_speech_language emits was understood
+# downstream: "zh_TW" / "ZH-tw" / "zh-Hant" / "中文" /
+# "english" found no macOS voice at all (honest
+# unavailable beside a voice that fits), a junk or
+# missing language crashed the desktop command builder
+# or rode into the engine as-is, and on the phone a
+# voice tagged "zh-Hant" lost to a zh-CN voice listed
+# first.  Canonicalise here; junk reads as None so the
+# caller falls back to detecting from the text.
+# Mirrors mobile cleanSpeechLanguage.
+_SPEECH_LANGUAGE_DEFAULTS = {
+    "zh": "zh-TW", "en": "en-US", "ja": "ja-JP",
+    "ko": "ko-KR", "ru": "ru-RU", "uk": "uk-UA",
+    "el": "el-GR", "he": "he-IL", "ar": "ar-SA",
+    "fa": "fa-IR", "ur": "ur-PK", "ps": "ps-AF",
+    "th": "th-TH", "hi": "hi-IN", "bn": "bn-IN",
+    "pa": "pa-IN", "gu": "gu-IN", "or": "or-IN",
+    "ta": "ta-IN", "te": "te-IN", "kn": "kn-IN",
+    "ml": "ml-IN", "si": "si-LK", "lo": "lo-LA",
+    "my": "my-MM", "ka": "ka-GE", "am": "am-ET",
+    "km": "km-KH", "mn": "mn-MN", "hy": "hy-AM",
+    "es": "es-ES", "de": "de-DE", "tr": "tr-TR",
+    "pl": "pl-PL", "hu": "hu-HU", "cs": "cs-CZ",
+    "ro": "ro-RO", "pt": "pt-PT", "vi": "vi-VN",
+    "fr": "fr-FR", "mk": "mk-MK", "sr": "sr-RS",
+    "kk": "kk-KZ", "is": "is-IS", "mt": "mt-MT",
+    "lv": "lv-LV", "lt": "lt-LT", "et": "et-EE",
+    "cy": "cy-GB", "eo": "eo", "it": "it-IT",
+    "nl": "nl-NL", "sv": "sv-SE", "da": "da-DK",
+    "nb": "nb-NO", "fi": "fi-FI", "id": "id-ID",
+    "bg": "bg-BG", "sk": "sk-SK", "ca": "ca-ES",
+}
+_SPEECH_LANGUAGE_NAMES = {
+    "中文": "zh-TW", "繁體中文": "zh-TW",
+    "繁体中文": "zh-TW", "简体中文": "zh-CN",
+    "簡體中文": "zh-CN", "英文": "en-US",
+    "日文": "ja-JP", "韓文": "ko-KR", "俄文": "ru-RU",
+    "烏克蘭文": "uk-UA", "希臘文": "el-GR",
+    "希伯來文": "he-IL", "阿拉伯文": "ar-SA",
+    "波斯文": "fa-IR", "烏爾都文": "ur-PK",
+    "普什圖文": "ps-AF", "泰文": "th-TH",
+    "印地文": "hi-IN", "孟加拉文": "bn-IN",
+    "旁遮普文": "pa-IN", "古吉拉特文": "gu-IN",
+    "奧里亞文": "or-IN", "泰米爾文": "ta-IN",
+    "泰盧固文": "te-IN", "卡納達文": "kn-IN",
+    "馬拉雅拉姆文": "ml-IN", "僧伽羅文": "si-LK",
+    "寮文": "lo-LA", "緬甸文": "my-MM",
+    "喬治亞文": "ka-GE", "阿姆哈拉文": "am-ET",
+    "高棉文": "km-KH", "蒙古文": "mn-MN",
+    "亞美尼亞文": "hy-AM", "西班牙文": "es-ES",
+    "德文": "de-DE", "土耳其文": "tr-TR",
+    "波蘭文": "pl-PL", "匈牙利文": "hu-HU",
+    "捷克文": "cs-CZ", "羅馬尼亞文": "ro-RO",
+    "葡萄牙文": "pt-PT", "越南文": "vi-VN",
+    "法文": "fr-FR",
+}
+
+
+def clean_speech_language(value):
+    """A read-aloud language tag as BCP-47, or None.
+
+    "zh_TW" / "ZH-tw" / "zh-Hant" / "zh" / "中文" /
+    "english" are the same language; junk is None."""
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    if not text:
+        return None
+    if text in _SPEECH_LANGUAGE_NAMES:
+        return _SPEECH_LANGUAGE_NAMES[text]
+    folded = _backup_fold(text)
+    for primary, tag in _SPEECH_LANGUAGE_DEFAULTS.items():
+        if folded in (primary + "language",):
+            return tag
+    names = {
+        "chinese": "zh-TW", "english": "en-US",
+        "japanese": "ja-JP", "korean": "ko-KR",
+        "russian": "ru-RU", "ukrainian": "uk-UA",
+        "greek": "el-GR", "hebrew": "he-IL",
+        "arabic": "ar-SA", "persian": "fa-IR",
+        "urdu": "ur-PK", "pashto": "ps-AF",
+        "thai": "th-TH", "hindi": "hi-IN",
+        "bengali": "bn-IN", "punjabi": "pa-IN",
+        "gujarati": "gu-IN", "odia": "or-IN",
+        "tamil": "ta-IN", "telugu": "te-IN",
+        "kannada": "kn-IN", "malayalam": "ml-IN",
+        "sinhala": "si-LK", "lao": "lo-LA",
+        "burmese": "my-MM", "georgian": "ka-GE",
+        "amharic": "am-ET", "khmer": "km-KH",
+        "mongolian": "mn-MN", "armenian": "hy-AM",
+        "spanish": "es-ES", "german": "de-DE",
+        "turkish": "tr-TR", "polish": "pl-PL",
+        "hungarian": "hu-HU", "czech": "cs-CZ",
+        "romanian": "ro-RO", "portuguese": "pt-PT",
+        "vietnamese": "vi-VN", "french": "fr-FR",
+        "macedonian": "mk-MK", "serbian": "sr-RS",
+        "kazakh": "kk-KZ", "icelandic": "is-IS",
+        "maltese": "mt-MT", "latvian": "lv-LV",
+        "lithuanian": "lt-LT", "estonian": "et-EE",
+        "welsh": "cy-GB", "esperanto": "eo",
+        "italian": "it-IT", "dutch": "nl-NL",
+        "swedish": "sv-SE", "danish": "da-DK",
+        "norwegian": "nb-NO", "finnish": "fi-FI",
+        "indonesian": "id-ID", "bulgarian": "bg-BG",
+        "slovak": "sk-SK", "catalan": "ca-ES",
+    }
+    if folded in names:
+        return names[folded]
+    parts = [p for p in re.split(
+        r"[-_\s－−]+", text) if p]
+    if not parts or not re.fullmatch(
+            r"[A-Za-z]{2,3}", parts[0]):
+        return None
+    primary = parts[0].lower()
+    rest = parts[1:]
+    # Script subtags name the variant the voice must
+    # match: Traditional Chinese is zh-TW here, not a
+    # zh-CN voice that happens to be listed first.
+    script = next((p.lower() for p in rest
+                   if len(p) == 4 and p.isalpha()), None)
+    if primary == "zh" and script in ("hant", "hans"):
+        return "zh-TW" if script == "hant" else "zh-CN"
+    region = next((p.upper() for p in rest
+                   if re.fullmatch(r"[A-Za-z]{2}|\d{3}", p)),
+                  None)
+    if region:
+        return f"{primary}-{region}"
+    if script:
+        return f"{primary}-{script.title()}"
+    return _SPEECH_LANGUAGE_DEFAULTS.get(primary, primary)
 
 
 _MC_NUM_RE = re.compile(
@@ -6999,7 +7439,7 @@ def exam_elapsed_label(seconds, lang="zh") -> str:
     total = int(max(0.0, _safe_float(seconds, 0.0)))
     hours, rem = divmod(total, 3600)
     minutes, secs = divmod(rem, 60)
-    if lang == "en":
+    if _clean_language(lang) == "en":  # v3.10.535
         parts = []
         if hours:
             parts.append(f"{hours} hr")
@@ -7217,13 +7657,15 @@ def mastery_summary(cards: list[Card],
     folder must not double-count)."""
     counts = {bucket: 0 for bucket in MASTERY_BUCKETS}
     stats = _as_stats(stats)
+    alias_stats = _alias_stats_index(stats)
     seen: set[str] = set()
     for card in _only_cards(cards):
         card_id = card.id
         if card_id in seen:
             continue
         seen.add(card_id)
-        counts[_mastery_bucket_of(stats.get(card_id))] += 1
+        counts[_mastery_bucket_of(
+            _stats_record(stats, alias_stats, card_id))] += 1
     return _mastery_dict(counts)
 
 
@@ -8063,10 +8505,36 @@ TYPED_MODES = ("write", "spell", "dictation")
 
 
 def clean_speech_rate(rate) -> float:
-    """TTS rate multiplier healed into [0.5, 1.5] (1.0 = normal)."""
-    if isinstance(rate, bool):
+    """TTS rate multiplier healed into [0.5, 1.5] (1.0 = normal).
+
+    v3.10.534: the rate written the way it reads is the
+    same rate — "65%" / "６５％" / "０．６５" / "x0.65" /
+    "0.65倍" / the displayed 慢速 label used to heal to
+    normal speed beside the slow rate they plainly say,
+    and a negative rate clamped to the 0.5 floor here
+    while the phone healed it to normal.  Junk, zero and
+    negative all read as normal now, phone and desktop;
+    a bare number still clamps like before.  Mirrors
+    mobile cleanSpeechRate."""
+    if isinstance(rate, str):
+        label = rate.strip()
+        if label in ("慢速", "慢速重播") or \
+                label.casefold() in ("slow", "slow replay"):
+            return DICTATION_SLOW_RATE
+        if label in ("正常", "正常速度") or \
+                label.casefold() == "normal":
+            return 1.0
+        if label.endswith("倍"):
+            rate = label[:-1].strip()
+    parsed = _fsrs_number(rate)
+    if parsed is None:
         return 1.0
-    return min(1.5, max(0.5, _safe_float(rate, 1.0) or 1.0))
+    number, percent = parsed
+    if percent:
+        number /= 100.0
+    if number <= 0:
+        return 1.0
+    return min(1.5, max(0.5, number))
 
 
 def dictation_plan(card: Card) -> dict | None:
@@ -10025,37 +10493,71 @@ def _plan_int(value, default: int, cap: int) -> int:
     return max(0, min(cap, number))
 
 
-def _plan_field(raw: dict, snake: str, camel: str):
-    """A quota under either spelling (v3.10.488).
+# v3.10.532: a quota under the words the dialog shows
+# （每日新卡 / 每日複習） or as new_quota / new_cards /
+# DailyNew / daily-new / full-width used to be no plan at
+# all — clean_study_plan returned None beside the quotas
+# it could not see, exactly like the daily goal under
+# 每日目標 did before v3.10.531.  Keys compare folded
+# (_backup_fold: case, full-width, spaces, "_" and "-"
+# dropped); canonical spelling first, then aliases in
+# order, first usable value wins.  Mobile PLAN_*_KEYS /
+# planField / planTarget mirror this.
+_PLAN_NEW_KEYS = ("dailynew", "每日新卡", "每日新卡張數",
+                  "每日新卡配額", "新卡配額", "newquota",
+                  "newcardquota", "newcards",
+                  "dailynewcards", "newperday",
+                  "newcardsperday")
+_PLAN_REVIEW_KEYS = ("dailyreview", "每日複習",
+                     "每日複習張數", "每日複習配額",
+                     "複習配額", "reviewquota",
+                     "reviewcardquota", "reviewcards",
+                     "dailyreviewcards", "reviewperday",
+                     "reviewcardsperday")
+_PLAN_TARGET_KEYS = ("targetdate", "目標日期", "考試日期",
+                     "examdate", "deadline", "targetday",
+                     "target")
 
-    The phone always read dailyNew/dailyReview; desktop
-    only daily_new/daily_review, so a camelCase plan was
-    active on the phone and no plan at all here.  The
-    first usable spelling wins; a junk snake value no
-    longer blocks a good camel one (or the reverse).
+
+def _plan_entries(raw: dict, keys) -> list:
+    """(priority, value) for raw keys folding to ``keys``."""
+    found = []
+    for key, value in raw.items():
+        if type(key) is not str:
+            continue
+        folded = _backup_fold(key)
+        if folded in keys:
+            found.append((keys.index(folded), value))
+    found.sort(key=lambda item: item[0])
+    return [value for _prio, value in found]
+
+
+def _plan_field(raw: dict, keys):
+    """A quota under any spelling (v3.10.488/v3.10.532).
+
+    The first usable spelling wins; a junk canonical
+    value no longer blocks a good alias one (or the
+    reverse), and an explicit 0 stays 0.
     """
-    for key in (snake, camel):
-        if key in raw and raw[key] is not None and \
-                not isinstance(raw[key], bool) and \
-                _daily_goal_value(raw[key], sentinel=9999) \
+    values = _plan_entries(raw, keys)
+    for value in values:
+        if value is not None and \
+                not isinstance(value, bool) and \
+                _daily_goal_value(value, sentinel=9999) \
                 is not None:
-            return raw[key]
-    for key in (snake, camel):
-        if key in raw:
-            return raw[key]
-    return None
+            return value
+    return values[0] if values else None
 
 
 def _plan_target(raw: dict):
-    """Target day under either spelling (v3.10.488).
+    """Target day under any spelling (v3.10.488/v3.10.532).
 
     Full-width digits in the date heal like the quotas;
-    a junk target_date no longer blocks a good
-    targetDate, and containers/bools are not dates (the
-    phone stringified ["2027-01-01"] into a real one).
+    a junk target_date no longer blocks a good alias,
+    and containers/bools are not dates (the phone
+    stringified ["2027-01-01"] into a real one).
     """
-    for key in ("target_date", "targetDate"):
-        value = raw.get(key)
+    for value in _plan_entries(raw, _PLAN_TARGET_KEYS):
         if isinstance(value, date):
             return value
         if isinstance(value, bool):
@@ -10076,7 +10578,18 @@ def plan_quota_input_problem(value, cap: int) -> str | None:
     the 10/50 defaults and typing past the cap silently
     clamped, while the dialog closed as if saved exactly
     as typed (0 stays valid: no new cards is a real plan).
+    v3.10.532: the boxes are labelled 每日新卡（張）/
+    每日複習（張）, so typing "30張" / "30 cards" /
+    "＋３０" is the quota it reads as — stored "30張"
+    already healed to 30, only the typed check refused
+    it, like the daily-goal box before v3.10.531.
     """
+    if isinstance(value, str):
+        value = re.sub(
+            r"\s*(?:張|題|個|cards?|questions?)\s*$", "",
+            value.strip().replace("＋", "+").replace(
+                "－", "-").replace("−", "-"),
+            flags=re.IGNORECASE)
     return _typed_int_problem(value, 0, cap)
 
 
@@ -10235,17 +10748,18 @@ def clean_study_plan(raw) -> dict | None:
         return None
     parsed_target = _plan_target(raw)
     target = parsed_target.isoformat() if parsed_target else ""
-    has_quota = any(key in raw for key in (
-        "daily_new", "daily_review", "dailyNew", "dailyReview"))
+    has_quota = bool(
+        _plan_entries(raw, _PLAN_NEW_KEYS)
+        or _plan_entries(raw, _PLAN_REVIEW_KEYS))
     if not target and not has_quota:
         return None
     return {
         "target_date": target,
         "daily_new": _plan_int(
-            _plan_field(raw, "daily_new", "dailyNew"),
+            _plan_field(raw, _PLAN_NEW_KEYS),
             PLAN_DEFAULT_NEW, PLAN_MAX_NEW),
         "daily_review": _plan_int(
-            _plan_field(raw, "daily_review", "dailyReview"),
+            _plan_field(raw, _PLAN_REVIEW_KEYS),
             PLAN_DEFAULT_REVIEW, PLAN_MAX_REVIEW),
         # v3.10.469: a stored "false"/"off" reminder is off,
         # like every other boolean setting (_clean_bool);
@@ -10578,12 +11092,8 @@ def _share_card_fields_checked(card) -> tuple[dict, bool]:
         # the same card (backup v3.10.505 rule) — they used to
         # drop as "no usable cards".  A blank canonical side
         # falls through to a usable twin, like backups.
-        _text = lambda v: bool(  # noqa: E731
-            _scalar_text(v).strip())
-        question = _backup_field(
-            card, ("question", "q"), _text)[1]
-        answer = _backup_field(
-            card, ("answer", "a"), _text)[1]
+        question = _card_question(card)
+        answer = _card_answer(card)
         # v3.10.520: tag/標籤/labels, one string or a map
         # are the same tags (see _card_tags).
         tags = _card_tags(card, 33)
@@ -10657,12 +11167,8 @@ def make_share_pack(cards, name: str = "",
             # for every overflow card of a 20,000-card deck
             # although nothing of it is kept).
             if isinstance(card, dict):
-                _text = lambda v: bool(  # noqa: E731
-                    _scalar_text(v).strip())
-                raw_q = _backup_field(
-                    card, ("question", "q"), _text)[1]
-                raw_a = _backup_field(
-                    card, ("answer", "a"), _text)[1]
+                raw_q = _card_question(card)
+                raw_a = _card_answer(card)
             else:
                 raw_q = getattr(card, "question", "")
                 raw_a = getattr(card, "answer", "")
@@ -10785,8 +11291,10 @@ def parse_share_pack(data) -> dict:
         raise ValueError(_bilingual(
             "share pack was made by a newer CardMark version",
             "這個分享包是較新版 CardMark 做的，請先更新 App"))
-    raw_cards = data.get("cards")
-    if not isinstance(raw_cards, list):
+    # v3.10.538: 卡片 / items and a map or bare-card
+    # shape are the same cards (see _deck_cards).
+    raw_cards = _deck_cards(data)
+    if raw_cards is None:
         raise ValueError(_bilingual(
             "share pack cards are damaged",
             "分享包裡的卡片已損壞，請重新取得一份"))
@@ -10800,12 +11308,8 @@ def parse_share_pack(data) -> dict:
             continue
         if len(cards) >= SHARE_MAX_CARDS:
             dropped_cards += 1
-            _text = lambda v: bool(  # noqa: E731
-                _scalar_text(v).strip())
-            if _text(_backup_field(
-                    entry, ("question", "q"), _text)[1]) \
-                    and _text(_backup_field(
-                        entry, ("answer", "a"), _text)[1]):
+            if _card_question(entry).strip() \
+                    and _card_answer(entry).strip():
                 overflow_cards += 1
             continue
         fields, truncated = _share_card_fields_checked(entry)
@@ -10856,7 +11360,7 @@ def parse_share_pack(data) -> dict:
                     images.append({"card_index": index,
                                    "side": side, "alt": alt,
                                    "reference": reference})
-    raw_name = _single_line(data.get("name"))
+    raw_name = _deck_name(data)
     return {
         "name": (raw_name or "CardMark deck")[:120],
         "cards": cards, "images": images,
@@ -10879,19 +11383,38 @@ def parse_share_pack(data) -> dict:
     }
 
 
+def import_preview_sample(text, limit: int = 80) -> str:
+    """One preview sample as a person reads it (v3.10.539).
+
+    A photo-only question used to preview as its raw
+    ``![photo](data:...)`` syntax — the confirm sheet showed
+    markup and base64 instead of saying there is a photo —
+    and a multi-line side broke the one-row-per-card sample
+    list.  Plain speech text, one line, clipped; a side that
+    is only a photo/cover says so in plain words."""
+    raw = _scalar_text(text)
+    plain = speech_text(raw)
+    if not plain:
+        if extract_images(raw) or "{{occ:" in raw:
+            plain = "（照片）"
+        else:
+            plain = _single_line(raw)
+    cap = _clean_count(limit, 80, 0)
+    return plain[:cap] + ("…" if len(plain) > cap else "")
+
+
 def share_pack_preview(data) -> dict:
     """What the import-confirm sheet shows before anything lands."""
     parsed = parse_share_pack(data)
     tags = sorted({tag for card in parsed["cards"]
                    for tag in card.tags})
-    samples = []
-    for card in parsed["cards"][:3]:
-        text = speech_text(card.question) or card.question.strip()
-        samples.append(text[:80] + ("…" if len(text) > 80 else ""))
+    samples = [import_preview_sample(card.question)
+               for card in parsed["cards"][:3]]
     return {"name": parsed["name"],
             "card_count": parsed["card_count"],
             "image_count": len(parsed["images"]),
-            "tags": tags[:12], "samples": samples,
+            "tags": tags[:12], "tag_count": len(tags),
+            "samples": samples,
             "exported_at": parsed["exported_at"],
             "app_version": parsed["app_version"],
             "truncated": parsed["truncated"],
@@ -11534,7 +12057,8 @@ def deck_cover_label(kind, name, language="zh") -> str:
     pair = table.get(resolved or _cover_id(name))
     if pair is None:
         return _scalar_text(name)
-    return pair[1] if language == "en" else pair[0]
+    return pair[1] if _clean_language(language) == "en" \
+        else pair[0]  # v3.10.535
 
 
 def _cover_default(deck_key: str) -> dict:
@@ -12316,6 +12840,99 @@ def _backup_field(rec, names, usable=None):
 # cannot resurrect on the next heal); unknown keys survive
 # for forward compatibility.  Mobile canonicalSettings
 # mirrors this.
+# v3.10.536: the appearance written the way it reads is
+# the same appearance.  The theme sat under 主題 / 外觀 /
+# appearance / color_theme as an unknown key while the UI
+# flipped back to light beside it, the choice written
+# "dark mode" / 深色模式 / 櫻吹雪粉主題 healed to light or
+# dropped on restore, and a junk canonical theme blocked
+# a good 主題 twin.  Core owns the word table so backup
+# canonicalisation can tell junk from a real pick;
+# desktop theme_id_or_none and mobile themeIdOrNull
+# mirror it.
+_THEME_SETTING_WORDS = {
+    "light": ("淺色", "Light"), "night": ("夜晚", "Night"),
+    "sakura": ("櫻吹雪粉", "Sakura Pink"),
+    "matcha": ("宇治抹茶", "Uji Matcha"),
+    "apricot": ("杏桃晚霞", "Apricot Dusk"),
+    "lagoon": ("晴空潟湖", "Sky Lagoon"),
+    "lavender": ("薰衣草雲", "Lavender Cloud"),
+    "butter": ("香草奶油", "Vanilla Butter"),
+    "aurora": ("極光午夜", "Aurora Midnight"),
+    "peach": ("蜜桃汽水", "Peach Soda"),
+    "mint": ("薄荷蘇打", "Mint Soda"),
+    "lemon": ("檸檬雪酪", "Lemon Sorbet"),
+    "blueberry": ("藍莓優格", "Blueberry Yogurt"),
+    "rose": ("玫瑰拿鐵", "Rose Latte"),
+    "ocean": ("深海藍調", "Deep Ocean"),
+    "coral": ("落日珊瑚", "Sunset Coral"),
+    "nebula": ("霧紫星雲", "Nebula Violet"),
+    "caramel": ("焦糖布丁", "Caramel Pudding"),
+    "mist": ("霧灰藍", "Mist Grey-Blue"),
+    "sage": ("鼠尾草", "Sage"),
+    "sand": ("燕麥沙", "Oat Sand"),
+    "plum": ("梅灰紫", "Plum Grey"),
+    "forest": ("松林夜", "Pine Night"),
+    "cocoa": ("可可夜", "Cocoa Night"),
+}
+_THEME_SETTING_ALIASES = {}
+for _tid, _labels in _THEME_SETTING_WORDS.items():
+    _THEME_SETTING_ALIASES[_backup_fold(_tid)] = _tid
+    for _label in _labels:
+        _THEME_SETTING_ALIASES[_backup_fold(_label)] = _tid
+for _word in ("dark", "darkmode", "深色", "深色模式",
+              "夜晚模式", "夜間模式", "黑色", "黑色模式",
+              "黑夜", "暗色", "暗色模式"):
+    _THEME_SETTING_ALIASES[_backup_fold(_word)] = "night"
+for _word in ("lightmode", "淺色模式", "白色", "白色模式",
+              "白天", "亮色", "亮色模式"):
+    _THEME_SETTING_ALIASES[_backup_fold(_word)] = "light"
+
+
+def clean_theme_setting(value):
+    """The theme a spelling names, or None when junk."""
+    if isinstance(value, dict):
+        _found, value = _backup_field(
+            value, ("id", "name", "theme", "主題"),
+            lambda v: isinstance(v, str) and bool(v.strip()))
+        if not _found:
+            return None
+    if not isinstance(value, str):
+        return None
+    folded = _backup_fold(value)
+    hit = _THEME_SETTING_ALIASES.get(folded)
+    if hit is not None:
+        return hit
+    # 櫻吹雪粉主題 / "Sakura Pink theme" / theme-sakura
+    for prefix in ("theme", "主題"):
+        if folded.startswith(prefix) and len(folded) > len(prefix):
+            hit = _THEME_SETTING_ALIASES.get(folded[len(prefix):])
+            if hit is not None:
+                return hit
+    for suffix in ("theme", "主題", "模式", "mode"):
+        if folded.endswith(suffix) and len(folded) > len(suffix):
+            hit = _THEME_SETTING_ALIASES.get(folded[:-len(suffix)])
+            if hit is not None:
+                return hit
+    return None
+
+
+def appearance_switch_ok(value) -> bool:
+    """A recognisable on/off spelling for an appearance
+    switch — 開啟 / enabled count, junk does not."""
+    if isinstance(value, bool):
+        return True
+    if isinstance(value, (int, float)):
+        return value == value and abs(value) != float("inf")
+    if isinstance(value, str):
+        return _backup_fold(value) in (
+            "true", "false", "1", "0", "yes", "no", "y", "n",
+            "on", "off", "enabled", "enable", "disabled",
+            "disable", "開啟", "開", "啟用", "是", "✓", "✔",
+            "☑", "關閉", "關", "停用", "否", "✗", "✘", "☒")
+    return False
+
+
 _SETTING_KEYS = (
     "language", "theme", "theme_light", "theme_dark",
     "reduce_motion", "mode", "shuffle", "haptics",
@@ -12326,6 +12943,21 @@ _SETTING_KEYS = (
     "plan_reminded_date", "session_resume")
 _SETTING_KEY_ALIASES = {
     "lang": "language",
+    # v3.10.535: the language under the words the switch
+    # shows (語言) or as locale / ui_language survived as
+    # an unknown key while the UI flipped back to Chinese
+    # beside it.
+    "locale": "language",
+    "uilanguage": "language",
+    "interfacelanguage": "language",
+    "displaylanguage": "language",
+    "preferredlanguage": "language",
+    "語言": "language",
+    "语言": "language",
+    "介面語言": "language",
+    "界面語言": "language",
+    "語言設定": "language",
+    "顯示語言": "language",
     # v3.10.521: starred decks under the words the UI
     # shows (收藏牌組) or the British/starred spelling
     # used to survive as unknown keys while the deck
@@ -12343,6 +12975,76 @@ _SETTING_KEY_ALIASES = {
     "lastremindeddate": "plan_reminded_date",
     "提醒日期": "plan_reminded_date",
     "上次提醒": "plan_reminded_date",
+    # v3.10.531: the goal under the words the UI shows
+    # (每日目標) or as daily_target / goal / target used
+    # to survive as an unknown key while the goal reset
+    # to the default beside it.
+    "dailytarget": "daily_goal",
+    "goal": "daily_goal",
+    "target": "daily_goal",
+    "每日目標": "daily_goal",
+    "每日目標張數": "daily_goal",
+    "今日目標": "daily_goal",
+    # v3.10.532: the plan under the words the UI shows
+    # （學習計畫） used to survive as an unknown key
+    # while no plan was active beside it.
+    "學習計畫": "study_plan",
+    "學習計劃": "study_plan",
+    # v3.10.533: the FSRS setup under the words the sheet
+    # shows (排程 / 想記住多少) or as scheduler /
+    # retention used to survive as unknown keys while
+    # FSRS un-chose itself and retention reset to 90%
+    # beside them.
+    "scheduler": "scheduler_algorithm",
+    "algorithm": "scheduler_algorithm",
+    "schedulertype": "scheduler_algorithm",
+    "排程": "scheduler_algorithm",
+    "複習排程": "scheduler_algorithm",
+    "排程方式": "scheduler_algorithm",
+    "retention": "fsrs_retention",
+    "desiredretention": "fsrs_retention",
+    "targetretention": "fsrs_retention",
+    "retentionrate": "fsrs_retention",
+    "保留率": "fsrs_retention",
+    "想記住多少": "fsrs_retention",
+    "記住多少": "fsrs_retention",
+    "scale": "fsrs_scale",
+    "stabilityscale": "fsrs_scale",
+    "personalscale": "fsrs_scale",
+    "間隔調整": "fsrs_scale",
+    "複習間隔調整": "fsrs_scale",
+    # v3.10.536: the appearance under the words the UI
+    # shows (主題 / 更多主題 / 外觀) or as appearance /
+    # color_theme survived as unknown keys while the UI
+    # flipped back to light beside them; the remembered
+    # per-side picks and the motion/haptics switches
+    # under 淺色主題 / 夜晚主題 / 減少動畫 / 震動 did too.
+    "主題": "theme",
+    "更多主題": "theme",
+    "主題設定": "theme",
+    "外觀": "theme",
+    "外觀主題": "theme",
+    "appearance": "theme",
+    "colortheme": "theme",
+    "colourtheme": "theme",
+    "lighttheme": "theme_light",
+    "淺色主題": "theme_light",
+    "亮色主題": "theme_light",
+    "darktheme": "theme_dark",
+    "nighttheme": "theme_dark",
+    "夜晚主題": "theme_dark",
+    "深色主題": "theme_dark",
+    "暗色主題": "theme_dark",
+    "減少動畫": "reduce_motion",
+    "減少動態": "reduce_motion",
+    "動畫減少": "reduce_motion",
+    "reduceanimations": "reduce_motion",
+    "motionreduction": "reduce_motion",
+    "震動": "haptics",
+    "觸覺回饋": "haptics",
+    "haptic": "haptics",
+    "vibration": "haptics",
+    "vibrate": "haptics",
 }
 
 
@@ -12380,6 +13082,54 @@ def canonical_settings(settings) -> dict:
                          and _safe_float(v, 0.0) > 0]
                 if times:
                     out[canon] = min(times)
+            elif canon in ("theme", "theme_light",
+                           "theme_dark") and canon in out:
+                # v3.10.536: a junk canonical theme must
+                # not block a good 主題 / 淺色主題 twin.
+                if clean_theme_setting(out[canon]) is None \
+                        and clean_theme_setting(value) is not None:
+                    out[canon] = value
+            elif canon in ("reduce_motion", "haptics") \
+                    and canon in out:
+                # v3.10.536: a junk canonical switch must
+                # not block a good 減少動畫 / 震動 twin.
+                if not appearance_switch_ok(out[canon]) \
+                        and appearance_switch_ok(value):
+                    out[canon] = value
+            elif canon == "language" and canon in out:
+                # v3.10.535: a junk canonical language must
+                # not block a good 語言 twin beside it.
+                if clean_language(out[canon]) is None \
+                        and clean_language(value) is not None:
+                    out[canon] = value
+            elif canon == "daily_goal" and canon in out:
+                # v3.10.531: a junk canonical goal must not
+                # block a good alias twin beside it.
+                if not daily_goal_setting_ok(out[canon]) \
+                        and daily_goal_setting_ok(value):
+                    out[canon] = value
+            elif canon == "study_plan" and canon in out:
+                # v3.10.532: a junk canonical plan must not
+                # block a good 學習計畫 twin beside it; an
+                # explicit null is a legal clear and wins.
+                if out[canon] is not None and \
+                        clean_study_plan(out[canon]) is None \
+                        and clean_study_plan(value) is not None:
+                    out[canon] = value
+            elif canon in ("scheduler_algorithm",
+                           "fsrs_retention", "fsrs_scale") \
+                    and canon in out:
+                # v3.10.533: a junk canonical FSRS setting
+                # must not block a good 排程 / 想記住多少
+                # twin beside it.
+                _ok = {
+                    "scheduler_algorithm":
+                        scheduler_algorithm_setting_ok,
+                    "fsrs_retention": retention_setting_ok,
+                    "fsrs_scale": fsrs_scale_setting_ok,
+                }[canon]
+                if not _ok(out[canon]) and _ok(value):
+                    out[canon] = value
             elif canon == "plan_reminded_date" \
                     and canon in out:
                 # v3.10.527: stamp twins keep the latest
@@ -12441,16 +13191,15 @@ def _clean_backup_decks(raw, *, complete: bool = False) -> list[dict]:
         # v3.10.505: Name/Cards/Q/A spellings are the same
         # deck (see _backup_fold) — they used to reject the
         # whole backup as damaged decks.
-        _found, raw_name = _backup_field(
-            deck, ("name",),
-            lambda v: bool(_scalar_text(v).strip()))
-        name = _display_safe(_scalar_text(raw_name))
+        # v3.10.538: 牌組名稱 / 卡片 / deck_id and a
+        # lines/{text} name or map/bare-card cards are
+        # the same deck (see _deck_name / _deck_cards).
+        name = _display_safe(_deck_name(deck))
         if not complete:
             name = name[:200]
         cards = []
-        _found, raw_cards = _backup_field(
-            deck, ("cards",), lambda v: isinstance(v, list))
-        if not isinstance(raw_cards, list):
+        raw_cards = _deck_cards(deck)
+        if raw_cards is None:
             continue
         for entry in raw_cards if complete \
                 else raw_cards[:IMPORT_MAX_CARDS]:
@@ -12459,12 +13208,8 @@ def _clean_backup_decks(raw, *, complete: bool = False) -> list[dict]:
                 tags, hint = entry.tags, entry.hint
                 cloze = entry.cloze
             elif isinstance(entry, dict):
-                _text = lambda v: bool(  # noqa: E731
-                    _scalar_text(v).strip())
-                q = _scalar_text(_backup_field(
-                    entry, ("q", "question"), _text)[1])
-                a = _scalar_text(_backup_field(
-                    entry, ("a", "answer"), _text)[1])
+                q = _card_question(entry)
+                a = _card_answer(entry)
                 # v3.10.520: any tag spelling/shape (see
                 # _card_tags); canonical, deduped below.
                 tags = _card_tags(
@@ -12496,9 +13241,7 @@ def _clean_backup_decks(raw, *, complete: bool = False) -> list[dict]:
         # Empty decks, favourite flag and deck id travel too:
         # dropping them broke folders/covers keyed by id and
         # silently deleted empty decks on restore.
-        deck_id = _display_safe(_scalar_text(_backup_field(
-            deck, ("id",),
-            lambda v: bool(_scalar_text(v).strip()))[1])).strip()
+        deck_id = _display_safe(_deck_id(deck)).strip()
         if not complete:
             deck_id = deck_id[:512]
         entry = {"name": name or "Deck",
@@ -13289,15 +14032,45 @@ def import_summary(cards, warnings) -> dict:
     imported_cards = _only_cards(cards)
     texts = _warning_texts(warnings)
     counts = {"duplicate": 0, "empty": 0, "no_separator": 0,
-              "other": 0}
+              "other": 0, "other_skipped": 0}
     not_imported = 0
     suppressed = 0
     truncated = False
     failed = False
     for text in texts:
-        if re.match(r"\.\.\. and \d+ more warning\(s\) "
-                    r"suppressed", text):
+        # v3.10.539: the .apkg parser and the already-in-decks
+        # dedup report skips in bulk ("5 duplicate note(s)
+        # skipped"), and the cap / unreadable-collection
+        # warnings have their own leads.  None of those matched
+        # the per-row kinds, so the preview summary said
+        # skipped=0 / not truncated / not failed beside
+        # warnings plainly saying otherwise.  Anchored at the
+        # lead, like the per-row kinds, so a skipped question
+        # that merely reads like one cannot reclassify.
+        bulk = re.match(
+            r"(\d+) (duplicate note\(s\) skipped|"
+            r"card\(s\) already in your decks skipped|"
+            r"note\(s\) with empty question/answer skipped|"
+            r"image-only card\(s\) skipped|"
+            r"image-occlusion note\(s\) skipped)\b", text)
+        if bulk:
+            amount = int(bulk.group(1))
+            lead = bulk.group(2)
+            if lead.startswith(("duplicate", "card(s) already")):
+                counts["duplicate"] += amount
+            elif lead.startswith("note(s) with empty"):
+                counts["empty"] += amount
+            else:
+                counts["other_skipped"] += amount
+            continue
+        if re.match(r"\.\.\. ?and \d+ more warnings?\b", text):
             kind = "suppressed"
+        elif text.startswith(("import capped at ",
+                              "only first ")):
+            kind = "truncated"
+        elif text.startswith(("cannot read .apkg collection",
+                              "apkg collection too large")):
+            kind = "failed"
         else:
             kind = next(
                 (name for name, lead in _IMPORT_WARNING_KINDS
@@ -13318,7 +14091,8 @@ def import_summary(cards, warnings) -> dict:
             failed = True
     imported = len(imported_cards)
     skipped = (counts["duplicate"] + counts["empty"]
-               + counts["no_separator"])
+               + counts["no_separator"]
+               + counts["other_skipped"])
     tags = sorted({tag for card in imported_cards
                    for tag in card.tags if isinstance(tag, str)})
     if failed:
@@ -13333,9 +14107,14 @@ def import_summary(cards, warnings) -> dict:
         if skipped:
             headline_en += f"; {skipped} skipped"
             headline_zh += f"，略過 {skipped} 列"
-        if truncated:
+        if truncated and not_imported:
             headline_en += f"; {not_imported} not imported (cap)"
             headline_zh += f"，還有 {not_imported} 列未匯入（已達上限）"
+        elif truncated:
+            # Cap hit with no count of what is left (the .apkg
+            # cap): say the cap, never "0 not imported".
+            headline_en += "; import cap reached"
+            headline_zh += "，已達匯入上限"
     elif skipped or truncated:
         headline_en = "No cards imported"
         headline_zh = "沒有匯入任何卡片"
@@ -13359,6 +14138,11 @@ def import_summary(cards, warnings) -> dict:
             f"{counts['no_separator']} without a separator")
         detail_parts_zh.append(
             f"找不到分隔符號 {counts['no_separator']} 列")
+    if counts["other_skipped"]:
+        detail_parts_en.append(
+            f"{counts['other_skipped']} photo/cover-only")
+        detail_parts_zh.append(
+            f"純照片／遮擋 {counts['other_skipped']} 列")
     if counts["other"]:
         detail_parts_en.append(
             f"{counts['other']} other warning(s)")
@@ -13373,6 +14157,7 @@ def import_summary(cards, warnings) -> dict:
         "duplicates": counts["duplicate"],
         "empty": counts["empty"],
         "no_separator": counts["no_separator"],
+        "other_skipped": counts["other_skipped"],
         "other_warnings": counts["other"],
         "not_imported": not_imported,
         "warning_count": len(texts),

@@ -723,8 +723,11 @@ def clean_settings(data) -> dict:
     # v3.10.464: heal like core _clean_bool — a stored
     # "true" string is on, "false" is off (only numbers
     # healed before, so "true" silently became off).
-    cleaned["reduce_motion"] = flashdrill._clean_bool(
-        cleaned.get("reduce_motion"))
+    # v3.10.536: 開啟 / enabled is on, like the reminder
+    # switch — _clean_bool healed it off beside the word.
+    cleaned["reduce_motion"] = \
+        flashdrill._reminder_switch_value(
+            cleaned.get("reduce_motion"))
     for key in ("recent_decks", "deck_history", "favorite_decks"):
         if key in cleaned:
             cleaned[key] = _clean_str_list(cleaned[key])
@@ -1031,8 +1034,8 @@ def parse_gemini_cards(text) -> list[dict]:
     for row in rows[:20]:
         if not isinstance(row, dict):
             continue
-        question = clean(row.get("q") or row.get("question"), 500)
-        answer = clean(row.get("a") or row.get("answer")
+        question = clean(flashdrill._card_question(row), 500)
+        answer = clean(flashdrill._card_answer(row)
                        or row.get("meaning"), 1000)
         if not answer or (question, answer) in seen:
             continue
@@ -1208,6 +1211,12 @@ def tts_command(text: str, language: str,
     clean = flashdrill.speech_text(text)
     if not clean:
         return None
+    # v3.10.534: "zh_TW" / "zh-Hant" / "中文" used to find
+    # no macOS voice beside the voice that fits, and a
+    # junk/missing language crashed here or rode into
+    # the engine as-is.  Canonicalise, else detect.
+    language = flashdrill.clean_speech_language(language) \
+        or flashdrill.detect_speech_language(clean)
     rate = flashdrill.clean_speech_rate(rate)
     if platform.startswith("win"):
         script = (
@@ -1253,7 +1262,10 @@ def tts_command(text: str, language: str,
         # downloaded fails honestly (caller explains), and a
         # language with no standard voice is unavailable
         # rather than misread.
-        voice = {"zh-TW": "Mei-Jia", "ja-JP": "Kyoko",
+        voice = {"zh-TW": "Mei-Jia", "zh-CN": "Ting-Ting",
+                 "zh-HK": "Sin-ji", "en-GB": "Daniel",
+                 "en-AU": "Karen", "es-MX": "Paulina",
+                 "pt-BR": "Luciana", "ja-JP": "Kyoko",
                  "ko-KR": "Yuna", "ru-RU": "Milena",
                  "uk-UA": "Lesya", "el-GR": "Melina",
                  "he-IL": "Carmit", "ar-SA": "Maged",
@@ -1303,7 +1315,8 @@ def speak_text(text: str, language: Optional[str] = None,
     clean = flashdrill.speech_text(text)
     if not clean:
         return False
-    language = language or flashdrill.detect_speech_language(clean)
+    language = flashdrill.clean_speech_language(language) \
+        or flashdrill.detect_speech_language(clean)
     built = tts_command(clean, language, rate=rate)
     if built is None:
         if runner is None:
@@ -5560,11 +5573,13 @@ _THEME_ALIASES[flashdrill._backup_fold("深色")] = "night"
 
 
 def theme_id_or_none(name):
-    """The theme a spelling names, or None when junk."""
-    if isinstance(name, str):
-        return _THEME_ALIASES.get(
-            flashdrill._backup_fold(name))
-    return None
+    """The theme a spelling names, or None when junk.
+
+    v3.10.536: "dark mode" / 深色模式 / 櫻吹雪粉主題 /
+    {id: "sakura"} are the pick they read as — core owns
+    the word table (clean_theme_setting) so backup
+    canonicalisation tells junk from a real pick too."""
+    return flashdrill.clean_theme_setting(name)
 
 
 def normalize_theme(name) -> str:
@@ -17296,10 +17311,11 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             # cleaned default was adopted unguarded below.
             if isinstance(raw_settings, dict):
                 raw_algo = raw_settings.get("scheduler_algorithm")
-                if "scheduler_algorithm" in present and not (
-                        isinstance(raw_algo, str)
-                        and flashdrill._backup_fold(raw_algo)
-                        in ("sm2", "fsrs")):
+                # v3.10.533: the displayed label
+                # (依記憶調整 FSRS) restores as itself.
+                if "scheduler_algorithm" in present and not \
+                        flashdrill.scheduler_algorithm_setting_ok(
+                            raw_algo):
                     present.discard("scheduler_algorithm")
                 # v3.10.487: the goal adopts only a plain
                 # integer spelling / finite number; the
@@ -17321,22 +17337,16 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                         _plan is not None and \
                         not isinstance(_plan, dict):
                     present.discard("study_plan")
-                for _key in ("fsrs_retention", "fsrs_scale"):
-                    if _key in present:
-                        _raw = raw_settings.get(_key)
-                        _ok = (isinstance(_raw, (int, float))
-                               and not isinstance(_raw, bool)
-                               and _raw == _raw
-                               and abs(_raw) != float("inf"))
-                        if not _ok and isinstance(_raw, str):
-                            try:
-                                _num = float(_raw.strip())
-                                _ok = _num == _num and \
-                                    abs(_num) != float("inf")
-                            except ValueError:
-                                _ok = False
-                        if not _ok:
-                            present.discard(_key)
+                # v3.10.533: "95%" / "150%" restore as
+                # themselves; a boolean is junk.
+                for _key, _ok_fn in (
+                        ("fsrs_retention",
+                         flashdrill.retention_setting_ok),
+                        ("fsrs_scale",
+                         flashdrill.fsrs_scale_setting_ok)):
+                    if _key in present and not _ok_fn(
+                            raw_settings.get(_key)):
+                        present.discard(_key)
                 if flashdrill.clean_language(
                         raw_settings.get("language")) is None:
                     present.discard("language")
@@ -17353,16 +17363,10 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                     raw_settings.get("theme_dark"))
                 if _dark not in DARK_THEMES:
                     present.discard("theme_dark")
-                _motion = raw_settings.get("reduce_motion")
-                if not (isinstance(_motion, bool)
-                        or (isinstance(_motion, (int, float))
-                            and _motion == _motion
-                            and abs(_motion) != float("inf"))
-                        or (isinstance(_motion, str)
-                            and flashdrill._backup_fold(_motion)
-                            in ("true", "false", "1", "0",
-                                "yes", "no", "y", "n",
-                                "on", "off"))):
+                # v3.10.536: 開啟 / enabled restores like
+                # the switch reads; junk still drops.
+                if not flashdrill.appearance_switch_ok(
+                        raw_settings.get("reduce_motion")):
                     present.discard("reduce_motion")
             # Mobile backups key folders/covers by deck id;
             # desktop keys them by file path.  Adopting them
@@ -20311,8 +20315,11 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                     "quizlet_preview" if total
                     else "quizlet_preview_empty", count=total),
                 fg=COLORS["fg"] if total else COLORS["red"])
-            lines = [f"{c.question}  →  {c.answer}"
-                     for c in preview["cards"]]
+            lines = [
+                f"{flashdrill.import_preview_sample(c.question, 60)}"
+                f"  →  "
+                f"{flashdrill.import_preview_sample(c.answer, 60)}"
+                for c in preview["cards"]]
             if preview["warnings"]:
                 lines.append("⚠ " + preview["warnings"][0])
             preview_box.configure(
@@ -20397,7 +20404,13 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         lines = [self._t("quizlet_preview",
                          count=preview["total"])]
         for card in preview["cards"]:
-            lines.append(f"{card.question} → {card.answer}")
+            # v3.10.539: sample rows as a person reads them —
+            # a photo side is plain words, not its markup, and
+            # a long/multi-line side cannot flood the sheet.
+            lines.append(
+                f"{flashdrill.import_preview_sample(card.question, 60)}"
+                f" → "
+                f"{flashdrill.import_preview_sample(card.answer, 60)}")
         if preview.get("decode_warning") == "gbk":
             lines.append(
                 "偵測為 GBK 簡體，已以 GB18030 解碼 / "
@@ -21324,10 +21337,14 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 self.scheduler_algorithm = typed_algo
                 self.settings["scheduler_algorithm"] = \
                     self.scheduler_algorithm
-            try:
-                typed_percent = int(
-                    str(retention_entry.get()).strip())
-            except (TypeError, ValueError):
+            # v3.10.533: "90%" typed in the percent box
+            # applies, like the validation above accepts.
+            if flashdrill.retention_setting_ok(
+                    retention_entry.get()):
+                typed_percent = round(
+                    flashdrill.clean_retention(
+                        retention_entry.get()) * 100)
+            else:
                 typed_percent = goal_snapshot["retention_percent"]
             if typed_percent != goal_snapshot["retention_percent"]:
                 self.fsrs_retention = flashdrill.clean_retention(
