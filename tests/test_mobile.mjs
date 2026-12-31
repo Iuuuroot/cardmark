@@ -9658,7 +9658,7 @@ console.log("mobile v3.10.576 accessibility tests OK");
                    "utf8");
   assert.ok(src.includes("const SEARCH_FOLD_PLAIN_RE ="));
   assert.ok(src.includes(
-    "if (SEARCH_FOLD_PLAIN_RE.test(raw))"));
+    "if (SEARCH_FOLD_PLAIN_RE.test(raw)"));
 }
 console.log("mobile v3.10.577 performance tests OK");
 
@@ -10536,7 +10536,7 @@ console.log("mobile v3.10.611 windows path tests OK");
   assert.equal(m.searchFold("≉"), "!~=");
   assert.equal(m.searchFold("∉"), "!∈");
   assert.equal(m.searchFold("≢"), "!≡");
-  assert.equal(m.searchFold("↛"), "!→");
+  assert.equal(m.searchFold("↛"), "!->");
   assert.equal(m.searchFold("≠"), "!=");
   assert.equal(m.searchFold("≮"), "!<");
   assert.equal(m.searchFold("ø"), "o");
@@ -10762,3 +10762,463 @@ console.log("mobile v3.10.617 gemini link tests OK");
   assert.ok(app.includes("fallbackLocal"));
 }
 console.log("mobile v3.10.618 gemini fuller tests OK");
+
+// v3.10.619 share message: blank/over-long cards in a
+// hand-made pack are said, like the import preview.
+{
+  const hand = {
+    kind: "cardmark-share", share_version: 1, name: "d",
+    cards: [
+      { question: "q", answer: "a" },
+      { question: "", answer: "x" },
+      { question: "q2", answer: "a".repeat(100001) },
+      "junk",
+    ],
+  };
+  const text = m.shareText(hand, "en", false);
+  assert.ok(text.includes("(2 cards)"), text);
+  assert.ok(text.includes(
+    "2 cards left out, 1 shortened"), text);
+  assert.ok(m.shareText(hand, "zh", false).includes(
+    "2 張卡未包含，1 張被截短"));
+  const made = m.makeSharePack(
+    [{ question: "q", answer: "a" },
+     { question: "", answer: "x" }], "d");
+  const madeText = m.shareText(made, "en", false);
+  assert.ok(madeText.includes("1 card left out"));
+  assert.ok(!madeText.includes("2 cards left out"));
+  const clean = m.makeSharePack(
+    [{ question: "q", answer: "a" }], "d");
+  assert.ok(!m.shareText(clean, "en", false)
+    .includes("truncated"));
+}
+console.log("mobile v3.10.619 share message tests OK");
+
+// v3.10.620 backup summary: junk in a hand-made backup
+// is said, like parse; parsed tally not counted twice.
+{
+  const hand = {
+    kind: "cardmark-backup", backup_version: 1,
+    decks: [{ name: "d", cards: [
+      { question: "q", answer: "a" }, "junk"] }],
+    stats: { k: { due: "2027-01-01" }, bad: "x" },
+    daily: { "2026-12-31": { count: 5 } },
+    settings: { folders: [{ name: "F", decks: ["nope"] }],
+                deck_covers: { nope: "red" } },
+  };
+  assert.equal(m.backupSummary(hand).cards, 1);
+  assert.equal(m.backupSummary(hand).dropped, 3);
+  const parsed = m.parseBackup(JSON.stringify(hand));
+  assert.equal(m.backupSummary(parsed).dropped, 3);
+  const clean = { decks: [{ name: "d", cards: [
+    { question: "q", answer: "a" }] }],
+    stats: {}, daily: {}, settings: {} };
+  assert.equal(m.backupSummary(clean).dropped, 0);
+}
+console.log("mobile v3.10.620 backup summary tests OK");
+
+// v3.10.621 paste split: ASCII arrows and a pipe split
+// like the unicode arrows; table rows unchanged.
+{
+  const text = "apple -> 蘋果\nbanana => 香蕉\n" +
+    "cat|貓\ndog | 狗\nbird ｜ 鳥\nplain line";
+  const { cards, skipped } = m.textToCards(text);
+  assert.deepEqual(cards.map((c) => [c.q, c.a]), [
+    ["apple", "蘋果"], ["banana", "香蕉"],
+    ["cat", "貓"], ["dog", "狗"], ["bird", "鳥"]]);
+  assert.equal(skipped, 1);
+  const table = m.textToCards(
+    "| term | meaning |\n| --- | --- |\n| apple | 蘋果 |");
+  assert.deepEqual(table.cards.map((c) => [c.q, c.a]),
+    [["apple", "蘋果"]]);
+}
+console.log("mobile v3.10.621 paste separator tests OK");
+
+// v3.10.622 search arrow: a typed arrow finds the
+// symbol card and the other way round; an arrow
+// alone is a keyword. Mirrors desktop.
+{
+  assert.equal(m.searchFold("a->b"), "a->b");
+  assert.equal(m.searchFold("a→b"), "a->b");
+  assert.equal(m.searchFold("a⇒b"), "a=>b");
+  assert.equal(m.searchFold("↛"), "!->");
+  assert.deepEqual(m.searchTokens("->"), ["->"]);
+  assert.deepEqual(m.searchTokens("→"), ["->"]);
+  assert.deepEqual(m.searchTokens("=>"), ["=>"]);
+}
+console.log("mobile v3.10.622 search arrow tests OK");
+
+// v3.10.623 duplicate arrow: a typed arrow and the
+// arrow symbol are the same question; a negated
+// arrow stays distinct. Mirrors desktop.
+{
+  assert.equal(m.normalizeQuestion("apple -> 蘋果"),
+    m.normalizeQuestion("apple → 蘋果"));
+  assert.equal(m.normalizeQuestion("a=>b"),
+    m.normalizeQuestion("a ⇒ b"));
+  assert.equal(m.normalizeQuestion("a !-> b"),
+    m.normalizeQuestion("a ↛ b"));
+  assert.notEqual(m.normalizeQuestion("a !-> b"),
+    m.normalizeQuestion("a -> b"));
+  assert.equal(m.duplicateQuestions([
+    { q: "apple -> 蘋果", a: "x" },
+    { q: "apple → 蘋果", a: "y" }]).length, 1);
+}
+console.log("mobile v3.10.623 duplicate arrow tests OK");
+
+// v3.10.624 typed symbol: a symbol typed the plain
+// way is graded right; a negated arrow stays
+// distinct. Mirrors desktop.
+{
+  assert.equal(m.normalizeTypedAnswer("->"), "→");
+  assert.equal(m.normalizeTypedAnswer("a -> b"), "a→b");
+  assert.equal(m.normalizeTypedAnswer("=>"), "⇒");
+  assert.equal(m.normalizeTypedAnswer("!="), "≠");
+  assert.equal(m.normalizeTypedAnswer("a<=b"), "a≤b");
+  assert.equal(m.normalizeTypedAnswer(">="), "≥");
+  assert.equal(m.normalizeTypedAnswer("+-5"), "±5");
+  assert.equal(m.normalizeTypedAnswer("!->"), "↛");
+  assert.notEqual(m.normalizeTypedAnswer("!->"),
+    m.normalizeTypedAnswer("->"));
+  assert.equal(m.normalizeTypedAnswer("well-known"),
+    "well known");
+  assert.equal(m.checkTypedAnswer("a\u2192b", "a -> b").result,
+    "correct");
+  assert.equal(m.checkTypedAnswer("->", "\u2192").result,
+    "correct");
+}
+console.log("mobile v3.10.624 typed symbol tests OK");
+
+// v3.10.625 typed word symbol: approx/root/pi/infinity
+// typed the plain way are graded right; pine/info and
+// a bare sqrt unchanged. Mirrors desktop.
+{
+  assert.equal(m.normalizeTypedAnswer("~=3"), "≈3");
+  assert.equal(m.normalizeTypedAnswer("sqrt9"), "√9");
+  assert.equal(m.normalizeTypedAnswer("sqrt(9)"), "√9");
+  assert.equal(m.normalizeTypedAnswer("sqrt 9"), "√9");
+  assert.equal(m.normalizeTypedAnswer("pi"), "π");
+  assert.equal(m.normalizeTypedAnswer("2pi"), "2π");
+  assert.equal(m.normalizeTypedAnswer("inf"), "∞");
+  assert.equal(m.normalizeTypedAnswer("infinity"), "∞");
+  assert.equal(m.normalizeTypedAnswer("pine"), "pine");
+  assert.equal(m.normalizeTypedAnswer("info"), "info");
+  assert.equal(m.normalizeTypedAnswer("sqrt"), "sqrt");
+  assert.equal(m.checkTypedAnswer("sqrt9", "√9").result,
+    "correct");
+  assert.equal(m.checkTypedAnswer("pi", "π").result,
+    "correct");
+}
+console.log("mobile v3.10.625 typed word symbol tests OK");
+
+// v3.10.626 search word symbol: inf and sqrt(9)
+// typed plainly find the symbol card; info and a
+// bare sqrt unchanged. Mirrors desktop.
+{
+  assert.equal(m.searchFold("inf"), "infinity");
+  assert.equal(m.searchFold("∞"), "infinity");
+  assert.equal(m.searchFold("infinity"), "infinity");
+  assert.equal(m.searchFold("info"), "info");
+  assert.equal(m.searchFold("sqrt(9)"), "sqrt9)");
+  assert.equal(m.searchFold("sqrt 9"), "sqrt9");
+  assert.equal(m.searchFold("√9"), "sqrt9");
+  assert.equal(m.searchFold("sqrt"), "sqrt");
+  assert.deepEqual(m.searchTokens("inf"), ["infinity"]);
+  assert.deepEqual(m.searchTokens("sqrt(9)"), ["sqrt9"]);
+}
+console.log("mobile v3.10.626 search word symbol tests OK");
+
+// v3.10.627 duplicate symbol: a typed comparison /
+// root / pi / infinity and its symbol are the same
+// question; negated comparisons distinct, pine/info
+// and a bare sqrt unchanged. Mirrors desktop.
+{
+  assert.equal(m.normalizeQuestion("a != b"),
+    m.normalizeQuestion("a ≠ b"));
+  assert.equal(m.normalizeQuestion("a<=b"),
+    m.normalizeQuestion("a ≤ b"));
+  assert.equal(m.normalizeQuestion("+-5"),
+    m.normalizeQuestion("±5"));
+  assert.equal(m.normalizeQuestion("~=3"),
+    m.normalizeQuestion("≈3"));
+  assert.equal(m.normalizeQuestion("sqrt9"),
+    m.normalizeQuestion("√9"));
+  assert.equal(m.normalizeQuestion("sqrt(9)"),
+    m.normalizeQuestion("√9"));
+  assert.equal(m.normalizeQuestion("pi"),
+    m.normalizeQuestion("π"));
+  assert.equal(m.normalizeQuestion("2pi"),
+    m.normalizeQuestion("2π"));
+  assert.equal(m.normalizeQuestion("inf"),
+    m.normalizeQuestion("∞"));
+  assert.equal(m.normalizeQuestion("a !< b"),
+    m.normalizeQuestion("a ≮ b"));
+  assert.notEqual(m.normalizeQuestion("a !< b"),
+    m.normalizeQuestion("a < b"));
+  assert.equal(m.normalizeQuestion("pine"), "pine");
+  assert.equal(m.normalizeQuestion("info"), "info");
+  assert.equal(m.normalizeQuestion("sqrt"), "sqrt");
+  assert.equal(m.duplicateQuestions([
+    { q: "a != b", a: "x" },
+    { q: "a ≠ b", a: "y" }]).length, 1);
+}
+console.log("mobile v3.10.627 duplicate symbol tests OK");
+
+// v3.10.628 search comparison: a comparison /
+// plus-minus / approx alone is a keyword, not edge
+// punctuation trimmed to "=" / "+"; negated
+// comparisons stay searchable. Mirrors desktop.
+{
+  const cards = ["a≠b", "a≤b", "a≥b", "±5", "≈3",
+    "a≮b", "a≯b", "a=b"]
+    .map((q) => ({ q, a: "x" }));
+  const found = (query) => m.searchCards(cards, query)
+    .map((c) => c.q);
+  assert.deepEqual(found("!="), ["a≠b"]);
+  assert.deepEqual(found("≠"), ["a≠b"]);
+  assert.deepEqual(found("<="), ["a≤b"]);
+  assert.deepEqual(found(">="), ["a≥b"]);
+  assert.deepEqual(found("+-"), ["±5"]);
+  assert.deepEqual(found("~="), ["≈3"]);
+  assert.deepEqual(found("!<"), ["a≮b"]);
+  assert.deepEqual(found("≯"), ["a≯b"]);
+  assert.deepEqual(found("a != b"), ["a≠b"]);
+  assert.deepEqual(m.searchTokens("!="), ["!="]);
+  assert.deepEqual(m.searchTokens("+-"), ["+-"]);
+  assert.deepEqual(m.searchTokens("!<"), ["!<"]);
+}
+console.log("mobile v3.10.628 search comparison tests OK");
+
+// v3.10.629 white icon: the vector icon is the new
+// white design (white ground, cat included) and the
+// manifest ground matches it.
+{
+  const svg = _rfs(new URL("../mobile/icon.svg",
+    import.meta.url), "utf8");
+  assert.ok(svg.includes('fill="#ffffff"'));
+  assert.ok(!svg.includes('fill="#000000"'));
+  const manifest = JSON.parse(_rfs(
+    new URL("../mobile/manifest.json", import.meta.url),
+    "utf8"));
+  assert.equal(manifest.background_color, "#ffffff");
+  assert.equal(manifest.theme_color, "#ffffff");
+  assert.ok(VERSION.startsWith("3.10."));
+}
+console.log("mobile v3.10.629 white icon tests OK");
+
+// v3.10.630: a symbol typed the plain way is the same
+// multiple-choice option as the symbol itself (!= next
+// to the not-equal sign made two options correct);
+// arrow direction and negated comparisons stay
+// distinct, plain words unchanged.  Mirrors desktop.
+{
+  for (const [symbol, typed] of [
+      ["≠", "!="], ["≤", "<="], ["→", "->"],
+      ["π", "pi"], ["∞", "inf"], ["√9", "sqrt(9)"],
+      ["±5", "+-5"], ["≈3", "~=3"], ["≮", "!<"],
+      ["a≠b", "a != b"], ["a→b", "a->b"]]) {
+    assert.ok(m.mcEquivKey(symbol), symbol);
+    assert.equal(m.mcEquivKey(symbol),
+      m.mcEquivKey(typed), typed);
+  }
+  assert.notEqual(m.mcEquivKey("→"), m.mcEquivKey("←"));
+  assert.notEqual(m.mcEquivKey("≠"), m.mcEquivKey("≤"));
+  for (const word of ["Paris", "pine", "info", "sqrt"]) {
+    assert.equal(m.mcEquivKey(word), null, word);
+  }
+  const cards = [["not equal?", "≠"], ["typed?", "!="],
+    ["x", "≤"], ["y", "<="], ["z", "apple"],
+    ["w", "banana"]].map(([q, a]) => ({ q, a }));
+  for (let seed = 0; seed < 20; seed++) {
+    let state = seed + 1;
+    const rng = () => {
+      state = (state * 1103515245 + 12345) % 2147483648;
+      return state / 2147483648;
+    };
+    const built = m.makeMultipleChoice(cards[0], cards, rng);
+    assert.ok(built.options.includes("≠"));
+    assert.ok(!built.options.includes("!="));
+  }
+}
+console.log("mobile v3.10.630 mc symbol tests OK");
+
+// v3.10.631: Match symbol tiles play; typed twin stays off.
+{
+  const cards = [["not equal?", "≠"], ["typed?", "!="],
+    ["x", "apple"], ["y", "banana"], ["z", "cherry"]]
+    .map(([q, a]) => ({ q, a }));
+  let seenSymbol = false;
+  for (let seed = 0; seed < 20; seed++) {
+    let state = seed + 1;
+    const rng = () => {
+      state = (state * 1103515245 + 12345) % 2147483648;
+      return state / 2147483648;
+    };
+    const board = m.matchBoard(cards, 5, rng);
+    const texts = board.tiles.map((t) => t.text);
+    assert.ok(!(texts.includes("≠") &&
+      texts.includes("!=")), texts.join(","));
+    seenSymbol = seenSymbol || texts.includes("≠");
+  }
+  assert.ok(seenSymbol);
+  const rootCards = [["root?", "√9"], ["nine?", "9"],
+    ["x", "apple"], ["y", "banana"]]
+    .map(([q, a]) => ({ q, a }));
+  const board = m.matchBoard(rootCards, 4, () => 0.5);
+  assert.equal(board.pairs, 4);
+}
+console.log("mobile v3.10.631 match symbol tests OK");
+
+// v3.10.632: a hint/tag spelling a symbol answer the
+// typed way must not print before reveal.
+{
+  for (const [a, hint] of [["≠", "It is !="], ["π", "pi"],
+      ["∞", "inf"], ["→", "->"], ["√9", "sqrt9"],
+      ["≤", "<="]]) {
+    assert.notEqual(
+      m.hintFor({ q: "q", a, hint }, "en"), hint, a);
+  }
+  assert.equal(m.hintFor(
+    { q: "q", a: "π", hint: "pine tree" }, "en"),
+    "pine tree");
+  assert.equal(m.hintFor(
+    { q: "q", a: "∞", hint: "info" }, "en"), "info");
+  const tagged = m.hintFor(
+    { q: "q", a: "π", tags: ["pi", "math"] }, "en");
+  assert.ok(!tagged.includes("#pi"), tagged);
+  assert.ok(tagged.includes("#math"), tagged);
+}
+console.log("mobile v3.10.632 hint symbol tests OK");
+
+// v3.10.633: a typed arrow/comparison shows as itself in
+// options/tiles, not a dash or an equals sign.
+{
+  for (const [raw, want] of [["->", "->"], ["=>", "=>"],
+      ["<->", "<->"], ["a >= b", "a >= b"], [">", ">"],
+      ["> quote", "quote"]]) {
+    assert.equal(m.speechText(raw), want, raw);
+  }
+  const cards = [["arrow?", "->"], ["symbol?", "→"],
+    ["x", "apple"], ["y", "banana"], ["z", "cherry"]]
+    .map(([q, a]) => ({ q, a }));
+  for (let seed = 0; seed < 20; seed++) {
+    let state = seed + 1;
+    const rng = () => {
+      state = (state * 1103515245 + 12345) % 2147483648;
+      return state / 2147483648;
+    };
+    const built = m.makeMultipleChoice(cards[0], cards, rng);
+    assert.ok(built.options.includes("->"));
+    assert.ok(!built.options.includes("-"));
+    assert.ok(!built.options.includes("→"));
+  }
+  const board = m.matchBoard(cards, 5, () => 0.5);
+  const texts = board.tiles.map((t) => t.text);
+  assert.ok(!(texts.includes("->") && texts.includes("→")),
+    texts.join(","));
+}
+console.log("mobile v3.10.633 typed arrow display tests OK");
+
+// v3.10.634: a negated comparison typed the plain way
+// (!<, !>, !<=, !>=) grades as its symbol, not plain.
+{
+  for (const [typed, symbol] of [["!<", "≮"], ["!>", "≯"],
+      ["!<=", "≰"], ["!>=", "≱"], ["a !< b", "a≮b"],
+      ["a !<= b", "a≰b"]]) {
+    assert.equal(
+      m.checkTypedAnswer(typed, symbol).result,
+      "correct", typed);
+    assert.equal(
+      m.checkTypedAnswer(symbol, typed).result,
+      "correct", symbol);
+  }
+  assert.notEqual(
+    m.checkTypedAnswer("<", "≮").result, "correct");
+  assert.notEqual(
+    m.checkTypedAnswer("<=", "≰").result, "correct");
+  assert.notEqual(
+    m.checkTypedAnswer("!<", "<").result, "correct");
+}
+console.log("mobile v3.10.634 negated comparison tests OK");
+
+// v3.10.635: a typed approx (~=) shows as itself in
+// multiple choice / Match, not as an equals sign.
+{
+  for (const [raw, want] of [["~=", "~="],
+      ["a ~= b", "a ~= b"], ["~=3", "~=3"],
+      ["~~struck~~", "struck"], ["> quote", "quote"]]) {
+    assert.equal(m.speechText(raw), want, raw);
+  }
+  const cards = [["approx?", "~="], ["symbol?", "≈"],
+    ["x", "apple"], ["y", "banana"], ["z", "cherry"]]
+    .map(([q, a]) => ({ q, a }));
+  for (let seed = 0; seed < 20; seed++) {
+    let state = seed + 1;
+    const rng = () => {
+      state = (state * 1103515245 + 12345) % 2147483648;
+      return state / 2147483648;
+    };
+    const built = m.makeMultipleChoice(cards[0], cards, rng);
+    assert.ok(built.options.includes("~="));
+    assert.ok(!built.options.includes("="));
+    assert.ok(!built.options.includes("≈"));
+  }
+  const board = m.matchBoard(cards, 5, () => 0.5);
+  const texts = board.tiles.map((t) => t.text);
+  assert.ok(!(texts.includes("~=") && texts.includes("≈")),
+    texts.join(","));
+  assert.ok(!texts.includes("="), texts.join(","));
+}
+console.log("mobile v3.10.635 typed approx display tests OK");
+
+// v3.10.636: star/hash/underscore/bar inside an answer
+// show as themselves in MC / Match, like desktop.
+{
+  for (const raw of ["2*3", "a * b", "C#", "a_b", "x|y",
+                     "|x|", "*", "#", "_", "|", "#5"]) {
+    assert.equal(m.speechText(raw), raw, raw);
+  }
+  assert.equal(m.speechText("**bold**"), "bold");
+  assert.equal(m.speechText("_ital_"), "ital");
+  assert.equal(m.speechText("# heading"), "heading");
+  assert.equal(m.speechText("| a | b |"), "a b");
+  const cards = [["lang?", "C#"], ["x", "C"], ["y", "apple"],
+                 ["z", "banana"], ["w", "cherry"]]
+    .map(([q, a]) => ({ q, a }));
+  for (let seed = 0; seed < 20; seed++) {
+    let state = seed + 1;
+    const rng = () => {
+      state = (state * 1103515245 + 12345) % 2147483648;
+      return state / 2147483648;
+    };
+    const built = m.makeMultipleChoice(cards[0], cards, rng);
+    assert.ok(built.options.includes("C#"),
+      built.options.join(","));
+  }
+}
+console.log("mobile v3.10.636 answer marks display tests OK");
+
+// v3.10.637: a single "~" meaning about / a range shows
+// as itself in MC / Match, like desktop.
+{
+  for (const raw of ["~5", "~ 5", "3~5", "3 ~ 5", "a~b",
+                     "a ~ b", "~", "5~"]) {
+    assert.equal(m.speechText(raw), raw, raw);
+  }
+  assert.equal(m.speechText("~~struck~~"), "struck");
+  assert.equal(m.speechText("~x~"), "x");
+  const cards = [["about?", "~5"], ["x", "5"],
+                 ["y", "apple"], ["z", "banana"],
+                 ["w", "cherry"]].map(([q, a]) => ({ q, a }));
+  for (let seed = 0; seed < 20; seed++) {
+    let state = seed + 1;
+    const rng = () => {
+      state = (state * 1103515245 + 12345) % 2147483648;
+      return state / 2147483648;
+    };
+    const built = m.makeMultipleChoice(cards[0], cards, rng);
+    assert.ok(built.options.includes("~5"),
+      built.options.join(","));
+  }
+}
+console.log("mobile v3.10.637 tilde display tests OK");

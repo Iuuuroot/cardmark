@@ -150,8 +150,8 @@ class TestIconsAndStoreKit(unittest.TestCase):
             path = ROOT / rel
             self.assertTrue(path.exists() and path.stat().st_size > 0, rel)
 
-    def test_icon_full_bleed_black_corners_2048(self):
-        # v3.4.1: no white frame — master is 2048 and corners black.
+    def test_icon_full_bleed_white_corners_2048(self):
+        # v3.10.629: white icon — master is 2048, corners white.
         import struct
         data = (ROOT / "assets/icon.png").read_bytes()
         self.assertEqual(data[:8], b"\x89PNG\r\n\x1a\n")
@@ -168,14 +168,13 @@ class TestIconsAndStoreKit(unittest.TestCase):
             img = Image.open(ROOT / rel).convert("RGB")
             w, h = img.size
             for xy in ((0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)):
-                self.assertEqual(img.getpixel(xy), (0, 0, 0), (rel, xy))
+                self.assertEqual(img.getpixel(xy), (255, 255, 255), (rel, xy))
         fg = Image.open(ROOT / "resources/icon-foreground.png")
         self.assertEqual(fg.getpixel((0, 0))[3], 0)  # transparent corner
 
-    def test_icon_no_white_edge_line(self):
-        # v3.4.5: outer 8% ring has no near-white pixels (the
-        # original outline stroke showed as a white border line
-        # under launcher masks on a real device).
+    def test_icon_no_dark_edge_line(self):
+        # v3.10.629: white icon — outer 8% ring stays pure
+        # white, no dark border line under launcher masks.
         try:
             from PIL import Image
         except ImportError:
@@ -190,8 +189,9 @@ class TestIconsAndStoreKit(unittest.TestCase):
                       img.crop((0, h - band, w, h)),
                       img.crop((0, 0, band, h)),
                       img.crop((w - band, 0, w, h))]
-            worst = max(max(px) for s in strips for px in s.getdata())
-            self.assertLess(worst, 100, (rel, worst))
+            darkest = min(min(px) for s in strips
+                          for px in s.getdata())
+            self.assertEqual(darkest, 255, (rel, darkest))
 
     def test_store_kit_files(self):
         for rel in ("store/README.md", "store/listing.md",

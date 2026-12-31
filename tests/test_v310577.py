@@ -126,12 +126,17 @@ class MobileMirror(unittest.TestCase):
     def test_wiring(self):
         app = read("mobile", "app.js")
         self.assertIn("const SEARCH_FOLD_PLAIN_RE =", app)
+        # v3.10.626: the fast path also skips inf /
+        # sqrt(9) spellings, so the guard follows the
+        # widened condition.
         self.assertIn(
-            "if (SEARCH_FOLD_PLAIN_RE.test(raw))", app)
+            "if (SEARCH_FOLD_PLAIN_RE.test(raw)\n"
+            "      && !/(?<![a-z])inf(?![a-z])/", app)
         core = read("flashdrill.py")
         self.assertIn("_SEARCH_FOLD_PLAIN_RE", core)
         self.assertIn(
-            "if _SEARCH_FOLD_PLAIN_RE.match(text):", core)
+            "if _SEARCH_FOLD_PLAIN_RE.match(text) and not (",
+            core)
 
 
 class VersionConsistency(unittest.TestCase):

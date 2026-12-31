@@ -33,7 +33,7 @@ class NegatedSearchTest(unittest.TestCase):
         self.assertEqual(f._search_fold("≉"), "!~=")
         self.assertEqual(f._search_fold("∉"), "!∈")
         self.assertEqual(f._search_fold("≢"), "!≡")
-        self.assertEqual(f._search_fold("↛"), "!→")
+        self.assertEqual(f._search_fold("↛"), "!->")
 
     def test_every_slashed_symbol_keeps_negation(self):
         # No negated symbol may fold to its plain symbol.
