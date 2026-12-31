@@ -4285,7 +4285,7 @@ function speechText(text) {
     // "2 3", "C#" as "C", "a_b" as "a b", "|x|" as
     // "x".  "**bold**", "_ital_", "# heading" and
     // table pipes still strip.
-    // v3.10.637: shield a single "~" meaning about /
+    // v3.10.638: shield a single "~" meaning about /
     // a range like desktop: "~5" showed as "5",
     // "3~5" as "3 5".  "~~struck~~" still strips.
     if (/[*#_|~]/.test(cleaned)) {
@@ -7589,7 +7589,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.637",
+    app_version: "3.10.639",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -12462,7 +12462,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   const cleanName = shareSingleLine(name);
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.637",
+    share_version: SHARE_VERSION, app_version: "3.10.639",
     name: [...cleanName].slice(0, 120).join("") ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -16746,7 +16746,7 @@ if (typeof document !== "undefined") {
       retentionBad: "「想記住多少」還沒填好 — 請填 80 到 97 的整數（90 是一般建議），原本的設定沒有改。",
       schedulerSaved: "✓ 排程已設為 {algorithm}",
       fsrsOptimize: "依我的紀錄調整複習間隔",
-      occHint: "在照片上拖曳框住答案，測驗時會先蓋住，翻面才看得到。", drawCard: "繪製字卡", autoCard: "Gemini 自動做卡（需 Key）", geminiKey: "Gemini 連結（拍照自動做卡；鑰匙加密存在這台裝置，不用打字）", geminiKeyPh: "已連結就不用再貼", geminiLink: "一鍵連結自己的 Gemini", geminiPaste: "貼上並連結", geminiLinkHint: "按「一鍵連結」會打開 Google 的頁面建立鑰匙並複製，回來按「貼上並連結」就好，不用自己打。鑰匙加密存在這台裝置，不會明文保存，也不會進備份或分享。沒連結也能用下方「本機做卡」。", geminiLinked: "✓ Gemini 已連結，拍照就能自動做卡", geminiPasteFail: "剪貼簿裡找不到 Gemini 鑰匙 — 先按「一鍵連結」在 Google 頁面複製鑰匙，再回來貼上；或直接用本機做卡", geminiKeyMemoryOnly: "⚠ 這台裝置不支援加密保存，鑰匙只記在這次開啟期間，關掉 App 要重新連結；不想重連就用本機做卡", geminiFallbackLocal: "Gemini 這次沒做成，已改用本機讀字做卡", geminiEditCard: "這張卡已經做好了，Gemini 自動做卡是給新照片用的 — 這張直接改題目與意思就好；想自動做新卡，先取消編輯，再拍照新增", geminiNeedKey: "還沒貼 Gemini Key — 貼上才能自動做卡；不想用 Key 就回上一頁按「本機做卡」", geminiWorking: "Gemini 辨識中…", geminiKeySaveFail: "⚠ Key 沒存下來 — 這台裝置空間不足。先匯出備份、刪掉不用的牌組或照片卡清出空間，再貼一次 Key；不想清也可以改用「本機做卡」", geminiQuota: "Gemini 額度用完了，已停止，不會自動付費。換一支 Key，或改用下方「本機做卡」", geminiFail: "Gemini 沒做成卡，照片還在。可以再試一次，或改用下方「本機做卡」自己做", geminiBusy: "Gemini 現在忙不過來（不是你的照片或 Key 的問題），照片還在。等一下再試，或改用下方「本機做卡」", geminiTimeout: "等 Gemini 等太久了，照片還在。可以再試一次，或改用下方「本機做卡」自己做", geminiOffline: "現在沒有網路，Gemini 用不了。改用本機做卡（不用網路），或連上網路再試。", geminiAuth: "Gemini Key 不能用（打錯或沒權限），已停止。檢查 Key，或改用下方「本機做卡」", autoDone: "✓ 已自動做成 {n} 張卡，開始測驗", autoNone: "這張照片找不到可以切成卡的內容。換一張清楚一點的，或改用「本機做卡」自己遮", photoCardTitle: "照片卡", photoFront: "照片放題目面", photoBack: "照片放答案面", photoSideHintFront: "測驗時會先看到這張照片，再想答案。", photoSideHintBack: "測驗時先看題目，翻面才會看到這張照片。", localCard: "本機做卡（不用 Key、不用網路）", localCardHint: "照片不會傳出去。按下去直接在本機讀出照片裡的文字、做成跟一般卡片一樣的文字卡（題目和答案先填好、可改），馬上開始測驗，不用自己打。", localNoText: "這台裝置讀不到這張照片裡的文字，所以沒有做卡，也不會拿圖片條冒充。換一張清楚一點的照片、改用 Gemini 自動做卡，或自己在照片上框住答案再儲存。", geminiCardHint: "照片會上傳給 Gemini（需要網路和 Key），自動填好題目與意思；不想上傳就用本機做卡。", toolOcc: "遮擋", toolDraw: "繪製", toolCrop: "裁切", ariaPhotoTools: "照片工具", ariaDrawTools: "畫筆工具", ariaPhotoPreview: "你選的照片", cropApply: "套用裁切", undoDraw: "復原一筆", clearDraw: "清除繪製", drawHint: "在照片上直接畫（圈重點、寫字都可以），儲存後會跟照片一起存。", cropHint: "拖曳框出要保留的部分，再按「套用裁切」；框外會被切掉。", cropNone: "還沒框選範圍 — 先在照片上拖曳框出要保留的部分，再按套用裁切", drawNone: "還沒畫任何東西", drawColorRed: "紅色筆", drawColorBlack: "黑色筆", drawColorBlue: "藍色筆",
+      occHint: "在照片上拖曳框住答案，測驗時會先蓋住，翻面才看得到。", drawCard: "繪製字卡", autoCard: "Gemini 自動做卡（需 Key）", geminiKey: "Gemini 連結（拍照自動做卡；鑰匙加密存在這台裝置，不用打字）", geminiKeyPh: "已連結就不用再貼", geminiLink: "一鍵連結自己的 Gemini", geminiPaste: "貼上並連結", geminiLinkHint: "按「一鍵連結」會打開 Google 的頁面建立鑰匙並複製，回來按「貼上並連結」就好，不用自己打。鑰匙加密存在這台裝置，不會明文保存，也不會進備份或分享。沒連結也能用下方「本機做卡」。", geminiLinked: "✓ Gemini 已連結，拍照就能自動做卡", geminiPasteFail: "剪貼簿裡找不到 Gemini 鑰匙 — 先按「一鍵連結」在 Google 頁面複製鑰匙，再回來貼上；或直接用本機做卡", geminiKeyMemoryOnly: "⚠ 這台裝置不支援加密保存，鑰匙只記在這次開啟期間，關掉 App 要重新連結；不想重連就用本機做卡", geminiFallbackLocal: "Gemini 這次沒做成，已改用本機讀字做卡", geminiEditCard: "這張卡已經做好了，Gemini 自動做卡是給新照片用的 — 這張直接改題目與意思就好；想自動做新卡，先取消編輯，再拍照新增", geminiNeedKey: "還沒貼 Gemini Key — 貼上才能自動做卡；不想用 Key 就回上一頁按「本機做卡」", geminiWorking: "Gemini 辨識中…", geminiKeySaveFail: "⚠ Key 沒存下來 — 這台裝置空間不足。先匯出備份、刪掉不用的牌組或照片卡清出空間，再貼一次 Key；不想清也可以改用「本機做卡」", geminiQuota: "Gemini 額度用完了，已停止，不會自動付費。換一支 Key，或改用下方「本機做卡」", geminiFail: "Gemini 沒做成卡，照片還在。可以再試一次，或改用下方「本機做卡」自己做", geminiBusy: "Gemini 現在忙不過來（不是你的照片或 Key 的問題），照片還在。等一下再試，或改用下方「本機做卡」", geminiTimeout: "等 Gemini 等太久了，照片還在。可以再試一次，或改用下方「本機做卡」自己做", geminiOffline: "現在沒有網路，Gemini 用不了。改用本機做卡（不用網路），或連上網路再試。", geminiAuth: "Gemini Key 不能用（打錯或沒權限），已停止。檢查 Key，或改用下方「本機做卡」", autoDone: "✓ 已自動做成 {n} 張卡，開始測驗", autoNone: "這張照片找不到可以切成卡的內容。換一張清楚一點的，或改用「本機做卡」自己遮", photoCardTitle: "照片卡", photoFront: "照片放題目面", photoBack: "照片放答案面", photoSideHintFront: "測驗時會先看到這張照片，再想答案。", photoSideHintBack: "測驗時先看題目，翻面才會看到這張照片。", localCard: "本機做卡（已連結 Gemini 時先給 Gemini 做）", localCardHint: "已連結 Gemini 又有網路時，按下去會把照片丟給 Gemini 做，成果跟「Gemini 自動做卡」一模一樣（照片會上傳）。沒連結、沒網路，或 Gemini 這次沒做成，才改在本機讀字做成一般文字卡（不上傳），題目和答案先填好、可改，馬上開始測驗，不用自己打。", localNoText: "這台裝置讀不到這張照片裡的文字，所以沒有做卡，也不會拿圖片條冒充。換一張清楚一點的照片、改用 Gemini 自動做卡，或自己在照片上框住答案再儲存。", geminiCardHint: "照片會上傳給 Gemini（需要網路和 Key），自動填好題目與意思。本機做卡已連結時也會先給 Gemini 做，成果一樣；沒連結才只在本機讀字、不上傳。", toolOcc: "遮擋", toolDraw: "繪製", toolCrop: "裁切", ariaPhotoTools: "照片工具", ariaDrawTools: "畫筆工具", ariaPhotoPreview: "你選的照片", cropApply: "套用裁切", undoDraw: "復原一筆", clearDraw: "清除繪製", drawHint: "在照片上直接畫（圈重點、寫字都可以），儲存後會跟照片一起存。", cropHint: "拖曳框出要保留的部分，再按「套用裁切」；框外會被切掉。", cropNone: "還沒框選範圍 — 先在照片上拖曳框出要保留的部分，再按套用裁切", drawNone: "還沒畫任何東西", drawColorRed: "紅色筆", drawColorBlack: "黑色筆", drawColorBlue: "藍色筆",
       occAdded: "✓ 已加入遮蓋，儲存後生效", occClear: "清除遮蓋", occNone: "還沒有遮蓋 — 在照片上拖曳框住答案", occCleared: "✓ 遮蓋已清除，儲存後生效", occCount: "已有 {n} 個遮蓋，測驗時會先蓋住、翻面才看得到", occTooSmall: "框太小了 — 在照片上拖大一點，框住要蓋住的答案", cropTooSmall: "框太小了 — 在照片上拖大一點，框出要保留的部分",
       fsrsOptimizeNeed: "需要至少 50 筆複習紀錄（目前 {samples} 筆），先複習一陣子再來。",
       fsrsOptimizeDone: "✓ 已依 {samples} 筆紀錄調整：之後複習間隔會{dir}一點，不用再設定。",
@@ -17276,7 +17276,7 @@ if (typeof document !== "undefined") {
       retentionBad: "How much to remember is not saved — enter a whole number from 80 to 97 (90 is a good default). Your current setting is unchanged.",
       schedulerSaved: "✓ Scheduler set to {algorithm}",
       fsrsOptimize: "Tune review spacing from my history",
-      occHint: "Drag on the photo to box the answer; it stays covered until you flip the card.", drawCard: "Draw a card", autoCard: "Gemini auto-make cards (key needed)", geminiKey: "Gemini link (photo auto-cards; the key is stored encrypted on this device, no typing)", geminiKeyPh: "Already linked — nothing to paste", geminiLink: "Link your own Gemini in one tap", geminiPaste: "Paste and link", geminiLinkHint: "Tap Link to open Google\u2019s page, create and copy a key, then come back and tap Paste and link — no typing. The key is stored encrypted on this device, never in plain text, never in backups or shares. Without linking, Make on this device below still works.", geminiLinked: "\u2713 Gemini linked — photo auto-cards are ready", geminiPasteFail: "No Gemini key found on the clipboard — tap Link, copy the key on Google\u2019s page, then paste it here; or make the card on this device", geminiKeyMemoryOnly: "\u26a0 This device cannot store the key encrypted, so it is kept only until the app closes; relink next time, or make cards on this device", geminiFallbackLocal: "Gemini did not make cards this time, so the words were read on this device instead", geminiEditCard: "This card is already made — Gemini auto-make is for a new photo. Edit the question and meaning here, or cancel and add a new photo card to auto-make more", geminiNeedKey: "No Gemini key yet — paste one for auto cards, or go back and tap Make on this device", geminiWorking: "Gemini is reading the photo…", geminiKeySaveFail: "⚠ The key was not saved — this device is out of storage. Export a backup and remove unused decks or photo cards to free space, then paste the key again; or use Make on this device instead", geminiQuota: "Gemini quota is used up — stopped, no auto payment. Use another key, or make the card on this device below", geminiFail: "Gemini made no cards; your photo is still here. Retry, or make it on this device below", geminiBusy: "Gemini is busy right now (not your photo or key); your photo is still here. Wait and retry, or make it on this device below", geminiTimeout: "Gemini took too long; your photo is still here. Retry, or make it on this device below", geminiOffline: "No network right now, so Gemini cannot run. Make the card on this device instead, or reconnect and retry.", geminiAuth: "That Gemini key does not work (typo or no permission) — stopped. Check the key, or make the card on this device below", autoDone: "✓ Made {n} cards — quiz starts now", autoNone: "Nothing in this photo could be split into cards. Try a clearer photo, or cover it yourself on this device", photoCardTitle: "Photo card", photoFront: "Photo on question side", photoBack: "Photo on answer side", photoSideHintFront: "You see this photo first, then recall the answer.", photoSideHintBack: "You see the question first; the photo appears on reveal.", localCard: "Make on this device (no key, no network)", localCardHint: "The photo never leaves this device. Tap to read the words in the photo on this device and make normal text cards — question and answer prefilled (editable), quiz starts at once, no typing.", localNoText: "This device could not read words in this photo, so no card was made — no image strip pretending to be one. Try a clearer photo, use Gemini auto-make, or box the answer on the photo yourself and save.", geminiCardHint: "The photo is uploaded to Gemini (network and key needed); it fills in question and meaning. Use on-device making if you do not want to upload.", toolOcc: "Cover", toolDraw: "Draw", toolCrop: "Crop", ariaPhotoTools: "Photo tools", ariaDrawTools: "Pen tools", ariaPhotoPreview: "The photo you picked", cropApply: "Apply crop", undoDraw: "Undo stroke", clearDraw: "Clear drawing", drawHint: "Draw right on the photo (circle, underline, write); it saves with the photo.", cropHint: "Drag to box the part to keep, then tap Apply crop; the rest is cut away.", cropNone: "Nothing boxed yet — drag on the photo to box the part to keep, then Apply crop", drawNone: "Nothing drawn yet", drawColorRed: "Red pen", drawColorBlack: "Black pen", drawColorBlue: "Blue pen",
+      occHint: "Drag on the photo to box the answer; it stays covered until you flip the card.", drawCard: "Draw a card", autoCard: "Gemini auto-make cards (key needed)", geminiKey: "Gemini link (photo auto-cards; the key is stored encrypted on this device, no typing)", geminiKeyPh: "Already linked — nothing to paste", geminiLink: "Link your own Gemini in one tap", geminiPaste: "Paste and link", geminiLinkHint: "Tap Link to open Google\u2019s page, create and copy a key, then come back and tap Paste and link — no typing. The key is stored encrypted on this device, never in plain text, never in backups or shares. Without linking, Make on this device below still works.", geminiLinked: "\u2713 Gemini linked — photo auto-cards are ready", geminiPasteFail: "No Gemini key found on the clipboard — tap Link, copy the key on Google\u2019s page, then paste it here; or make the card on this device", geminiKeyMemoryOnly: "\u26a0 This device cannot store the key encrypted, so it is kept only until the app closes; relink next time, or make cards on this device", geminiFallbackLocal: "Gemini did not make cards this time, so the words were read on this device instead", geminiEditCard: "This card is already made — Gemini auto-make is for a new photo. Edit the question and meaning here, or cancel and add a new photo card to auto-make more", geminiNeedKey: "No Gemini key yet — paste one for auto cards, or go back and tap Make on this device", geminiWorking: "Gemini is reading the photo…", geminiKeySaveFail: "⚠ The key was not saved — this device is out of storage. Export a backup and remove unused decks or photo cards to free space, then paste the key again; or use Make on this device instead", geminiQuota: "Gemini quota is used up — stopped, no auto payment. Use another key, or make the card on this device below", geminiFail: "Gemini made no cards; your photo is still here. Retry, or make it on this device below", geminiBusy: "Gemini is busy right now (not your photo or key); your photo is still here. Wait and retry, or make it on this device below", geminiTimeout: "Gemini took too long; your photo is still here. Retry, or make it on this device below", geminiOffline: "No network right now, so Gemini cannot run. Make the card on this device instead, or reconnect and retry.", geminiAuth: "That Gemini key does not work (typo or no permission) — stopped. Check the key, or make the card on this device below", autoDone: "✓ Made {n} cards — quiz starts now", autoNone: "Nothing in this photo could be split into cards. Try a clearer photo, or cover it yourself on this device", photoCardTitle: "Photo card", photoFront: "Photo on question side", photoBack: "Photo on answer side", photoSideHintFront: "You see this photo first, then recall the answer.", photoSideHintBack: "You see the question first; the photo appears on reveal.", localCard: "Make on this device (Gemini first when linked)", localCardHint: "When Gemini is linked and you are online, tapping this hands the photo to Gemini and the result is exactly the same as Gemini auto-make (the photo is uploaded). With no link, no network, or if Gemini does not make cards this time, it falls back to reading the words on this device into normal text cards (no upload) — question and answer prefilled (editable), quiz starts at once, no typing.", localNoText: "This device could not read words in this photo, so no card was made — no image strip pretending to be one. Try a clearer photo, use Gemini auto-make, or box the answer on the photo yourself and save.", geminiCardHint: "The photo is uploaded to Gemini (network and key needed); it fills in question and meaning. Make on this device also hands the photo to Gemini first when linked, with the same result; only without a link does it read words on this device with no upload.", toolOcc: "Cover", toolDraw: "Draw", toolCrop: "Crop", ariaPhotoTools: "Photo tools", ariaDrawTools: "Pen tools", ariaPhotoPreview: "The photo you picked", cropApply: "Apply crop", undoDraw: "Undo stroke", clearDraw: "Clear drawing", drawHint: "Draw right on the photo (circle, underline, write); it saves with the photo.", cropHint: "Drag to box the part to keep, then tap Apply crop; the rest is cut away.", cropNone: "Nothing boxed yet — drag on the photo to box the part to keep, then Apply crop", drawNone: "Nothing drawn yet", drawColorRed: "Red pen", drawColorBlack: "Black pen", drawColorBlue: "Blue pen",
       occAdded: "✓ Cover added; applies after saving", occClear: "Clear covers", occNone: "No covers yet — drag on the photo to box the answer", occCleared: "✓ Covers cleared; applies after saving", occCount: "You have {n} cover(s); hidden until you flip the card", occTooSmall: "That box is too small — drag a bigger box over the answer", cropTooSmall: "That box is too small — drag a bigger box over the part to keep",
       fsrsOptimizeNeed: "Needs at least 50 review records first (have {samples}); review for a while, then come back.",
       fsrsOptimizeDone: "✓ Adjusted from {samples} reviews: gaps between reviews will get a bit {dir}. Nothing else to set.",
@@ -26299,6 +26299,15 @@ if (typeof document !== "undefined") {
   // (TextDetector) text splits into normal question/answer
   // text cards.  No OCR text makes no card and says so
   // (v3.10.587) — never an image strip tagged #AUTO.
+  // v3.10.639 (trial, local making kept): when Gemini is
+  // linked and online, this button hands the photo to the
+  // very same Gemini pipeline as the auto button — same
+  // shrunk photo, prompt, parsing and de-duplication — so
+  // the result is exactly the Gemini result.  No link, no
+  // network, or a Gemini failure falls back to the
+  // on-device OCR below (the fallback sets the bypass flag
+  // so it cannot loop back into Gemini).
+  let localBypassGeminiOnce = false;
   $("photo-local").addEventListener("click", async () => {
     // v3.10.512: local making actually makes the cards —
     // it used to only scroll to the tools and leave a
@@ -26315,6 +26324,21 @@ if (typeof document !== "undefined") {
     const img = $("photo-preview");
     if (!img.naturalWidth || !img.naturalHeight) {
       toast(t("photoBad")); return;
+    }
+    const bypassGemini = localBypassGeminiOnce;
+    localBypassGeminiOnce = false;
+    if (!bypassGemini &&
+        !(typeof navigator !== "undefined" &&
+          navigator.onLine === false)) {
+      let linkedKey = "";
+      try { linkedKey = await loadGeminiKeySecure(); }
+      catch (e) { linkedKey = ""; }
+      if (linkedKey) {
+        if (pendingPhoto !== localPhoto ||
+            assessmentBlocked() || folderPractice) return;
+        document.getElementById("photo-auto").click();
+        return;
+      }
     }
     const btn = $("photo-local");
     btn.disabled = true;
@@ -26431,6 +26455,9 @@ if (typeof document !== "undefined") {
     // instead of leaving the user with nothing.
     const fallbackLocal = () => {
       toast(t("geminiFallbackLocal"));
+      // v3.10.639: the fallback must read on this device,
+      // not hand the photo straight back to Gemini.
+      localBypassGeminiOnce = true;
       const localBtn = $("photo-local");
       if (localBtn) localBtn.click();
     };
