@@ -4631,7 +4631,27 @@ html.reduce-motion *::after{
   .more-group{grid-template-columns:repeat(2,minmax(0,1fr))}
   .more-group>*{min-width:0}}
 
-/* scroll fix priority: restore vertical scroll everywhere */
-html,body{overflow-y:auto!important;overflow-x:clip!important;height:auto!important;touch-action:pan-y!important;-webkit-overflow-scrolling:touch}
-#more-sheet,#image-sheet,#theme-sheet,[id$="-sheet"]{overflow-y:auto!important;overflow-x:clip!important;-webkit-overflow-scrolling:touch;touch-action:pan-y!important;overscroll-behavior:contain}
-.more-card,.sheet-card{overflow-y:auto!important;overflow-x:clip!important;max-height:calc(100dvh - 32px)!important;-webkit-overflow-scrolling:touch;touch-action:pan-y!important}
+
+/* v3.10.640: scrolling re-checked, nothing stays locked
+   (real-device report: even swiping would not move).
+   The More-menu clipping repair put a clip overflow on
+   the scrolling card itself; combined with the sticky
+   header zone owning touch-action:none, a finger landing
+   on the card or its always-visible header could not
+   scroll the menu, and a stale body lock could pin the
+   main screen the same way. The card is a plain vertical
+   scroller again (horizontal overflow hidden, never
+   clip), every sheet card explicitly pans vertically
+   with momentum, the sticky header scrolls with the
+   content (only the grabber keeps the drag-dismiss
+   gesture), and the main screen pans vertically. The
+   menu still shrinks to the safe width from the
+   clipping repair; only the lock is gone. */
+.sheet-card{overflow-y:auto;overflow-x:hidden;
+  touch-action:pan-y;-webkit-overflow-scrolling:touch;
+  overscroll-behavior:contain}
+.more-card{overflow-x:hidden;overflow-y:auto;
+  touch-action:pan-y;-webkit-overflow-scrolling:touch}
+.deck-sheet-head,.sheet-card>h2{touch-action:pan-y}
+html,body{touch-action:pan-y}
+body:not(.sheet-open):not(.stats-open){overflow-y:auto}
