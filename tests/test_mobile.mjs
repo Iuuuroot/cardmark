@@ -7111,7 +7111,7 @@ console.log("mobile v3.10.496 remote-lock tests OK");
   assert.ok(!src.includes("let updateTold"));
   assert.ok(src.includes("let updatePending = false"));
   assert.ok(src.includes("if (updatePending) tellUpdate();"));
-  assert.ok(src.includes("swReg.update().catch(retryLater)"));
+  assert.ok(src.includes("}).catch(retryLater)"));
   assert.ok(src.includes('worker.state === "redundant"'));
   assert.ok(src.includes("toastPendingAction"));
   // SW fetch behaviour, run for real in a vm harness.
@@ -8722,7 +8722,7 @@ console.log("mobile v3.10.545 cross-tab sync tests OK");
   assert.ok(src.includes('{ updateViaCache: "none" }'));
   assert.ok(src.includes("swPlainRegister"));
   assert.ok(src.includes(
-    "setInterval(maybeCheck, UPDATE_CHECK_MS)"));
+    "setInterval(maybeCheck, UPDATE_POLL_MS)"));
   assert.ok(src.includes('window.addEventListener("pageshow"'));
   assert.ok(src.includes("if (!e.persisted) return;"));
   assert.ok(src.includes(
@@ -8772,7 +8772,9 @@ console.log("mobile v3.10.546 PWA-update tests OK");
     'value="20" enterkeyhint="go" ' +
     'aria-describedby="exam-hint"'));
   assert.ok(html.includes('data-i18n-aria="ariaDrawTools"'));
-  assert.ok(html.includes('id="photo-canvas" role="img"'));
+  // v3.10.576: preview named once, canvas decoration.
+  assert.ok(html.includes(
+    'id="photo-canvas" aria-hidden="true"'));
 }
 console.log("mobile v3.10.547 accessibility tests OK");
 // v3.10.548: performance re-checked — Match samples first
@@ -9245,7 +9247,7 @@ console.log("mobile v3.10.562 performance tests OK");
         { n: 1 }),
     "{n} damaged entry in saved data was skipped");
   assert.equal(one("{n} missed card(s) saved", { n: 2 }),
-               "{n} missed card(s) saved");
+               "{n} missed cards saved");
   const capped = m.capImport(
     [], Array.from({ length: 101 }, (_, i) => "w" + i));
   assert.equal(capped.warnings.at(-1),
@@ -9493,3 +9495,170 @@ console.log("mobile v3.10.571 backup tests OK");
   assert.ok(js.includes("syncedTheme"));
 }
 console.log("mobile v3.10.572 ocr/theme tests OK");
+
+// v3.10.573: restore — the same deck however written,
+// confirm counts read as what lands.
+{
+  const ex = [{ id: "d1", name: "D", cards: [
+    { q: "a", a: "1", tags: ["x"], hint: "h" }] }];
+  const plan = m.planBackupDeckMerge(["D"],
+    [{ id: "d2", name: "D", favorite: true, cards: [
+      { q: "a", a: "1", tags: ["x"], hint: "h",
+        cloze: false, id: "c9", created: "2026" }] }], ex);
+  assert.equal(plan.decks.length, 0);
+  assert.deepEqual(plan.skipped, ["D"]);
+  assert.deepEqual(plan.favorites, ["d1"]);
+  const summary = m.backupSummary({
+    decks: [{ name: "D",
+              cards: [{ q: "a", a: "1" }, {}, null] }, null],
+    stats: { a: { right: 1 }, b: null },
+    daily: { "2026-01-01": { reviewed: 2, correct: 1 },
+             junk: { reviewed: 9 } },
+    settings: { folders: { f1: { name: "F",
+                                 decks: ["deck-1"] } },
+                deck_covers: [{ id: "deck-1",
+                                color: "sky",
+                                icon: "star" }] } });
+  assert.deepEqual(
+    [summary.decks, summary.cards, summary.stats,
+     summary.daily, summary.folders, summary.covers,
+     summary.hasDecks],
+    [1, 1, 1, 1, 1, 1, true]);
+}
+console.log("mobile v3.10.573 restore tests OK");
+
+// v3.10.574: cross-tab sync — a reset best stays reset,
+// cover/plan halves made in both tabs stay, unknown
+// extras and a pending reorder survive the other tab.
+{
+  const deck = (id, name, cards = []) =>
+    ({ id, name, favorite: false, cards });
+  const card = (q, a) =>
+    ({ q, a, hint: "", tags: [], cloze: false });
+  const st = (decks, active, extra = {}) => ({
+    decks, activeDeck: active,
+    cards: decks[active] ? decks[active].cards : [],
+    stats: {}, daily: {}, folders: [], deckCovers: {},
+    ...extra });
+  const one = [deck("deck-1", "A", [card("q", "a")])];
+  let base = st(one, 0, { sprintBest: 100, matchBest6: 30,
+                          theme: "light" });
+  let mg = m.mergePendingProgress(
+    st(one, 0, { sprintBest: 0, theme: "light" }),
+    st(one, 0, { sprintBest: 100, matchBest6: 30,
+                 theme: "night" }), base);
+  assert.equal(mg.sprintBest, 0);
+  assert.equal("matchBest6" in mg, false);
+  base = st(one, 0);
+  mg = m.mergePendingProgress(
+    st(one, 0, { deckCovers: { "deck-1":
+      { color: "sky", icon: "target" } } }),
+    st(one, 0, { deckCovers: { "deck-1":
+      { color: "amber", icon: "star" } } }), base);
+  assert.deepEqual(mg.deckCovers["deck-1"],
+                   { color: "sky", icon: "star" });
+  base = st([deck("deck-1", "A", [card("q1", "a1")]),
+             deck("deck-2", "B", [card("q2", "a2")])], 0);
+  mg = m.mergePendingProgress(
+    st([deck("deck-2", "B", [card("q2", "a2")]),
+        deck("deck-1", "A", [card("q1", "a1")])], 0),
+    st([deck("deck-1", "A", [card("q1", "a1x")]),
+        deck("deck-2", "B", [card("q2", "a2")])], 0),
+    base);
+  assert.deepEqual(mg.decks.map((d) => d.name),
+                   ["B", "A"]);
+}
+console.log("mobile v3.10.574 cross-tab tests OK");
+
+// v3.10.575: PWA update re-checked — five-minute poll
+// (hourly throttle kept), installing/waiting workers
+// announced however found, server errors keep the
+// cached app, no-store responses never stored.
+{
+  assert.equal(m.UPDATE_POLL_MS, 5 * 60 * 1000);
+  assert.ok(m.UPDATE_POLL_MS < m.UPDATE_CHECK_MS);
+  const src = _rfs(new URL("../mobile/app.js", import.meta.url),
+                   "utf8");
+  assert.ok(src.includes(
+    "setInterval(maybeCheck, UPDATE_POLL_MS)"));
+  assert.ok(src.includes("watchWorker(reg.installing)"));
+  assert.ok(src.includes("swReg.update().then("));
+  const sw = _rfs(new URL("../mobile/sw.js", import.meta.url),
+                  "utf8");
+  assert.ok(sw.includes("function storable(res)"));
+  assert.ok(sw.includes("const errorFallback = (res)"));
+  assert.ok(sw.includes("storable(res)"));
+}
+console.log("mobile v3.10.575 PWA update tests OK");
+
+// v3.10.576: accessibility re-checked — action toast
+// pauses for focus/pointer, card links say new tab and
+// mail stays in place, chart columns and the photo
+// preview read once.
+{
+  const web = m.markdownToHtml(
+    "[Example](https://example.com)");
+  assert.ok(web.includes('target="_blank"'));
+  assert.ok(web.includes("opens in new tab"));
+  const mail = m.markdownToHtml(
+    "[mail](mailto:a@example.com)");
+  assert.ok(mail.includes('href="mailto:a@example.com"'));
+  assert.ok(!mail.includes("target="));
+  const src = _rfs(new URL("../mobile/app.js", import.meta.url),
+                   "utf8");
+  assert.ok(src.includes('el.addEventListener("focusin"'));
+  assert.ok(src.includes('el.addEventListener("pointerenter"'));
+  assert.ok(src.includes("function pauseToastTimer()"));
+  assert.equal(
+    src.split('class="week-count" aria-hidden="true"')
+      .length - 1, 2);
+  const html = _rfs(new URL("../mobile/index.html",
+                    import.meta.url), "utf8");
+  assert.equal(
+    html.split('data-i18n-aria="ariaPhotoPreview"')
+      .length - 1, 1);
+  assert.ok(html.includes(
+    'id="photo-canvas" aria-hidden="true"'));
+}
+console.log("mobile v3.10.576 accessibility tests OK");
+
+// v3.10.577: performance re-checked — plain text folds
+// by case alone, exotic spellings still full-fold.
+{
+  assert.equal(m.searchFold("Apple 蘋果"), "apple 蘋果");
+  assert.equal(m.searchFold("#Math 101"), "#math 101");
+  assert.equal(m.searchFold("CAFÉ"), "cafe");
+  assert.equal(m.searchFold("don't"), "dont");
+  assert.equal(m.searchFold("node.js"), "nodejs");
+  assert.equal(m.searchFold("½"), "1/2");
+  assert.equal(m.searchFold("カタカナ"), "かたかな");
+  const src = _rfs(new URL("../mobile/app.js", import.meta.url),
+                   "utf8");
+  assert.ok(src.includes("const SEARCH_FOLD_PLAIN_RE ="));
+  assert.ok(src.includes(
+    "if (SEARCH_FOLD_PLAIN_RE.test(raw))"));
+}
+console.log("mobile v3.10.577 performance tests OK");
+
+// v3.10.578: copy re-checked — bracketed count copy
+// reads as the plural it shows, one character is one.
+{
+  assert.equal(
+    m.singularizeCountCopy(
+      "Loaded {cards} card(s) from {files} file(s)",
+      { cards: 2, files: 1 }),
+    "Loaded {cards} cards from {files} file");
+  assert.equal(
+    m.singularizeCountCopy(
+      "{n} card(s) found ({s} line(s) skipped)",
+      { n: 2, s: 3 }),
+    "{n} cards found ({s} lines skipped)");
+  assert.equal(
+    m.singularizeCountCopy(
+      "{images} image reference(s)", { images: 2 }),
+    "{images} image references");
+  assert.equal(
+    m.hintFor({ q: "q", a: "a", tags: [] }, "en"),
+    "1 character");
+}
+console.log("mobile v3.10.578 copy tests OK");

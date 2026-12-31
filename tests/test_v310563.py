@@ -29,12 +29,12 @@ class DesktopCountCopy(unittest.TestCase):
         t = app.translate
         self.assertIn("Only 1 pairable pair —",
                       t("en", "match_unavailable", pairs=1))
-        self.assertIn("Only 2 pairable pair(s) —",
+        self.assertIn("Only 2 pairable pairs —",
                       t("en", "match_unavailable", pairs=2))
         self.assertIn(
             "1 cover (hidden until you flip it); it is kept",
             t("en", "edit_occ_kept", n=1))
-        self.assertIn("2 cover(s) (hidden", 
+        self.assertIn("2 covers (hidden", 
                       t("en", "edit_occ_kept", n=2))
 
     def test_direct_import_copy(self):

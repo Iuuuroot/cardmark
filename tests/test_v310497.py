@@ -40,7 +40,7 @@ class V310497PwaUpdate(unittest.TestCase):
         js = read("mobile", "app.js")
         self.assertIn("const UPDATE_RETRY_MS = 5 * 60 * 1000", js)
         self.assertIn("function updateRetryAt", js)
-        self.assertIn("swReg.update().catch(retryLater)", js)
+        self.assertIn("}).catch(retryLater)", js)
         self.assertIn('worker.state === "redundant"', js)
         # Listeners attach before registration succeeds:
         # maybeCheck/tryRegister are wired outside the

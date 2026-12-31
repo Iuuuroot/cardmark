@@ -106,7 +106,9 @@ class WiringTest(unittest.TestCase):
         for key in ("ariaPhotoTools", "ariaDrawTools",
                     "ariaPhotoPreview"):
             self.assertIn('data-i18n-aria="%s"' % key, html)
-        self.assertIn('id="photo-canvas" role="img"', html)
+        # v3.10.576: preview named once, canvas decoration.
+        self.assertIn('id="photo-canvas" aria-hidden="true"',
+                      html)
 
 
 class VersionTest(unittest.TestCase):

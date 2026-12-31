@@ -215,7 +215,7 @@ class V310546PwaUpdate(unittest.TestCase):
         # Foreground + back-forward-cache restore check
         # and re-show the pending notice.
         self.assertIn(
-            "setInterval(maybeCheck, UPDATE_CHECK_MS)", js)
+            "setInterval(maybeCheck, UPDATE_POLL_MS)", js)
         self.assertIn('window.addEventListener("pageshow"',
                       js)
         self.assertIn("if (!e.persisted) return;", js)
