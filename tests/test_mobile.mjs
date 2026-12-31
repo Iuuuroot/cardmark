@@ -11272,3 +11272,29 @@ console.log("mobile v3.10.638 more menu fit tests OK");
     "no false no-upload claim");
 }
 console.log("mobile v3.10.639 local gemini tests OK");
+
+// v3.10.640: scrolling unlocked — sheet card is a plain
+// vertical scroller (no overflow-x:clip on it), header
+// pans, aria-hidden sheet cannot hold the body lock.
+{
+  const css = _rfs(new URL(
+    "../mobile/style.css", import.meta.url), "utf8");
+  const tail = css.slice(css.indexOf("v3.10.640"));
+  assert.ok(tail.includes(".sheet-card{overflow-y:auto;overflow-x:hidden"),
+    "sheet scroller");
+  assert.ok(tail.includes(".more-card{overflow-x:hidden;overflow-y:auto"),
+    "more scroller");
+  assert.ok(!tail.includes("overflow-x:clip"), "no clip lock");
+  assert.ok(tail.includes("touch-action:pan-y"), "pan-y");
+  assert.ok(tail.includes(
+    ".deck-sheet-head,.sheet-card>h2{touch-action:pan-y}"),
+    "header pans");
+  const js = _rfs(new URL(
+    "../mobile/app.js", import.meta.url), "utf8");
+  assert.ok(js.includes(
+    'el.getAttribute("aria-hidden") !== "true"'),
+    "aria-hidden no lock");
+  assert.ok(js.includes(".sheet-card.sheet-morphing"),
+    "stuck morph clears");
+}
+console.log("mobile v3.10.640 scroll unlock tests OK");
