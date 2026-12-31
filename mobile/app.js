@@ -4273,6 +4273,10 @@ function speechText(text) {
         const alnum = (c) => !!c && /[\p{L}\p{N}]/u.test(c);
         if ("-=<!".includes(prev) && prev || nxt === "=" ||
             (alnum(prevNs) && alnum(nextNs)) ||
+            // v3.10.641: trailing ">" after a word is
+            // the answer too ("a >", "5 >", "<x>"), like
+            // desktop; stripping it collided with "a".
+            (alnum(prevNs) && !nextNs) ||
             (!prevNs && /[0-9]/.test(nxt)) ||
             cleaned.trim() === ">") {
           chars[i] = "\ue107";
@@ -7589,7 +7593,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.640",
+    app_version: "3.10.641",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -12462,7 +12466,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   const cleanName = shareSingleLine(name);
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.640",
+    share_version: SHARE_VERSION, app_version: "3.10.641",
     name: [...cleanName].slice(0, 120).join("") ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
