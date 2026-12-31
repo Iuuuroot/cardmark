@@ -1178,8 +1178,10 @@ def gemini_card_blocks(cards: Sequence[dict],
                       % (occ["x"], occ["y"], occ["w"], occ["h"]))
             question = syntax + ("\n" + question if question
                                  else "")
-        tags = list(dict.fromkeys(
-            ["auto"] + list(card.get("tags") or [])))
+        # v3.10.587: no #AUTO tag on a normal card.
+        tags = [t for t in dict.fromkeys(
+            card.get("tags") or [])
+            if str(t).lstrip("#").lower() != "auto"]
         blocks.append(flashdrill.format_photo_card(
             f"{PHOTO_ASSETS_DIR}/{asset_name}", question,
             card.get("a") or "", tags,
@@ -1418,7 +1420,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "bulk_partial": "只完成一部分：{done}／{total} 張已改動，"
                         "其餘牌組寫入失敗（{error}）。畫面已重新"
                         "載入，請確認後再試。",
-        "photo_saved": "✓ 已加入圖片卡", "photo_auto": "Gemini 自動做卡（需 Key）", "photo_local": "本機做卡（不用 Key、不用網路）", "photo_local_hint": "照片不會傳出去。按「本機做卡」直接做成字卡、題目和答案先填好（可改），馬上開始測驗，不用自己打。", "photo_gemini_hint": "照片會上傳給 Gemini（需要網路和 Key），自動填好題目與意思；不想上傳就用本機做卡。", "photo_save_fail": "卡片還沒存下來，照片還在這裡。清出磁碟空間或檢查檔案權限，再按一次儲存。", "photo_auto_save_fail": "Gemini 做好的卡還沒存下來，照片還在這裡。清出磁碟空間或檢查檔案權限，再按一次「Gemini 自動做卡」（會再辨識一次），或改用本機做卡自己填。", "photo_side_hint_q": "測驗時會先看到這張照片，再想答案。", "photo_side_hint_a": "測驗時先看題目，翻面才會看到這張照片。", "photo_auto_done": "✓ 已自動做成 {n} 張卡，開始測驗", "photo_auto_none": "這張照片找不到可以切成卡的內容。換一張清楚一點的，或自己填題目與意思",
+        "photo_saved": "✓ 已加入圖片卡", "photo_auto": "Gemini 自動做卡（需 Key）", "photo_local": "本機做卡（不用 Key、不用網路）", "photo_local_hint": "照片不會傳出去。按「本機做卡」直接讀出照片裡的文字、做成跟一般卡片一樣的文字卡（題目和答案先填好、可改），馬上開始測驗，不用自己打。", "photo_local_none": "這台電腦讀不到這張照片裡的文字，所以沒有做卡，也不會拿圖片條冒充。換一張清楚一點的照片、改用 Gemini 自動做卡，或自己填題目與意思再儲存。", "photo_gemini_hint": "照片會上傳給 Gemini（需要網路和 Key），自動填好題目與意思；不想上傳就用本機做卡。", "photo_save_fail": "卡片還沒存下來，照片還在這裡。清出磁碟空間或檢查檔案權限，再按一次儲存。", "photo_auto_save_fail": "Gemini 做好的卡還沒存下來，照片還在這裡。清出磁碟空間或檢查檔案權限，再按一次「Gemini 自動做卡」（會再辨識一次），或改用本機做卡自己填。", "photo_side_hint_q": "測驗時會先看到這張照片，再想答案。", "photo_side_hint_a": "測驗時先看題目，翻面才會看到這張照片。", "photo_auto_done": "✓ 已自動做成 {n} 張卡，開始測驗", "photo_auto_none": "這張照片找不到可以切成卡的內容。換一張清楚一點的，或自己填題目與意思",
         "gemini_key": "Gemini 的鑰匙（API Key，拍照自動做卡，只存這台裝置）", "gemini_key_ph": "貼上你的 Gemini API Key", "gemini_need_key": "還沒貼 Gemini Key — 貼上才能自動做卡；不想用 Key 就自己填題目與意思", "gemini_working": "Gemini 辨識中…", "gemini_quota": "Gemini 額度用完了，已停止，不會自動付費。換一支 Key，或自己填題目與意思", "gemini_fail": "Gemini 沒做成卡，照片還在。可以再試一次，或自己填題目與意思", "gemini_busy": "Gemini 現在忙不過來（不是你的照片或 Key 的問題），照片還在。等一下再試，或自己填題目與意思", "gemini_timeout": "等 Gemini 等太久了，照片還在。可以再試一次，或自己填題目與意思", "gemini_offline": "連不上網路，Gemini 用不了。改用本機做卡（不用網路），或連上網路再試。", "gemini_auth": "Gemini Key 不能用（打錯或沒權限），已停止。檢查 Key，或自己填題目與意思",
         "images_saved": "✓ 已加入 {count} 張圖片卡",
         "photo_answer_required": "請先填寫答案",
@@ -2040,7 +2042,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "bulk_partial": "Only part finished: {done} of {total} cards "
                         "changed, the rest failed to write ({error}). "
                         "The view has reloaded — check and try again.",
-        "photo_saved": "✓ Image card added", "photo_auto": "Gemini auto-make cards (key needed)", "photo_local": "Make on this device (no key, no network)", "photo_local_hint": "The photo never leaves this device. Tap Make on this device for ready cards — question and answer prefilled (editable), quiz starts at once, no typing.", "photo_gemini_hint": "The photo is uploaded to Gemini (network and key needed); it fills in question and meaning. Use on-device making if you do not want to upload.", "photo_save_fail": "The card was not saved yet; your photo is still here. Free disk space or check file permissions, then save again.", "photo_auto_save_fail": "The cards Gemini made were not saved yet; your photo is still here. Free disk space or check file permissions, then tap Gemini auto-make again (it reads the photo again), or fill in the card yourself.", "photo_side_hint_q": "You see this photo first, then recall the answer.", "photo_side_hint_a": "You see the question first; the photo appears on reveal.", "photo_auto_done": "✓ Made {n} cards — quiz starts now", "photo_auto_none": "Nothing in this photo could be split into cards. Try a clearer photo, or fill in the card yourself",
+        "photo_saved": "✓ Image card added", "photo_auto": "Gemini auto-make cards (key needed)", "photo_local": "Make on this device (no key, no network)", "photo_local_hint": "The photo never leaves this device. Tap Make on this device to read the words in the photo and make normal text cards — question and answer prefilled (editable), quiz starts at once, no typing.", "photo_local_none": "This computer could not read words in this photo, so no card was made — no image strip pretending to be one. Try a clearer photo, use Gemini auto-make, or fill in the question and meaning yourself and save.", "photo_gemini_hint": "The photo is uploaded to Gemini (network and key needed); it fills in question and meaning. Use on-device making if you do not want to upload.", "photo_save_fail": "The card was not saved yet; your photo is still here. Free disk space or check file permissions, then save again.", "photo_auto_save_fail": "The cards Gemini made were not saved yet; your photo is still here. Free disk space or check file permissions, then tap Gemini auto-make again (it reads the photo again), or fill in the card yourself.", "photo_side_hint_q": "You see this photo first, then recall the answer.", "photo_side_hint_a": "You see the question first; the photo appears on reveal.", "photo_auto_done": "✓ Made {n} cards — quiz starts now", "photo_auto_none": "Nothing in this photo could be split into cards. Try a clearer photo, or fill in the card yourself",
         "gemini_key": "Gemini API Key (photo auto-cards, this device only)", "gemini_key_ph": "Paste your Gemini API Key", "gemini_need_key": "No Gemini key yet — paste one for auto cards, or fill in the card yourself", "gemini_working": "Gemini is reading the photo…", "gemini_quota": "Gemini quota is used up — stopped, no auto payment. Use another key, or fill in the card yourself", "gemini_fail": "Gemini made no cards; your photo is still here. Retry, or fill in the card yourself", "gemini_busy": "Gemini is busy right now (not your photo or key); your photo is still here. Wait and retry, or fill in the card yourself", "gemini_timeout": "Gemini took too long; your photo is still here. Retry, or fill in the card yourself", "gemini_offline": "Cannot reach the network, so Gemini cannot run. Make the card on this device instead, or reconnect and retry.", "gemini_auth": "That Gemini key does not work (typo or no permission) — stopped. Check the key, or fill in the card yourself",
         "images_saved": "✓ {count} image cards added",
         "photo_answer_required": "Please fill in the answer first",
@@ -13125,11 +13127,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
     def _local_photo_cards(self) -> None:
         """v3.10.512: on-device making makes ready cards.
 
-        Ink bands (Pillow) become cover-the-band cards with
-        the typed/prefilled meaning on the first card; no
-        bands still makes one photo card.  Never a blank
-        required answer, quiz starts at once (shared finish
-        path with Gemini)."""
+        OCR text becomes normal text cards; no OCR text
+        makes no card and says so (v3.10.587)."""
         image_path = Path(self._photo_image_path)
         # v3.10.529 (Gemini review, mobile parity): typed
         # question/meaning capped at 1000 chars like OCR.
@@ -13141,7 +13140,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         # v3.10.572: local OCR text first (tesseract when the
         # device has it) — text question/answer cards, the
         # whole photo is not stuffed into every card.  No
-        # OCR engine / no text falls through to ink bands.
+        # OCR engine / no text: honest toast, no image strip.
         ocr_cards = []
         exe = shutil.which("tesseract")
         if exe:
@@ -13162,60 +13161,16 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         if ocr_cards:
             self._finish_text_cards(ocr_cards)
             return
-        bands = []
-        if Image is not None:
-            try:
-                with Image.open(image_path) as im:
-                    im = ImageOps.exif_transpose(im).convert("L")
-                    im.thumbnail((200, 1200))
-                    px = list(im.getdata())
-                    w, h = im.size
-                    rows = []
-                    for y in range(h):
-                        row = px[y * w:(y + 1) * w]
-                        rows.append(
-                            sum(1 for v in row if v < 140)
-                            / max(1, w))
-                # contentBands twin (mobile): ink rows group,
-                # small gaps merge, noise drops, cap 12.
-                mean = sum(rows) / len(rows) if rows else 0
-                if mean > 0.6:
-                    rows = [1 - v for v in rows]
-                start, gap = -1, 0
-                min_gap = max(4, round(len(rows) * 0.012))
-                raw = []
-                for y, v in enumerate(rows):
-                    if v > 0.004:
-                        if start < 0:
-                            start = y
-                        gap = 0
-                    elif start >= 0:
-                        gap += 1
-                        if gap > min_gap:
-                            raw.append((start, y - gap))
-                            start, gap = -1, 0
-                if start >= 0:
-                    raw.append((start, len(rows) - 1))
-                min_h = max(6, len(rows) * 0.015)
-                bands = [{"y": a / len(rows) * 100,
-                          "h": (b - a) / len(rows) * 100}
-                         for a, b in raw
-                         if b - a >= min_h][:12]
-            except Exception:
-                bands = []
-        if bands:
-            cards = [{
-                "q": question,
-                "a": answer if i == 0 else
-                     "照片答案（可修改）/ photo answer (editable)",
-                "hint": "", "tags": ["auto"],
-                "occ": {"x": 0, "y": band["y"], "w": 100,
-                        "h": band["h"]},
-            } for i, band in enumerate(bands)]
-        else:
-            cards = [{"q": question, "a": answer, "hint": "",
-                      "tags": ["auto"], "occ": None}]
-        self._finish_gemini_cards(image_path, cards)
+        # v3.10.587: no OCR text -> no card, said plainly.
+        # Ink-band image strips tagged #AUTO are gone; a
+        # typed question+answer still makes one normal
+        # text card.
+        if question and typed_answer:
+            self._finish_text_cards([{
+                "q": question, "a": typed_answer, "hint": "",
+                "tags": [], "cloze": False}])
+            return
+        self._show_toast(self._t("photo_local_none"))
 
     def _auto_photo_cards(self) -> None:
         """Gemini full-auto cards (mobile v3.10.384 parity):
@@ -13372,7 +13327,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             deck = self.state.photo_target_deck()
             blocks = [flashdrill.format_text_card(
                 c.get("q") or "", c.get("a") or "",
-                list(c.get("tags") or ["auto"]),
+                [t for t in (c.get("tags") or []) if str(t).lstrip("#").lower() != "auto"],
                 hint=c.get("hint") or "") for c in cards]
             append_blocks_to_deck(deck, blocks)
             if deck in self.state.deck_paths:

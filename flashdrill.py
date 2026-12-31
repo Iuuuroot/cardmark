@@ -123,7 +123,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import unquote as _url_unquote
 
-__version__ = "3.10.578"
+__version__ = "3.10.587"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 
@@ -2507,7 +2507,7 @@ def ocr_text_cards(lines, typed_q: str = "",
         q, a = clean(q), clean(a)
         if q and a and q != a:
             cards.append({"q": q, "a": a, "hint": "",
-                          "tags": ["auto"], "cloze": False})
+                          "tags": [], "cloze": False})
     pending = ""
     i = 0
     while i < len(rows) and len(cards) < 20:
@@ -5267,6 +5267,22 @@ _SEARCH_FRACTIONS = {
     0x215D: "5/8", 0x215E: "7/8", 0x215F: "1/",
     0x2189: "0/3"}
 _SEARCH_FOLD_EXTRA.update(_SEARCH_FRACTIONS)
+# v3.10.581: a math symbol reads as the keys a person
+# types for it (3×4 is 3x4, 12÷3 is 12/3, ≤ is <=,
+# √9 is sqrt9, π is pi), so the card written with
+# the symbol is found from a plain keyboard and the
+# other way round.  Mobile mirrors.
+_SEARCH_FOLD_EXTRA.update({
+    0xD7: "x", 0x2715: "x", 0x2716: "x", 0x2217: "x",
+    0xF7: "/", 0x2215: "/", 0x2044: "/",
+    0x2264: "<=", 0x2265: ">=", 0x2260: "!=",
+    0x2248: "~=", 0x221A: "sqrt", 0x3C0: "pi",
+    0x221E: "infinity"})
+# v3.10.581: a typed star / middle dot between plain
+# letters or digits is the multiplication sign too
+# (3*4, 3·4, a*b); a dot between CJK names is not.
+_SEARCH_MATH_STAR_RE = re.compile(
+    r"(?<=[0-9a-z])[*\u00b7\u2219\u2022](?=[0-9a-z])")
 _SEARCH_LETTER_DOT_RE = re.compile(
     r"(?<=[^\W\d_])\.(?=[^\W\d_])")
 _SEARCH_SPACED_SLASH_RE = re.compile(r"(?<=\d)\s*/\s*(?=\d)")
@@ -5292,7 +5308,7 @@ _SEARCH_DIACRITIC_RE = re.compile(
 # takes the full fold, with identical results.  Mobile
 # searchFold mirrors this fast path.
 _SEARCH_FOLD_PLAIN_RE = re.compile(
-    r"\A[\x00-\x26\x28-\x2b\x30-\x5e\x61-\x7f"
+    r"\A[\x00-\x26\x28-\x29\x2b\x30-\x5e\x61-\x7f"
     r"\u3001\u3002\u3008-\u3011\u3014-\u301f"
     r"\u3041-\u3096\u309d-\u309f\u30fb"
     r"\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7a3"
@@ -5335,6 +5351,10 @@ def _search_fold(text: str) -> str:
     (1 / 2 is 1/2), and a dot between letters joins like
     a hyphen (node.js is nodejs, U.S.A. is usa) while a
     decimal point stays literal.
+
+    v3.10.581: a math symbol reads as the keys typed
+    for it (3×4 is 3x4 and 3*4, 12÷3 is 12/3, ≤ is <=,
+    √9 is sqrt9, π is pi).
     """
     if _SEARCH_FOLD_PLAIN_RE.match(text):
         return text.casefold()
@@ -5350,6 +5370,7 @@ def _search_fold(text: str) -> str:
     text = _SEARCH_DATE_YMD_RE.sub(r"\1\2\3", text)
     text = _SEARCH_DATE_DMY_RE.sub(r"\1\2\3", text)
     text = _SEARCH_LETTER_DOT_RE.sub("", text)
+    text = _SEARCH_MATH_STAR_RE.sub("x", text)
     return _SEARCH_SPACED_SLASH_RE.sub("/", text)
 
 
@@ -5497,25 +5518,36 @@ def search_cards(cards: list[Card], query: str) -> list[Card]:
         # match on its own (#math alone is not #math101,
         # and "#food apple" still means tag + keyword
         # when no "food apple" tag exists).
-        def go(at: int) -> bool:
-            if at >= len(tokens):
-                return True
-            token = tokens[at]
+        # v3.10.581: reachable positions, not recursion —
+        # a pasted query of thousands of matching words
+        # used to blow the recursion limit and crash the
+        # search instead of answering it.  Joins stop at
+        # the longest tag, so a long query stays linear.
+        longest = max((len(tag) for tag in tagset),
+                      default=0)
+        reachable = [False] * (len(tokens) + 1)
+        reachable[0] = True
+        for at, token in enumerate(tokens):
+            if not reachable[at]:
+                continue
             if token == "#":
-                return bool(tagset) and go(at + 1)
-            if token.startswith("#"):
-                if token in tagset and go(at + 1):
-                    return True
+                if tagset:
+                    reachable[at + 1] = True
+            elif token.startswith("#"):
+                if token in tagset:
+                    reachable[at + 1] = True
                 joined = token
                 for nxt in range(at + 1, len(tokens)):
                     if tokens[nxt].startswith("#"):
                         break
                     joined += tokens[nxt]
-                    if joined in tagset and go(nxt + 1):
-                        return True
-                return False
-            return token in haystack and go(at + 1)
-        return go(0)
+                    if len(joined) > longest:
+                        break
+                    if joined in tagset:
+                        reachable[nxt + 1] = True
+            elif token in haystack:
+                reachable[at + 1] = True
+        return reachable[len(tokens)]
 
     for card in cards:
         cached = card._search_cache
@@ -6464,6 +6496,46 @@ def _daily_goal_value(value, sentinel: int = 999,
     return None
 
 
+def _plain_int_value(value, sentinel: int,
+                     unit_pattern: str) -> int | None:
+    """One count/seconds spelling, healed (v3.10.579).
+
+    Numbers truncate; text must be a plain integer
+    spelling (full-width / other-script digits, a
+    full-width sign and 3_0 included), optionally
+    written with its unit ("30題" / "90秒").  Before,
+    int()/parseInt split the platforms for the test
+    count and sprint seconds exactly as they once did
+    for the daily goal: "３０" read 30 on desktop and
+    the 20 default on the phone, "30abc" / "30.5" read
+    the default on desktop and 30 on the phone.
+    Mobile plainIntValue mirrors this.
+    """
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return max(-sentinel, min(sentinel, value))
+    if isinstance(value, float):
+        if value != value or abs(value) == float("inf"):
+            return None
+        return max(-sentinel, min(sentinel, int(value)))
+    if isinstance(value, str):
+        text = _fold_nd_digits(value.strip())
+        text = text.replace("＋", "+").replace(
+            "－", "-").replace("−", "-")
+        text = re.sub(unit_pattern, "", text,
+                      flags=re.IGNORECASE)
+        if not re.fullmatch(r"[+-]?\d(?:_?\d)*", text):
+            return None
+        digits = text.lstrip("+-").replace(
+            "_", "").lstrip("0")
+        if len(digits) > len(str(sentinel)):
+            return -sentinel if text.startswith("-") \
+                else sentinel
+        return int(text.replace("_", ""))
+    return None
+
+
 def clean_daily_goal(value) -> int:
     goal = _daily_goal_value(value, shapes=True)
     if goal is None:
@@ -6990,7 +7062,7 @@ _ANKI_SPECIAL_RE = re.compile(
     r'[&<>"\t\r\n\v\f\x1c-\x1e\x85\u2028\u2029]')
 
 
-def _anki_field(text) -> str:
+def _anki_field(text, line_start: bool = False) -> str:
     """One Anki field: HTML-escaped, newlines as ``<br>``.
 
     Anki fields are HTML, so card text is escaped first —
@@ -7011,6 +7083,18 @@ def _anki_field(text) -> str:
     _directive = re.match(
         r"(\s*)([#\uff03])(\s*columns\s*:)", text,
         re.IGNORECASE)
+    # v3.10.583: Anki ignores every line starting with #
+    # (a comment, or a #key:value header at the top), so
+    # a question starting "#fruit" or "#separator:comma"
+    # vanished in Anki although CardMark re-import read
+    # it back.  The question field starts its line, so
+    # its leading # / ＃ is entity-escaped like the
+    # #columns: case above; Anki renders it as # and
+    # import unescapes it back exactly.  An answer field
+    # never starts a line and stays literal.
+    if line_start and not _directive and \
+            text[:1] in ("#", "\uff03"):
+        _directive = re.match(r"()([#\uff03])()", text)
     # Fast path (v3.8.5): no HTML/tab/newline/quote character
     # and no formula-escape lead means every transform below
     # is the identity (the ordinary Anki field).
@@ -7290,10 +7374,19 @@ def export_cards(cards: list[Card], fmt: str) -> str:
         lines = []
         for card in cards:
             lines.append("\t".join([
-                _anki_field(card.question),
+                _anki_field(card.question, line_start=True),
                 _anki_field(card.answer),
                 " ".join(_export_tags(card.tags))]))
-        return "\n".join(lines) + ("\n" if lines else "")
+        if not lines:
+            return ""
+        # v3.10.583: say how to read the file.  Without
+        # the headers Anki guessed the separator and,
+        # with Allow HTML off, showed <br> and entities
+        # literally instead of the line breaks and
+        # characters they stand for.  CardMark import
+        # already reads both headers.
+        return ("#separator:tab\n#html:true\n"
+                + "\n".join(lines) + "\n")
     raise ValueError(_bilingual(
         f"unknown export format: {fmt}",
         "不支援的匯出格式，請選 CSV、Anki、列印或分享包"))
@@ -10426,11 +10519,13 @@ def clean_test_kinds(kinds) -> list[str]:
 
 
 def clean_test_count(count) -> int:
-    if isinstance(count, bool):
-        return TEST_DEFAULT_COUNT
-    try:
-        value = int(count)
-    except (TypeError, ValueError, OverflowError):
+    # v3.10.579: plain integer spelling, like the daily
+    # goal (see _plain_int_value) — "３０" / "30題" is
+    # 30 on both ends, "30abc" / "30.5" is junk on both.
+    value = _plain_int_value(
+        count, 999,
+        r"\s*(?:張|題|個|cards?|questions?)\s*$")
+    if value is None:
         value = TEST_DEFAULT_COUNT
     return max(1, min(TEST_MAX_COUNT, value))
 
@@ -12334,16 +12429,28 @@ def parse_share_pack(data) -> dict:
                 "reference": reference[:2000],
             })
     if not images:  # older/hand-made packs: derive from card text
+        # v3.10.585: derived notes cap like listed ones
+        # (2 * SHARE_MAX_CARDS, as the phone already did)
+        # and say so — a pack whose card text referenced
+        # 24,000 photos previewed all 24,000 with no
+        # truncated flag, past every other share cap.
         for index, card in enumerate(cards):
+            if images_truncated:
+                break
             for side, text in (("question", card.question),
                                ("answer", card.answer),
                                ("hint", card.hint)):
                 for alt, reference in extract_images(text):
                     if reference.lower().startswith("data:"):
                         continue
+                    if len(images) >= 2 * SHARE_MAX_CARDS:
+                        images_truncated = True
+                        break
                     images.append({"card_index": index,
                                    "side": side, "alt": alt,
                                    "reference": reference})
+                if images_truncated:
+                    break
     raw_name = _deck_name(data)
     return {
         "name": (raw_name or "CardMark deck")[:120],
@@ -12725,11 +12832,13 @@ SPRINT_MAX_SECONDS = 300
 
 
 def clean_sprint_seconds(value) -> int:
-    if isinstance(value, bool):
-        return SPRINT_DEFAULT_SECONDS
-    try:
-        seconds = int(value)
-    except (TypeError, ValueError, OverflowError):
+    # v3.10.579: plain integer spelling (see
+    # _plain_int_value) — "９０" / "90秒" is 90 on both
+    # ends, "90abc" / "90.5" is junk on both.
+    seconds = _plain_int_value(
+        value, 9999,
+        r"\s*(?:秒|seconds?|secs?|s)\s*$")
+    if seconds is None:
         return SPRINT_DEFAULT_SECONDS
     return max(SPRINT_MIN_SECONDS,
                min(SPRINT_MAX_SECONDS, seconds))
@@ -14456,10 +14565,21 @@ def _backup_decks_list(raw):
             return [raw]
         decks = []
         for key, deck in raw.items():
-            if isinstance(deck, dict):
-                if not _deck_id(deck) \
-                        and _scalar_text(key).strip():
-                    deck = {**deck, "id": key}
+            # v3.10.586: {"食物": [cards]} is a deck named
+            # 食物 — the list value was skipped whole, so
+            # the backup restored with that deck gone; and
+            # {"食物": {cards}} kept the key only as id, so
+            # it restored as a deck literally named "Deck".
+            if isinstance(deck, (list, tuple)):
+                decks.append({"name": key,
+                              "cards": list(deck)})
+            elif isinstance(deck, dict):
+                if _scalar_text(key).strip():
+                    deck = {**deck}
+                    if not _deck_id(deck):
+                        deck["id"] = key
+                    if not _deck_name(deck).strip():
+                        deck["name"] = key
                 decks.append(deck)
         return decks
     return None
@@ -14549,8 +14669,29 @@ def _backup_settings_map(raw):
     if isinstance(raw, (list, tuple)):
         out = {}
         for entry in raw:
-            if isinstance(entry, dict):
-                out.update(entry)
+            # v3.10.586: [{"key": "theme", "value":
+            # "dark"}] and [["theme", "dark"]] are the
+            # same settings — they restored as settings
+            # literally named key/value, or not at all.
+            if isinstance(entry, (list, tuple)) \
+                    and len(entry) == 2 \
+                    and _scalar_text(entry[0]).strip():
+                out[_scalar_text(entry[0]).strip()] = entry[1]
+            elif isinstance(entry, dict):
+                found_k, name = _backup_field(
+                    entry, ("key", "name", "名稱", "設定"),
+                    lambda v: bool(_scalar_text(v).strip()))
+                found_v, value = _backup_field(
+                    entry, ("value", "值", "設定值"))
+                if found_k and found_v:
+                    out[_scalar_text(name).strip()] = value
+                    for k, v in entry.items():
+                        if _backup_fold(k) not in (
+                                "key", "name", "名稱", "設定",
+                                "value", "值", "設定值"):
+                            out[k] = v
+                else:
+                    out.update(entry)
         return out
     return {}
 
@@ -16023,7 +16164,33 @@ def _sniff_import_separator(body_lines, default: str) -> str:
     instead of sinking the whole file.  A file that
     really uses the expected separator is untouched, even
     if answers contain semicolons."""
-    sample = [ln for ln in body_lines if ln.strip()][:5]
+    # v3.10.582: a separator inside a quoted field is card
+    # text, not the file's separator.  A semicolon file
+    # whose quoted questions contain commas (or a comma
+    # file whose quoted questions contain tabs) read as
+    # "the expected separator is present", sniffing never
+    # ran, and every row was skipped as an empty answer.
+    # Judge separators only outside double quotes ("" is
+    # an escaped quote; an unclosed quote runs to line end).
+    def outside_quotes(line: str) -> str:
+        out, i = [], 0
+        while i < len(line):
+            if line[i] == '"':
+                i += 1
+                while i < len(line):
+                    if line[i] == '"':
+                        if line[i + 1:i + 2] == '"':
+                            i += 2
+                            continue
+                        i += 1
+                        break
+                    i += 1
+            else:
+                out.append(line[i])
+                i += 1
+        return "".join(out)
+    sample = [outside_quotes(ln)
+              for ln in body_lines if ln.strip()][:5]
     if not sample or any(default in ln for ln in sample):
         return default
     # v3.10.461: the extension can simply be wrong about
@@ -16118,12 +16285,21 @@ def parse_import_text(text: str, fmt: str | None = None,
         # an answer over the declared semicolon and splits
         # every card in the wrong place.  The declared
         # separator wins; a "sep=banana" card stays data.
+        # v3.10.582: the same declaration quoted or spelled
+        # out -- sep=";" / sep=';' / sep=tab / sep=comma --
+        # is the same line; it used to become a fake card
+        # (sep=") or a skipped row and sniffing took over.
         sep_declared = re.fullmatch(
-            r"\s*(?:sep|ｓｅｐ)\s*[=＝]\s*(\\t|\t|[,;|，；｜])\s*",
+            r"\s*(?:sep|ｓｅｐ)\s*[=＝]\s*[\"']?"
+            r"(\\t|\t|[,;|，；｜]|tab|comma|semicolon|pipe)"
+            r"[\"']?\s*",
             all_lines[body_start], re.IGNORECASE)
         if sep_declared and separator is None:
-            value = sep_declared.group(1)
-            separator = "\t" if value in ("\\t", "\t") else value
+            value = sep_declared.group(1).lower()
+            separator = {"\\t": "\t", "\t": "\t",
+                         "tab": "\t", "comma": ",",
+                         "semicolon": ";", "pipe": "|",
+                         }.get(value, value)
             body_start += 1
             continue
         directive = directive_re.match(folded)
@@ -16488,6 +16664,20 @@ def parse_quizlet_text(text: str, term_sep: str = "tab",
         .replace("\u2028", "\n").replace("\u2029", "\n")
     term = decode_separator(term_sep, "term")
     card = decode_separator(card_sep, "card")
+    # v3.10.582: a named separator also splits on its
+    # full-width twin in the data.  Picking "colon" /
+    # "comma" while the pasted cards were typed with a
+    # Chinese IME (apple：蘋果 / apple，蘋果) skipped
+    # every card as "no term separator".  A custom
+    # separator stays literal exactly as typed.
+    _named = _import_fold(term_sep).strip()
+    term_twins = [term]
+    if _named in ("comma", "逗號", "semicolon", "分號",
+                  "pipe", "直線", "豎線", "colon", "冒號"):
+        twin = {",": "，", ";": "；", "|": "｜",
+                ":": "："}.get(term)
+        if twin:
+            term_twins.append(twin)
     if not term or not card:
         return [], ["separator must not be empty"
                     "（分隔符號不能是空的，請選一個分隔方式）"]
@@ -16507,13 +16697,16 @@ def parse_quizlet_text(text: str, term_sep: str = "tab",
         chunk = chunk.strip()
         if not chunk:
             continue
-        if term not in chunk:
+        hits = [(chunk.find(t), t) for t in term_twins]
+        hits = [(at, t) for at, t in hits if at >= 0]
+        if not hits:
             warnings.append(
                 f"card {number}: skipped (no term separator)"
                 f"（第 {number} 張已略過：找不到分隔符號，"
                 "請確認題目和答案之間有分隔）")
             continue
-        raw_q, raw_a = chunk.split(term, 1)
+        at, used = min(hits)
+        raw_q, raw_a = chunk[:at], chunk[at + len(used):]
         question = _clean_import_field(raw_q)
         answer = _clean_import_field(raw_a)
         if not question or not answer:
@@ -17154,7 +17347,8 @@ def _md_word_char(char: str) -> bool:
 
 def _md_inline(text: str, base_styles: list[str],
                _depth: int = 0,
-               _budget: list[int] | None = None) -> list[dict]:
+               _budget: list[int] | None = None,
+               _in_link: bool = False) -> list[dict]:
     """Inline Markdown segments, linear-time scan (v3.7.5).
 
     The old single-regex version was quadratic on input like
@@ -17213,8 +17407,38 @@ def _md_inline(text: str, base_styles: list[str],
         form format_photo_card writes, which used to render as
         literal text / a src still wearing its ``<>``), and an
         optional quoted title may follow either form."""
-        bracket = next_at(occurrences("]"),
-                          i + 2 if image else i + 1)
+        if image:
+            bracket = next_at(occurrences("]"), i + 2)
+        else:
+            # v3.10.584: a link label may itself carry a
+            # photo / bold / code — [![cat](src)](href),
+            # [**docs**](href), [`a]b`](href) printed as
+            # literal syntax on the desktop sheet while
+            # the phone rendered them, and the linked-
+            # image warning counted a photo that never
+            # printed.  The label ends at its matching
+            # bracket (nested brackets count, a bracket
+            # inside a code span is code), charged to the
+            # shared budget so bracket floods stay linear.
+            bracket = -1
+            depth = 1
+            pos = i + 1
+            while pos < n:
+                char = text[pos]
+                if char == "`":
+                    closer = text.find("`", pos + 1)
+                    if closer > pos:
+                        pos = closer + 1
+                        continue
+                elif char == "[":
+                    depth += 1
+                elif char == "]":
+                    depth -= 1
+                    if depth == 0:
+                        bracket = pos
+                        break
+                pos += 1
+            _budget[0] -= (bracket if bracket >= 0 else n) - i
         if bracket < 0 or (not image and bracket == i + 1) \
                 or bracket + 1 >= n or text[bracket + 1] != "(":
             return None
@@ -17284,14 +17508,27 @@ def _md_inline(text: str, base_styles: list[str],
         if k >= n or text[k] != ")":
             return None
         if image:
-            return k + 1, {"kind": "image", "text": "",
-                           "alt": text[i + 2:bracket],
-                           "src": href,
-                           "styles": list(base_styles), "href": ""}
-        return k + 1, {"kind": "text",
-                       "text": text[i + 1:bracket],
-                       "styles": base_styles + ["link"],
-                       "href": href}
+            return k + 1, [{"kind": "image", "text": "",
+                            "alt": text[i + 2:bracket],
+                            "src": href,
+                            "styles": list(base_styles),
+                            "href": ""}]
+        # v3.10.584: parse the label itself (photo, bold,
+        # italic, code) like the phone does; a nested
+        # link stays literal text inside this one.
+        label = text[i + 1:bracket]
+        _budget[0] -= len(label)
+        segments = _md_inline(
+            label, base_styles + ["link"], _depth + 1,
+            _budget, _in_link=True)
+        if not segments:
+            segments = [{"kind": "text", "text": label,
+                         "styles": base_styles + ["link"],
+                         "href": href}]
+        for segment in segments:
+            if not segment.get("href"):
+                segment["href"] = href
+        return k + 1, segments
 
     def parse_wrapped(i: int, pairs: list[int],
                       singles: list[int]):
@@ -17332,7 +17569,7 @@ def _md_inline(text: str, base_styles: list[str],
                 _budget[0] -= len(inner)
                 return closer + 2, _md_inline(
                     inner, base_styles + ["bold"],
-                    _depth + 1, _budget)
+                    _depth + 1, _budget, _in_link)
         if i + 1 >= n or text[i + 1].isspace():
             return None
         start = i + 2
@@ -17354,7 +17591,7 @@ def _md_inline(text: str, base_styles: list[str],
             _budget[0] -= len(inner)
             return closer + 1, _md_inline(
                 inner, base_styles + ["italic"],
-                _depth + 1, _budget)
+                _depth + 1, _budget, _in_link)
 
     segments: list[dict] = []
     pos = 0
@@ -17369,7 +17606,7 @@ def _md_inline(text: str, base_styles: list[str],
         if char == "!" and text[i + 1:i + 2] == "[":
             parsed = parse_link(i, image=True)
             if parsed is not None:
-                match = parsed[0], [parsed[1]]
+                match = parsed
         elif char == "*":
             match = parse_wrapped(i, occurrences("**"),
                                   occurrences("*"))
@@ -17386,10 +17623,10 @@ def _md_inline(text: str, base_styles: list[str],
                 match = closer + 1, [{
                     "kind": "text", "text": text[i + 1:closer],
                     "styles": base_styles + ["code"], "href": ""}]
-        elif char == "[":
+        elif char == "[" and not _in_link:
             parsed = parse_link(i, image=False)
             if parsed is not None:
-                match = parsed[0], [parsed[1]]
+                match = parsed
         if match is None:
             pos = i + 1
             continue
@@ -17603,10 +17840,20 @@ def markdown_to_html(text: str) -> str:
             # bilingual placeholder name instead.
             alt = _display_safe(
                 segment.get("alt", "")).strip()
+            href = _display_safe(segment.get("href") or "")
+            linked = "link" in styles \
+                and _SAFE_HREF_RE.match(href)
             if _safe_image_src(src):
-                out.append(
+                chunk = (
                     f'<img alt="{_html.escape(alt or "圖片 / Image", quote=True)}" '
                     f'src="{_html.escape(src, quote=True).replace(" ", "%20")}">')
+                if linked:
+                    # v3.10.584: [![cat](src)](href) — the
+                    # photo is the link, like the phone.
+                    chunk = (
+                        f'<a href="{_html.escape(href, quote=True).replace(" ", "%20")}" '
+                        f'rel="noopener noreferrer">{chunk}</a>')
+                out.append(chunk)
             else:
                 # v3.10.569: a photo that may not render
                 # (file:/javascript:/absolute/parent path)
@@ -17621,6 +17868,10 @@ def markdown_to_html(text: str) -> str:
                     chunk = f"<strong>{chunk}</strong>"
                 if "italic" in styles:
                     chunk = f"<em>{chunk}</em>"
+                if linked:
+                    chunk = (
+                        f'<a href="{_html.escape(href, quote=True).replace(" ", "%20")}" '
+                        f'rel="noopener noreferrer">{chunk}</a>')
                 out.append(chunk)
             continue
         chunk = _html.escape(
@@ -17756,6 +18007,40 @@ def _print_link_urls(html: str) -> str:
     if "<a href=" not in html:
         return html
 
+    # v3.10.584: one link whose label carries a photo /
+    # bold / italic renders as adjacent anchors with the
+    # same address — the sheet printed the address after
+    # every piece.  Adjacent same-address anchors are
+    # one link on paper, address shown once at the end.
+    merged: list[str] = []
+    pos = 0
+    group: list[re.Match] = []
+
+    def flush() -> None:
+        if not group:
+            return
+        first = group[0]
+        inner = "".join(m.group(3) for m in group)
+        merged.append(
+            f'<a href="{first.group(1)}"{first.group(2)}>'
+            f"{inner}</a>")
+        group.clear()
+
+    for match in _PRINT_LINK_RE.finditer(html):
+        if group and match.start() == group[-1].end() \
+                and match.group(1) == group[0].group(1) \
+                and match.group(2) == group[0].group(2):
+            group.append(match)
+            pos = match.end()
+            continue
+        flush()
+        merged.append(html[pos:match.start()])
+        group.append(match)
+        pos = match.end()
+    flush()
+    merged.append(html[pos:])
+    html = "".join(merged)
+
     def show(match: re.Match) -> str:
         href = _html.unescape(match.group(1))
         label = _html.unescape(
@@ -17887,7 +18172,10 @@ def printable_html(cards: list[Card], title: str = "CardMark",
             # (#Food, ＃food) printed ##Food / #＃food,
             # and a hash-only tag printed ### — the
             # sheet adds the one hash itself.
-            text = _single_line(tag).lstrip("#＃").strip()
+            # v3.10.584: "# #food" / "＃ ＃food" printed
+            # ##food — hash, space, hash is still one tag.
+            text = re.sub(r"^(?:[#＃]\s*)+", "",
+                          _single_line(tag)).strip()
             key = _clean_tag_name(text)
             if text and key and key not in seen_tags:
                 seen_tags.add(key)
