@@ -13069,9 +13069,33 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         # question/meaning capped at 1000 chars like OCR.
         question = " ".join(self._photo_entries[
             "photo_question"].get().split())[:1000]
-        answer = (" ".join(self._photo_entries[
+        typed_answer = " ".join(self._photo_entries[
             "photo_answer"].get().split())[:1000]
-            or filename_answer(image_path)[:1000])
+        answer = typed_answer or filename_answer(image_path)[:1000]
+        # v3.10.572: local OCR text first (tesseract when the
+        # device has it) — text question/answer cards, the
+        # whole photo is not stuffed into every card.  No
+        # OCR engine / no text falls through to ink bands.
+        ocr_cards = []
+        exe = shutil.which("tesseract")
+        if exe:
+            for langs in ("chi_tra+eng", "eng"):
+                try:
+                    out = subprocess.run(
+                        [exe, str(image_path), "stdout",
+                         "--psm", "6", "-l", langs],
+                        capture_output=True, text=True,
+                        timeout=20)
+                except Exception:
+                    break
+                if out.returncode == 0 and out.stdout.strip():
+                    ocr_cards = flashdrill.ocr_text_cards(
+                        out.stdout.splitlines(),
+                        question, typed_answer)
+                    break
+        if ocr_cards:
+            self._finish_text_cards(ocr_cards)
+            return
         bands = []
         if Image is not None:
             try:
@@ -13273,6 +13297,29 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             self._photo_hint.configure(
                 text=self._t("photo_auto_save_fail"))
             return
+        self._after_auto_cards(blocks)
+
+    def _finish_text_cards(self, cards: list) -> None:
+        """OCR text cards land as plain text (v3.10.572):
+        no photo asset copied, quiz starts at once."""
+        try:
+            deck = self.state.photo_target_deck()
+            blocks = [flashdrill.format_text_card(
+                c.get("q") or "", c.get("a") or "",
+                list(c.get("tags") or ["auto"]),
+                hint=c.get("hint") or "") for c in cards]
+            append_blocks_to_deck(deck, blocks)
+            if deck in self.state.deck_paths:
+                self.state.load_paths(self.state.deck_paths)
+            else:
+                self.state.load_paths([deck])
+        except Exception:
+            self._photo_hint.configure(
+                text=self._t("photo_auto_save_fail"))
+            return
+        self._after_auto_cards(blocks)
+
+    def _after_auto_cards(self, blocks: list) -> None:
         self._close_photo_dialog()
         if self._image_queue is not None:
             self._image_queue.advance()

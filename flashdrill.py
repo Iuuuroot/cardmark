@@ -123,7 +123,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import unquote as _url_unquote
 
-__version__ = "3.10.566"
+__version__ = "3.10.572"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 
@@ -2455,6 +2455,104 @@ def content_bands(row_dark, max_bands: int = 12) -> list[dict]:
     min_h = max(6, len(rows) * 0.015)
     return [{"y": a / len(rows) * 100, "h": (b - a) / len(rows) * 100}
             for a, b in bands if b - a >= min_h][:max_bands] if rows else []
+
+def _ocr_line_pair(line: str):
+    """Term/meaning split of one OCR line (mobile parity)."""
+    m = re.search(r"\{\{([^{}]+)\}\}", line)
+    if m:
+        return (line[:m.start()] + "____" + line[m.end():],
+                m.group(1).strip())
+    m = re.match(r"^(.{1,80}?)\s*(?:[:：=]|—|–|\s-\s|\t)\s*(.+)$", line)
+    if m and any(c.isalpha() for c in m.group(1)) \
+            and not m.group(1).strip().isdigit():
+        return m.group(1).strip(), m.group(2).strip()
+    m = re.match(r"^(.+?)\s*(?:means|意思是|是|為)\s*(.+)$", line, re.I)
+    if m and len(m.group(1)) <= 40:
+        return m.group(1).strip(), m.group(2).strip()
+    m = re.match(r"^([A-Za-z][A-Za-z'’ .-]{0,60}?)\s+"
+                 r"([㐀-鿿].*)$", line)
+    if m:
+        return m.group(1).strip(), m.group(2).strip()
+    m = re.match(r"^([㐀-鿿][㐀-鿿·]{0,20}?)\s+([A-Za-z].*)$", line)
+    if m:
+        return m.group(1).strip(), m.group(2).strip()
+    m = re.match(r"^(.{1,60}?)\s*[（(]([^()（）]+)[)）]\s*$", line)
+    if m:
+        return m.group(1).strip(), m.group(2).strip()
+    return None
+
+
+def ocr_text_cards(lines, typed_q: str = "",
+                   typed_a: str = "") -> list[dict]:
+    """OCR lines -> text question/answer cards (v3.10.572).
+
+    Mobile ocrTextCards parity: term/meaning lines split,
+    a question line pairs with the next line, the rest
+    become context cloze from neighbouring lines.  No
+    photo is stuffed into these cards.
+    """
+    def clean(v):
+        return " ".join(str(v or "").split())[:1000]
+    rows, seen = [], set()
+    for raw in lines or []:
+        line = clean(re.sub(r"^\s*(?:[-*•·]|\d+[.)、])\s*", "",
+                            str(raw or "")))
+        if line and line not in seen:
+            seen.add(line); rows.append(line)
+    cards = []
+
+    def push(q, a):
+        q, a = clean(q), clean(a)
+        if q and a and q != a:
+            cards.append({"q": q, "a": a, "hint": "",
+                          "tags": ["auto"], "cloze": False})
+    pending = ""
+    i = 0
+    while i < len(rows) and len(cards) < 20:
+        line = rows[i]
+        qm = re.match(r"^(?:Q|問|題目)\s*[:：]\s*(.+)$", line, re.I)
+        am = re.match(r"^(?:A|答|答案|意思)\s*[:：]\s*(.+)$", line, re.I)
+        if qm:
+            pending = qm.group(1); i += 1; continue
+        if am and pending:
+            push(pending, am.group(1)); pending = ""; i += 1; continue
+        if pending:
+            push(pending, line); pending = ""; i += 1; continue
+        pair = _ocr_line_pair(line)
+        if pair:
+            push(*pair); i += 1; continue
+        nxt = rows[i + 1] if i + 1 < len(rows) else None
+        next_loose = nxt and not _ocr_line_pair(nxt) and not re.match(
+            r"^(?:Q|A|問|答|題目|答案|意思)\s*[:：]", nxt, re.I)
+        short = len(line) <= 32 and len(line.split()) <= 4
+        cjk = lambda t: any("㐀" <= c <= "鿿" for c in t)
+        if next_loose and (line.endswith(("?", "？")) or (
+                short and (cjk(nxt) != cjk(line)
+                           or len(nxt) > len(line) + 8))):
+            push(line, nxt); i += 2; continue
+        ctx = "\n".join(x for x in (
+            rows[i - 1] if i else "", "____",
+            rows[i + 1] if i + 1 < len(rows) else "") if x)
+        if ctx != "____":
+            push(ctx, line)
+        else:
+            words = re.findall(r"[A-Za-z]{4,}", line)
+            if words:
+                word = max(words, key=len)
+                push(line.replace(word, "____", 1), word)
+            else:
+                push("____", line)
+        i += 1
+    if pending and len(cards) < 20:
+        push("____", pending)
+    q0, a0 = clean(typed_q), clean(typed_a)
+    if cards and q0:
+        cards[0]["q"] = q0 if cards[0]["q"] == "____" \
+            else (q0 + "\n" + cards[0]["q"])[:1000]
+    if cards and a0:
+        cards[0]["a"] = a0
+    return cards[:20]
+
 
 def format_photo_card(image_reference: str, question: str, answer: str,
                       tags: list[str] | None = None,
@@ -6733,6 +6831,18 @@ def _csv_escape_cell(text) -> str:
     _csv_unescape_cell), so export -> import round-trips exactly.
     """
     text = text if isinstance(text, str) else _scalar_text(text)
+    # v3.10.568: every line separator import splits on
+    # (NEL / LS / PS copied from a web page, VT / FF and
+    # the file/group/record separators) is a line break
+    # inside the cell, like the Anki field (v3.10.554).
+    # Left raw, the csv writer did not quote U+0085 /
+    # U+2028 / U+2029, so import split the row there and
+    # the text before the separator (and the hint after
+    # it) was lost; VT / FF / FS-GS-RS came back as
+    # replacement characters.  As \n the writer quotes
+    # the cell and it round-trips as a line break.
+    text = re.sub(r"\r\n?|[\v\f\x1c-\x1e\x85"
+                  r"\u2028\u2029]", "\n", text)
     # Fast path (v3.8.5): only a leading run of apostrophes
     # then whitespace can hide a formula marker; an ordinary
     # cell (100,000 of them in a 20,000-card CSV export)
@@ -6836,10 +6946,21 @@ def _anki_field(text) -> str:
     TSV field and become spaces.
     """
     text = text if isinstance(text, str) else _scalar_text(text)
+    # v3.10.568: a question that itself reads like Anki's
+    # #columns: directive was eaten as that directive on
+    # re-import (the whole card vanished), although the
+    # other directives (#separator:, #html:) beside a tab
+    # read as card text.  The leading # is entity-escaped
+    # (&#35; / &#65283; for the full-width ＃): Anki renders
+    # it as #, and import unescapes HTML only after the
+    # directive check, so the card survives exactly.
+    _directive = re.match(
+        r"(\s*)([#\uff03])(\s*columns\s*:)", text,
+        re.IGNORECASE)
     # Fast path (v3.8.5): no HTML/tab/newline/quote character
     # and no formula-escape lead means every transform below
     # is the identity (the ordinary Anki field).
-    if not _ANKI_SPECIAL_RE.search(text):
+    if not _directive and not _ANKI_SPECIAL_RE.search(text):
         if text[:1] not in ("'", " "):
             return text
         lead = text.lstrip(" ")
@@ -6863,6 +6984,15 @@ def _anki_field(text) -> str:
     # &amp;quot; by then, so the two never collide.
     escaped = _html.escape(text, quote=False) \
         .replace('"', "&quot;").replace("\n", "<br>")
+    if _directive:
+        # After HTML escaping, so the entity itself is not
+        # re-escaped to &amp;#35; (a literal &#35; in the
+        # card is already &amp;#35; by then).
+        at = _directive.start(2)
+        escaped = (escaped[:at]
+                   + ("&#35;" if _directive.group(2) == "#"
+                      else "&#65283;")
+                   + escaped[at + 1:])
     # A leading apostrophe before a formula ("'=x") is the CSV
     # formula-escape shape, and import strips one level of it
     # from TSV fields too — so an Anki field that genuinely
@@ -11726,21 +11856,70 @@ def _share_images_list(value) -> list:
     return []
 
 
+def _share_image_note_ref(entry):
+    """(reference, card_index) of one image note, healed."""
+    if isinstance(entry, str):
+        entry = {"reference": entry}
+    if not isinstance(entry, dict):
+        return "", 0
+    reference = _display_safe(_share_field_text(_side_text(
+        _backup_field(entry, _SHARE_IMAGE_REF_KEYS)[1],
+        _SHARE_IMAGE_REF_KEYS)))
+    # v3.10.571: a web-copy separator or zero-width mark
+    # inside a reference is not part of the file name.
+    reference = "".join(
+        ch for ch in reference
+        if ch not in "\n\u200b\u200c\u200d\ufeff\u00ad"
+    ).strip()
+    return reference, _share_card_index(_backup_field(
+        entry, ("card_index", "index", "編號"))[1])
+
+
 def _share_image_count(pack) -> int:
     # v3.10.556: count only notes the importer keeps (a
     # usable reference) — junk entries inflated the
     # share message's image count.
+    # v3.10.571: a note pointing at a card the pack does
+    # not carry (or at an embedded data: photo, which
+    # travels in the card text) is not a missing file,
+    # and a pack with no usable notes still warns about
+    # the photos its card text references, exactly as
+    # parse derives them — the message used to stay
+    # silent there and count ghosts elsewhere.
+    raw_cards = _deck_cards(pack) \
+        if isinstance(pack, dict) else None
+    fields = []
+    if raw_cards is not None:
+        for entry in raw_cards:
+            if len(fields) >= SHARE_MAX_CARDS:
+                break
+            if not isinstance(entry, dict):
+                continue
+            card = _share_card_fields(entry)
+            if card["question"].strip() \
+                    and card["answer"].strip():
+                fields.append(card)
     _found, value = _backup_field(pack, ("images", "圖片"))
-    if not _found:
-        return 0
     count = 0
-    for entry in _share_images_list(value):
-        if isinstance(entry, str):
-            count += bool(entry.strip())
-        elif isinstance(entry, dict):
-            count += bool(_side_text(_backup_field(
-                entry, _SHARE_IMAGE_REF_KEYS)[1],
-                _SHARE_IMAGE_REF_KEYS).strip())
+    if _found:
+        for entry in _share_images_list(value):
+            reference, index = _share_image_note_ref(entry)
+            if reference and not reference.lower() \
+                    .startswith("data:") and (
+                    raw_cards is None
+                    or 0 <= index < len(fields)):
+                count += 1
+                if count >= 2 * SHARE_MAX_CARDS:
+                    return count
+    if count or raw_cards is None:
+        return count
+    for card in fields:
+        for side in ("question", "answer", "hint"):
+            for _alt, reference in extract_images(card[side]):
+                if not reference.lower().startswith("data:"):
+                    count += 1
+                    if count >= 2 * SHARE_MAX_CARDS:
+                        return count
     return count
 
 
@@ -12068,31 +12247,34 @@ def parse_share_pack(data) -> dict:
         # v3.10.506: Reference/Side/Alt/CardIndex spellings
         # are the same image note; v3.10.542 adds src /
         # 圖片, the 答案 side and lines/{text} alt text.
-        if isinstance(entry, str):
-            entry = {"reference": entry}
-        _ref = _side_text(_backup_field(
-            entry, _SHARE_IMAGE_REF_KEYS)[1],
-            _SHARE_IMAGE_REF_KEYS) \
-            if isinstance(entry, dict) else ""
-        if isinstance(entry, dict) and _ref.strip():
+        # v3.10.571: a note for a card the pack does not
+        # carry, or for an embedded data: photo, is not
+        # a missing file — it inflated the preview count
+        # and warned about a placeholder that never
+        # appears; with no usable notes left, the photos
+        # in the card text are derived below as before.
+        # Alt text is one display-safe line, capped.
+        reference, index = _share_image_note_ref(entry)
+        if reference and not reference.lower() \
+                .startswith("data:") \
+                and 0 <= index < len(cards):
             if len(images) >= 2 * SHARE_MAX_CARDS:
                 images_truncated = True
                 break
-            reference = _ref.strip()
+            alt = _single_line(_side_text(_backup_field(
+                entry, ("alt", "說明", "替代文字"))[1],
+                ("alt", "說明", "替代文字"))) \
+                if isinstance(entry, dict) else ""
             images_truncated = images_truncated \
-                or len(reference) > 2000
+                or len(reference) > 2000 or len(alt) > 500
             _side = _backup_fold(_backup_field(
-                entry, ("side", "面", "位置"))[1])
+                entry, ("side", "面", "位置"))[1]) \
+                if isinstance(entry, dict) else ""
             images.append({
-                "card_index": _share_card_index(
-                    _backup_field(
-                        entry, ("card_index", "index",
-                                "編號"))[1]),
+                "card_index": index,
                 "side": _SHARE_IMAGE_SIDES.get(
                     _side, "question"),
-                "alt": _side_text(_backup_field(
-                    entry, ("alt", "說明", "替代文字"))[1],
-                    ("alt", "說明", "替代文字")),
+                "alt": alt[:500],
                 "reference": reference[:2000],
             })
     if not images:  # older/hand-made packs: derive from card text
@@ -12113,9 +12295,11 @@ def parse_share_pack(data) -> dict:
         "card_count": len(cards),
         # v3.10.4: backup metadata cleans like card text;
         # v3.10.542: lines/{text: ...} metadata too.
-        "exported_at": _display_safe(_side_text(
+        # v3.10.571: metadata is one line — a newline in
+        # exported_at broke the preview sheet's rows.
+        "exported_at": _single_line(_side_text(
             data.get("exported_at"), ("exported_at",))),
-        "app_version": _display_safe(_side_text(
+        "app_version": _single_line(_side_text(
             data.get("app_version"), ("app_version",))),
         "image_note": _side_text(
             data.get("image_note"), ("image_note",))
@@ -12191,8 +12375,7 @@ def _share_pack_out(pack):
     if isinstance(pack, dict):
         return {k: _share_pack_out(v)
                 for k, v in pack.items()
-                if _backup_fold(k)
-                not in _BACKUP_SECRET_SETTING_KEYS}
+                if not _backup_secret_key(k)}
     if isinstance(pack, (list, tuple)):
         return [_share_pack_out(v) for v in pack]
     return pack
@@ -12239,9 +12422,14 @@ _SHARE_TOKEN_CHARS = (
     # (+/ and = padding, full-width spellings too) is
     # the same code.
     r"+/=\uff0b\uff0f\uff1d")
+# v3.10.571: a chat app may split a copied code with
+# zero-width marks / a soft hyphen instead of spaces;
+# they are wrap marks, not part of the code.
+_SHARE_WRAP = r"[\s\u200b-\u200d\ufeff\u00ad]"
 _SHARE_PREFIX_RE = re.compile(
     r"[Cc\uff23\uff43][Mm\uff2d\uff4d][1\uff11]"
-    r"[.\uff0e\u3002:\uff1a\-]\s*([" + _SHARE_TOKEN_CHARS
+    + _SHARE_WRAP + r"*[.\uff0e\u3002:\uff1a\-]"
+    + _SHARE_WRAP + r"*([" + _SHARE_TOKEN_CHARS
     + r"]+)")
 
 
@@ -12322,8 +12510,8 @@ def decode_share_code(text: str) -> dict:
         total = len(segments[0])
         while total <= SHARE_CODE_MAX_CHARS:
             cont = re.match(
-                r"\s+([" + _SHARE_TOKEN_CHARS + r"]+)",
-                text[pos:])
+                _SHARE_WRAP + r"+([" + _SHARE_TOKEN_CHARS
+                + r"]+)", text[pos:])
             if not cont:
                 break
             seg = _share_token_fold(cont.group(1))
@@ -12366,7 +12554,8 @@ def share_text(pack: dict, language: str = "zh",
     # v3.10.542: 牌組名稱 / title, a lines/{text: ...}
     # name, 卡片 / a {key: card} map / one bare card and
     # one image note read the same in the message too.
-    parsed_name = _deck_name(pack) or "CardMark deck"
+    # v3.10.571: the message caps the name like parse.
+    parsed_name = (_deck_name(pack) or "CardMark deck")[:120]
     raw_cards = _deck_cards(pack)
     # The actual card list outranks a hand-written card_count
     # (v3.8.4): a lying/negative count used to print "-5 cards"
@@ -14063,6 +14252,24 @@ _BACKUP_SECRET_SETTING_KEYS = frozenset({
     "geminiapikey", "geminikey", "apikey"})
 
 
+def _backup_secret_key(key) -> bool:
+    """A key field under any spelling (v3.10.571).
+
+    Only the exact folded names were stripped, so
+    x-api-key / google_api_key / my_api_key /
+    api_key_value / gemini_token / access_token rode
+    through make/parse/share into the next file beside
+    the clean top level.  A field naming an API key, a
+    password, or ending in token/secret is the same
+    secret; token_count and secretary are not."""
+    folded = _backup_fold(key)
+    return (folded in _BACKUP_SECRET_SETTING_KEYS
+            or "apikey" in folded
+            or "geminikey" in folded
+            or "password" in folded
+            or folded.endswith(("token", "secret")))
+
+
 def _strip_backup_secrets_deep(value, _depth=0):
     """Value with every Gemini-key field removed, any depth.
 
@@ -14077,8 +14284,7 @@ def _strip_backup_secrets_deep(value, _depth=0):
     if isinstance(value, dict):
         return {k: _strip_backup_secrets_deep(v, _depth + 1)
                 for k, v in value.items()
-                if _backup_fold(k)
-                not in _BACKUP_SECRET_SETTING_KEYS}
+                if not _backup_secret_key(k)}
     if isinstance(value, (list, tuple)):
         return [_strip_backup_secrets_deep(v, _depth + 1)
                 for v in value]
@@ -14220,7 +14426,13 @@ def _backup_stats_map(raw):
                 key = _card_question(rec)
             key = _scalar_text(key).strip()
             if key:
-                out[key] = rec
+                # v3.10.571: the same card listed twice
+                # kept the later record even when weaker,
+                # so a list-shaped backup restored less
+                # progress than it plainly carries.
+                _keep_stronger(
+                    out, _canonical_stats_key(key) or key,
+                    _clean_record(rec) or dict(rec))
         return out or None
     return None
 
@@ -14238,7 +14450,38 @@ def _backup_daily_map(raw):
                 entry, ("date", "day", "日期", "日子"),
                 lambda v: bool(_scalar_text(v).strip()))
             if _found:
-                out[_scalar_text(day).strip()] = entry
+                day_text = _scalar_text(day).strip()
+                parsed_day = _parse_day(day_text)
+                if parsed_day is not None:
+                    day_text = parsed_day.isoformat()
+                if day_text in out:
+                    # v3.10.571: same day listed twice
+                    # kept the later counts even when
+                    # smaller (see stats list above).
+                    merged = _clean_daily(
+                        {day_text: out[day_text]})
+                    for canon, counts in _clean_daily(
+                            {day_text: entry}).items():
+                        old = merged.get(canon)
+                        if old is None:
+                            merged[canon] = counts
+                        else:
+                            reviewed = max(
+                                old["reviewed"],
+                                counts["reviewed"])
+                            merged[canon] = {
+                                "reviewed": reviewed,
+                                "correct": min(
+                                    reviewed,
+                                    max(old["correct"],
+                                        counts["correct"]))}
+                    if merged:
+                        out.pop(day_text, None)
+                        out.update(merged)
+                    else:
+                        out[day_text] = entry
+                else:
+                    out[day_text] = entry
         return out or None
     return None
 
@@ -15044,6 +15287,19 @@ _IMPORT_HEADERS = {
     "keywords": "tags", "關鍵字": "tags",
     "hints": "hint", "note": "hint", "notes": "hint",
     "備註": "hint", "說明": "hint", "提示欄": "hint",
+    # v3.10.567: bookkeeping columns are not card text.
+    # Extra columns now land in the hint instead of
+    # vanishing (below), so the columns that really are
+    # metadata -- our own CSV source column, Anki's
+    # guid/deck/notetype and browser-export stats -- are
+    # named here and skipped on purpose.
+    "source": "ignore", "來源": "ignore", "guid": "ignore",
+    "deck": "ignore", "牌組": "ignore", "notetype": "ignore",
+    "note type": "ignore", "card type": "ignore",
+    "id": "ignore", "uuid": "ignore", "created": "ignore",
+    "modified": "ignore", "due": "ignore",
+    "interval": "ignore", "ease": "ignore",
+    "reviews": "ignore", "lapses": "ignore",
 }
 
 
@@ -15185,6 +15441,26 @@ def _clean_import_field(text: str, html: bool = True) -> str:
     if not html:
         # #html:false — literal text, entities included.
         return _csv_unescape_cell(text.strip()).strip()
+    # v3.10.567: Anki media syntax is not card text.  A
+    # [sound:...] reference stayed literal in the question
+    # (the audio itself is not imported, like .apkg media),
+    # and an <img alt="cat"> lost its alt text with the tag,
+    # so the row was skipped as an empty question although
+    # the field plainly said what the picture shows.
+    if "[sound:" in text.lower():
+        text = re.sub(r"\[sound:[^\]\n]*\]", "", text,
+                      flags=re.IGNORECASE)
+    if "<img" in text.lower():
+        def _img_alt(match):
+            alt = re.search(
+                r"alt\s*=\s*(?:\"([^\"]*)\"|'([^']*)'|([^\s>]+))",
+                match.group(0), re.IGNORECASE)
+            if not alt:
+                return ""
+            return next(g for g in alt.groups()
+                        if g is not None)
+        text = re.sub(r"<img\b[^>]*>", _img_alt, text,
+                      flags=re.IGNORECASE)
     if "&" not in text and "<" not in text:
         # Plain field (v3.8.5): no HTML to strip, no entity
         # to unescape; only trim + formula-unescape remain.
@@ -15774,6 +16050,21 @@ def parse_import_text(text: str, fmt: str | None = None,
         # the values read from the fold too (column names,
         # global tags and tokens all fold the same way).
         folded = _import_fold(stripped)
+        # v3.10.567: Excel writes its separator as a first
+        # "sep=;" line.  It was read as a data row (skipped
+        # with an empty-answer warning) and the separator
+        # was sniffed instead, which picks a comma inside
+        # an answer over the declared semicolon and splits
+        # every card in the wrong place.  The declared
+        # separator wins; a "sep=banana" card stays data.
+        sep_declared = re.fullmatch(
+            r"\s*(?:sep|ｓｅｐ)\s*[=＝]\s*(\\t|\t|[,;|，；｜])\s*",
+            all_lines[body_start], re.IGNORECASE)
+        if sep_declared and separator is None:
+            value = sep_declared.group(1)
+            separator = "\t" if value in ("\\t", "\t") else value
+            body_start += 1
+            continue
         directive = directive_re.match(folded)
         if not directive:
             # v3.10.384: a leading # comment (no delimiter) is
@@ -15814,7 +16105,7 @@ def parse_import_text(text: str, fmt: str | None = None,
                 if len(value_stripped) <= 6 else -1
             if 0 <= index < 64:
                 special_columns[index] = \
-                    "tags" if name == "tags column" else ""
+                    "tags" if name == "tags column" else "ignore"
         elif name == "columns":
             # v3.10.553: #columns:Front|Back|Tags names the
             # same columns; pipe was not a split point, so
@@ -15868,7 +16159,8 @@ def parse_import_text(text: str, fmt: str | None = None,
         # card literally q/a (Anki rows are always 3 cells)
         # was silently eaten as a header.
         if "q" in header and "a" in header and \
-                sum(1 for h in header if h) >= 3:
+                sum(1 for h in header
+                    if h in ("q", "a", "tags", "hint")) >= 3:
             columns = header
             columns_explicit = True
             rows = rows[1:]
@@ -15906,10 +16198,24 @@ def parse_import_text(text: str, fmt: str | None = None,
                 _import_fold(row[0].strip()).startswith("#"):
             continue  # comment / stray directive line, not a card
         fields = {"q": "", "a": "", "tags": "", "hint": ""}
+        # v3.10.567: a column past the mapped ones (a fifth
+        # positional column, a Page/Chapter header, a second
+        # Question/Answer column) used to vanish silently,
+        # although the .apkg reader keeps extra fields as
+        # the hint.  Extra text lands in the hint too; only
+        # named metadata columns ("ignore") are skipped.
+        extra: list[str] = []
         for index, cell in enumerate(row):
             key = columns[index] if index < len(columns) else ""
+            if key == "ignore":
+                continue
             if key in fields and not fields[key]:
                 fields[key] = cell
+            elif cell.strip():
+                if key == "tags":
+                    fields[key] += ";" + cell
+                else:
+                    extra.append(cell)
         question = _anki_cloze_convert(
             _clean_import_field(fields["q"], html_fields))
         answer = _anki_cloze_convert(
@@ -15928,9 +16234,11 @@ def parse_import_text(text: str, fmt: str | None = None,
             # Mixed cloze + {{occ:...}} keeps the occlusion.
             if answer and answer != question \
                     and "{{" not in answer \
-                    and answer not in question \
-                    and not fields["hint"]:
-                fields["hint"] = answer
+                    and answer not in question:
+                if not fields["hint"]:
+                    fields["hint"] = answer
+                else:
+                    extra.append(answer)
             answer = "; ".join(contents)
             question = _mask_cloze_preserving_occ(question)
         if not question or not answer:
@@ -15972,8 +16280,13 @@ def parse_import_text(text: str, fmt: str | None = None,
             continue
         if key:
             seen.add(key)
+        hint_parts = [_clean_import_field(fields["hint"],
+                                          html_fields)]
+        hint_parts += [_clean_import_field(cell, html_fields)
+                       for cell in extra]
         cards.append(Card(question=question, answer=answer, tags=tags,
-                          hint=_clean_import_field(fields["hint"], html_fields),
+                          hint="\n".join(
+                              part for part in hint_parts if part),
                           source=source, line=number,
                           cloze=cloze_card))
         if len(cards) >= IMPORT_MAX_CARDS:
@@ -17102,7 +17415,29 @@ def markdown_segments(text: str) -> list[dict]:
 _SAFE_HREF_RE = re.compile(r"^(?:https?://|mailto:)", re.IGNORECASE)
 
 
-_SAFE_SRC_RE = re.compile(r"^(?:https?://|data:image/)")
+_SAFE_SRC_RE = re.compile(r"^(?:https?://|data:image/)",
+                          re.IGNORECASE)
+
+
+def _safe_image_src(src: str) -> bool:
+    """An image source the sheet/screen may render.
+
+    v3.10.569: scheme case is not meaning — HTTPS:// and
+    DATA:IMAGE/ printed as no question on desktop while
+    the phone rendered them, and the linked-image count
+    missed the web photo.  A percent-encoded parent
+    segment (assets/%2e%2e/cat.png, %5c for the slash)
+    is still a parent segment once the browser reads
+    the URL, so it is not a relative photo either; the
+    phone already decoded before deciding, the desktop
+    rendered and counted it.
+    """
+    if _SAFE_SRC_RE.match(src):
+        return True
+    if _SCHEME_RE.match(src) or src.startswith(("/", "\\")):
+        return False
+    decoded = _url_unquote(src)
+    return ".." not in decoded.replace("\\", "/").split("/")
 _SCHEME_RE = re.compile(r"^[a-z][a-z0-9+.-]*:", re.IGNORECASE)
 
 
@@ -17201,20 +17536,31 @@ def markdown_to_html(text: str) -> str:
             close_list()
         if segment["kind"] == "image":
             src = _display_safe(segment.get("src", ""))
-            if _SAFE_SRC_RE.match(src) or (
-                    not _SCHEME_RE.match(src)
-                    and not src.startswith(("/", "\\"))
-                    and ".." not in src.replace("\\", "/").split("/")):
-                # A card image is content, never decoration
-                # (v3.8.4): an empty alt used to make it
-                # invisible to screen readers, so it gets a
-                # bilingual placeholder name instead.
-                alt = _display_safe(
-                    segment.get("alt", "")).strip() \
-                    or "圖片 / Image"
+            # A card image is content, never decoration
+            # (v3.8.4): an empty alt used to make it
+            # invisible to screen readers, so it gets a
+            # bilingual placeholder name instead.
+            alt = _display_safe(
+                segment.get("alt", "")).strip()
+            if _safe_image_src(src):
                 out.append(
-                    f'<img alt="{_html.escape(alt, quote=True)}" '
+                    f'<img alt="{_html.escape(alt or "圖片 / Image", quote=True)}" '
                     f'src="{_html.escape(src, quote=True).replace(" ", "%20")}">')
+            else:
+                # v3.10.569: a photo that may not render
+                # (file:/javascript:/absolute/parent path)
+                # vanished with its alt text — the sheet
+                # said no question, the phone printed
+                # "!cat diagram".  The alt is the content
+                # that remains, in plain words.
+                chunk = _html.escape(
+                    f"（圖片：{alt} / image: {alt}）" if alt
+                    else "（圖片 / image）")
+                if "bold" in styles:
+                    chunk = f"<strong>{chunk}</strong>"
+                if "italic" in styles:
+                    chunk = f"<em>{chunk}</em>"
+                out.append(chunk)
             continue
         chunk = _html.escape(
             _display_safe(segment["text"])).replace("\n", "<br>")
@@ -17412,11 +17758,9 @@ def _print_linked_images(cards) -> int:
                 src = _display_safe(path)
                 if src.lower().startswith("data:image/"):
                     continue
-                if _SAFE_SRC_RE.match(src) or (
-                        not _SCHEME_RE.match(src)
-                        and not src.startswith(("/", "\\"))
-                        and ".." not in
-                        src.replace("\\", "/").split("/")):
+                # v3.10.569: count exactly what renders
+                # (see _safe_image_src).
+                if _safe_image_src(src):
                     count += 1
     return count
 
@@ -17478,9 +17822,13 @@ def printable_html(cards: list[Card], title: str = "CardMark",
         seen_tags: set[str] = set()
         tag_names = []
         for tag in _tag_items(card.tags):
-            text = _single_line(tag)
+            # v3.10.569: a tag stored with its hash
+            # (#Food, ＃food) printed ##Food / #＃food,
+            # and a hash-only tag printed ### — the
+            # sheet adds the one hash itself.
+            text = _single_line(tag).lstrip("#＃").strip()
             key = _clean_tag_name(text)
-            if text and key not in seen_tags:
+            if text and key and key not in seen_tags:
                 seen_tags.add(key)
                 tag_names.append(text)
         tags = " ".join("#" + text for text in tag_names)
