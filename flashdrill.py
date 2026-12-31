@@ -123,7 +123,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import unquote as _url_unquote
 
-__version__ = "3.10.552"
+__version__ = "3.10.559"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 
@@ -4241,10 +4241,177 @@ def merge_stats_external(local_stats, local_daily,
     return stats, daily
 
 
+def _merge_folders_external(local, existing, base):
+    """Per-folder three-way merge (v3.10.559, phone mirror):
+    folder ids are the next free folder-N, so two instances
+    creating a folder mint the same id for different
+    folders — a different name keeps both under a fresh
+    id, the same name is one folder and unions members."""
+    local_list = clean_folders(local)
+    existing_list = clean_folders(existing)
+    base_list = clean_folders(base)
+    base_by = {f["id"]: f for f in base_list}
+    local_by0 = {f["id"]: f for f in local_list}
+    used = {f["id"] for f in
+            local_list + existing_list + base_list}
+    remap = {}
+    for folder in existing_list:
+        loc = local_by0.get(folder["id"])
+        if loc is None or folder["id"] in base_by \
+                or loc == folder \
+                or deck_name_key(loc["name"]) == \
+                deck_name_key(folder["name"]):
+            continue
+        n = 1
+        while f"folder-{n}" in used:
+            n += 1
+        fresh = f"folder-{n}"
+        used.add(fresh)
+        remap[folder["id"]] = fresh
+    if remap:
+        local_list = [
+            {**f, "id": remap[f["id"]]} if f["id"] in remap
+            else f for f in local_list]
+    local_by = {f["id"]: f for f in local_list}
+    folders = []
+    for folder in existing_list:
+        loc = local_by.get(folder["id"])
+        bas = base_by.get(folder["id"])
+        if loc is None and bas is not None and folder == bas:
+            continue  # deleted locally, untouched in file
+        if loc is not None and bas is None and loc != folder \
+                and deck_name_key(loc["name"]) == \
+                deck_name_key(folder["name"]):
+            decks = list(folder["decks"])
+            for deck_id in loc["decks"]:
+                if deck_id not in decks:
+                    decks.append(deck_id)
+            folders.append({**folder,
+                            "decks": decks[:MAX_FOLDER_DECKS]})
+            continue
+        if loc is None or bas is None or loc == bas:
+            folders.append(folder)
+            continue
+        base_set = set(bas["decks"])
+        local_set = set(loc["decks"])
+        decks = [d for d in folder["decks"]
+                 if d not in base_set or d in local_set]
+        for deck_id in loc["decks"]:
+            if deck_id not in base_set and deck_id not in decks:
+                decks.append(deck_id)
+        folders.append({
+            **folder,
+            "name": loc["name"] if loc["name"] != bas["name"]
+                    else folder["name"],
+            "decks": decks[:MAX_FOLDER_DECKS]})
+    for folder in local_list:
+        if any(f["id"] == folder["id"] for f in folders):
+            continue
+        bas = base_by.get(folder["id"])
+        if bas is not None and folder == bas:
+            continue  # deleted in file, untouched locally
+        folders.append(folder)
+    return folders[:MAX_FOLDERS]
+
+
+def _merge_covers_external(local, existing, base):
+    local_map = clean_deck_covers(local)
+    base_map = clean_deck_covers(base)
+    covers = dict(clean_deck_covers(existing))
+    for deck_id, cover in local_map.items():
+        bas = base_map.get(deck_id)
+        cur = covers.get(deck_id)
+        if bas is None:
+            if cur is None:
+                covers[deck_id] = cover
+            continue
+        if cover == bas:
+            continue
+        if cur is None:
+            covers[deck_id] = cover
+            continue
+        covers[deck_id] = {
+            field: cover[field] if cover[field] != bas[field]
+                   else cur[field]
+            for field in ("color", "icon")}
+    for deck_id, bas in base_map.items():
+        if deck_id not in local_map \
+                and covers.get(deck_id) == bas:
+            covers.pop(deck_id, None)
+    return covers
+
+
+def _merge_plan_external(local, existing, base):
+    local_plan = clean_study_plan(local)
+    existing_plan = clean_study_plan(existing)
+    base_plan = clean_study_plan(base)
+    if local_plan is None:
+        # Deleted here, edited in the file: the edit stays.
+        return existing_plan if existing_plan != base_plan \
+            else None
+    if existing_plan is None or base_plan is None:
+        return local_plan
+    merged = dict(existing_plan)
+    for field in ("target_date", "daily_new",
+                  "daily_review", "reminder"):
+        if local_plan[field] != base_plan[field]:
+            merged[field] = local_plan[field]
+    return merged
+
+
+def _merge_str_list_external(local, existing, base):
+    def clean(value):
+        out = []
+        for item in value if isinstance(value, list) else []:
+            if isinstance(item, str) and item.strip() \
+                    and item not in out:
+                out.append(item)
+        return out
+    local_list = clean(local)
+    existing_list = clean(existing)
+    base_set = set(clean(base))
+    existing_set = set(existing_list)
+    merged = [item for item in local_list
+              if item not in base_set or item in existing_set]
+    for item in existing_list:
+        if item not in base_set and item not in merged:
+            merged.append(item)
+    return merged[:50]
+
+
+def _merge_best_external(key, local, existing):
+    def value(raw):
+        if isinstance(raw, bool) or raw is None:
+            return None
+        number = _safe_float(raw, float("nan"))
+        return number if number == number and number >= 0 \
+            else None
+    local_value = value(local)
+    existing_value = value(existing)
+    if str(key).startswith("match_best"):
+        positives = [v for v in (local_value, existing_value)
+                     if v is not None and v > 0]
+        best = min(positives) if positives else None
+    else:
+        present = [v for v in (local_value, existing_value)
+                   if v is not None]
+        best = max(present) if present else None
+    if best is None:
+        return None
+    return int(best) if float(best).is_integer() else best
+
+
 def merge_settings_external(local, existing, base):
     """Key-level three-way settings merge (v3.10.17):
     external unknown keys survive; only keys this process
-    changed since ``base`` overwrite the file."""
+    changed since ``base`` overwrite the file.
+
+    v3.10.559: a structured key both sides changed used
+    to land whole from this process — a folder, cover,
+    plan field, favourite/recent deck or best the other
+    instance just made vanished.  Those merge per item
+    and per field, like the phone; scalars keep the
+    pending local intent."""
     merged = dict(existing) if isinstance(existing, dict) else {}
     local = local if isinstance(local, dict) else {}
     base = base if isinstance(base, dict) else {}
@@ -4252,7 +4419,36 @@ def merge_settings_external(local, existing, base):
         if local.get(key) == base.get(key) \
                 and (key in local) == (key in base):
             continue
-        if key in local:
+        existing_changed = merged.get(key) != base.get(key) \
+            or (key in merged) != (key in base)
+        if existing_changed and key == "folders":
+            merged[key] = _merge_folders_external(
+                local.get(key), merged.get(key), base.get(key))
+        elif existing_changed and key == "deck_covers":
+            merged[key] = _merge_covers_external(
+                local.get(key), merged.get(key), base.get(key))
+        elif existing_changed and key == "study_plan":
+            plan = _merge_plan_external(
+                local.get(key), merged.get(key), base.get(key))
+            if plan is None:
+                merged.pop(key, None)
+            else:
+                merged[key] = plan
+        elif existing_changed and key in (
+                "favorite_decks", "recent_decks",
+                "deck_history"):
+            merged[key] = _merge_str_list_external(
+                local.get(key), merged.get(key), base.get(key))
+        elif existing_changed and (
+                key in ("sprint_best", "blocks_best")
+                or str(key).startswith("match_best")):
+            best = _merge_best_external(
+                key, local.get(key), merged.get(key))
+            if best is None:
+                merged.pop(key, None)
+            else:
+                merged[key] = best
+        elif key in local:
             merged[key] = local[key]
         else:
             merged.pop(key, None)
@@ -6549,7 +6745,8 @@ def _export_tags(tags) -> list[str]:
     return clean
 
 
-_ANKI_SPECIAL_RE = re.compile(r'[&<>"\t\r\n]')
+_ANKI_SPECIAL_RE = re.compile(
+    r'[&<>"\t\r\n\v\f\x1c-\x1e\x85\u2028\u2029]')
 
 
 def _anki_field(text) -> str:
@@ -6572,7 +6769,14 @@ def _anki_field(text) -> str:
         if not (lead.startswith("'")
                 and _is_formula_cell(lead.lstrip("'"))):
             return text
-    text = text.replace("\r\n", "\n").replace("\r", "\n") \
+    # v3.10.554: every line separator import splits on
+    # (NEL / LS / PS copied from a web page, VT / FF and
+    # the file/group/record separators Python splitlines
+    # reads) is a line break inside the field, not the
+    # end of the Anki note: it becomes <br> like \n, so
+    # one card stays one TSV row on re-import.
+    text = re.sub(r"\r\n?|[\v\f\x1c-\x1e\x85"
+                  r"\u2028\u2029]", "\n", text) \
         .replace("\t", " ")
     # A field starting with '"' re-imported through the csv reader
     # as a quoted field: '"dq"' came back as 'dq', and an unclosed
@@ -6657,9 +6861,10 @@ def _export_card_list(cards) -> list[Card]:
     rows: list[Card] = []
     for card in _as_cards(cards):
         if isinstance(card, Card):
-            if all(type(getattr(card, name)) is str
-                   for name in ("question", "answer",
-                                "source", "hint")):
+            if type(card.cloze) is bool and all(
+                    type(getattr(card, name)) is str
+                    for name in ("question", "answer",
+                                 "source", "hint")):
                 rows.append(card)
             else:
                 rows.append(Card(
@@ -6672,7 +6877,7 @@ def _export_card_list(cards) -> list[Card]:
                         for tag in card.tags)
                     else _tag_list(card.tags),
                     _scalar_text(card.source),
-                    card.line, _clean_bool(card.cloze),
+                    card.line, _share_cloze(card),
                     _hint_text(card.hint)))
         elif isinstance(card, dict):
             _found, source = _backup_field(
@@ -6684,6 +6889,73 @@ def _export_card_list(cards) -> list[Card]:
                 _share_cloze(card),
                 _card_hint(card)))
     return rows
+
+
+
+def _export_format(fmt) -> str:
+    """Export format named the way it reads (v3.10.554).
+
+    The buttons/files say CSV / Anki .txt / 列印 HTML /
+    分享包 .json / Markdown 牌組, and a browser or file
+    dialog names the same formats text/csv,
+    text/tab-separated-values, text/html,
+    application/json and text/markdown (often with a
+    charset parameter).  Those spellings -- plus
+    csv檔案, Anki匯出, 列印版, 分享包.json and a format
+    stored as ["csv"] / {格式: csv} -- raised "unknown
+    export format" beside the button that plainly says
+    it.  Any spelling counts; pdf and other real formats
+    stay unknown.
+    """
+    if not isinstance(fmt, str):
+        fmt = _side_text(fmt, ("format", "fmt", "type",
+                               "格式", "類型"))
+    fmt = "".join(
+        chr(ord(ch) - 0xFEE0) if "\uff01" <= ch <= "\uff5e"
+        else ch for ch in _scalar_text(fmt)
+        if ch not in "\u200b\u200c\u200d\ufeff")
+    fmt = fmt.split(";", 1)[0].strip().lower()
+    fmt = re.sub(r"[\s_-]+", " ", fmt)
+    fmt = fmt.strip(" .()[]{}")
+    # "匯出 csv" / "csv file" / "anki export" name the
+    # same format as the bare word.
+    for word in ("export", "file", "format", "匯出",
+                 "檔案", "格式"):
+        if fmt.startswith(word + " "):
+            fmt = fmt[len(word) + 1:].strip(" .")
+        if word == "匯出" and fmt.startswith(word) \
+                and len(fmt) > len(word):
+            fmt = fmt[len(word):].strip(" .")
+        if fmt.endswith(" " + word):
+            fmt = fmt[:-(len(word) + 1)].strip(" .")
+        if fmt.endswith(word) and len(fmt) > len(word):
+            fmt = fmt[:-len(word)].strip(" .")
+    return {
+        "csv": "csv", "text/csv": "csv",
+        "comma separated": "csv",
+        "comma separated values": "csv",
+        "試算表": "csv", "excel": "csv",
+        "spreadsheet": "csv",
+        "anki": "anki", "tsv": "anki", "txt": "anki",
+        "anki txt": "anki", "anki tsv": "anki",
+        "text": "anki", "text/plain": "anki",
+        "text/tab separated values": "anki",
+        "tab separated": "anki",
+        "tab separated values": "anki",
+        "print": "print", "html": "print",
+        "text/html": "print", "printable": "print",
+        "print html": "print", "列印": "print",
+        "列印 html": "print", "列印版": "print",
+        "share": "share", "json": "share",
+        "application/json": "share",
+        "share pack": "share", "分享包": "share",
+        "分享": "share", "分享包 json": "share",
+        "分享包.json": "share",
+        "md": "md", "markdown": "md",
+        "text/markdown": "md", "牌組": "md",
+        "markdown 牌組": "md", "markdown牌組": "md",
+        "markdown deck": "md",
+    }.get(fmt, fmt)
 
 
 def export_cards(cards: list[Card], fmt: str) -> str:
@@ -6715,31 +6987,16 @@ def export_cards(cards: list[Card], fmt: str) -> str:
       ``&amp;`` does not come back byte-identical (the Anki
       export of the same card does).
     """
+    # v3.10.554: a deck object keeps its own name in
+    # the formats that carry one -- converting to rows
+    # first dropped it, so the Markdown deck was titled
+    # "Imported", the print sheet "CardMark" and the
+    # share pack "CardMark deck" beside the deck name
+    # restore plainly reads (v3.10.538 / 541 / 542).
+    deck_name = _deck_name(cards) \
+        if isinstance(cards, dict) else ""
     cards = _export_card_list(cards)
-    # v3.10.503: a format typed full-width (ＣＳＶ, ．ｃｓｖ)
-    # or with a trailing dot (csv.) is the same format.
-    fmt = "".join(
-        chr(ord(ch) - 0xFEE0) if "\uff01" <= ch <= "\uff5e"
-        else ch for ch in _scalar_text(fmt)
-        if ch not in "\u200b\u200c\u200d\ufeff")
-    fmt = fmt.strip().lower().strip(".").strip()
-    # v3.10.540: the format named the way the buttons and
-    # files read is the same format — 匯出 Anki saves a
-    # .txt/.tsv, 列印 saves .html, 分享包 is .json, and
-    # 匯出 .md is a Markdown deck; every one of those
-    # names used to raise "unknown export format" beside
-    # the button that plainly says it.
-    fmt = {
-        "tsv": "anki", "txt": "anki", "anki txt": "anki",
-        "anki tsv": "anki", "text": "anki",
-        "html": "print", "printable": "print",
-        "列印": "print", "列印 html": "print",
-        "json": "share", "share pack": "share",
-        "分享包": "share", "分享": "share",
-        "md": "md", "markdown": "md", "牌組": "md",
-        "試算表": "csv", "excel": "csv",
-        "spreadsheet": "csv", "text/csv": "csv",
-    }.get(fmt, fmt)
+    fmt = _export_format(fmt)
     if fmt == "csv":
         buf = io.StringIO()
         writer = csv.writer(buf)
@@ -6760,11 +7017,14 @@ def export_cards(cards: list[Card], fmt: str) -> str:
         # our own import strips it (stripBom/utf-8-sig).
         return "\ufeff" + buf.getvalue()
     if fmt == "md":
-        return cards_to_deck_text(cards)
+        return cards_to_deck_text(
+            cards, title=deck_name or "Imported")
     if fmt == "print":
-        return printable_html(cards)
+        return printable_html(
+            cards, title=deck_name or "CardMark")
     if fmt == "share":
-        return share_pack_json(make_share_pack(cards))
+        return share_pack_json(
+            make_share_pack(cards, deck_name))
     if fmt == "anki":
         lines = []
         for card in cards:
@@ -11362,7 +11622,13 @@ _SHARE_IMAGE_SIDES = {
     "問題": "question", "正面": "question",
     "answer": "answer", "a": "answer",
     "back": "answer", "答案": "answer",
-    "背面": "answer"}
+    "背面": "answer",
+    # v3.10.556: 答案面 / 題目面 / 提示面 and the hint
+    # side itself are the sides they plainly name.
+    "題目面": "question", "問題面": "question",
+    "正面面": "question", "答案面": "answer",
+    "背面面": "answer", "hint": "hint",
+    "提示": "hint", "提示面": "hint"}
 
 
 def _share_images_list(value) -> list:
@@ -11384,8 +11650,53 @@ def _share_images_list(value) -> list:
 
 
 def _share_image_count(pack) -> int:
+    # v3.10.556: count only notes the importer keeps (a
+    # usable reference) — junk entries inflated the
+    # share message's image count.
     _found, value = _backup_field(pack, ("images", "圖片"))
-    return len(_share_images_list(value)) if _found else 0
+    if not _found:
+        return 0
+    count = 0
+    for entry in _share_images_list(value):
+        if isinstance(entry, str):
+            count += bool(entry.strip())
+        elif isinstance(entry, dict):
+            count += bool(_side_text(_backup_field(
+                entry, _SHARE_IMAGE_REF_KEYS)[1],
+                _SHARE_IMAGE_REF_KEYS).strip())
+    return count
+
+
+_SHARE_BREAK_RE = re.compile(
+    r"\r\n?|[\v\f\x1c-\x1e\x85\u2028\u2029]")
+
+
+def _share_field_text(value) -> str:
+    """Card text as it may travel in a pack (v3.10.556).
+
+    Web-copy line separators (NEL / LS / PS, VT / FF,
+    FS / GS / RS) stayed raw in share fields although
+    import/export/print read them as breaks, so the
+    receiving end showed � or one glued line; desktop
+    also skipped the display-safe pass the phone
+    already did, so bidi/control marks rode along.
+    Separators break lines, unsafe marks heal."""
+    return _display_safe(
+        _SHARE_BREAK_RE.sub("\n", _scalar_text(value)))
+
+
+def _share_card_index(value) -> int:
+    """Image note card index (v3.10.556): 第2張 is the
+    second card (index 1), not card 0."""
+    if isinstance(value, str):
+        digits = "".join(
+            str(unicodedata.digit(ch))
+            if unicodedata.category(ch) == "Nd" else ch
+            for ch in value).strip()
+        match = re.fullmatch(r"第\s*([0-9]+)\s*張?", digits)
+        if match:
+            return max(0, int(match.group(1), 10) - 1)
+    return _safe_int(value)
 
 
 def _share_card_fields(card) -> dict:
@@ -11416,9 +11727,9 @@ def _share_card_fields_checked(card) -> tuple[dict, bool]:
         cloze = _share_cloze(card)
     # Scalar guard: a deeply nested / container field heals to
     # empty instead of RecursionError in str() (v3.7.2 QA).
-    question = _scalar_text(question)
-    answer = _scalar_text(answer)
-    hint = _hint_text(hint)
+    question = _share_field_text(question)
+    answer = _share_field_text(answer)
+    hint = _share_field_text(_hint_text(hint))
     clean_tags = []
     seen_tags: set[str] = set()
     truncated = False
@@ -11504,7 +11815,7 @@ def make_share_pack(cards, name: str = "",
             truncated_cards += 1
         index = len(entries)
         entries.append(fields)
-        for side in ("question", "answer"):
+        for side in ("question", "answer", "hint"):
             for alt, reference in extract_images(fields[side]):
                 if reference.lower().startswith("data:"):
                     continue  # embedded, not a missing file
@@ -11696,9 +12007,10 @@ def parse_share_pack(data) -> dict:
             _side = _backup_fold(_backup_field(
                 entry, ("side", "面", "位置"))[1])
             images.append({
-                "card_index": _safe_int(_backup_field(
-                    entry, ("card_index", "index",
-                            "編號"))[1]),
+                "card_index": _share_card_index(
+                    _backup_field(
+                        entry, ("card_index", "index",
+                                "編號"))[1]),
                 "side": _SHARE_IMAGE_SIDES.get(
                     _side, "question"),
                 "alt": _side_text(_backup_field(
@@ -11709,7 +12021,8 @@ def parse_share_pack(data) -> dict:
     if not images:  # older/hand-made packs: derive from card text
         for index, card in enumerate(cards):
             for side, text in (("question", card.question),
-                               ("answer", card.answer)):
+                               ("answer", card.answer),
+                               ("hint", card.hint)):
                 for alt, reference in extract_images(text):
                     if reference.lower().startswith("data:"):
                         continue
@@ -11794,13 +12107,18 @@ def _dumps_healed(value, **kwargs) -> str:
 
 def _share_pack_out(pack):
     """Pack as it may leave the device (v3.10.506): a Gemini
-    key under any spelling at the top level never rides in
-    a share pack / share code (backup v3.10.505 rule)."""
-    if not isinstance(pack, dict):
-        return pack
-    return {k: v for k, v in pack.items()
-            if _backup_fold(k)
-            not in _BACKUP_SECRET_SETTING_KEYS}
+    key under any spelling never rides in a share pack /
+    share code (backup v3.10.505 rule).  v3.10.556: the
+    strip is deep — a key nested inside a card or image
+    note rode along although the top level was clean."""
+    if isinstance(pack, dict):
+        return {k: _share_pack_out(v)
+                for k, v in pack.items()
+                if _backup_fold(k)
+                not in _BACKUP_SECRET_SETTING_KEYS}
+    if isinstance(pack, (list, tuple)):
+        return [_share_pack_out(v) for v in pack]
+    return pack
 
 
 def share_pack_json(pack: dict) -> str:
@@ -11977,7 +12295,14 @@ def share_text(pack: dict, language: str = "zh",
     # (v3.8.4): a lying/negative count used to print "-5 cards"
     # or promise cards the pack does not carry.
     if raw_cards is not None:
-        count = len(raw_cards)
+        # v3.10.556: count only cards the importer keeps
+        # (both sides, up to the cap) — blank/single-sided
+        # entries promised cards that never land.
+        count = min(SHARE_MAX_CARDS, sum(
+            1 for entry in raw_cards
+            if isinstance(entry, dict)
+            and _card_question(entry).strip()
+            and _card_answer(entry).strip()))
     else:
         count = max(0, _safe_int(_f("card_count")))
     image_count = _share_image_count(pack)
@@ -13602,6 +13927,13 @@ def _clean_backup_decks(raw, *, complete: bool = False) -> list[dict]:
             if not complete:
                 q = q[:4_000_000]
                 a = a[:4_000_000]
+            # v3.10.557: web-copy separators in a backup
+            # deck break lines and unsafe marks heal, like
+            # share fields (v3.10.556) — desktop kept them
+            # raw, the phone healed them to � / glued.
+            q = _share_field_text(q)
+            a = _share_field_text(a)
+            hint = _share_field_text(_hint_text(hint))
             if not q.strip() and not a.strip():
                 continue
             # v3.10.520: canonical deduped tags, like the
@@ -13654,6 +13986,42 @@ _BACKUP_SECRET_SETTING_KEYS = frozenset({
     "geminiapikey", "geminikey", "apikey"})
 
 
+def _strip_backup_secrets_deep(value, _depth=0):
+    """Value with every Gemini-key field removed, any depth.
+
+    v3.10.557: the strip was settings-top-level only, so a
+    key nested in a stats record, a settings sub-object
+    (gemini: {api_key: ...}, study_plan, an unknown extra)
+    or a daily entry rode through parse/make/merge into
+    the next backup although the top level was clean
+    (share packs went deep in v3.10.556)."""
+    if _depth > 64:
+        return {} if isinstance(value, dict) else []
+    if isinstance(value, dict):
+        return {k: _strip_backup_secrets_deep(v, _depth + 1)
+                for k, v in value.items()
+                if _backup_fold(k)
+                not in _BACKUP_SECRET_SETTING_KEYS}
+    if isinstance(value, (list, tuple)):
+        return [_strip_backup_secrets_deep(v, _depth + 1)
+                for v in value]
+    return value
+
+
+def _backup_record_out(rec):
+    """Stats record as it may travel in a backup (v3.10.557):
+    deep secret strip, and question/answer separators break
+    lines / unsafe marks heal like deck cards."""
+    if not isinstance(rec, dict):
+        return rec
+    out = _strip_backup_secrets_deep(rec)
+    for field in ("question", "answer"):
+        if isinstance(out.get(field), (str, int, float)) \
+                and not isinstance(out.get(field), bool):
+            out[field] = _share_field_text(out[field])
+    return out
+
+
 def _strip_backup_secret_settings(settings) -> dict:
     """Settings as they may travel in a backup (v3.10.462).
 
@@ -13669,9 +14037,7 @@ def _strip_backup_secret_settings(settings) -> dict:
         _backup_settings_map(settings))
     if not isinstance(healed, dict):
         return {}
-    return {k: v for k, v in healed.items()
-            if _backup_fold(k)
-            not in _BACKUP_SECRET_SETTING_KEYS}
+    return _strip_backup_secrets_deep(healed)
 
 
 # v3.10.543: the backup written the way it reads is the
@@ -13813,6 +14179,37 @@ def _backup_settings_map(raw):
     return {}
 
 
+def _backup_active_deck(value, deck_count):
+    """Active-deck index as written, clamped, or None junk.
+
+    v3.10.557: "1" / 第2副 read as no active deck at all
+    (desktop dropped the field, the phone clamped a string
+    to deck 0), so a hand-edited backup restored on the
+    wrong deck beside the words that plainly say which."""
+    count = _safe_int(deck_count)
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, str):
+        digits = "".join(
+            str(unicodedata.digit(ch))
+            if unicodedata.category(ch) == "Nd" else ch
+            for ch in value).strip()
+        match = re.fullmatch(r"第\s*([0-9]+)\s*[副個張]?", digits)
+        if match:
+            value = int(match.group(1), 10) - 1
+        elif re.fullmatch(r"[+-]?[0-9]+", digits):
+            value = int(digits, 10)
+        else:
+            return None
+    if not isinstance(value, (int, float)):
+        return None
+    if isinstance(value, float) and not value.is_integer():
+        value = int(value)
+    if count <= 0:
+        return 0
+    return min(count - 1, max(0, int(value)))
+
+
 def _normalize_backup_data(data: dict) -> dict:
     """Canonical top-level backup fields, any spelling.
 
@@ -13833,8 +14230,8 @@ def _normalize_backup_data(data: dict) -> dict:
         "exported_at":
             lambda v: bool(_scalar_text(v).strip()),
         "active_deck":
-            lambda v: isinstance(v, (int, float))
-            and not isinstance(v, bool),
+            lambda v: _backup_active_deck(v, 10 ** 9)
+            is not None,
         "app": lambda v: bool(_scalar_text(v).strip()),
     }
     out = dict(data)
@@ -13878,7 +14275,7 @@ def make_backup(stats: dict[str, dict], daily: dict | None = None,
     for key, rec in raw_stats.items():
         if not isinstance(rec, dict):
             continue
-        entry = _clean_record(rec)
+        entry = _backup_record_out(_clean_record(rec) or {})
         card = by_id.get(_canonical_stats_key(key))
         if card is not None:
             # v3.10.20: always the CURRENT q/a — a stale pair
@@ -13905,6 +14302,18 @@ def make_backup(stats: dict[str, dict], daily: dict | None = None,
         "decks": _clean_backup_decks(
             _backup_decks_list(decks), complete=True),
     }
+
+
+def _parsed_backup_settings(data) -> dict:
+    settings = canonical_settings(
+        _strip_backup_secret_settings(data.get("settings")))
+    if "folders" in settings:
+        settings["folders"] = clean_folders(
+            _folders_list(settings.get("folders")))
+    if "deck_covers" in settings:
+        settings["deck_covers"] = clean_deck_covers(
+            _covers_map(settings.get("deck_covers")))
+    return settings
 
 
 def parse_backup(data) -> dict:
@@ -14027,8 +14436,14 @@ def parse_backup(data) -> dict:
     # (Theme, DailyGoal) are the same settings — they used
     # to restore with every choice reset to its default.
     raw_settings = canonical_settings(data.get("settings"))
-    raw_folders = raw_settings.get("folders")
-    raw_covers = raw_settings.get("deck_covers")
+    # v3.10.557: folders as a map / bare folder and covers
+    # as a list counted as none here (summary said 0, the
+    # phone dropped them) although merge read them since
+    # v3.10.544; parse reads the same shapes.
+    raw_folders = _folders_list(raw_settings.get("folders")) \
+        if "folders" in raw_settings else None
+    raw_covers = _covers_map(raw_settings.get("deck_covers")) \
+        if "deck_covers" in raw_settings else None
     dropped = {
         "decks": (len(raw_decks) - len(cleaned_decks))
             if isinstance(data.get("decks"), list) else 0,
@@ -14060,15 +14475,17 @@ def parse_backup(data) -> dict:
         # adopt them over local folders/covers.
         "decks_present": isinstance(data.get("decks"), list),
         "decks": cleaned_decks,
-        "stats": data.get("stats") or {},
+        "active_deck": _backup_active_deck(
+            data.get("active_deck"), len(cleaned_decks)) or 0,
+        "stats": {k: _backup_record_out(v)
+                  for k, v in (data.get("stats") or {}).items()}
+        if isinstance(data.get("stats"), dict) else {},
         # v3.7.2: junk settings heal to {} — a string settings
         # used to reach the UIs and crash key lookups on restore.
         # (Junk daily rejects above since v3.9.1.)
-        "daily": data.get("daily")
+        "daily": _strip_backup_secrets_deep(data.get("daily"))
         if isinstance(data.get("daily"), dict) else {},
-        "settings": canonical_settings(
-            _strip_backup_secret_settings(
-                data.get("settings"))),
+        "settings": _parsed_backup_settings(data),
         # v3.10.4: backup metadata cleans like card text.
         "exported_at": _display_safe(
             _scalar_text(data.get("exported_at"))),
@@ -14093,9 +14510,10 @@ def backup_summary(backup) -> dict:
                      and isinstance(deck.get("cards"), list)),
         "stats": len(_clean_stats(b.get("stats"))),
         "daily": len(_clean_daily(b.get("daily"))),
-        "folders": len(clean_folders(settings.get("folders"))),
+        "folders": len(clean_folders(
+            _folders_list(settings.get("folders")))),
         "covers": len(clean_deck_covers(
-            settings.get("deck_covers"))),
+            _covers_map(settings.get("deck_covers")))),
         "dropped": sum(max(0, _safe_int(dropped.get(key, 0)))
                        for key in ("decks", "cards", "stats",
                                    "daily", "folders", "covers")),
@@ -14204,12 +14622,23 @@ def clean_restore_mode(mode):
     elif isinstance(mode, (list, tuple)):
         mode = mode[0] if mode else None
     folded = _backup_fold(mode)
-    if folded in ("merge", "mergerestore", "restoreby"
-                  "merging", "合併", "合併還原", "還原合併"):
+    # v3.10.558: the choice named in plain words --
+    # restore merge, Merge（合併）, keep both / 保留兩邊,
+    # replace / 取代 -- is the same choice; it raised
+    # "unknown restore mode" beside the buttons.
+    if folded in ("merge", "mergerestore", "restoremerge",
+                  "restorebymerging", "merge(合併)",
+                  "合併(merge)", "keepboth", "合併",
+                  "合併還原", "還原合併", "保留兩邊",
+                  "兩邊都保留"):
         return "merge"
     if folded in ("overwrite", "overwriterestore",
-                  "restorebyoverwriting", "覆蓋",
-                  "覆蓋還原", "還原覆蓋"):
+                  "restoreoverwrite",
+                  "restorebyoverwriting",
+                  "overwrite(覆蓋)", "覆蓋(overwrite)",
+                  "replace", "replacerestore", "覆蓋",
+                  "覆蓋還原", "還原覆蓋", "取代",
+                  "全部取代"):
         return "overwrite"
     return None
 
@@ -14269,6 +14698,24 @@ def _covers_map(raw):
     return {}
 
 
+def _rekey_stats_by_face(stats: dict) -> dict:
+    """Current stats keyed by the card they name (v3.10.558).
+
+    Incoming records re-key from question/answer, current
+    records did not: a current record under a legacy key
+    beside the same card incoming merged as two records
+    for one card, progress split in two.  Mobile
+    rekeyStatsByFace mirrors this."""
+    out: dict[str, dict] = {}
+    for key, entry in stats.items():
+        question, answer = entry.get("question"), entry.get("answer")
+        if question and answer:
+            key = Card(question, answer).id
+        if key:
+            _keep_stronger(out, key, entry)
+    return out
+
+
 def merge_backup(current_stats: dict, current_daily: dict,
                  backup: dict, *, mode: str = "merge",
                  cards: list[Card] | None = None) -> tuple[dict, dict, dict]:
@@ -14306,7 +14753,7 @@ def merge_backup(current_stats: dict, current_daily: dict,
                      if isinstance(raw_incoming, dict) else []):
         if not isinstance(rec, dict):
             continue
-        entry = _clean_record(rec)
+        entry = _backup_record_out(_clean_record(rec) or {})
         question, answer = entry.get("question"), entry.get("answer")
         if question and answer:
             key = Card(question, answer).id
@@ -14335,12 +14782,14 @@ def merge_backup(current_stats: dict, current_daily: dict,
             "daily_present", "daily" in backup) or bool(
                 _clean_daily(backup.get("daily")))
         stats = incoming if stats_present \
-            else _clean_stats(current_stats)
+            else _rekey_stats_by_face(
+                _clean_stats(current_stats))
         daily = _clamp_daily(_clean_daily(backup.get("daily"))) \
             if daily_present \
             else _clamp_daily(_clean_daily(current_daily))
     else:
-        stats = _clean_stats(current_stats)
+        stats = _rekey_stats_by_face(
+            _clean_stats(current_stats))
         for key, entry in incoming.items():
             _keep_stronger(stats, key, entry)
         daily = _clean_daily(current_daily)
@@ -14400,8 +14849,101 @@ def _import_fold(text) -> str:
 
 
 def _import_header_key(cell) -> str:
-    """One header cell as its lookup key (v3.10.504)."""
-    return " ".join(_import_fold(cell).split())
+    """One header cell as its lookup key (v3.10.504).
+
+    v3.10.553: a header written the way a person labels a
+    column -- ``1. Question:``, ``question_text``,
+    ``Question (front)`` -- is the same header.  Enumeration,
+    underscores/hyphens and trailing punctuation are column
+    furniture, not part of the name; without this the header
+    row became a fake card beside the real ones.
+    """
+    text = _import_fold(cell).replace("_", " ").replace("-", " ")
+    text = " ".join(text.split()).strip(" :：.。")
+    text = re.sub(r"^(?:\(\d+\)|\d+[.)、])\s*", "", text)
+    return text.strip(" :：.。")
+
+
+def _import_header_column(cell) -> str:
+    """Mapped column for one header cell, or "" (v3.10.553).
+
+    ``Q / 題目`` names the same column twice and
+    ``Question (front)`` qualifies it; either spelling alone
+    already mapped, together they mapped to nothing and the
+    header row imported as a card.  Try the whole cell, the
+    part outside parentheses, each parenthetical and each
+    slash alternative, in that order.
+    """
+    key = _import_header_key(cell)
+    candidates = [key]
+    outside = re.sub(r"\([^)]*\)", " ", key)
+    candidates.append(" ".join(outside.split()))
+    candidates.extend(_import_header_key(part)
+                      for part in re.findall(r"\(([^)]*)\)", key))
+    for part in list(candidates):
+        candidates.extend(_import_header_key(piece)
+                          for piece in part.split("/"))
+    for candidate in candidates:
+        if candidate in _IMPORT_HEADERS:
+            return _IMPORT_HEADERS[candidate]
+    return ""
+
+
+# v3.10.553: the format named the way a browser, a file
+# picker or a person names it -- a MIME type
+# (text/csv, text/tab-separated-values), "comma-separated"
+# or 試算表 -- is the same format.  It used to fall through
+# to sniffing, which picks a tab inside an answer over the
+# comma the format plainly declared (and vice versa).
+_IMPORT_FORMATS = {
+    "csv": "csv", "text/csv": "csv",
+    "application/csv": "csv",
+    "application/vnd.ms-excel": "csv",
+    "comma separated": "csv", "comma-separated": "csv",
+    "comma separated values": "csv",
+    "comma-separated values": "csv",
+    "逗號分隔": "csv", "試算表": "csv", "csv file": "csv",
+    "tsv": "tsv", "text/tab-separated-values": "tsv",
+    "tab separated": "tsv", "tab-separated": "tsv",
+    "tab separated values": "tsv",
+    "tab-separated values": "tsv",
+    "定位鍵分隔": "tsv", "tab 分隔": "tsv", "tsv file": "tsv",
+    "anki": "anki", "anki text": "anki",
+    "anki plain text": "anki", "txt": "txt",
+    "text": "txt", "plain text": "txt", "純文字": "txt",
+}
+
+
+def _import_format_kind(fmt) -> str:
+    """Declared import format as csv/tsv/anki/txt or ""."""
+    text = _import_fold(fmt).strip().split(";", 1)[0].strip()
+    text = text.strip(".").strip()
+    if text.endswith(" file"):
+        text = text[:-5].strip()
+    return _IMPORT_FORMATS.get(text, "")
+
+
+# v3.10.553: separator / html directive values written the
+# way they read -- #separator:\\t, #separator:分號,
+# #html:yes / 開啟 -- are the same directive.  They used
+# to fail the exact-token check, so the directive line
+# itself became a card and the file imported nothing.
+_IMPORT_SEPARATOR_VALUES = {
+    "tab": "\t", "tab key": "\t", "\\t": "\t",
+    "tab鍵": "\t", "定位鍵": "\t", "製表符": "\t",
+    "制表符": "\t",
+    "comma": ",", ",": ",", "逗號": ",",
+    "semicolon": ";", ";": ";", "分號": ";",
+    "pipe": "|", "|": "|", "直線": "|", "豎線": "|",
+    "space": " ", "空格": " ", "空白": " ",
+    "colon": ":", ":": ":", "冒號": ":",
+}
+_IMPORT_HTML_VALUES = {
+    "true": True, "yes": True, "on": True, "1": True,
+    "開啟": True, "是": True,
+    "false": False, "no": False, "off": False, "0": False,
+    "關閉": False, "否": False,
+}
 
 
 _IMPORT_HEADERS = {
@@ -14415,6 +14957,16 @@ _IMPORT_HEADERS = {
     "tags": "tags", "tag": "tags", "標籤": "tags",
     "hint": "hint", "提示": "hint", "example": "hint",
     "sentence": "hint", "例句": "hint",
+    # v3.10.553: the other plain names for the same columns
+    # (a Prompt/Response or Cue/Target sheet, labels/notes).
+    "prompt": "q", "cue": "q", "front side": "q",
+    "card front": "q", "question text": "q",
+    "response": "a", "target": "a", "back side": "a",
+    "card back": "a", "answer text": "a",
+    "labels": "tags", "label": "tags", "tag list": "tags",
+    "keywords": "tags", "關鍵字": "tags",
+    "hints": "hint", "note": "hint", "notes": "hint",
+    "備註": "hint", "說明": "hint", "提示欄": "hint",
 }
 
 
@@ -15098,8 +15650,12 @@ def parse_import_text(text: str, fmt: str | None = None,
     then a Chinese explanation with what to fix — UIs show them
     verbatim, so both audiences can act on them.
     """
+    # v3.10.553: NEL / line / paragraph separators copied
+    # from a web page are line breaks too; they glued two
+    # rows into one card with the second question as a tag.
     raw = strip_bom(text or "").replace("\r\n", "\n") \
-        .replace("\r", "\n")
+        .replace("\r", "\n").replace("\u0085", "\n") \
+        .replace("\u2028", "\n").replace("\u2029", "\n")
     separator = None
     columns: list[str] | None = None
     columns_explicit = False   # #columns directive or header row
@@ -15143,12 +15699,11 @@ def parse_import_text(text: str, fmt: str | None = None,
         # ("#separator:tab\tanswer") is data, not a header:
         # real directive values are exact tokens / column lists.
         value_stripped = value.strip()
-        if name == "separator" and value_stripped.lower() not in (
-                "tab", "comma", "semicolon", "pipe", "space",
-                "colon"):
+        if name == "separator" and \
+                value_stripped not in _IMPORT_SEPARATOR_VALUES:
             break
-        if name == "html" and value_stripped.lower() not in (
-                "true", "false"):
+        if name == "html" and \
+                value_stripped not in _IMPORT_HTML_VALUES:
             break
         if name.endswith("column") and name != "columns" \
                 and not value_stripped.isdigit():
@@ -15156,12 +15711,10 @@ def parse_import_text(text: str, fmt: str | None = None,
         if name in ("deck", "notetype", "tags") and "\t" in value:
             break
         if name == "separator":
-            separator = {"tab": "\t", "comma": ",", "semicolon": ";",
-                         "pipe": "|", "space": " ",
-                         "colon": ":"}.get(value.strip().lower(),
-                                           separator)
+            separator = _IMPORT_SEPARATOR_VALUES.get(
+                value_stripped, separator)
         elif name == "html":
-            html_fields = value_stripped.lower() == "true"
+            html_fields = _IMPORT_HTML_VALUES[value_stripped]
         elif name == "tags":
             global_tags = _parse_import_tags(value_stripped)
         elif name.endswith("column") and name != "columns":
@@ -15171,10 +15724,12 @@ def parse_import_text(text: str, fmt: str | None = None,
                 special_columns[index] = \
                     "tags" if name == "tags column" else ""
         elif name == "columns":
-            names = re.split(r"[\t,;]", value)
+            # v3.10.553: #columns:Front|Back|Tags names the
+            # same columns; pipe was not a split point, so
+            # the whole list read as one unknown column.
+            names = re.split(r"[\t,;|]", value)
             columns = _fill_custom_columns(
-                [_IMPORT_HEADERS.get(_import_header_key(n), "")
-                 for n in names])
+                [_import_header_column(n) for n in names])
             columns_explicit = True
         body_start += 1
     body_lines = all_lines[body_start:]
@@ -15182,7 +15737,7 @@ def parse_import_text(text: str, fmt: str | None = None,
     # or with a trailing dot is the same format (the export
     # side learned this in v3.10.503); sniffing alone picked
     # the tab inside an answer over the real comma.
-    fmt = _import_fold(fmt).strip().strip(".").strip()
+    fmt = _import_format_kind(fmt)
     if separator is None:
         if fmt in ("tsv", "anki", "txt"):
             separator = "\t"
@@ -15213,8 +15768,7 @@ def parse_import_text(text: str, fmt: str | None = None,
         csv.field_size_limit(old_limit)
     warnings: list[str] = []
     if rows and columns is None:
-        header = [_IMPORT_HEADERS.get(_import_header_key(c), "")
-                  for c in rows[0]]
+        header = [_import_header_column(c) for c in rows[0]]
         # v3.10.16: a 2-column question,answer first row is
         # indistinguishable from a vocabulary card — treat it
         # as data.  Headers need >=3 columns (our export has 5).
@@ -15368,6 +15922,12 @@ def cards_to_deck_text(cards: list[Card], title: str = "Imported") -> str:
     # import-target writer; every other export keeps them as a
     # row the importer then skips with a warning.
     blocks = []
+    # v3.10.554: the deck object titles its own Markdown
+    # deck when no real title was given.
+    if isinstance(cards, dict) and \
+            _single_line(_side_text(
+                title, _DECK_NAME_KEYS)) in ("", "Imported"):
+        title = _deck_name(cards) or title
     # v3.10.540: dict-shaped cards export like restore
     # reads them (see _export_card_list), not as nothing.
     for c in _export_card_list(cards):
@@ -15375,7 +15935,7 @@ def cards_to_deck_text(cards: list[Card], title: str = "Imported") -> str:
                 and _scalar_text(getattr(c, "answer", "")).strip()):
             continue
         question = c.question
-        if getattr(c, "cloze", False):
+        if _share_cloze(c):
             # v3.10.25: parsed cloze cards carry "[...]" +
             # answer; writing that pair verbatim downgraded
             # them to plain Q/A on share-pack import.  Restore
@@ -15384,7 +15944,8 @@ def cards_to_deck_text(cards: list[Card], title: str = "Imported") -> str:
             question = _restore_cloze(question, c.answer)
         blocks.append(format_text_card(
             question, c.answer, c.tags, c.hint))
-    clean_title = _single_line(title) or "Imported"
+    clean_title = _single_line(
+        _side_text(title, _DECK_NAME_KEYS)) or "Imported"
     return f"# {clean_title}\n\n" + "\n".join(blocks)
 
 
@@ -15420,6 +15981,22 @@ def decode_separator(value, kind: str = "term") -> str:
     folded = _import_fold(text).strip()
     if folded in ("tab", "comma", "newline"):
         return {"tab": "\t", "comma": ",", "newline": "\n"}[folded]
+    # v3.10.553: the separator named in plain words --
+    # tab鍵 / 逗號 / 換行, "tab key" / "line break" -- is
+    # the same separator; it used to stay a literal string
+    # nobody's file contains, so every card was skipped.
+    plain = {
+        "tab key": "\t", "tab鍵": "\t", "定位鍵": "\t",
+        "製表符": "\t", "制表符": "\t",
+        "逗號": ",", "semicolon": ";", "分號": ";",
+        "pipe": "|", "直線": "|", "豎線": "|",
+        "colon": ":", "冒號": ":", "space": " ",
+        "空格": " ", "空白": " ",
+        "line break": "\n", "換行": "\n", "分行": "\n",
+        "新行": "\n",
+    }
+    if folded in plain:
+        return plain[folded]
     if re.fullmatch(r"(\\[tnr\\])+", folded):
         text = folded
     return (text.replace("\\\\", "\x00")
@@ -15440,7 +16017,9 @@ def parse_quizlet_text(text: str, term_sep: str = "tab",
     ``existing``) are skipped with warnings — first one wins,
     matching :func:`parse_import_text`, including the
     ``IMPORT_MAX_CARDS`` cap with its truncation warning."""
-    raw = strip_bom(text or "").replace("\r\n", "\n").replace("\r", "\n")
+    raw = strip_bom(text or "").replace("\r\n", "\n") \
+        .replace("\r", "\n").replace("\u0085", "\n") \
+        .replace("\u2028", "\n").replace("\u2029", "\n")
     term = decode_separator(term_sep, "term")
     card = decode_separator(card_sep, "card")
     if not term or not card:
@@ -15530,7 +16109,9 @@ def quizlet_preview(text: str, term_sep: str = "tab",
 
 def detect_quizlet_separators(text: str) -> dict:
     """Best-guess separators for the sheet's initial selection."""
-    raw = strip_bom(text or "").replace("\r\n", "\n")
+    raw = strip_bom(text or "").replace("\r\n", "\n") \
+        .replace("\r", "\n").replace("\u0085", "\n") \
+        .replace("\u2028", "\n").replace("\u2029", "\n")
     lines = [ln for ln in raw.split("\n") if ln.strip()]
     if len(lines) == 1 and ";" in lines[0]:
         # Quizlet semicolon card separator exports as ONE
@@ -16433,6 +17014,35 @@ _SAFE_SRC_RE = re.compile(r"^(?:https?://|data:image/)")
 _SCHEME_RE = re.compile(r"^[a-z][a-z0-9+.-]*:", re.IGNORECASE)
 
 
+def _strip_occlusions_prose(raw: str) -> str:
+    """Occlusion syntax removed from prose, kept in code.
+
+    v3.10.556: the strip ran over the whole text, so a
+    card teaching the cover syntax itself — in an inline
+    code span or a fenced block — printed (and showed)
+    empty backticks / an empty cell, although code is
+    the lesson and print already keeps cloze syntax
+    there literal.  Only prose covers are syntax.
+    """
+    out: list[str] = []
+    in_fence = False
+    for line in raw.split("\n"):
+        stripped = line.lstrip()
+        if stripped.startswith(("```", "~~~")) \
+                and stripped[:3] not in stripped[3:]:
+            in_fence = not in_fence
+            out.append(line)
+        elif in_fence:
+            out.append(line)
+        else:
+            parts = re.split(r"(`[^`]+`)", line)
+            out.append("".join(
+                part if index % 2
+                else _OCCLUSION_RE.sub("", part)
+                for index, part in enumerate(parts)))
+    return "\n".join(out).strip()
+
+
 def markdown_to_html(text: str) -> str:
     """Safe HTML for card text: everything escaped first, only the
     Markdown subset above becomes markup, link hrefs restricted to
@@ -16451,7 +17061,7 @@ def markdown_to_html(text: str) -> str:
     # Printable export runs this per side over 20,000 cards.
     raw = text if type(text) is str else _scalar_text(text)
     if "{{occ:" in raw.lower():
-        raw = strip_occlusions(raw)
+        raw = _strip_occlusions_prose(raw)
     if "\r" not in raw and not _MD_SPECIAL_RE.search(raw) \
             and not _MD_PLAIN_DIRTY_RE.search(raw):
         return _html.escape(_display_safe(raw)).replace(
@@ -16531,6 +17141,10 @@ def markdown_to_html(text: str) -> str:
     return "".join(out)
 
 
+_PRINT_BREAK_RE = re.compile(
+    r"\r\n?|[\v\f\x1c-\x1e\x85\u2028\u2029]")
+
+
 def _print_text(text) -> str:
     """Card text as a person reads it on the print sheet.
 
@@ -16548,6 +17162,13 @@ def _print_text(text) -> str:
     covers become words.
     """
     raw = text if type(text) is str else _scalar_text(text)
+    # v3.10.556: line separators copied from a web page
+    # (NEL / LS / PS, VT / FF, FS / GS / RS) are line
+    # breaks on the sheet too — they printed as � or
+    # glued list items / fence lines into one line,
+    # although import (v3.10.553) and export (v3.10.554)
+    # already read them as breaks.
+    raw = _PRINT_BREAK_RE.sub("\n", raw)
     if "{{" not in raw:
         return raw
 
@@ -16604,7 +17225,8 @@ def _print_prose(text) -> str:
     photo was missing from the file when no photo was
     ever going to print.  Only prose can render an image.
     """
-    raw = text if type(text) is str else _scalar_text(text)
+    raw = _PRINT_BREAK_RE.sub(
+        "\n", text if type(text) is str else _scalar_text(text))
     out: list[str] = []
     in_fence = False
     for line in raw.split("\n"):
@@ -16641,7 +17263,25 @@ def _print_link_urls(html: str) -> str:
             re.sub(r"<[^>]+>", "", match.group(3))).strip()
         shown = href[7:] if href.lower().startswith("mailto:") \
             else href
-        if label in (href, shown):
+        # v3.10.556: the label already is the address
+        # spelled the plain way — example.com for
+        # https://example.com, a trailing slash, host
+        # case, a percent-encoded space, ME@e.com for
+        # mailto:me@e.com — and the sheet repeated the
+        # whole address after it.  A label naming a
+        # different scheme (http: for https:) or a
+        # mailto subject still shows, it says more.
+        def fold(value: str) -> str:
+            value = _url_unquote(value).strip()
+            return value.rstrip("/").casefold() \
+                if value != "/" else value
+
+        plain = shown
+        if not _SCHEME_RE.match(label):
+            plain = re.sub(r"^https?://", "", shown,
+                           flags=re.IGNORECASE)
+        if fold(label) in (fold(href), fold(shown),
+                           fold(plain)):
             return match.group(0)
         return (match.group(0) + ' <span class="link-url">('
                 + _html.escape(shown) + ")</span>")
@@ -16787,11 +17427,25 @@ def printable_html(cards: list[Card], title: str = "CardMark",
         # A row taller than a page cannot honour
         # break-inside:avoid — browsers clip it or leave a
         # blank page.  Long rows may break across pages.
+        # v3.10.556: hint lines and pictures make a row
+        # tall too — a 40-line hint or ten photos (each
+        # up to 240px) kept break-inside:avoid and could
+        # clip / leave a blank page, because only the
+        # question/answer lines were counted.
+        images = sum(
+            len(_image_spans(_print_prose(text)))
+            for text in (card.question, card.answer,
+                         card.hint))
         long_row = (len(card.question or "")
                     + len(card.answer or "")
                     + len(card.hint or "") > 1200
-                    or (card.question or "").count("\n")
-                    + (card.answer or "").count("\n") > 24)
+                    or _PRINT_BREAK_RE.sub(
+                        "\n", card.question or "").count("\n")
+                    + _PRINT_BREAK_RE.sub(
+                        "\n", card.answer or "").count("\n")
+                    + _PRINT_BREAK_RE.sub(
+                        "\n", card.hint or "").count("\n") > 24
+                    or images >= 4)
         rows.append(
             f'<tr{" class=\"long\"" if long_row else ""}>'
             f'<th scope="row" class="num" '
@@ -16808,7 +17462,8 @@ def printable_html(cards: list[Card], title: str = "CardMark",
     linked_note = (
         f'<p class="linked">有 {linked} 張圖片連到原檔案或網路，'
         f'沒有包在這個檔案裡 — 把列印檔搬走、或沒網路時，'
-        f'那些圖片可能看不到。 / {linked} image(s) link to '
+        f'那些圖片可能看不到。 / {linked} '
+        f'{"image links" if linked == 1 else "images link"} to '
         f'the original file or the web and are not inside '
         f'this file — they may not show if the file is moved '
         f'or there is no network.</p>') if linked else ""
@@ -16858,7 +17513,7 @@ tr{{break-inside:avoid}} tr.long{{break-inside:auto}}}}
 <body>
 <main>
 <h1>CARDMARK · {_html.escape(title)}</h1>
-<p>字卡列印版 / Printable flashcards · {len(cards)} 張 / cards</p>
+<p>字卡列印版 / Printable flashcards · {len(cards)} 張 / {'card' if len(cards) == 1 else 'cards'}</p>
 {linked_note}
 <table><caption class="sr-only">字卡清單：題目與答案 / Flashcard list: questions and answers</caption>
 <colgroup><col class="num"><col><col></colgroup>
