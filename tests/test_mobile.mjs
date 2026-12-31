@@ -7828,8 +7828,9 @@ console.log("mobile v3.10.511 theme page tests OK");
     [{ text: "apple 蘋果", x: 10, y: 20, w: 30, h: 10 }],
     [], {});
   assert.equal(ocr.length, 1);
-  assert.equal(ocr[0].a, "apple 蘋果");
-  assert.ok(ocr[0].q.includes("{{occ:"));
+  assert.equal(ocr[0].q, "apple");
+  assert.equal(ocr[0].a, "蘋果");
+  assert.ok(!ocr[0].q.includes("data:x"));
   const bands = m.localPhotoCards("data:x", [],
     [{ y: 10, h: 20, crop: "data:crop" }], {});
   assert.equal(bands[0].a, "![photo](data:crop)");
@@ -8260,7 +8261,7 @@ console.log("mobile v3.10.528 badge tests OK");
     [{ text: "apple", x: 10, y: 20, w: 30, h: 10 }], [],
     { q: long, a: "  " + long + "  " });
   assert.equal(cards[0].a.length, 1000);
-  assert.ok(cards[0].q.endsWith("x".repeat(1000)));
+  assert.ok(cards[0].q.length <= 1000);
   assert.ok(!cards[0].q.includes("x".repeat(1001)));
   const bare = m.localPhotoCards("data:x", [], [],
     { q: "a  \n b", a: long });
@@ -8572,7 +8573,7 @@ console.log("mobile v3.10.541 print tests OK");
                card_index: "１", alt: ["a", "b"] }] });
   assert.equal(img542.images[0].side, "answer");
   assert.equal(img542.images[0].card_index, 1);
-  assert.equal(img542.images[0].alt, "a\nb");
+  assert.equal(img542.images[0].alt, "a b"); // v570 alt one line
   const cloze542 = m.parseSharePack({ ...pack542,
     cards: [{ q: "a", a: "b", "填空": "開啟" }],
     truncated: "開啟" });
@@ -9033,6 +9034,7 @@ console.log("mobile v3.10.555 print tests OK");
   assert.ok(text.includes("（1 張卡）"));
   assert.ok(text.includes("列出 1 個圖片引用"));
   const parsed = m.parseSharePack({ ...pack,
+    cards: [pack.cards[0], pack.cards[0]],
     images: [{ card_index: "第2張", side: "答案面",
                reference: "x.png" }] });
   assert.equal(parsed.images[0].card_index, 1);
@@ -9327,3 +9329,167 @@ console.log("mobile v3.10.565 shortcut/gesture tests OK");
   assert.equal(n("3.14"), 1);
 }
 console.log("mobile v3.10.566 search tests OK");
+
+// v3.10.567: Excel sep= declares the separator, extra
+// columns land in the hint, Anki media syntax is not text.
+{
+  const imp = (t) => m.parseImportText(t, null, []);
+  assert.deepEqual(imp("sep=;\napple;蘋果,好吃").cards
+    .map((c) => [c.q, c.a]), [["apple", "蘋果,好吃"]]);
+  assert.deepEqual(imp("sep=;\napple;蘋果,好吃").warnings, []);
+  assert.equal(imp("sep=\t\napple\t蘋果,好吃").cards[0].a,
+               "蘋果,好吃");
+  assert.equal(imp("sep=banana\t蘋果").cards[0].q,
+               "sep=banana");
+  assert.equal(imp("apple,蘋果,fruit,red,note2")
+    .cards[0].hint, "red\nnote2");
+  assert.equal(imp("Question,Answer,Tags,Hint,Source,Page\n" +
+    "apple,蘋果,fruit,red,book,12").cards[0].hint,
+    "red\n12");
+  assert.equal(imp("apple [sound:apple.mp3]\t蘋果")
+    .cards[0].q, "apple");
+  assert.equal(imp('<img src="cat.jpg" alt="cat">\t貓')
+    .cards[0].q, "cat");
+  assert.equal(imp("#html:false\napple [sound:x.mp3]\t蘋果")
+    .cards[0].q, "apple [sound:x.mp3]");
+}
+console.log("mobile v3.10.567 import tests OK");
+
+// v3.10.568: CSV line separators stay inside the cell and
+// a #columns: question stays a card on Anki re-import.
+{
+  const csv = m.exportCardsCsv([{q: "a\u2028b", a: "ans",
+    tags: [], source: "s\u0085s", hint: "h\u2029x"}]);
+  assert.deepEqual(m.parseImportText(csv).cards
+    .map((c) => [c.q, c.a, c.hint]),
+    [["a\nb", "ans", "h\nx"]]);
+  for (const q of ["#columns:2", "＃columns:2",
+                   "&#35;columns:2", "#separator:tab"]) {
+    const anki = m.exportCardsAnki([{q, a: "ans", tags: []}]);
+    assert.deepEqual(m.parseImportText(anki).cards
+      .map((c) => [c.q, c.a]), [[q, "ans"]]);
+  }
+}
+console.log("mobile v3.10.568 export tests OK");
+
+// v3.10.569: print images keep their words, tags one hash.
+{
+  const web = {q: "![cat](HTTPS://example.com/cat.png)", a: "a"};
+  assert.equal(m.printLinkedImages([web]), 1);
+  assert.ok(m.printableHtml([web]).includes(
+    'src="HTTPS://example.com/cat.png"'));
+  const embedded = {q: "![cat](DATA:IMAGE/PNG;base64,AAAA)", a: "a"};
+  assert.equal(m.printLinkedImages([embedded]), 0);
+  for (const src of ["javascript:alert(1)", "../cat.png",
+                     "assets/%2e%2e/cat.png"]) {
+    const c = {q: `![cat diagram](${src})`, a: "a"};
+    assert.ok(m.printableHtml([c]).includes(
+      "（圖片：cat diagram / image: cat diagram）"), src);
+    assert.equal(m.printLinkedImages([c]), 0, src);
+  }
+  const tagged = m.printableHtml(
+    [{q: "q", a: "a", tags: ["#Food", "＃food"]}]);
+  assert.ok(tagged.includes("#Food") && !tagged.includes("##"));
+  assert.ok(!m.printableHtml([{q: "q", a: "a", tags: ["##"]}])
+    .includes("標籤 / Tags:"));
+}
+console.log("mobile v3.10.569 print tests OK");
+
+// v3.10.570: share images warn about really-missing
+// photos; zero-width-split codes decode.
+{
+  const pack = m.makeSharePack(
+    [{q: "![cat](cat.png) q", a: "a"}], "Deck");
+  const ghost = {...pack, images: [
+    {card_index: 999, reference: "ghost.png"},
+    {card_index: 0,
+     reference: "data:image/png;base64,AAAA"}]};
+  assert.deepEqual(
+    m.parseSharePack(ghost).images.map((i) => i.reference),
+    ["cat.png"]);
+  assert.equal(m.sharePackPreview(ghost).imageCount, 1);
+  assert.ok(m.shareText(ghost, "zh")
+    .includes("列出 1 個圖片引用"));
+  const noList = {...pack};
+  delete noList.images;
+  assert.ok(m.shareText(noList, "zh")
+    .includes("列出 1 個圖片引用"));
+  const code = m.encodeShareCode(pack);
+  assert.equal(m.decodeShareCode(
+    code.slice(0, 10) + "\u200b" + code.slice(10)).name,
+    "Deck");
+  assert.equal(m.decodeShareCode(
+    "CM1\u200b." + code.slice(4)).name, "Deck");
+}
+console.log("mobile v3.10.570 share tests OK");
+
+// v3.10.571 backup: secret spellings stay, listed-twice
+// records keep the stronger counts.
+{
+  for (const key of ["x-api-key", "google_api_key",
+                     "access_token", "api_key_value"]) {
+    const made = m.makeBackup({ decks: [], cards: [],
+      stats: {}, daily: {},
+      settings: { theme: "dark", [key]: "SECRET",
+                  nested: { [key]: "SECRET2" } } },
+      "2026-12-31T00:00:00Z");
+    assert.ok(!JSON.stringify(made).includes("SECRET"), key);
+  }
+  const keep = m.parseBackup({
+    kind: "cardmark-backup", backup_version: 1,
+    settings: { token_count: 3, secretary: "Ann" } });
+  assert.equal(keep.settings.token_count, 3);
+  assert.equal(keep.settings.secretary, "Ann");
+  const parsed = m.parseBackup({
+    kind: "cardmark-backup", backup_version: 1,
+    stats: [
+      { id: "a", Right: 10, question: "q", answer: "x" },
+      { id: "a", right: 1, question: "q", answer: "x" }],
+    daily: [
+      { date: "2026-01-01", reviewed: 10, correct: 9 },
+      { date: "20260101", reviewed: 1, correct: 1 }],
+    settings: { "x-api-key": "SECRET" } });
+  assert.ok(!JSON.stringify(parsed).includes("SECRET"));
+  const merged = m.mergeBackupData(
+    { stats: {}, daily: {}, settings: {} }, parsed,
+    "merge");
+  assert.equal(
+    Object.values(merged.stats)[0].right, 10);
+  assert.equal(merged.daily["2026-01-01"].reviewed, 10);
+}
+console.log("mobile v3.10.571 backup tests OK");
+
+{
+  // v3.10.572 OCR text cards + theme switch perf wiring.
+  const cards = m.localPhotoCards("data:wholephoto", [
+    { text: "banana: 香蕉", x: 0, y: 10, w: 10, h: 5 },
+    { text: "apple 蘋果", x: 0, y: 0, w: 10, h: 5 },
+    { text: "What is H2O?", x: 0, y: 20, w: 10, h: 5 },
+    { text: "Water", x: 0, y: 30, w: 10, h: 5 },
+    { text: "Q: capital of Taiwan", x: 0, y: 40, w: 10, h: 5 },
+    { text: "A: Taipei", x: 0, y: 50, w: 10, h: 5 }], [], {});
+  assert.deepEqual(cards.map((c) => [c.q, c.a]), [
+    ["apple", "蘋果"], ["banana", "香蕉"],
+    ["What is H2O?", "Water"],
+    ["capital of Taiwan", "Taipei"]]);
+  assert.ok(!JSON.stringify(cards).includes("wholephoto"));
+  const ctx = m.ocrTextCards(
+    ["first line here", "second line here",
+     "third line here"], {});
+  assert.ok(ctx.some((c) => c.q.includes("____") &&
+    c.a === "second line here"));
+  const band = m.localPhotoCards("data:whole", [], [
+    { y: 40, h: 10, crop: "data:crop",
+      context: "data:ctx", occY: 33.3, occH: 33.3 }], {});
+  assert.ok(band[0].q.includes("data:ctx"));
+  assert.ok(!band[0].q.includes("data:whole"));
+  const js = _rfs(new URL("../mobile/app.js",
+    import.meta.url), "utf8");
+  const css = _rfs(new URL("../mobile/style.css",
+    import.meta.url), "utf8");
+  assert.ok(!css.includes("html.theme-switching *{"));
+  assert.ok(css.includes("html.theme-switching body"));
+  assert.ok(js.includes("function refreshAfterTheme()"));
+  assert.ok(js.includes("syncedTheme"));
+}
+console.log("mobile v3.10.572 ocr/theme tests OK");

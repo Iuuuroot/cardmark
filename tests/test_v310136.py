@@ -12,9 +12,9 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 class ThemeSwitchTests(unittest.TestCase):
     def test_css(self):
         css = (ROOT / "mobile/style.css").read_text(encoding="utf-8")
-        i = css.index("html.theme-switching,html.theme-switching *")
-        seg = css[i:i + 320]
-        self.assertIn("background-color .32s", seg)
+        i = css.index("html.theme-switching body")
+        seg = css[i:css.index("}", i)]
+        self.assertIn("background-color .22s", seg)
         self.assertNotIn("box-shadow", seg)
         self.assertNotIn("transform", seg)
     def test_version(self):

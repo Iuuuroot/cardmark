@@ -38,8 +38,9 @@ const m = require("./mobile/app.js");
 const ocr = m.localPhotoCards("data:x",
   [{text:"apple 蘋果",x:10,y:20,w:30,h:10},
    {text:"apple 蘋果",x:0,y:0,w:10,h:10}], [], {});
-if (ocr.length !== 1 || ocr[0].a !== "apple 蘋果" ||
-    !ocr[0].q.includes("{{occ:")) throw new Error("ocr");
+if (ocr.length !== 1 || ocr[0].q !== "apple" ||
+    ocr[0].a !== "蘋果" || ocr[0].q.includes("data:x"))
+  throw new Error("ocr");
 const bands = m.localPhotoCards("data:x", [],
   [{y:10,h:20,crop:"data:crop"}], {q:"", a:""});
 if (bands[0].a !== "![photo](data:crop)") throw new Error("band");

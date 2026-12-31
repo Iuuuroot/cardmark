@@ -63,7 +63,9 @@ class ShareRecheckTest(unittest.TestCase):
     def test_hint_images_and_plain_side_index(self):
         self.assertEqual(
             [i["side"] for i in PACK["images"]], ["hint"])
-        parsed = f.parse_share_pack({**PACK, "images": [
+        # v3.10.570: the note's card must exist in the pack.
+        two = {**PACK, "cards": PACK["cards"] * 2}
+        parsed = f.parse_share_pack({**two, "images": [
             {"card_index": "第2張", "side": "答案面",
              "reference": "x.png"}]})
         self.assertEqual(parsed["images"][0]["card_index"], 1)
@@ -88,6 +90,7 @@ const text = m.shareText({ name: "D",
   cards: [{ q: "", a: "" }, { q: "q", a: "a" }],
   images: [{ junk: 1 }, "x.png"] }, "zh", false);
 const parsed = m.parseSharePack({ ...pack,
+  cards: [pack.cards[0], pack.cards[0]],
   images: [{ card_index: "第2張", side: "答案面",
              reference: "x.png" }] });
 console.log(JSON.stringify({

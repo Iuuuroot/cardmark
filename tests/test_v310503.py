@@ -44,9 +44,14 @@ class V310503Export(unittest.TestCase):
                      "\u200b", "\v", "\f"):
             cell = lead + "=SUM(A1)"
             escaped = f._csv_escape_cell(cell)
-            self.assertEqual(escaped, "'" + cell, repr(lead))
+            # v3.10.568: VT / FF are line breaks inside the
+            # cell now, so they export as \n (still escaped
+            # as a formula, still unescaped on import).
+            shown = ("\n" if lead in ("\v", "\f")
+                     else lead) + "=SUM(A1)"
+            self.assertEqual(escaped, "'" + shown, repr(lead))
             self.assertEqual(
-                f._csv_unescape_cell(escaped), cell)
+                f._csv_unescape_cell(escaped), shown)
         # A plain signed number behind one stays a number.
         self.assertEqual(f._csv_escape_cell("\u00a0-5"),
                          "\u00a0-5")

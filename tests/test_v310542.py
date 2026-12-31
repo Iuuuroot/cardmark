@@ -74,7 +74,7 @@ class V310542Share(unittest.TestCase):
             "card_index": "１", "alt": ["a", "b"]}]))
         self.assertEqual(parsed["images"], [{
             "card_index": 1, "side": "answer",
-            "alt": "a\nb", "reference": "x.png"}])
+            "alt": "a b", "reference": "x.png"}])  # alt one line
         for images in ({"src": "x.png"}, "x.png",
                        {"i1": {"url": "x.png"}},
                        [{"reference": "x.png"}]):

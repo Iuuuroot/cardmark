@@ -8,7 +8,7 @@ class ThemeStatsRhythmTests(unittest.TestCase):
         css = (ROOT / "mobile/style.css").read_text(encoding="utf-8")
         tail = css[css.index("v3.10.384 theme"):]
         self.assertIn("html.theme-switching", tail)
-        self.assertIn("background-color .32s", tail)
+        self.assertIn("background-color .22s", tail)
         self.assertIn(".badge-cell:nth-child(n+9)", tail)
         self.assertIn("@keyframes badge-grow", tail)
         self.assertIn("@keyframes drop-fade", tail)

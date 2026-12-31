@@ -132,7 +132,7 @@ class V310506Share(unittest.TestCase):
         for needle in ("backupKindOk(data.kind)",
                        "function shareTokenFold",
                        "function sharePackOut",
-                       "BACKUP_SECRET_KEYS.has(backupFold(key))",
+                       "BACKUP_SECRET_KEYS.has(folded)",
                        "mobile v3.10.506 share tests OK"):
             self.assertIn(
                 needle,
