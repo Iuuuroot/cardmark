@@ -4,7 +4,7 @@
 // tests/test_v360.py + tests/test_mobile.mjs cross-check this
 // list against mobile/ on disk and OFFLINE_SHELL in app.js, so
 // a new asset can never silently miss the precache.
-const CACHE = "cardmark-v3.10.587";
+const CACHE = "cardmark-v3.10.601";
 const SHELL = ["./", "index.html", "style.css", "app.js",
                "manifest.json", "icon-180.png", "icon-192.png", "icon-512.png",
                "icon-maskable-512.png",
@@ -97,6 +97,89 @@ self.addEventListener("install", (e) => {
       }));
 });
 
+// v3.10.590: runtime files (deck images, data) live in
+// the versioned cache beside the shell, and activate
+// deleted every older cache whole — so each update threw
+// away every offline file with the old shell.  Copy the
+// runtime entries forward first (newest cache and newest
+// entry first, the 64 cap and the no-store rule kept, a
+// newer cache never touched); a source whose copy fails
+// is kept, so its files still answer offline.
+function runtimeKey(key) {
+  try {
+    const rel = shellRel(new URL(key.url || key));
+    return rel !== null && !SHELL.includes(rel);
+  } catch (err) { return false; }
+}
+function migrateRuntime(cache) {
+  const failed = new Set();
+  if (typeof cache.keys !== "function") {
+    return Promise.resolve(failed);
+  }
+  return caches.keys().then((keys) => {
+    const sources = olderCaches(keys);
+    if (!sources.length) return failed;
+    return cache.keys().then((currentKeys) => {
+      const seen = new Set();
+      let existing = 0;
+      for (const key of currentKeys) {
+        if (runtimeKey(key)) {
+          existing++;
+          seen.add(key.url);
+        }
+      }
+      let room = Math.max(0, RUNTIME_MAX - existing);
+      const candidates = [];
+      const collect = sources.reduce((chain, name) =>
+        chain.then(() => caches.open(name)
+          .then((src) => (typeof src.keys === "function"
+            ? src.keys().then((srcKeys) => {
+                for (const key of [...srcKeys].reverse()) {
+                  if (runtimeKey(key) &&
+                      !seen.has(key.url)) {
+                    seen.add(key.url);
+                    candidates.push({ name, src, key });
+                  }
+                }
+              })
+            : null))
+          .catch(() => failed.add(name))),
+        Promise.resolve());
+      // Pick what fits in priority order (checking the
+      // stored response is still storable), then copy
+      // oldest-first so the cap trims the oldest later.
+      const selected = [];
+      const pick = collect.then(() =>
+        candidates.reduce((chain, cand) =>
+          chain.then(() => {
+            if (room <= 0) return null;
+            return cand.src.match(cand.key).then((hit) => {
+              if (!hit) return;
+              if (hit.status &&
+                  (hit.status < 200 || hit.status >= 300 ||
+                   hit.status === 206)) return;
+              if (!storable(hit)) return;
+              selected.push(cand);
+              room--;
+            }).catch(() => failed.add(cand.name));
+          }), Promise.resolve()));
+      return pick.then(() =>
+        selected.reverse().reduce((chain, cand) =>
+          chain.then(() => cand.src.match(cand.key)
+            .then((hit) => {
+              if (!hit) return null;
+              const copy = typeof hit.clone === "function"
+                ? hit.clone() : hit;
+              return cache.put(cand.key, copy);
+            })
+            .catch(() => failed.add(cand.name))),
+          Promise.resolve()))
+        .then(() => trimRuntime(cache))
+        .then(() => failed);
+    });
+  }).catch(() => failed);
+}
+
 self.addEventListener("activate", (e) => {
   // Only delete our own cardmark-* caches, and only once
   // this cache provably holds the WHOLE shell — a worker
@@ -106,14 +189,17 @@ self.addEventListener("activate", (e) => {
   e.waitUntil(
     caches.open(CACHE)
       .then((cache) => Promise.all(
-        SHELL.map((url) => cache.match(url))))
-      .then((hits) => {
+        SHELL.map((url) => cache.match(url)))
+        .then((hits) => ({ cache, hits })))
+      .then(({ cache, hits }) => {
         if (hits.some((hit) => !hit)) return null;
-        return caches.keys().then((keys) => Promise.all(
-          keys.filter((k) => k.startsWith("cardmark-") &&
-                              k !== CACHE &&
-                              cacheCmp(k) !== 1)
-            .map((k) => caches.delete(k))));
+        return migrateRuntime(cache).then((failed) =>
+          caches.keys().then((keys) => Promise.all(
+            keys.filter((k) => k.startsWith("cardmark-") &&
+                                k !== CACHE &&
+                                cacheCmp(k) !== 1 &&
+                                !failed.has(k))
+              .map((k) => caches.delete(k)))));
       })
       .then(() => self.clients.claim()));
 });
@@ -175,12 +261,7 @@ function trimRuntime(cache) {
   if (typeof cache.keys !== "function" ||
       typeof cache.delete !== "function") return null;
   return cache.keys().then((keys) => {
-    const runtime = keys.filter((key) => {
-      try {
-        const rel = shellRel(new URL(key.url));
-        return rel !== null && !SHELL.includes(rel);
-      } catch (err) { return false; }
-    });
+    const runtime = keys.filter(runtimeKey);
     return Promise.all(runtime
       .slice(0, Math.max(0, runtime.length - RUNTIME_MAX))
       .map((key) => cache.delete(key)));
@@ -197,8 +278,12 @@ function storable(res) {
   const cc = (res.headers.get("cache-control") || "")
     .toLowerCase();
   if (/(^|,)\s*(no-store|private)\b/.test(cc)) return false;
-  const vary = (res.headers.get("vary") || "").trim();
-  return vary !== "*";
+  // v3.10.590: Vary may list * among other fields
+  // ("Accept, *"); the Cache API forbids storing either
+  // spelling, and the exact-"*" check let the list in.
+  const vary = (res.headers.get("vary") || "")
+    .split(",").map((part) => part.trim());
+  return !vary.includes("*");
 }
 
 self.addEventListener("fetch", (e) => {
@@ -255,8 +340,13 @@ self.addEventListener("fetch", (e) => {
   // 404 for a non-shell file still reads as gone.
   const errorFallback = (res) => {
     if (res.ok) return res;
+    // v3.10.590: a transient answer (timeout, too early,
+    // rate-limited) is not the file being gone either —
+    // a 429 used to replace the cached copy with the
+    // error.  A plain 404 still reads as gone.
     if (!isShell && e.request.mode !== "navigate" &&
-        res.status < 500) return res;
+        res.status < 500 &&
+        ![408, 425, 429].includes(res.status)) return res;
     return cachedFallback()
       .then((hit) => hit || res)
       .catch(() => res);
