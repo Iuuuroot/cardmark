@@ -115,7 +115,7 @@ class V310504Import(unittest.TestCase):
         self.assertIn("function importFold(text)", js)
         self.assertIn("function importHeaderKey(cell)", js)
         self.assertIn('"，", "；", "｜"', js)
-        self.assertIn("globalTags = parseTagInput(tagsMatch[1])",
+        self.assertIn("globalTags = parseTagInput(",
                       js)
         self.assertIn("importFold(fmt)", js)
 

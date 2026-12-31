@@ -13,7 +13,9 @@ class CasefoldTests(unittest.TestCase):
     def test_desktop_reference(self):
         self.assertEqual(f.normalize_answer("straße"), "strasse")
         # v3.10.460: hyphens join in search fold.
-        self.assertEqual(f._search_fold("µ-law"), "μlaw")
+        # v3.10.596: mu reads as its typed name.
+        self.assertEqual(f._search_fold("µ-law"), "mulaw")
+        self.assertEqual(f._search_fold("μ-law"), "mulaw")
     def test_mobile_mirrors(self):
         js = (ROOT / "mobile/app.js").read_text(encoding="utf-8")
         self.assertIn("function caseFoldExtra", js)

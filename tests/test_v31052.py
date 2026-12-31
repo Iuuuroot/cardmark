@@ -16,7 +16,10 @@ class PaletteTests(unittest.TestCase):
         self.assertIn('id="palette-sheet"', html)
         self.assertIn('role="listbox"', html)
         self.assertIn('role="combobox"', html)
-        self.assertIn("aria-activedescendant", html)
+        # v3.10.591: no empty activedescendant in the
+        # markup; JS sets/removes it as rows activate.
+        self.assertIn('aria-autocomplete="list"', html)
+        self.assertIn("aria-activedescendant", js)
         self.assertIn('id="palette-open"', html)
     def test_version(self):
         self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")

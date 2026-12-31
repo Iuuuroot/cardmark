@@ -9860,3 +9860,366 @@ console.log("mobile v3.10.586 backup tests OK");
   assert.ok(!handler.includes("contentBands(rowDark)"));
 }
 console.log("mobile v3.10.587 local text tests OK");
+
+// v3.10.588: restore — named active deck, stray-space
+// twin skipped, text bests restore.
+{
+  const decks588 = [
+    { id: "deck-1", name: "食物",
+      cards: [{ q: "apple", a: "蘋果", tags: ["Food"],
+                hint: "h" }] },
+    { id: "deck-2", name: "動物",
+      cards: [{ q: "cat", a: "貓" }] }];
+  const parse588 = (active, extra = {}) => m.parseBackup({
+    kind: "cardmark-backup", backup_version: 1,
+    decks: decks588, active_deck: active, ...extra });
+  for (const active of ["動物", "deck-2", { name: "動物" },
+                        { id: "deck-2" }]) {
+    assert.equal(parse588(active).active_deck, 1);
+  }
+  assert.equal(parse588("不存在", { current_deck: 1 })
+    .active_deck, 1);
+  const plan588 = m.planBackupDeckMerge(["食物"],
+    [{ id: "x", name: "食物",
+       cards: [{ q: "apple ", a: " 蘋果", tags: ["food"],
+                 hint: "h " }] }], [decks588[0]]);
+  assert.deepEqual([plan588.decks.length,
+                    plan588.skipped.length], [0, 1]);
+  const bests588 = m.parseBackup({
+    kind: "cardmark-backup", backup_version: 1,
+    stats: {}, daily: {}, decks: [],
+    settings: { sprint_best: "12", blocks_best: "３０" },
+  }).settings;
+  assert.deepEqual([bests588.sprint_best,
+                    bests588.blocks_best], [12, 30]);
+}
+console.log("mobile v3.10.588 restore tests OK");
+
+// v3.10.589: cross-tab active deck by identity; extra
+// structured setting merges per field.
+{
+  const deck589 = (id, name) => ({ id, name,
+    favorite: false,
+    cards: [{ q: name, a: name, tags: [], hint: "" }] });
+  const base589 = () => ({ decks: [deck589("deck-1", "A"),
+    deck589("deck-2", "B"), deck589("deck-3", "C")],
+    activeDeck: 1, cards: [], stats: {}, daily: {},
+    folders: [], deckCovers: {}, studyPlan: null,
+    lang: "zh", theme: "light", themeLight: "light",
+    themeDark: "dark", mode: "learn", shuffle: false,
+    haptics: true, dailyGoal: 20,
+    schedulerAlgorithm: "sm2", fsrsRetention: 0.9,
+    fsrsScale: 1, planNotify: true, planRemindedDate: "" });
+  const clone589 = (o) => JSON.parse(JSON.stringify(o));
+  let b589 = base589(), l589 = clone589(b589),
+    h589 = clone589(b589);
+  l589.decks = l589.decks.filter((d) => d.id !== "deck-1");
+  l589.activeDeck = 0; h589.activeDeck = 2;
+  let r589 = m.mergePendingProgress(l589, h589, b589);
+  assert.equal(r589.decks[r589.activeDeck].name, "C");
+  b589 = base589(); b589.myExtra = { x: 1, y: 1 };
+  l589 = clone589(b589); h589 = clone589(b589);
+  l589.myExtra.x = 2; h589.myExtra.y = 2;
+  r589 = m.mergePendingProgress(l589, h589, b589);
+  assert.deepEqual(r589.myExtra, { x: 2, y: 2 });
+}
+console.log("mobile v3.10.589 sync tests OK");
+
+// v3.10.590: PWA update — offline files copy forward
+// before the old cache goes; focus counts as returning.
+{
+  const sw590 = _rfs(new URL("../mobile/sw.js",
+    import.meta.url), "utf8");
+  assert.ok(sw590.includes("function migrateRuntime(cache)"));
+  assert.ok(sw590.includes("olderCaches(keys)"));
+  assert.ok(sw590.includes("![408, 425, 429].includes"));
+  assert.ok(sw590.includes('vary.includes("*")'));
+  const src590 = _rfs(new URL("../mobile/app.js",
+    import.meta.url), "utf8");
+  assert.ok(src590.includes(
+    'window.addEventListener("focus"'));
+}
+console.log("mobile v3.10.590 pwa-update tests OK");
+
+// v3.10.591: accessibility — finished games hand focus to
+// Restart, the recovery banner pauses while used, quick
+// search reports expanded, sprint announces last 10s.
+{
+  const src591 = _rfs(new URL("../mobile/app.js",
+    import.meta.url), "utf8");
+  const html591 = _rfs(new URL("../mobile/index.html",
+    import.meta.url), "utf8");
+  assert.ok(src591.includes("const sprintHadFocus ="));
+  assert.ok(src591.includes("const blocksHadFocus ="));
+  assert.ok(src591.includes("function pauseRecoveryTimer()"));
+  assert.ok(src591.includes("armRecoveryTimer(autoMs);"));
+  assert.ok(!src591.includes(
+    "recoveryAutoTimer = setTimeout(() => {"));
+  assert.ok(html591.includes('aria-autocomplete="list"'));
+  assert.ok(!html591.includes('aria-activedescendant=""'));
+  assert.ok(src591.includes(
+    'input.setAttribute("aria-expanded", "true");'));
+  assert.ok(src591.includes(
+    'announce(t("sprintAnnounceCritical"));'));
+  // The shared urgency helper fires once on the crossing.
+  assert.equal(m.examUrgencyAnnouncement("calm", "critical"),
+    "critical");
+  assert.equal(
+    m.examUrgencyAnnouncement("critical", "critical"), null);
+  assert.equal(m.examUrgencyAnnouncement(null, "calm"), null);
+}
+console.log("mobile v3.10.591 accessibility tests OK");
+
+// v3.10.592: performance re-checked — one alias index
+// for every deck row, zero counters skip field names
+// that cannot alias, plain tags/cells fast-path.
+{
+  const cards592 = [
+    { q: "apple", a: "x", tags: ["math"] },
+    { q: "banana", a: "y", tags: [] },
+  ];
+  const stats592 = {};
+  stats592[m.cardId(cards592[0]).toUpperCase()] =
+    { right: 3, wrong: 0, reps: 3, due: "2999-01-02" };
+  const alias592 = m.aliasStatsIndex(stats592);
+  const deck592 = { name: "D", cards: cards592 };
+  assert.deepEqual(m.deckSummary(deck592, stats592, alias592),
+                   m.deckSummary(deck592, stats592));
+  assert.equal(
+    m.deckSummary(deck592, stats592, alias592)
+      .mastery.mastered, 1);
+  assert.equal(m.masterySummary(cards592, stats592, alias592)
+    .mastered, 1);
+  assert.equal(m.recordCount(
+    { wrong: 0, Wrong: 4, favorite: true }, "wrong"), 4);
+  assert.equal(m.aliasKeyMaybe("favorite", "w"), false);
+  assert.equal(m.aliasKeyMaybe("Wrong", "w"), true);
+  assert.equal(m.aliasKeyMaybe("_wrong", "w"), true);
+  assert.equal(m.cleanTagName("node.js"), "node.js");
+  assert.equal(m.cleanTagName("ＭＡＴＨ"), "math");
+  assert.equal(m.csvEscapeCell("a\u2028b"), "a\nb");
+  assert.equal(m.csvEscapeCell("plain"), "plain");
+  const src592 = _rfs(new URL("../mobile/app.js",
+    import.meta.url), "utf8");
+  assert.ok(src592.includes("sharedAlias()"));
+  assert.ok(src592.includes(
+    "deckSummary(deck, state.stats, aliasStats)"));
+}
+console.log("mobile v3.10.592 performance tests OK");
+// v3.10.593: copy re-checked, the first card was imported.
+{
+  assert.equal(
+    m.singularizeCountCopy(
+      "only the first {n} were imported", { n: 1 }),
+    "only the first {n} was imported");
+  assert.equal(
+    m.singularizeCountCopy(
+      "only the first {n} were imported", { n: 2 }),
+    "only the first {n} were imported");
+}
+console.log("mobile v3.10.593 copy tests OK");
+// v3.10.594: desktop parity re-checked, every count knob
+// reads the same number (cleanCount).
+{
+  const cards594 = Array.from({ length: 30 },
+    (_, i) => ({ q: "q" + i, a: "a" + i }));
+  assert.deepEqual(
+    ["junk", null, true, "٣", "1_0", "＋３", 2.5, -1]
+      .map((v) => m.learnQueue(cards594, {}, v).length),
+    [20, 20, 20, 3, 10, 3, 2, 0]);
+  assert.deepEqual(
+    ["junk", null, true, 999, 2.5, 0]
+      .map((v) => m.createLearnSession(
+        cards594.slice(0, 2), cards594, v).target),
+    [2, 2, 2, 100, 2, 1]);
+  assert.equal(m.matchBoard(cards594, "1_0").pairs, 10);
+  assert.equal(m.spellHint("apple", "", "٢").masked,
+    "ap___");
+  assert.equal(m.cleanCount("junk", 20, 0), 20);
+}
+console.log("mobile v3.10.594 desktop parity tests OK");
+// v3.10.595: shortcuts/gestures — quick-search hover
+// follows a free pointer only (drag/scroll keeps pick).
+{
+  const src595 = _rfs(
+    new URL("../mobile/app.js", import.meta.url), "utf8");
+  const block595 = src595.split(
+    'row.addEventListener("pointermove"', 2)[1].slice(0, 500);
+  assert.ok(block595.includes("if (e.buttons) return;"));
+  // plain gesture/shortcut rules unchanged
+  assert.equal(m.shortcutAction("Escape", {}), "close");
+  assert.equal(m.shortcutAction("Escape", { ctrl: true }), null);
+  assert.equal(m.shortcutAction("Escape", { shift: true }), "close");
+}
+console.log("mobile v3.10.595 gesture tests OK");
+// v3.10.596: search — Greek letters read as typed names,
+// plus-minus and degree as typed. Mirrors desktop.
+{
+  assert.equal(m.searchFold("α"), "alpha");
+  assert.equal(m.searchFold("Θ"), "theta");
+  assert.equal(m.searchFold("Ω"), "omega");
+  assert.equal(m.searchFold("ς"), "sigma");
+  assert.equal(m.searchFold("µ"), "mu");
+  assert.equal(m.searchFold("±5"), "+-5");
+  assert.equal(m.searchFold("25°C"), "25degc");
+  assert.equal(m.searchFold("25℃"), "25degc");
+  const cards596 = [
+    { q: "α decay", a: "x" }, { q: "θ angle", a: "x" },
+    { q: "25°C", a: "x" }, { q: "±5", a: "x" },
+    { q: "apple", a: "蘋果" }];
+  const found596 = (q) =>
+    m.searchCards(cards596, q).map((c) => c.q);
+  assert.deepEqual(found596("alpha"), ["α decay"]);
+  assert.deepEqual(found596("theta"), ["θ angle"]);
+  assert.deepEqual(found596("α"), ["α decay"]);
+  assert.deepEqual(found596("25 deg c"), ["25°C"]);
+  assert.deepEqual(found596("+-5"), ["±5"]);
+  assert.deepEqual(found596("apple"), ["apple"]);
+}
+console.log("mobile v3.10.596 search tests OK");
+// v3.10.597: import — quoted Anki directive values and a
+// #columns list written with \t read the same. Desktop mirror.
+{
+  const show597 = (t) => m.parseImportText(t).cards
+    .map((c) => [c.q, c.a, c.tags]);
+  assert.deepEqual(
+    show597('#separator:"tab"\napple\t蘋果\n'),
+    [["apple", "蘋果", []]]);
+  assert.deepEqual(
+    show597('#tags:"fruit food"\napple\t蘋果\n'),
+    [["apple", "蘋果", ["food", "fruit"]]]);
+  assert.deepEqual(
+    show597('#columns:"Front,Back,Tags"\napple,蘋果,fruit\n'),
+    [["apple", "蘋果", ["fruit"]]]);
+  assert.deepEqual(
+    show597('#tags column:"3"\napple\t蘋果\tfruit\n'),
+    [["apple", "蘋果", ["fruit"]]]);
+  assert.deepEqual(
+    show597("#separator:tab\n#columns:Front\\tBack\\tTags\n"
+      + "apple\t蘋果\tfruit\n"),
+    [["apple", "蘋果", ["fruit"]]]);
+  assert.equal(
+    show597('#separator:"tab"\tanswer\napple\t蘋果\n')[0][0],
+    '#separator:"tab"');
+}
+console.log("mobile v3.10.597 import tests OK");
+// v3.10.598: export — a cloze card exported to CSV/Anki
+// stays cloze ({{...}} restored like Markdown/share);
+// a plain literal [...] stays. Desktop mirror.
+{
+  const cards598 = [
+    { q: "[...] is capital", a: "Paris", tags: ["geo"],
+      cloze: true, hint: "hint" },
+    { q: "[...] and [...]", a: "Paris; Lyon", cloze: true },
+    { q: "literal [...] here", a: "x" },
+    { q: "[...] plus [...]?", a: "only one", cloze: true }];
+  for (const text of [m.exportCardsCsv(cards598),
+                      m.exportCardsAnki(cards598)]) {
+    assert.ok(text.includes("{{Paris}} is capital"));
+    assert.ok(text.includes("{{Paris}} and {{Lyon}}"));
+    assert.ok(text.includes("literal [...] here"));
+    assert.deepEqual(
+      m.parseImportText(text).cards
+        .map((c) => [c.q, c.a, !!c.cloze]),
+      [["[...] is capital", "Paris", true],
+       ["[...] and [...]", "Paris; Lyon", true],
+       ["literal [...] here", "x", false],
+       ["[...] plus [...]?", "only one", false]]);
+  }
+}
+console.log("mobile v3.10.598 export tests OK");
+// v3.10.599: print — a tel/geo/relative link keeps its
+// destination on paper, a dangerous scheme never shows,
+// a markup-only hint prints no empty line. Desktop mirror.
+{
+  const sheet599 = m.printableHtml([
+    { q: "[call](tel:+886-912-345-678)", a: "ans" },
+    { q: "[map](geo:25.03,121.56)", a: "ans" },
+    { q: "[rel](docs/page.html)", a: "ans" },
+    { q: "[x](javascript:alert(1))", a: "ans" },
+    { q: "[+886 912 345 678](tel:+886-912-345-678)",
+      a: "ans" },
+    { q: "q", a: "a", hint: "** **" },
+    { q: "q", a: "a", hint: "real hint" },
+  ], "T", "zh");
+  assert.ok(sheet599.includes(
+    'call <span class="link-url">(+886-912-345-678)</span>'));
+  assert.ok(sheet599.includes(
+    'map <span class="link-url">(25.03,121.56)</span>'));
+  assert.ok(sheet599.includes(
+    'rel <span class="link-url">(docs/page.html)</span>'));
+  assert.ok(!sheet599.includes("javascript:"));
+  assert.equal(
+    sheet599.split('class="link-url"').length - 1, 3);
+  assert.equal(sheet599.split('class="hint"').length - 1, 1);
+  assert.ok(sheet599.includes("提示 / Hint: real hint"));
+  assert.equal(m.markdownToHtml("[call](tel:+123)"), "call");
+}
+console.log("mobile v3.10.599 print tests OK");
+// v3.10.600: share — the made/derived image list caps
+// like the importer and says when it was cut; alt /
+// reference / metadata cap like a listed note.
+{
+  const q600 = Array.from({ length: 30 },
+    (_, i) => `![a${i}](x${i}.png)`).join(" ");
+  const pack600 = m.makeSharePack(
+    Array.from({ length: 1000 }, () => ({ q: q600, a: "b" })),
+    "d");
+  assert.equal(pack600.images.length, 20000);
+  assert.equal(pack600.truncated, true);
+  const long600 = m.makeSharePack(
+    [{ q: "![" + "x".repeat(5000) + "](" +
+          "a".repeat(5000) + ".png)", a: "b" }], "d");
+  assert.equal([...long600.images[0].alt].length, 500);
+  assert.equal([...long600.images[0].reference].length, 2000);
+  assert.equal(long600.truncated, true);
+  const derived600 = m.parseSharePack({
+    kind: "cardmark-share", share_version: 1, name: "d",
+    cards: [{ question: "![" + "x".repeat(5000) + "](" +
+              "a".repeat(5000) + ".png)", answer: "b" }] });
+  assert.equal([...derived600.images[0].alt].length, 500);
+  assert.equal(derived600.truncated, true);
+  const meta600 = m.parseSharePack({
+    kind: "cardmark-share", share_version: 1, name: "d",
+    cards: [{ question: "q", answer: "a" }],
+    exported_at: "x".repeat(100000),
+    app_version: "y".repeat(100000),
+    image_note: "z".repeat(100000) });
+  assert.equal([...meta600.exportedAt].length, 120);
+  assert.equal([...meta600.appVersion].length, 120);
+  assert.equal([...meta600.imageNote].length, 2000);
+  const ordinary600 = m.makeSharePack(
+    [{ q: "![cat](assets/cat.png)", a: "a" }], "d");
+  assert.deepEqual(ordinary600.images, [{
+    card_index: 0, side: "question", alt: "cat",
+    reference: "assets/cat.png" }]);
+  assert.equal(ordinary600.truncated, false);
+}
+console.log("mobile v3.10.600 share tests OK");
+// v3.10.601: backup — the notify switch and the
+// once-a-day stamp ride in the backup and restore.
+{
+  const made601 = m.makeBackup({ decks: [], cards: [],
+    stats: {}, daily: {}, planNotify: true,
+    planRemindedDate: "20261231" });
+  assert.equal(made601.settings.plan_notify, true);
+  assert.equal(made601.settings.plan_reminded_date,
+               "2026-12-31");
+  const parsed601 = m.parseBackup({ kind: "cardmark-backup",
+    backup_version: 1, stats: {}, daily: {}, decks: [],
+    settings: { planNotify: "開啟",
+                plan_reminded_date: "20261231" } });
+  assert.equal(parsed601.settings.plan_notify, true);
+  assert.equal(parsed601.settings.plan_reminded_date,
+               "2026-12-31");
+  assert.equal(m.canonicalSettings(
+    { plan_notify: "junk", "通知提醒": true }).plan_notify,
+    true);
+  const junk601 = m.parseBackup({ kind: "cardmark-backup",
+    backup_version: 1, stats: {}, daily: {}, decks: [],
+    settings: { plan_notify: "junk",
+                plan_reminded_date: "not-a-day" } });
+  assert.ok(!("plan_notify" in junk601.settings));
+  assert.ok(!("plan_reminded_date" in junk601.settings));
+}
+console.log("mobile v3.10.601 backup tests OK");
