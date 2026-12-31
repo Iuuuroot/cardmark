@@ -787,15 +787,22 @@ def clean_settings(data) -> dict:
     # its alias spellings) to ISO — a compact/full-width
     # stamp of today missed the exact-string check and
     # the reminder fired again the same day.
-    reminded = (
-        flashdrill.clean_reminded_day(
-            cleaned.get("plan_reminded_date"))
-        or flashdrill.clean_reminded_day(
-            cleaned.get("planRemindedDate"))
-        or flashdrill.clean_reminded_day(
-            cleaned.get("reminded_date")))
-    cleaned.pop("planRemindedDate", None)
-    cleaned.pop("reminded_date", None)
+    # v3.10.527: every name for the stamp counts and twins
+    # keep the latest valid day (canonical_settings folds
+    # the aliases in; this is the same rule at the heal
+    # boundary, phone mirror in healState).
+    reminded = max(
+        (flashdrill.clean_reminded_day(cleaned.get(key))
+         for key in ("plan_reminded_date",
+                     "planRemindedDate", "reminded_date",
+                     "remindedDate", "last_reminded",
+                     "lastRemindedDate", "提醒日期",
+                     "上次提醒")),
+        default="")
+    for key in ("planRemindedDate", "reminded_date",
+                "remindedDate", "last_reminded",
+                "lastRemindedDate", "提醒日期", "上次提醒"):
+        cleaned.pop(key, None)
     if reminded:
         cleaned["plan_reminded_date"] = reminded
     else:
@@ -1515,7 +1522,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "summary_again": "再練一次",
         "summary_missed": "只練錯題",
         "summary_no_missed": "全部答對，沒有錯題 🎉",
-        "theme": "主題", "theme_pick": "主題（點選即時預覽）",
+        "theme": "主題", "theme_more": "更多主題", "theme_pick": "主題（點選即時預覽）",
         "theme_light": "淺色",
         "theme_night": "夜晚",
         "theme_sakura": "櫻吹雪粉",
@@ -1942,6 +1949,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "share_paste_import": "用分享碼匯入",
         "share_exported": "✓ 分享包已匯出：{path}",
         "share_copied_text": "✓ 分享文字已複製，貼給朋友即可",
+        "share_copy_failed": "複製失敗，請手動選取文字複製",
         "share_copied_code": "✓ 分享碼已複製",
         "share_code_too_big": "牌組太大，分享碼不適合複製 — 請改用分享包檔案匯出。",
         "share_bad": "分享包無法匯入：{error}\n\n確認分享碼完整複製／檔案沒損壞後再試；"
@@ -2147,7 +2155,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "summary_again": "Practice again",
         "summary_missed": "Missed only",
         "summary_no_missed": "All correct — no missed cards 🎉",
-        "theme": "Theme", "theme_pick": "Theme (tap to preview)",
+        "theme": "Theme", "theme_more": "More themes", "theme_pick": "Theme (tap to preview)",
         "theme_light": "Light",
         "theme_night": "Night",
         "theme_sakura": "Sakura Pink",
@@ -2584,6 +2592,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "share_paste_import": "Import from code",
         "share_exported": "✓ Share pack exported: {path}",
         "share_copied_text": "✓ Share text copied — paste it to a friend",
+        "share_copy_failed": "Copy failed — select the text and copy manually",
         "share_copied_code": "✓ Share code copied",
         "share_code_too_big": "Deck too big for a copyable code — export the pack file instead.",
         "share_bad": "Share pack cannot be imported: {error}\n\nCheck the code was copied "
@@ -6410,6 +6419,14 @@ _KEYPAD_KEYS = {
     "KP_Space": " ", "KP_Divide": "/", "KP_Multiply": "*",
     "KP_Subtract": "-", "KP_Add": "+", "KP_Decimal": ".",
     "KP_Enter": "Return",
+    # v3.10.525: NumLock-off keypad navigation is the same
+    # keyboard — KP_Right (keypad 6) used to do nothing
+    # while Right skipped to the next card, and the other
+    # KP_ arrows/Home/End/Page keys were dead in menus.
+    "KP_Left": "Left", "KP_Right": "Right",
+    "KP_Up": "Up", "KP_Down": "Down",
+    "KP_Home": "Home", "KP_End": "End",
+    "KP_Prior": "Prior", "KP_Next": "Next",
 }
 
 
@@ -6518,7 +6535,14 @@ def desktop_shortcut_action(key: str, *, ctrl: bool = False,
     platform = sys.platform if platform is None else platform
     if meta and platform != "darwin":
         return None
-    lowered = str(key or "").lower()
+    # v3.10.525: fold the look-alike/fullwidth twin first,
+    # like the core mapping — Shift+Т (Cyrillic Te, looks
+    # exactly like T) was blocked here as a Shift+letter
+    # while phone/core read it as Shift+T theme.
+    _key = fold_fullwidth_key(str(key or ""))
+    if len(_key) == 1:
+        _key = flashdrill._NORM_LOOKALIKE.get(ord(_key), _key)
+    lowered = _key.lower()
     if (ctrl or meta) and shift and lowered not in ("/", "?"):
         return None
     if shift and not (ctrl or meta) and len(lowered) == 1 \
@@ -8210,6 +8234,8 @@ class SegmentedControl(tk.Canvas if tk is not None else object):  # type: ignore
         self.bind("<FocusOut>", lambda _e: self._set_focus(False))
         self.bind("<Left>", lambda _e: self._step(-1))
         self.bind("<Right>", lambda _e: self._step(1))
+        self.bind("<KP_Left>", lambda _e: self._step(-1))
+        self.bind("<KP_Right>", lambda _e: self._step(1))
         # Space/Return must not fall through to the global
         # Show-answer shortcut while a segment has focus (v3.7.5):
         # the control is adjusted with Left/Right or a tap only.
@@ -8446,6 +8472,8 @@ class IOSSwitch(tk.Canvas if tk is not None else object):  # type: ignore[misc]
         # global next-card / scope shortcuts (v3.7.9).
         self.bind("<Left>", lambda _e: self._set_key(False))
         self.bind("<Right>", lambda _e: self._set_key(True))
+        self.bind("<KP_Left>", lambda _e: self._set_key(False))
+        self.bind("<KP_Right>", lambda _e: self._set_key(True))
         self.bind("<Map>", lambda _e: self._fit_width()
                   if getattr(self, "_fit_dirty", False) else None)
         if variable is not None:
@@ -9018,6 +9046,8 @@ class RoundedPopover(tk.Canvas if tk is not None else object):  # type: ignore[m
         self.bind("<Escape>", lambda _e: self.close() or "break")
         self.bind("<Up>", lambda _e: self._move(-1) or "break")
         self.bind("<Down>", lambda _e: self._move(1) or "break")
+        self.bind("<KP_Up>", lambda _e: self._move(-1) or "break")
+        self.bind("<KP_Down>", lambda _e: self._move(1) or "break")
         self.bind("<Return>", self._choose_key)
         self.bind("<KP_Enter>", self._choose_key)
         self.bind("<space>", self._choose_key)
@@ -9032,6 +9062,13 @@ class RoundedPopover(tk.Canvas if tk is not None else object):  # type: ignore[m
                       len(self.items) - 1) or "break")
         self.bind("<Next>", lambda _e: self._page(1))
         self.bind("<Prior>", lambda _e: self._page(-1))
+        self.bind("<KP_Home>",
+                  lambda _e: self.set_hover(0) or "break")
+        self.bind("<KP_End>",
+                  lambda _e: self.set_hover(
+                      len(self.items) - 1) or "break")
+        self.bind("<KP_Next>", lambda _e: self._page(1))
+        self.bind("<KP_Prior>", lambda _e: self._page(-1))
         # Plain keys belong to the menu while it is open: they must
         # not fall through to grade/reveal shortcuts underneath.
         self.bind("<KeyPress>", self._on_key)
@@ -9402,15 +9439,19 @@ class RoundedDropdown(tk.Canvas if tk is not None else object):  # type: ignore[
         self.bind("<FocusIn>", lambda _e: self._set_focus(True))
         self.bind("<FocusOut>", lambda _e: self._set_focus(False))
         attach_repeat_guard(self, ("<space>", "<Return>",
-                                   "<KP_Enter>", "<Down>"))
+                                   "<KP_Enter>", "<Down>",
+                                   "<KP_Down>"))
         self.bind("<Return>", lambda _e: self._open() or "break")
         self.bind("<KP_Enter>", lambda _e: self._open() or "break")
         self.bind("<space>", lambda _e: self._open() or "break")
         self.bind("<Down>", lambda _e: self._open() or "break")
+        self.bind("<KP_Down>", lambda _e: self._open() or "break")
         # Left/Right step the value instead of leaking to the
         # global next-card shortcut while adjusting (v3.7.9).
         self.bind("<Left>", lambda _e: self._step(-1))
         self.bind("<Right>", lambda _e: self._step(1))
+        self.bind("<KP_Left>", lambda _e: self._step(-1))
+        self.bind("<KP_Right>", lambda _e: self._step(1))
 
     def _set_focus(self, focused: bool) -> None:
         self._focused = focused
@@ -12218,8 +12259,26 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         if paths:
             self._open_image_queue(paths)
 
-    def _on_paste_key(self, _event=None):
+    def _on_paste_key(self, _event=None, *,
+                      _repeat_checked=False):
         """Ctrl+V: paste an image, unless typing in a text field."""
+        if _event is not None:
+            # v3.10.525: the <Control-V> bind_all twin exists
+            # for Caps Lock, but it also matches Ctrl+Shift+V
+            # (paste-plain-text, which the core mapping leaves
+            # to the OS) and extra-modifier combos the core
+            # rejects — those pasted a photo anyway.  Caps
+            # Lock (0x2) is not Shift and still pastes.  A
+            # held Ctrl+V also auto-repeats through this twin
+            # without the global repeat guard ever seeing it,
+            # so register the press here; the dispatch path
+            # already registered it and says so.
+            state = int(getattr(_event, "state", 0) or 0)
+            if state & 0x1 or state & 0x88 or state & 0x40:
+                return None
+            if not _repeat_checked and KEY_REPEAT_GUARD.press(
+                    getattr(_event, "keysym", "") or ""):
+                return "break"
         focus = self.focus_get()
         if focus is not None and focus.winfo_class() in (
                 "Entry", "Text", "TEntry"):
@@ -12754,11 +12813,13 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         required answer, quiz starts at once (shared finish
         path with Gemini)."""
         image_path = Path(self._photo_image_path)
-        question = self._photo_entries[
-            "photo_question"].get().strip()
-        answer = self._photo_entries[
-            "photo_answer"].get().strip() or filename_answer(
-                image_path)
+        # v3.10.529 (Gemini review, mobile parity): typed
+        # question/meaning capped at 1000 chars like OCR.
+        question = " ".join(self._photo_entries[
+            "photo_question"].get().split())[:1000]
+        answer = (" ".join(self._photo_entries[
+            "photo_answer"].get().split())[:1000]
+            or filename_answer(image_path)[:1000])
         bands = []
         if Image is not None:
             try:
@@ -14261,7 +14322,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             # binding runs first returns "break" after pasting,
             # so the picture is pasted once.  Typing never
             # resolves here (core keeps text paste).
-            return self._on_paste_key(event)
+            return self._on_paste_key(event,
+                                      _repeat_checked=True)
         elif action == "new_card":
             self._open_new_card()
         elif action == "palette":
@@ -14361,6 +14423,10 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                     lambda _e: canvas.yview_scroll(-1, "pages"))
         window.bind("<Next>",
                     lambda _e: canvas.yview_scroll(1, "pages"))
+        window.bind("<KP_Prior>",
+                    lambda _e: canvas.yview_scroll(-1, "pages"))
+        window.bind("<KP_Next>",
+                    lambda _e: canvas.yview_scroll(1, "pages"))
         close_btn = AnimatedButton(
             body, self.animator, text=self._t("cancel"),
             command=self._close_shortcuts, height=44, bold=True,
@@ -14443,7 +14509,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 ("check", "check", self._show_check),
                 ("shortcuts_title", "shortcuts",
                  self._open_shortcuts),
-                ("theme", "theme", self._open_theme_picker),
+                ("theme_more", "theme", self._open_theme_picker),
             )),
         )
         scroll_frame = tk.Frame(body, bg=COLORS["panel"])
@@ -14487,6 +14553,10 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         window.bind("<Prior>", lambda _e: canvas.yview_scroll(
             -1, "pages") or "break")
         window.bind("<Next>", lambda _e: canvas.yview_scroll(
+            1, "pages") or "break")
+        window.bind("<KP_Prior>", lambda _e: canvas.yview_scroll(
+            -1, "pages") or "break")
+        window.bind("<KP_Next>", lambda _e: canvas.yview_scroll(
             1, "pages") or "break")
 
         self._more_buttons = []
@@ -18687,6 +18757,10 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         entry.bind("<Up>", lambda _e: move(-1))
         entry.bind("<Next>", lambda _e: move(10))
         entry.bind("<Prior>", lambda _e: move(-10))
+        entry.bind("<KP_Down>", lambda _e: move(1))
+        entry.bind("<KP_Up>", lambda _e: move(-1))
+        entry.bind("<KP_Next>", lambda _e: move(10))
+        entry.bind("<KP_Prior>", lambda _e: move(-10))
         entry.bind("<Control-Home>",
                    lambda _e: move(-len(self._search_results)))
         entry.bind("<Control-End>",
@@ -18701,6 +18775,14 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         listbox.bind("<Home>",
                      lambda _e: move(-len(self._search_results)))
         listbox.bind("<End>",
+                     lambda _e: move(len(self._search_results)))
+        listbox.bind("<KP_Down>", lambda _e: move(1))
+        listbox.bind("<KP_Up>", lambda _e: move(-1))
+        listbox.bind("<KP_Next>", lambda _e: move(10))
+        listbox.bind("<KP_Prior>", lambda _e: move(-10))
+        listbox.bind("<KP_Home>",
+                     lambda _e: move(-len(self._search_results)))
+        listbox.bind("<KP_End>",
                      lambda _e: move(len(self._search_results)))
         listbox.bind("<<ListboxSelect>>", on_select)
         window.bind("<Escape>", lambda _e: close())
@@ -19580,6 +19662,14 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         entry.bind("<Shift-Up>", lambda _e: move(-1, extend=True))
         entry.bind("<Next>", lambda _e: move(10))
         entry.bind("<Prior>", lambda _e: move(-10))
+        entry.bind("<KP_Down>", lambda _e: move(1))
+        entry.bind("<KP_Up>", lambda _e: move(-1))
+        entry.bind("<Shift-KP_Down>",
+                   lambda _e: move(1, extend=True))
+        entry.bind("<Shift-KP_Up>",
+                   lambda _e: move(-1, extend=True))
+        entry.bind("<KP_Next>", lambda _e: move(10))
+        entry.bind("<KP_Prior>", lambda _e: move(-10))
         listbox.bind("<Double-Button-1>", jump)
         listbox.bind("<Return>", jump)
         listbox.bind("<KP_Enter>", jump)
@@ -20666,9 +20756,18 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 "share_exported", path=Path(chosen).name))
 
         def copy_text(text, done_key):
-            self.clipboard_clear()
-            self.clipboard_append(text)
-            self.update()
+            # v3.10.523: a clipboard failure used to raise
+            # out of the dialog (or claim success); say so
+            # in plain words and keep the sheet open.
+            try:
+                self.clipboard_clear()
+                self.clipboard_append(text)
+                self.update()
+            except Exception:
+                self._flash_summary(
+                    self._t("share_copy_failed"),
+                    kind="warning")
+                return
             close()
             self._flash_summary(self._t(done_key))
 
@@ -21398,13 +21497,20 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         """Fastest finished Match game across pair counts."""
         best = None
         for key, value in (self.settings or {}).items():
-            if not str(key).startswith("match_best_"):
+            # v3.10.528: matchBest6 / match_best_06 and a
+            # best written as text ("２５") are the same
+            # best the cleaner and phone read; only exact
+            # match_best_ numeric keys counted before.
+            folded = flashdrill._record_fold(str(key))
+            if not (folded.startswith("matchbest")
+                    and folded[9:].isdigit()):
                 continue
-            if (isinstance(value, (int, float))
-                    and not isinstance(value, bool)
-                    and value == value
-                    and abs(value) != float("inf") and value > 0):
-                best = value if best is None else min(best, value)
+            if isinstance(value, bool):
+                continue
+            seconds = flashdrill._safe_float(value, 0.0)
+            if seconds > 0:
+                best = seconds if best is None \
+                    else min(best, seconds)
         return float(best) if best is not None else None
 
     def _schedule_stats_page_draw(self, canvas) -> None:
@@ -21614,7 +21720,10 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             if badge["kind"] == "match":
                 detail = (self._t(
                     "badge_match_best",
-                    seconds=f"{badge['current']:.0f}")
+                    # v3.10.528: 60.04s must not read "60"
+                    # beside a locked one-minute badge.
+                    seconds=f"{badge['current']:.2f}".rstrip(
+                        "0").rstrip("."))
                     if badge["current"] else
                     self._t("badge_match_none"))
             else:

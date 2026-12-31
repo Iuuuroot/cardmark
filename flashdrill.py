@@ -123,7 +123,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import unquote as _url_unquote
 
-__version__ = "3.10.521"
+__version__ = "3.10.529"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 
@@ -261,9 +261,18 @@ _A_MARKER_RE = re.compile(
 # full-width mode) is the same marker — it used to fall
 # through as answer text, polluting the answer and losing
 # the hint.  Mobile mirrors this.
+# v3.10.522: the hint marker written the way the field
+# reads — 提示欄 (the field's own name), 例句 / example /
+# sentence (the spellings the hint key and the CSV header
+# already accept) — is the same marker.  Only hint/提示
+# were read, so an 例句： line fell through as answer
+# text, polluting the answer and losing the hint, while
+# the same word in a backup key or CSV header counted.
+_HINT_WORDS = (r"hint|ｈｉｎｔ|提示欄|提示|例句|"
+               r"example|ｅｘａｍｐｌｅ|sentence|ｓｅｎｔｅｎｃｅ")
 _HINT_MARKER_RE = re.compile(
-    r"^(?:(?:\*\*|__)\s*(?:hint|ｈｉｎｔ|提示)\s*[:：]?\s*(?:\*\*|__)"
-    r"\s*[:：]?\s*|(?:hint|ｈｉｎｔ|提示)\s*[:：]\s*)(.*)$",
+    r"^(?:(?:\*\*|__)\s*(?:" + _HINT_WORDS + r")\s*[:：]?\s*(?:\*\*|__)"
+    r"\s*[:：]?\s*|(?:" + _HINT_WORDS + r")\s*[:：]\s*)(.*)$",
     re.IGNORECASE)
 _TAGS_MARKER_RE = re.compile(
     r"^(?:(?:\*\*|__)\s*(?:tags?|ｔａｇｓ?|標籤)\s*[:：]?\s*(?:\*\*|__)"
@@ -741,7 +750,9 @@ class Card:
                 self.answer):
             self.answer = _SURROGATE_RE.sub("\ufffd", self.answer)
         if type(self.hint) is not str:
-            self.hint = _scalar_text(self.hint)
+            # v3.10.522: a hint stored as lines / {text: ...}
+            # is the same hint (see _hint_text).
+            self.hint = _hint_text(self.hint)
         elif not self.hint.isascii() and _SURROGATE_RE.search(
                 self.hint):
             self.hint = _SURROGATE_RE.sub("\ufffd", self.hint)
@@ -1642,7 +1653,7 @@ def parse_text(text: str, source: str = "<text>") -> tuple[list[Card], list[Issu
                 if match.group(1).strip().startswith(("```", "~~~")):
                     in_fence = True; fence_line = lineno
                 continue
-        elif first in "hHｈＨ提":
+        elif first in "hHｈＨ提例eEｅＥsSｓＳ":
             match = hint_marker.match(marker_text)
             if match and state is not None:
                 state = "hint"
@@ -1820,8 +1831,15 @@ def _alnum_fold(text) -> str:
     ASCII folds half-width, then casefold (ß/ligatures
     already expand there).  Mobile tagLeaksAnswer mirrors
     this."""
+    # v3.10.522: look-alike letters/digits fold too — a
+    # hint spelling the answer with a Cyrillic а (Pаris),
+    # a superscript (x² for x2) or another script's digit
+    # (٢ for 2) printed verbatim before reveal, though
+    # MC options already read those as the same option
+    # (v3.10.514 _NORM_LOOKALIKE, resolved at call time).
     folded = unicodedata.normalize(
-        "NFC", _scalar_text(text)).translate(_FULLWIDTH)
+        "NFC", _scalar_text(text)).translate(_FULLWIDTH) \
+        .translate(_NORM_LOOKALIKE)
     return "".join(ch for ch in folded.casefold()
                    if ch.isalnum())
 
@@ -2454,7 +2472,7 @@ def format_photo_card(image_reference: str, question: str, answer: str,
         if answer:
             lines.extend(_escape_deck_line(line)
                          for line in answer.splitlines())
-    hint = _scalar_text(hint).strip()
+    hint = _hint_text(hint).strip()
     if hint:
         lines.extend(_field_lines("Hint:", hint))
     clean_tags = _clean_write_tags(tags)
@@ -2482,7 +2500,7 @@ def format_text_card(question: str, answer: str,
             "answer is required", "答案不能是空的"))
     lines = _field_lines("Q:", question, escape_hash=True)
     lines.extend(_field_lines("A:", answer))
-    hint = _scalar_text(hint).strip()
+    hint = _hint_text(hint).strip()
     if hint:
         lines.extend(_field_lines("Hint:", hint))
     clean_tags = _clean_write_tags(tags)
@@ -2673,6 +2691,36 @@ def _is_hint_key(key) -> str | None:
     return text if text in _HINT_KEYS else None
 
 
+def _hint_text(value, _depth: int = 0) -> str:
+    """A stored hint value as text, any shape (v3.10.522).
+
+    Only a plain string was read, so a hand-edited backup
+    or another app's export carrying the hint as lines
+    (["think red", "it grows on a tree"]) or as
+    {"text": "..."} restored with the hint silently gone
+    — tags already read every shape (v3.10.520).  Lines
+    join with newlines; a named dict reads its text/hint/
+    example/sentence/提示/例句 field.  Junk stays junk.
+    Mobile hintText mirrors this."""
+    if _depth > 4:
+        return ""
+    if isinstance(value, (list, tuple)):
+        lines = [_hint_text(item, _depth + 1)
+                 for item in value]
+        return "\n".join(line for line in lines
+                          if line.strip())
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if _is_hint_key(key) or (
+                    type(key) is str and key.strip().lower()
+                    in ("text", "value", "content")):
+                text = _hint_text(item, _depth + 1)
+                if text.strip():
+                    return text
+        return ""
+    return _scalar_text(value)
+
+
 def _card_hint(rec) -> str:
     """The hint on a stored card dict, any spelling."""
     if not isinstance(rec, dict):
@@ -2682,7 +2730,7 @@ def _card_hint(rec) -> str:
         canon = _is_hint_key(key)
         if canon is None or canon in found:
             continue
-        text = _scalar_text(value)
+        text = _hint_text(value)
         if text.strip():
             found[canon] = text
     for canon in _HINT_KEYS:
@@ -2966,6 +3014,33 @@ def _canonical_stats_key(key) -> str:
             ch in "0123456789abcdef" for ch in folded):
         return folded
     return text
+
+
+def _alias_stats_index(stats: dict) -> dict | None:
+    """Look-alike stats keys indexed by the card id they spell.
+
+    v3.10.528: Learn indexed these spellings since v3.10.513,
+    but the badge and dashboard sweeps read only the exact
+    key, so progress stored under an upper-case / full-width
+    card id ranked as mastered in Learn yet counted zero
+    answers and zero mastered on the stats page beside it.
+    Only built when a look-alike key exists; the exact
+    spelling still wins at lookup."""
+    alias = None
+    for key in stats:
+        folded = _canonical_stats_key(key)
+        if folded != key:
+            if alias is None:
+                alias = {}
+            alias.setdefault(folded, stats[key])
+    return alias
+
+
+def _stats_record(stats: dict, alias: dict | None, card_id: str):
+    rec = stats.get(card_id)
+    if rec is None and alias is not None:
+        rec = alias.get(card_id)
+    return rec
 
 
 def _record_counts(rec: dict) -> tuple[int, int, int]:
@@ -4789,13 +4864,16 @@ def dashboard_stats(cards: list[Card], stats: dict[str, dict],
     total = due = reviewed_cards = favorites = leeches = 0
     right = wrong = 0
     today_iso = today.isoformat()
+    # v3.10.528: a look-alike stats key is the same card
+    # here too, like Learn (v3.10.513) and the badges.
+    alias_stats = _alias_stats_index(stats)
     for card in _only_cards(cards):
         cid = card.id
         if cid in seen:
             continue
         seen.add(cid)
         total += 1
-        rec = stats.get(cid)
+        rec = _stats_record(stats, alias_stats, cid)
         record = rec if isinstance(rec, dict) else {}
         raw_right, raw_wrong = _raw_counts(record)
         right += raw_right if raw_right > 0 else 0
@@ -7238,12 +7316,16 @@ def achievement_badges(cards: list[Card],
     seen: set[str] = set()
     card_answers = 0
     mastered = 0
+    # v3.10.528: progress under a look-alike card id is the
+    # same progress (Learn read it since v3.10.513; the
+    # badges beside the stats numbers read zero).
+    alias_stats = _alias_stats_index(stats)
     for card in _only_cards(cards):
         card_id = card.id
         if card_id in seen:
             continue
         seen.add(card_id)
-        rec = _as_rec(stats.get(card_id))
+        rec = _as_rec(_stats_record(stats, alias_stats, card_id))
         right, wrong, reps = _record_counts(rec)
         card_answers += right + wrong
         if rec and _mastery_level_from_counts(
@@ -7277,7 +7359,10 @@ def achievement_badges(cards: list[Card],
     best = best if best > 0 else 0.0
     current_by_kind = {"answers": answers, "streak": streak,
                        "mastered": mastered,
-                       "match": round(best, 1) if best else 0}
+                       # v3.10.528: hundredths, so a 60.04s
+                       # best does not read "60" beside a
+                       # locked one-minute badge.
+                       "match": round(best, 2) if best else 0}
     badges = []
     for badge_id, icon, kind, target in ACHIEVEMENT_BADGES:
         current = current_by_kind[kind]
@@ -7299,7 +7384,13 @@ def achievement_summary(badges: list[dict]) -> dict:
     """{total, unlocked, fraction} for a badge list header."""
     rows = [b for b in _as_cards(badges) if isinstance(b, dict)]
     total = len(rows)
-    unlocked = sum(1 for b in rows if b.get("unlocked"))
+    # v3.10.528: "false" / 未解鎖 written the way it reads
+    # is not unlocked; 已解鎖 / ✓ is.
+    unlocked = sum(
+        1 for b in rows
+        if _clean_bool(b.get("unlocked"))
+        or (isinstance(b.get("unlocked"), str)
+            and b["unlocked"].strip() in ("已解鎖", "✓", "✔")))
     return {"total": total, "unlocked": unlocked,
             "fraction": (unlocked / total) if total else 0.0}
 
@@ -7381,13 +7472,7 @@ def _learn_ranked(cards, stats, today) -> list[tuple]:
     # is the same card; index those spellings once (only
     # when one exists) so a raw, uncleaned stats map still
     # ranks a mastered card as mastered, not unseen.
-    alias_stats = None
-    for key in stats:
-        folded = _canonical_stats_key(key)
-        if folded != key:
-            if alias_stats is None:
-                alias_stats = {}
-            alias_stats.setdefault(folded, stats[key])
+    alias_stats = _alias_stats_index(stats)
     seen: set[str] = set()
     ranked: list[tuple] = []
     for index, card in enumerate(_only_cards(cards)):
@@ -7408,9 +7493,7 @@ def _learn_ranked(cards, stats, today) -> list[tuple]:
                         and answer[0].isalnum()
                         or _has_usable_text(answer)):
             continue
-        rec = stats.get(cid)
-        if rec is None and alias_stats is not None:
-            rec = alias_stats.get(cid)
+        rec = _stats_record(stats, alias_stats, cid)
         record = rec if isinstance(rec, dict) else {}
         right, wrong, reps = _record_counts(record)
         accuracy = right / (right + wrong) if (right + wrong) else None
@@ -9027,6 +9110,15 @@ def shortcut_action(key, *, ctrl: bool = False, meta: bool = False,
         else chr(ord(char) - 0xFEE0)
         if "\uff01" <= char <= "\uff5e" else char
         for char in _scalar_text(key))
+    # v3.10.525: a key that looks like the listed key is the
+    # listed key — an Arabic-layout digit row sends ١-٤, a
+    # French keyboard has a ² key beside 1, and Cyrillic с/х
+    # look exactly like C/X; those presses used to do
+    # nothing while fullwidth twins already worked.  The
+    # same fold MC options use (v3.10.514); genuinely
+    # different letters (д, λ) still resolve to nothing.
+    if len(raw) == 1:
+        raw = _NORM_LOOKALIKE.get(ord(raw), raw)
     lowered = raw.lower()
     if (ctrl or meta) and typing and lowered in ("z", "v"):
         # v3.10.12: text undo while typing; v3.10.446: text
@@ -9047,6 +9139,16 @@ def shortcut_action(key, *, ctrl: bool = False, meta: bool = False,
     if shift and lowered in _SHORTCUT_SHIFT:
         return _SHORTCUT_SHIFT[lowered]
     if shift and len(lowered) == 1 and "a" <= lowered <= "z":
+        return None
+    # v3.10.525: Shift+Space is scroll-up and Shift+→ is
+    # extend-selection, not the plain Space/→ the ? sheet
+    # lists — they used to reveal the answer / skip the
+    # card, the named-key twin of the Shift+letter rule
+    # above.  Shift+digit still grades (AZERTY digits need
+    # Shift and report the digit itself), Shift+?/* are
+    # the listed symbols, and Shift+Esc still closes.
+    if shift and lowered in (" ", "space", "spacebar",
+                             "arrowright", "right"):
         return None
     if options_visible and lowered in ("a", "b", "c", "d"):
         return f"option_{ord(lowered) - ord('a')}"
@@ -9989,21 +10091,62 @@ def plan_quota_input_problem(value, cap: int) -> str | None:
 # aliases in order; within one spelling an explicit off
 # wins over a look-alike twin.  Mobile planReminderValue
 # mirrors this.
-_REMINDER_KEYS = ("reminder", "remind", "notify", "提醒")
+# v3.10.527: the switch under the other words for it is
+# the same switch — reminders / notification(s) /
+# daily_reminder / reminder_enabled / 提醒開關 / 每日提醒
+# with the switch off used to heal to the missing-key
+# default (on), exactly like the v3.10.502 spellings did.
+# Keys compare folded (case, full-width, spaces, "_" and
+# "-" dropped), so dailyReminder is daily_reminder.
+_REMINDER_KEYS = ("reminder", "remind", "notify", "提醒",
+                  "reminders", "notification",
+                  "notifications", "dailyreminder",
+                  "remindersenabled", "reminderenabled",
+                  "提醒開關", "每日提醒")
 
 
 def _is_reminder_key(key) -> str | None:
     """The canonical reminder key ``key`` spells, or None."""
     if type(key) is not str:
         return None
-    if key in _REMINDER_KEYS:
-        return key
     text = "".join(
         chr(ord(ch) - 0xFEE0) if "\uff01" <= ch <= "\uff5e"
         else ch for ch in key.strip()
         if ch not in "\u200b\u200c\u200d\ufeff")
-    text = text.lower()
+    text = "".join(ch for ch in text.lower()
+                   if ch not in " _-\t")
     return text if text in _REMINDER_KEYS else None
+
+
+# v3.10.527: a switch value written the way it reads is
+# the same switch — "開啟" / "enabled" / "✓" used to heal
+# OFF through _clean_bool (only true/1/yes/y/on counted),
+# so a hand-edited backup or another app's export that
+# plainly said reminders are on turned them off.  The
+# off words stay off; junk still heals off, like every
+# explicit non-true boolean.
+_REMINDER_ON_WORDS = frozenset(
+    ("開啟", "開", "啟用", "是", "✓", "✔", "☑",
+     "enabled", "enable"))
+_REMINDER_OFF_WORDS = frozenset(
+    ("關閉", "關", "停用", "否", "✗", "✘", "☒",
+     "disabled", "disable"))
+
+
+def _reminder_switch_value(value) -> bool:
+    """One reminder switch value, read the way it reads."""
+    if isinstance(value, str):
+        text = "".join(
+            chr(ord(ch) - 0xFEE0)
+            if "\uff01" <= ch <= "\uff5e" else ch
+            for ch in value
+            if ch not in "\u200b\u200c\u200d\ufeff")
+        text = text.strip().lower()
+        if text in _REMINDER_ON_WORDS:
+            return True
+        if text in _REMINDER_OFF_WORDS:
+            return False
+    return _clean_bool(value)
 
 
 def _plan_reminder(raw: dict) -> bool:
@@ -10013,7 +10156,7 @@ def _plan_reminder(raw: dict) -> bool:
         canon = _is_reminder_key(key)
         if canon is None:
             continue
-        on = _clean_bool(value)
+        on = _reminder_switch_value(value)
         # An explicit off under a look-alike twin of the
         # same spelling stays off.
         found[canon] = found.get(canon, True) and on
@@ -10068,7 +10211,17 @@ def plan_reminder_due(plan, code, reminded, today) -> bool:
     if code not in PLAN_REMINDER_TOAST_CODES:
         return False
     today_day = _parse_day(today) or date.today()
-    return clean_reminded_day(reminded) != today_day.isoformat()
+    stamp = clean_reminded_day(reminded)
+    if not stamp:
+        return True
+    stamp_day = date.fromisoformat(stamp)
+    # v3.10.527: a stamp of tomorrow means the clock went
+    # back (or a timezone crossing repeated the day) after
+    # today's reminder already fired — firing again breaks
+    # once-a-day.  A stamp further out is junk, not a
+    # promise: fire and let the caller restamp today.
+    return not (today_day <= stamp_day
+                <= today_day + timedelta(days=1))
 
 
 def clean_study_plan(raw) -> dict | None:
@@ -10446,7 +10599,7 @@ def _share_card_fields_checked(card) -> tuple[dict, bool]:
     # empty instead of RecursionError in str() (v3.7.2 QA).
     question = _scalar_text(question)
     answer = _scalar_text(answer)
-    hint = _scalar_text(hint)
+    hint = _hint_text(hint)
     clean_tags = []
     seen_tags: set[str] = set()
     truncated = False
@@ -12180,6 +12333,16 @@ _SETTING_KEY_ALIASES = {
     "favouritedecks": "favorite_decks",
     "starreddecks": "favorite_decks",
     "收藏牌組": "favorite_decks",
+    # v3.10.527: the once-a-day stamp under its other
+    # names is the same stamp — reminded_date /
+    # last_reminded / 提醒日期 survived as unknown keys
+    # while the reminder read only plan_reminded_date and
+    # fired again the same day after a restore.
+    "remindeddate": "plan_reminded_date",
+    "lastreminded": "plan_reminded_date",
+    "lastremindeddate": "plan_reminded_date",
+    "提醒日期": "plan_reminded_date",
+    "上次提醒": "plan_reminded_date",
 }
 
 
@@ -12217,6 +12380,17 @@ def canonical_settings(settings) -> dict:
                          and _safe_float(v, 0.0) > 0]
                 if times:
                     out[canon] = min(times)
+            elif canon == "plan_reminded_date" \
+                    and canon in out:
+                # v3.10.527: stamp twins keep the latest
+                # valid day — a junk or older canonical
+                # stamp must not resurrect a reminder that
+                # already fired today under another name.
+                stamps = [clean_reminded_day(v) for v in
+                          (out[canon], value)]
+                stamps = [t for t in stamps if t]
+                if stamps:
+                    out[canon] = max(stamps)
             else:
                 # A look-alike twin never replaces the
                 # canonical spelling, and never survives
@@ -12228,6 +12402,13 @@ def canonical_settings(settings) -> dict:
     # {deck: true} map used to drop wholesale in the
     # desktop list cleaner (list-only), un-starring
     # every deck on restore.
+    # v3.10.527: a valid stamp heals to ISO here too, so a
+    # backup carrying 20261231 under any name restores as
+    # the same day everywhere, not only where the heal
+    # boundary happens to run.
+    stamp = clean_reminded_day(out.get("plan_reminded_date"))
+    if stamp:
+        out["plan_reminded_date"] = stamp
     favs = out.get("favorite_decks")
     if isinstance(favs, str):
         out["favorite_decks"] = [favs] if favs.strip() else []
@@ -15266,7 +15447,10 @@ def progress_bar(done: int, total: int, width: int = 20) -> str:
 # Local, deterministic card generation from pasted notes (no API):
 # Q:/A: blocks via parse_text, "term - definition" / tab / colon
 # lines, and **bold** spans becoming cloze cards.
-_SPLIT_SEPARATORS = ("\t", " — ", " – ", " - ", "：", ": ", "＝", " = ")
+_SPLIT_SEPARATORS = ("\t", " — ", " – ", " - ", "：", ": ", "＝", " = ",
+                     # v3.10.523: look-alike separators copied
+                     # from notes / IME full-width mode.
+                     " － ", " − ", " → ", "→", " ⇒ ", "⇒")
 # v3.10.492: full-width ＊＊bold＊＊ pasted with the IME in
 # full-width mode is the same cloze bold.
 _SPLIT_BOLD_RE = re.compile(
@@ -15278,13 +15462,43 @@ _SPLIT_BOLD_RE = re.compile(
 # the whole line was skipped.  They are the same spaces.
 _PASTE_SPACE_RE = re.compile(
     "[\u00a0\u2000-\u200a\u202f\u205f\u3000]")
-_PASTE_INVISIBLE_RE = re.compile("[\u200b\ufeff]")
+_PASTE_INVISIBLE_RE = re.compile(
+    "[\u200b\ufeff\u2060\u00ad\u180e]")
+# v3.10.523: CR-only / Unicode line separators pasted from
+# other apps are the same line breaks (the phone split on
+# \n only and glued the whole paste into one line).
+_PASTE_BREAK_RE = re.compile(r"\r\n?|[\u2028\u2029\u0085\x0b\x0c]")
 # Bullet / enumeration prefixes copied with the notes
 # (• term, 1、term, (1) term, ① term) are list furniture,
-# not part of the question.
+# not part of the question.  v3.10.523: blockquote and
+# checkbox furniture too ("> term", "- [ ] term").
 _SPLIT_PREFIX_RE = re.compile(
-    r"^(?:[-*+]\s+|[•・·▪◦]\s*|\d+[.)]\s+|\d+、\s*"
-    r"|\(\d+\)\s*|[①-⑳]\s*)")
+    r"^(?:>\s*|[-*+]\s+\[[ xX]\]\s+|[-*+]\s+|[•・·▪◦]\s*"
+    r"|\d+[.)]\s+|\d+、\s*|\(\d+\)\s*|[①-⑳]\s*)")
+_SPLIT_HEADING_RE = re.compile(r"^#{1,6}\s+")
+_SPLIT_TABLE_SEP_RE = re.compile(r"^:?-{3,}:?$")
+
+
+def _paste_unwrap(side: str) -> str:
+    """A side wholly wrapped in bold/code/link furniture
+    reads as the word inside (v3.10.523): a bold term
+    before a separator is a term, not a cloze blank."""
+    side = side.strip()
+    for _ in range(3):
+        m = _SPLIT_BOLD_RE.fullmatch(side)
+        if m:
+            side = (m.group(1) or m.group(2)).strip()
+            continue
+        m = re.fullmatch(r"`([^`]+)`", side)
+        if m:
+            side = m.group(1).strip()
+            continue
+        m = re.fullmatch(r"\[([^\]]+)\]\([^)]*\)", side)
+        if m:
+            side = m.group(1).strip()
+            continue
+        break
+    return side
 
 
 def text_to_cards(text: str) -> tuple[list[Card], int]:
@@ -15311,7 +15525,7 @@ def text_to_cards(text: str) -> tuple[list[Card], int]:
     q_marker = re.compile(
         r"(?i)^(?:" + _Q_WORDS + r")\s*[:：]")
     field_marker = re.compile(
-        r"(?i)^(?:" + _A_WORDS + r"|hint|ｈｉｎｔ|提示|"
+        r"(?i)^(?:" + _A_WORDS + r"|" + _HINT_WORDS + r"|"
         r"tags?|ｔａｇｓ?|標籤)\s*[:：]")
     answer_marker = re.compile(
         r"(?i)^(?:" + _A_WORDS + r")\s*[:：]")
@@ -15321,15 +15535,19 @@ def text_to_cards(text: str) -> tuple[list[Card], int]:
         return bool(_SPLIT_BOLD_RE.search(stripped)) or any(
             sep in stripped for sep in _SPLIT_SEPARATORS)
 
-    text = _PASTE_INVISIBLE_RE.sub(
-        "", _PASTE_SPACE_RE.sub(" ", text or ""))
+    text = _PASTE_BREAK_RE.sub("\n", _PASTE_INVISIBLE_RE.sub(
+        "", _PASTE_SPACE_RE.sub(" ", text or "")))
     blocks = re.split(r"\n\s*\n", text)
     for block in blocks:
         lines = [line.strip() for line in block.splitlines()
                  if line.strip()]
         if not lines:
             continue
-        if any(q_marker.match(line) for line in lines):
+        # v3.10.523: Q:/A: lines copied inside a list
+        # ("- Q: apple / - A: 蘋果") are the same markers;
+        # they used to become two fake cards (Q -> apple).
+        if any(q_marker.match(_SPLIT_PREFIX_RE.sub("", line))
+               for line in lines):
             # Q:/A: segment(s) plus plain lines around them.
             # Hint/Tags lines and non-card continuation lines
             # belong to the segment: dropping them lost hints
@@ -15350,11 +15568,12 @@ def text_to_cards(text: str) -> tuple[list[Card], int]:
                     segment.clear()
 
             for line in lines:
-                if q_marker.match(line):
+                bare = _SPLIT_PREFIX_RE.sub("", line)
+                if q_marker.match(bare):
                     flush_segment()
-                    segment.append(line)
-                elif segment and field_marker.match(line):
-                    segment.append(line)
+                    segment.append(bare)
+                elif segment and field_marker.match(bare):
+                    segment.append(bare)
                 elif segment and not (
                         any(answer_marker.match(item)
                             for item in segment)
@@ -15369,8 +15588,65 @@ def text_to_cards(text: str) -> tuple[list[Card], int]:
             lines = plain
             if not lines:
                 continue
-        for line in lines:
-            line = _SPLIT_PREFIX_RE.sub("", line)
+        def split_line(line: str):
+            # v3.10.523: the earliest separator is the split
+            # — priority order split "apple: 蘋果 - fruit"
+            # at the hyphen inside the answer.
+            best = None
+            for sep in _SPLIT_SEPARATORS:
+                at = line.find(sep)
+                if at >= 0 and (best is None or at < best[0]
+                                or (at == best[0]
+                                    and len(sep) > len(best[1]))):
+                    best = (at, sep)
+            if best is None:
+                return None
+            at, sep = best
+            return line[:at], line[at + len(sep):]
+
+        def table_cells(line: str):
+            if not line.startswith("|"):
+                return None
+            cells = [c.strip() for c in line.strip("|").split("|")]
+            return cells if len(cells) >= 2 else None
+
+        for index, raw_line in enumerate(lines):
+            line = _SPLIT_PREFIX_RE.sub("", raw_line)
+            # v3.10.523: a pasted Markdown table row is a
+            # card; its header and --- separator row are
+            # furniture, not skipped lines.
+            cells = table_cells(line)
+            if cells is not None:
+                if all(_SPLIT_TABLE_SEP_RE.match(c or "---")
+                       for c in cells):
+                    continue
+                nxt = (table_cells(_SPLIT_PREFIX_RE.sub(
+                    "", lines[index + 1]))
+                    if index + 1 < len(lines) else None)
+                if nxt and all(
+                        _SPLIT_TABLE_SEP_RE.match(c or "---")
+                        for c in nxt):
+                    continue
+                if not add(_paste_unwrap(cells[0]),
+                           " | ".join(_paste_unwrap(c)
+                                      for c in cells[1:])):
+                    skipped += 1
+                continue
+            heading = bool(_SPLIT_HEADING_RE.match(line))
+            if heading:
+                line = _SPLIT_HEADING_RE.sub("", line)
+            parts = split_line(line)
+            if parts is not None:
+                left, right = parts
+                # A bold/code/link term or answer beside a
+                # separator is a plain card, not a cloze.
+                if (_paste_unwrap(left) != left.strip()
+                        or _paste_unwrap(right) != right.strip()
+                        or not _SPLIT_BOLD_RE.search(line)):
+                    if not add(_paste_unwrap(left),
+                               _paste_unwrap(right)):
+                        skipped += 1
+                    continue
             bold = [a or b for a, b in
                     _SPLIT_BOLD_RE.findall(line)]
             if bold:
@@ -15379,15 +15655,9 @@ def text_to_cards(text: str) -> tuple[list[Card], int]:
                         b.strip() for b in bold), cloze=True):
                     skipped += 1
                 continue
-            done = False
-            for sep in _SPLIT_SEPARATORS:
-                if sep in line:
-                    left, right = line.split(sep, 1)
-                    if add(left, right):
-                        done = True
-                    break
-            if not done:
-                skipped += 1
+            if heading:
+                continue  # a pasted heading is furniture
+            skipped += 1
     return cards, skipped
 
 def parse_grade(text: str) -> int | None:
