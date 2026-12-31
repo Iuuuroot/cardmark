@@ -100,7 +100,8 @@ class V310491Hints(unittest.TestCase):
         self.assertEqual(
             f._card_hint({"hint": " ", "例句": "h"}), "h")
         self.assertEqual(f._card_hint({"hints": "h"}), "")
-        self.assertEqual(f._card_hint({"hint": ["h"]}), "")
+        # v3.10.522: lines shape is the same hint.
+        self.assertEqual(f._card_hint({"hint": ["h"]}), "h")
         self.assertEqual(f._card_hint(None), "")
 
     def test_desktop_gemini_wiring(self):
@@ -114,7 +115,7 @@ class V310491Hints(unittest.TestCase):
         self.assertIn("cleanTextField(cardHint(raw))", js)
         self.assertIn("cardHint(src)", js)
         self.assertIn("geminiCleanText(cardHint(r), 200)", js)
-        self.assertIn("(?:hint|ｈｉｎｔ|提示)", js)
+        self.assertIn("(?:hint|ｈｉｎｔ|提示欄|提示|例句|example", js)
         # Behavioural check through node.
         script = """
 const m = require("./mobile/app.js");

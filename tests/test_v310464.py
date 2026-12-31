@@ -72,7 +72,10 @@ class MobileMirror(unittest.TestCase):
         self.assertIn("goalSheetMerge(goalBase,", JS)
         self.assertIn("state.shuffle = cleanBool(src.shuffle)", JS)
         # v3.10.509: alias keys canonicalise into src.
-        self.assertIn("state.planNotify = cleanBool(src.planNotify)",
+        # v3.10.527: 開啟/enabled read as on too.
+        self.assertIn(
+            "state.planNotify = "
+            "reminderSwitchValue(src.planNotify)",
                       JS)
         self.assertIn("!themeInfo(settings.theme_light).dark", JS)
         self.assertIn("themeInfo(settings.theme_dark).dark", JS)

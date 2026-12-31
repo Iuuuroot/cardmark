@@ -6898,8 +6898,11 @@ console.log("mobile v3.10.492 copy/paste tests OK");
   assert.deepEqual(grouped["import-csv-file"], ["a.csv", "b.tsv"]);
   assert.deepEqual(grouped["import-file"], ["c.md", "d.md"]);
   assert.deepEqual(grouped["album-file"], ["one.png"]);
-  assert.deepEqual(grouped["backup-file"], ["bak1.json"]);
-  assert.deepEqual(plan.skipped, ["two.png", "bak2.json"]);
+  // v3.10.524: one interactive sheet at a time, total --
+  // the backup beside the photo is skipped, not stacked.
+  assert.equal(grouped["backup-file"], undefined);
+  assert.deepEqual(plan.skipped,
+                   ["two.png", "bak1.json", "bak2.json"]);
   assert.deepEqual(plan.folders, ["decks", "decks.md"]);
   assert.deepEqual(plan.unknown, ["song.mp3"]);
   const src = _rfs(new URL("../mobile/app.js", import.meta.url),
@@ -7996,3 +7999,270 @@ console.log("mobile v3.10.520 tag tests OK");
     ["/a"]);
 }
 console.log("mobile v3.10.521 starred tests OK");
+
+{
+  // v3.10.522: hint — 例句/Example/提示欄 markers, lines /
+  // {text} shapes, look-alike answer does not leak.
+  const cards = m.parseDeck(
+    "Q: apple\nA: 蘋果\n例句: I eat one.\n");
+  assert.equal(cards[0].a, "蘋果");
+  assert.equal(cards[0].hint, "I eat one.");
+  assert.equal(m.parseDeck(
+    "Q: apple\nA: 蘋果\n提示欄: 紅色\n")[0].hint, "紅色");
+  assert.equal(m.cardHint({ hint: ["think", "red"] }),
+    "think\nred");
+  assert.equal(m.cardHint({ "例句": { text: "I eat." } }),
+    "I eat.");
+  assert.notEqual(m.hintFor(
+    { q: "capital?", a: "Paris", hint: "It is P\u0430ris" }),
+    "It is P\u0430ris");
+  assert.notEqual(m.hintFor({ q: "?", a: "x2", hint: "x²" }),
+    "x²");
+  assert.equal(m.hintFor(
+    { q: "capital?", a: "Paris", hint: "city of light" }),
+    "city of light");
+}
+console.log("mobile v3.10.522 hint tests OK");
+
+{
+  // v3.10.523: copy/paste — earliest separator, wrapped
+  // term, list Q/A, table rows, look-alike separators
+  // and line breaks.
+  const qa = (text) => {
+    const { cards, skipped } = m.textToCards(text);
+    return [cards.map((c) => [c.q, c.a]), skipped];
+  };
+  assert.deepEqual(qa("apple: 蘋果 - fruit"),
+    [[["apple", "蘋果 - fruit"]], 0]);
+  assert.deepEqual(qa("**apple** - 蘋果"),
+    [[["apple", "蘋果"]], 0]);
+  assert.deepEqual(qa("- Q: apple\n- A: 蘋果"),
+    [[["apple", "蘋果"]], 0]);
+  assert.deepEqual(qa(
+    "| Term | Definition |\n|---|---|\n| apple | 蘋果 |"),
+    [[["apple", "蘋果"]], 0]);
+  assert.deepEqual(qa("apple→蘋果"), [[["apple", "蘋果"]], 0]);
+  assert.deepEqual(qa("apple － 蘋果"), [[["apple", "蘋果"]], 0]);
+  assert.deepEqual(qa("apple - 蘋果\rbanana - 香蕉"),
+    [[["apple", "蘋果"], ["banana", "香蕉"]], 0]);
+  assert.deepEqual(qa("# Vocabulary\napple - 蘋果"),
+    [[["apple", "蘋果"]], 0]);
+  const cloze = m.textToCards("**apple** is a fruit");
+  assert.equal(cloze.cards[0].a, "apple");
+  assert.ok(cloze.cards[0].cloze);
+}
+console.log("mobile v3.10.523 copy/paste tests OK");
+
+{
+  // v3.10.524 drag-and-drop: one interactive sheet at a
+  // time, nothing vanishes quietly, look-alike names and
+  // photo extensions route the way they look.
+  assert.equal(m.dropRoute("photo.avif", ""), "album-file");
+  assert.equal(m.dropRoute("photo.bmp", ""), "album-file");
+  assert.equal(m.dropRoute("photo.heif", ""), "album-file");
+  assert.equal(m.dropRoute("photo.svg", ""), "album-file");
+  assert.equal(m.dropRoute("deck.md\u00a0", ""), "import-file");
+  assert.equal(m.dropRoute("deck.md\u3000", ""), "import-file");
+  assert.equal(m.dropRoute("deck\u2024md", ""), "import-file");
+  assert.equal(m.dropRoute("deck.mdown", ""), "import-file");
+  assert.equal(m.dropRoute("notes", "application/pdf"),
+               "import-csv-file");
+  assert.equal(m.dropRoute("deck", "text/x-markdown"),
+               "import-file");
+  assert.equal(m.dropRoute("song.mp3", "audio/mpeg"), null);
+  const plan = m.planDrop([
+    { name: "a.md" }, { name: "one.png" },
+    { name: "bak.json" }, { name: "pack.cardmark.json" },
+    { name: "b.csv" },
+  ]);
+  const grouped = Object.fromEntries(plan.groups.map(
+    ([route, files]) => [route, files.map((f) => f.name)]));
+  assert.deepEqual(grouped["import-file"], ["a.md"]);
+  assert.deepEqual(grouped["album-file"], ["one.png"]);
+  assert.deepEqual(grouped["import-csv-file"], ["b.csv"]);
+  assert.deepEqual(plan.skipped,
+                   ["bak.json", "pack.cardmark.json"]);
+  const src = _rfs(new URL("../mobile/app.js", import.meta.url),
+                   "utf8");
+  assert.ok(src.includes('t("dropFailed"'));
+  assert.ok(src.includes("dispatchFailed += routed.length"));
+  assert.ok(src.includes("isDirectory: true, file: null"));
+}
+console.log("mobile v3.10.524 drag-and-drop tests OK");
+
+{
+  // v3.10.525 keyboard shortcuts: Shift+Space/→ are
+  // scroll-up/selection, not reveal/next; look-alike keys
+  // are the listed keys; Meta is Cmd only on Apple.
+  assert.equal(m.shortcutAction(" ", { shift: true }), null);
+  assert.equal(m.shortcutAction("ArrowRight",
+    { shift: true }), null);
+  assert.equal(m.shortcutAction("Right", { shift: true }),
+               null);
+  assert.equal(m.shortcutAction(" "), "reveal");
+  assert.equal(m.shortcutAction("ArrowRight"), "next");
+  assert.equal(m.shortcutAction("Escape", { shift: true }),
+               "close");
+  assert.equal(m.shortcutAction("1", { shift: true }),
+               "grade_1");
+  assert.equal(m.shortcutAction("١"), "grade_1");
+  assert.equal(m.shortcutAction("٢",
+    { optionsVisible: true }), "option_1");
+  assert.equal(m.shortcutAction("²"), "grade_2");
+  assert.equal(m.shortcutAction("с"), "choice");
+  assert.equal(m.shortcutAction("х"), "exam");
+  assert.equal(m.shortcutAction("А",
+    { optionsVisible: true }), "option_0");
+  assert.equal(m.shortcutAction("А",
+    { shift: true, optionsVisible: true }), null);
+  assert.equal(m.shortcutAction("д"), null);
+  assert.equal(m.cmdKeyPlatform("MacIntel"), true);
+  assert.equal(m.cmdKeyPlatform("iPhone"), true);
+  assert.equal(m.cmdKeyPlatform("Win32"), false);
+  assert.equal(m.cmdKeyPlatform("Linux x86_64"), false);
+  const src = _rfs(new URL("../mobile/app.js", import.meta.url),
+                   "utf8");
+  assert.ok(src.includes("meta: e.metaKey && cmdKeyPlatform("));
+  assert.ok(src.includes('e.key !== "Enter" || !e.repeat'));
+}
+console.log("mobile v3.10.525 shortcut tests OK");
+
+{
+  // v3.10.526 quick search: practice entries and every
+  // non-destructive More/Image row findable by their own
+  // words, deck rows keyed by stable deck id, theme entry
+  // reads 更多主題.
+  const pal = [
+    { id: "mode:today", label: "今日推薦", hint: "練習模式",
+      keywords: "mode 模式 today picks start 今日 今日推薦 一鍵開始" },
+    { id: "mode:mistakes", label: "錯題本專練", hint: "練習模式",
+      keywords: "mode 模式 mistakes wrong practice 錯題 錯題本 答錯" },
+    { id: "feature:camera", label: "拍照", hint: "功能",
+      keywords: "feature 功能 camera photo take picture 拍照 相機 照片" },
+    { id: "feature:gemini-key", label: "Gemini 的鑰匙", hint: "功能",
+      keywords: "feature 功能 gemini api key 鑰匙 拍照 自動做卡" },
+    { id: "feature:theme-pick", label: "更多主題", hint: "功能",
+      keywords: "feature 功能 theme more themes 主題 更多主題" }];
+  const ids = (q) => m.paletteFilter(pal, q).map((i) => i.id);
+  assert.equal(ids("今日")[0], "mode:today");
+  assert.equal(ids("today")[0], "mode:today");
+  assert.equal(ids("錯題")[0], "mode:mistakes");
+  assert.equal(ids("拍照")[0], "feature:camera");
+  assert.deepEqual(ids("gemini"), ["feature:gemini-key"]);
+  assert.deepEqual(ids("更多主題"), ["feature:theme-pick"]);
+  assert.deepEqual(ids("more themes"), ["feature:theme-pick"]);
+  const src = _rfs(new URL("../mobile/app.js", import.meta.url),
+                   "utf8");
+  const catalog = src.slice(src.indexOf("function paletteCatalog()"),
+                            src.indexOf("function syncPaletteSelection"));
+  for (const target of ["camera-file", "album-file", "draw-open",
+                        "today-cover", "goal-edit",
+                        "starred-practice", "mistakes-practice",
+                        "shuffle", "recovery-open"])
+    assert.ok(catalog.includes('$("' + target + '")'), target);
+  assert.ok(catalog.includes("() => startToday()"));
+  assert.ok(catalog.includes('id: "deck:" + (deck.id || i)'));
+  assert.ok(!catalog.includes('id: "deck:" + i'));
+  assert.ok(catalog.includes("d.id === deck.id"));
+  assert.ok(catalog.includes('t("deckCurrent")'));
+  assert.ok(catalog.includes('t("themeMore")'));
+  assert.ok(src.includes('themeMore: "更多主題"'));
+  assert.ok(src.includes('themeMore: "More themes"'));
+  const html = _rfs(new URL("../mobile/index.html", import.meta.url),
+                    "utf8");
+  assert.ok(html.includes(
+    '<span data-i18n="themeMore">更多主題</span>'));
+}
+console.log("mobile v3.10.526 quick-search tests OK");
+{
+  // v3.10.527: reminders — off under any name stays off, a
+  // value written the way it reads counts, the stamp under
+  // any name is the same stamp, clock-back does not refire.
+  for (const key of ["reminders", "notification",
+                     "daily_reminder", "dailyReminder",
+                     "reminder_enabled", "提醒開關",
+                     "每日提醒"]) {
+    assert.equal(m.cleanStudyPlan(
+      { daily_new: 5, [key]: false }).reminder, false, key);
+  }
+  for (const value of ["開啟", "啟用", "✓", "enabled"]) {
+    assert.equal(m.cleanStudyPlan(
+      { daily_new: 5, reminder: value }).reminder, true,
+      value);
+  }
+  for (const value of ["關閉", "停用", "✗", "disabled"]) {
+    assert.equal(m.cleanStudyPlan(
+      { daily_new: 5, reminder: value }).reminder, false,
+      value);
+  }
+  const plan = { daily_new: 5, reminder: true };
+  assert.equal(m.planReminderDue(
+    plan, "due_today", "2027-01-01", "2026-12-31"), false);
+  assert.equal(m.planReminderDue(
+    plan, "due_today", "2027-06-01", "2026-12-31"), true);
+  const healed = m.healState({
+    decks: [{ name: "D", cards: [{ q: "a", a: "b" }] }],
+    planRemindedDate: "junk", reminded_date: "20261231",
+    plan_notify: "開啟" });
+  assert.equal(healed.planRemindedDate, "2026-12-31");
+  assert.equal(healed.planNotify, true);
+  assert.ok(!("reminded_date" in healed));
+}
+console.log("mobile v3.10.527 reminder tests OK");
+{
+  // v3.10.528: badges — look-alike card id / Right-Wrong
+  // fields count for answers and mastered alike, the match
+  // best keeps hundredths, "false" is not unlocked.
+  const cards = Array.from({ length: 10 }, (_, i) =>
+    ({ q: "q" + i, a: "a" + i }));
+  const stats = {};
+  for (const c of cards) {
+    stats[m.cardId(c).toUpperCase()] =
+      { Right: 5, Wrong: 0, Reps: 5 };
+  }
+  const got = Object.fromEntries(
+    m.achievementBadges(cards, stats, {}, 60.04)
+      .map((b) => [b.id, b]));
+  assert.equal(got.first_steps.current, 50);
+  assert.ok(got.mastered_10.unlocked);
+  assert.equal(got.match_60.current, 60.04);
+  assert.ok(!got.match_60.unlocked);
+  const summary = m.statsSummary(cards, stats, {}, 20);
+  assert.equal(summary.right, 50);
+  assert.equal(summary.masteredCards, 10);
+  assert.equal(m.achievementSummary([
+    { unlocked: "false" }, { unlocked: "未解鎖" },
+    { unlocked: "已解鎖" }, { unlocked: true },
+    null]).unlocked, 2);
+}
+console.log("mobile v3.10.528 badge tests OK");
+{
+  // v3.10.529 (Gemini review): typed q/a capped at 1000
+  // like OCR text; cross-tab reset-choice cannot
+  // double-grade (token bumped before settle).
+  const long = "x".repeat(5000);
+  const cards = m.localPhotoCards("data:x",
+    [{ text: "apple", x: 10, y: 20, w: 30, h: 10 }], [],
+    { q: long, a: "  " + long + "  " });
+  assert.equal(cards[0].a.length, 1000);
+  assert.ok(cards[0].q.endsWith("x".repeat(1000)));
+  assert.ok(!cards[0].q.includes("x".repeat(1001)));
+  const bare = m.localPhotoCards("data:x", [], [],
+    { q: "a  \n b", a: long });
+  assert.ok(bare[0].q.includes("a b"));
+  assert.equal(bare[0].a.length, 1000);
+  assert.deepEqual(
+    m.storageSyncPendingActions({ mcAnswered: true }),
+    ["reset-choice"]);
+  const js = _rfs(new URL("../mobile/app.js",
+    import.meta.url), "utf8");
+  const handler = js.slice(
+    js.indexOf('window.addEventListener("storage"'));
+  assert.ok(handler.indexOf("bumpSession();") <
+            handler.indexOf('"reset-choice"'),
+    "sync bumps token before reset-choice settles");
+  assert.ok(js.includes(
+    "if (tokenAtAnswer !== sessionToken) return;"));
+  assert.ok(js.includes("pendingMc.token === tokenBefore"));
+}
+console.log("mobile v3.10.529 gemini review tests OK");

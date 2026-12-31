@@ -89,8 +89,10 @@ class V310502Reminders(unittest.TestCase):
         self.assertIn("function cleanRemindedDay(value)", js)
         self.assertIn("function planReminderDue(plan, code", js)
         self.assertIn("reminder: planReminderValue(raw),", js)
-        self.assertIn(
-            "cleanRemindedDay(src.planRemindedDate)", js)
+        # v3.10.527: the stamp heal reads every name for it
+        # (stampFolds), not three exact spellings.
+        self.assertIn("stampFolds", js)
+        self.assertIn("cleanRemindedDay(src[key])", js)
         # Deferred unstamped while covered / in assessment.
         self.assertIn(
             "if (document.hidden || anySheetOpen() ||", js)

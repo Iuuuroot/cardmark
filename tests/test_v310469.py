@@ -42,7 +42,10 @@ class ReminderHealing(unittest.TestCase):
         # v3.10.502: any spelling of the switch counts,
         # values still heal through cleanBool.
         self.assertIn("reminder: planReminderValue(raw),", JS)
-        self.assertIn("const on = cleanBool(raw[key]);", JS)
+        # v3.10.527: readable switch words too
+        # (reminderSwitchValue falls through to cleanBool).
+        self.assertIn(
+            "const on = reminderSwitchValue(raw[key]);", JS)
         self.assertNotIn("!!raw.reminder", JS)
 
 

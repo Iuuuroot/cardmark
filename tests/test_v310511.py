@@ -49,8 +49,13 @@ class ThemePage(unittest.TestCase):
             (ROOT / "tests/test_mobile.mjs").read_text())
 
     def test_desktop_one_row_opens_picker(self):
-        self.assertIn('("theme", "theme", '
+        # v3.10.526: the More row reads 更多主題 / More
+        # themes (the name asked for); the picker title
+        # stays 主題 / Theme.
+        self.assertIn('("theme_more", "theme", '
                       'self._open_theme_picker)', APP)
+        self.assertIn('"theme_more": "更多主題"', APP)
+        self.assertIn('"theme_more": "More themes"', APP)
         self.assertIn("def _open_theme_picker(self)", APP)
         self.assertIn("def _close_theme_picker(self)", APP)
         more = APP[APP.index("def _open_more(self)"):

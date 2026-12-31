@@ -30,7 +30,10 @@ class ReminderGoalHealingTests(unittest.TestCase):
         # v3.10.469: cleanBool, so "false"/"off" stays off.
         # v3.10.502: any spelling of the switch counts.
         self.assertIn("reminder: planReminderValue(raw),", js)
-        self.assertIn("const on = cleanBool(raw[key]);", js)
+        # v3.10.527: readable switch words too
+        # (reminderSwitchValue falls through to cleanBool).
+        self.assertIn(
+            "const on = reminderSwitchValue(raw[key]);", js)
         self.assertNotIn("reminder: raw.reminder !== false", js)
     def test_version(self):
         self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
