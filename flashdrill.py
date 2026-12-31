@@ -123,7 +123,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import unquote as _url_unquote
 
-__version__ = "3.10.640"
+__version__ = "3.10.641"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 
@@ -8119,6 +8119,13 @@ def speech_text(text: str) -> str:
             next_ns = rest[0] if rest else ""
             if ((prev and prev in "-=<!") or nxt == "="
                     or (prev_ns.isalnum() and next_ns.isalnum())
+                    # v3.10.641: a trailing ">" after a word
+                    # is the answer too ("a >", "5 >", "<x>");
+                    # stripping it made "a >" show as "a" in
+                    # multiple choice / Match, colliding with
+                    # plain "a", while "a <" and "a >=" kept
+                    # theirs.  Mobile speechText mirrors.
+                    or (prev_ns.isalnum() and not next_ns)
                     or (not prev_ns and nxt.isdigit())
                     or text.strip() == ">"):
                 chars[i] = "\ue107"
