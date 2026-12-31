@@ -3268,7 +3268,15 @@ function searchFold(text) {
       (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0))
     .replace(/　/g, " ")
     .toLowerCase());
+  // v3.10.612: a negated math symbol keeps its negation
+  // (≠ is !=, ≮ is !<, ∉ is !∈); its slash is a combining
+  // mark the accent strip below used to eat, so a ≠ b
+  // folded to "a = b" and a!=b found nothing.  A
+  // decomposed base + slash reads the same; ø still
+  // folds to o.  Mirrors desktop.
+  out = out.replace(/[↚↛↮⇍⇎⇏∄∉∌∤∦≁≄≇≉≠≢≭≮≯≰≱≴≵≸≹⊀⊁⊄⊅⊈⊉⊬⊭⊮⊯⋠⋡⋢⋣⋪⋫⋬⋭⫝̸]/g, (c) => ({ "↚": "!←", "↛": "!→", "↮": "!↔", "⇍": "!⇐", "⇎": "!⇔", "⇏": "!⇒", "∄": "!∃", "∉": "!∈", "∌": "!∋", "∤": "!∣", "∦": "!∥", "≁": "!∼", "≄": "!≃", "≇": "!≅", "≉": "!≈", "≠": "!=", "≢": "!≡", "≭": "!≍", "≮": "!<", "≯": "!>", "≰": "!≤", "≱": "!≥", "≴": "!≲", "≵": "!≳", "≸": "!≶", "≹": "!≷", "⊀": "!≺", "⊁": "!≻", "⊄": "!⊂", "⊅": "!⊃", "⊈": "!⊆", "⊉": "!⊇", "⊬": "!⊢", "⊭": "!⊨", "⊮": "!⊩", "⊯": "!⊫", "⋠": "!≼", "⋡": "!≽", "⋢": "!⊑", "⋣": "!⊒", "⋪": "!⊲", "⋫": "!⊳", "⋬": "!⊴", "⋭": "!⊵", "⫝̸": "!⫝" }[c]));
   out = out.normalize("NFD")
+    .replace(/([←→↔⇐⇔⇒∃∈∋∣∥∼≃≅≈=≡≍<>≤≥≲≳≶≷≺≻⊂⊃⊆⊇⊢⊨⊩⊫≼≽⊑⊒⊲⊳⊴⊵⫝])\u0338/g, "!$1")
     .replace(/[\u0300-\u036f\u0591-\u05bd\u05bf\u05c1-\u05c2\u05c4-\u05c7\u064b-\u065f\u0670\u06d6-\u06dc\u06df-\u06e4\u06e7-\u06e8\u06ea-\u06ed\u0730-\u074a]/g,
       "").normalize("NFC");
   // v3.10.596: typed +- is plus-minus, not a joining
@@ -7347,7 +7355,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.611",
+    app_version: "3.10.616",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -9796,7 +9804,15 @@ const IMPORT_HEADERS = { question: "q", front: "q", q: "q", text: "q", "back ext
   "note type": "ignore", "card type": "ignore",
   id: "ignore", uuid: "ignore", created: "ignore",
   modified: "ignore", due: "ignore", interval: "ignore",
-  ease: "ignore", reviews: "ignore", lapses: "ignore" };
+  ease: "ignore", reviews: "ignore", lapses: "ignore",
+  // v3.10.613: vocabulary-sheet context columns kept as
+  // the hint (desktop mirror).
+  pronunciation: "hint", phonetic: "hint",
+  "音標": "hint", "發音": "hint",
+  "part of speech": "hint", pos: "hint", "詞性": "hint",
+  chapter: "hint", "章節": "hint", page: "hint",
+  "頁碼": "hint", unit: "hint", "單元": "hint",
+  lesson: "hint", level: "hint" };
 function fillCustomColumns(columns) {
   // Mirrors desktop _fill_custom_columns (v3.10.384): custom
   // Anki field names in note order ask/answer/hint.
@@ -10228,6 +10244,7 @@ function sniffImportSeparator(body, fallback) {
 }
 function parseImportText(text, fmt, existing) {
   let separator = null, columns = null, columnsExplicit = false;
+  let directiveSeen = false;  // an Anki #directive was read
   const specialColumns = {};
   let htmlFields = true, globalTags = [];
   const body = [];
@@ -10278,6 +10295,7 @@ function parseImportText(text, fmt, existing) {
           Object.prototype.hasOwnProperty.call(
             IMPORT_SEPARATOR_VALUES, sepValue)) {
         separator = IMPORT_SEPARATOR_VALUES[sepValue];
+        directiveSeen = true;
         continue;
       }
       const colMatch = low.match(
@@ -10285,6 +10303,7 @@ function parseImportText(text, fmt, existing) {
       if (colMatch) {
         if (Number(colMatch[2]) <= 64) specialColumns[Number(colMatch[2]) - 1] =
           colMatch[1] === "tags" ? "tags" : "ignore";
+        directiveSeen = true;
         continue;
       }
       const htmlMatch = low.match(/^#\s*html\s*:(.*)$/);
@@ -10292,6 +10311,7 @@ function parseImportText(text, fmt, existing) {
           IMPORT_HTML_VALUES, unquoteDirective(htmlMatch[1]))) {
         htmlFields = IMPORT_HTML_VALUES[
           unquoteDirective(htmlMatch[1])];
+        directiveSeen = true;
         continue;
       }
       const tagsMatch = low.match(/^#\s*tags\s*:(.*)$/);
@@ -10300,10 +10320,12 @@ function parseImportText(text, fmt, existing) {
         // full-width separators (desktop _parse_import_tags).
         globalTags = parseTagInput(
           unquoteDirective(tagsMatch[1]));
+        directiveSeen = true;
         continue;
       }
       if (/^#\s*(deck|notetype)\s*:/.test(low) &&
           !stripped.includes("\t")) {
+        directiveSeen = true;
         continue;  // Anki metadata header, not a card
       }
       const columnsMatch = low.match(/^#\s*columns\s*:(.*)$/);
@@ -10321,6 +10343,7 @@ function parseImportText(text, fmt, existing) {
         if (mapped.includes("q") && mapped.includes("a")) {
           columns = mapped;
           columnsExplicit = true;
+          directiveSeen = true;
           continue;
         }
       }
@@ -10344,13 +10367,30 @@ function parseImportText(text, fmt, existing) {
     separator = sniffImportSeparator(body, separator);
   }
   let rows = parseCsvRows(body.join("\n"), separator);
+  // v3.10.614: a file that opened with Anki directives
+  // normally has no header row -- the first row is a
+  // note, even when it reads header-ish (our own Anki
+  // export of a q / a card tagged a/b vanished on
+  // re-import).  With directives, only a full-name
+  // header with distinct roles (Front/Back/Tags) still
+  // counts; a q/a row is a card (desktop mirror).
   if (rows.length && !columns) {
-    const header = rows[0].map(
+    let header = rows[0].map(
       (c) => importHeaderColumn(c));
-    // v3.10.16: 2-column question,answer is a card, not header
+    if (directiveSeen) {
+      const mapped = header.filter(Boolean);
+      if (new Set(mapped).size !== mapped.length ||
+          rows[0].some((c) =>
+            ["q", "a"].includes(importHeaderKey(c)))) {
+        header = [];
+      }
+    }
+    // v3.10.16: 2-column question,answer is a card, not header;
+    // v3.10.613: a named metadata column counts too
     if (header.includes("q") && header.includes("a")
         && header.filter((h) =>
-             ["q", "a", "tags", "hint"].includes(h)).length >= 3) {
+             ["q", "a", "tags", "hint", "ignore"].includes(h))
+          .length >= 3) {
       columns = header; columnsExplicit = true;
       rows = rows.slice(1);
     }
@@ -10892,25 +10932,61 @@ function renderMarkdownLinks(html, forPrint = false) {
       out += html.slice(pos, bracket + 1); pos = bracket + 1;
       continue;
     }
-    const scanned = scanBareDest(html, bracket + 2);
-    const j = scanned.end, depth = scanned.depth;
-    budget -= j - bracket;
+    // v3.10.615: a link destination reads like a photo
+    // destination (desktop parity) — <angle> form, an
+    // optional quoted title and spaces inside the
+    // parentheses.  The phone scanner only knew the
+    // bare form, so [docs](<https://…> "Guide") printed
+    // (and showed) as raw syntax and the address was
+    // lost on the sheet.
+    let i = skipDestSpace(html, bracket + 2);
+    let href = null;
+    if (html.startsWith("&lt;", i)) {
+      const close = html.indexOf("&gt;", i + 4);
+      budget -= (close < 0 ? n : close) - bracket;
+      if (budget < 0) break;
+      if (close > i + 4) {
+        href = html.slice(i + 4, close); i = close + 4;
+      }
+    } else {
+      const scanned = scanBareDest(html, i);
+      budget -= scanned.end - bracket;
+      if (budget < 0) break;
+      if (scanned.end > i && scanned.depth === 0) {
+        href = html.slice(i, scanned.end);
+        i = scanned.end;
+      }
+    }
+    let k = href === null ? -1 : skipDestSpace(html, i);
+    const quote = k > i && html.startsWith("&quot;", k)
+      ? "&quot;"
+      : k > i && html.startsWith("&#39;", k) ? "&#39;"
+      : null;
+    if (quote) {
+      const close = html.indexOf(quote, k + quote.length);
+      budget -= (close < 0 ? n : close) - k;
+      if (budget < 0) break;
+      if (close >= 0) {
+        k = skipDestSpace(html, close + quote.length);
+      }
+    }
+    budget -= (k < 0 ? bracket : k) - bracket;
     if (budget < 0) break;
-    if (j > bracket + 2 && depth === 0 && j < n &&
-        html[j] === ")") {
+    if (href !== null && k < n && html[k] === ")") {
+      const j = k;
       const label = html.slice(start + 1, bracket);
-      const href = html.slice(bracket + 2, j);
       out += html.slice(pos, start);
       // v3.10.576: a card link opened a new tab with no
       // warning (and a mailto link opened a blank tab too).
       // Say so in the link name; mail stays in place.
       const dest = forPrint
         ? printDestination(href, label) : "";
+      const cleanHref = href.replace(/ /g, "%20");
       out += /^https?:\/\//i.test(href)
-        ? `<a href="${href}" rel="noopener noreferrer" target="_blank">${label}` +
+        ? `<a href="${cleanHref}" rel="noopener noreferrer" target="_blank">${label}` +
           `<span class="sr-only">（在新分頁開啟 / opens in new tab）</span></a>`
         : /^mailto:/i.test(href)
-          ? `<a href="${href}">${label}</a>`
+          ? `<a href="${cleanHref}">${label}</a>`
           : label + (dest
               ? ` <span class="link-url">(${escapeHtml(dest)})</span>`
               : "");
@@ -12093,7 +12169,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   const cleanName = shareSingleLine(name);
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.611",
+    share_version: SHARE_VERSION, app_version: "3.10.616",
     name: [...cleanName].slice(0, 120).join("") ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
