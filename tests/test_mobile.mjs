@@ -8858,7 +8858,7 @@ console.log("mobile v3.10.548 performance tests OK");
   assert.ok(src.includes("folders and covers stay either way"));
   const html = _rfs(new URL("../mobile/index.html",
                     import.meta.url), "utf8");
-  assert.ok(html.includes("按下去直接在本機做成字卡"));
+  assert.ok(html.includes("成果跟「Gemini 自動做卡」一模一樣"));
   assert.ok(!html.includes("意思可以自己補，也可以先留空"));
   assert.ok(html.includes("翻卡自己評：不會／有點難／記得／很熟"));
 }
@@ -11222,3 +11222,53 @@ console.log("mobile v3.10.636 answer marks display tests OK");
   }
 }
 console.log("mobile v3.10.637 tilde display tests OK");
+
+// v3.10.638: More menu fits inside the screen edges —
+// the centred sheet may shrink below its longest line,
+// rows wrap, landscape columns are minmax(0,1fr).
+{
+  const css = _rfs(new URL(
+    "../mobile/style.css", import.meta.url), "utf8");
+  const tail = css.slice(css.indexOf("v3.10.638"));
+  assert.ok(tail.includes(
+    ".more-card{width:min(560px,100%)"), "card width");
+  assert.ok(tail.includes("min-width:0"), "shrink");
+  assert.ok(tail.includes(
+    ".more-row{overflow-wrap:anywhere}"), "row wrap");
+  assert.ok(tail.includes(
+    "grid-template-columns:repeat(2,minmax(0,1fr))"),
+    "landscape columns");
+  assert.ok(tail.includes("env(safe-area-inset-left)"),
+    "safe left");
+  assert.ok(tail.includes("env(safe-area-inset-right)"),
+    "safe right");
+}
+console.log("mobile v3.10.638 more menu fit tests OK");
+
+// v3.10.639: local making kept, handed to Gemini first
+// when linked — the local button clicks the auto button
+// (identical pipeline/result); the Gemini fallback sets
+// the bypass flag so it reads on this device, no loop.
+{
+  const js = _rfs(new URL(
+    "../mobile/app.js", import.meta.url), "utf8");
+  const local = js.slice(js.indexOf('$("photo-local")'),
+    js.indexOf('$("photo-auto")'));
+  assert.ok(local.includes("TextDetector"), "ocr kept");
+  assert.ok(local.includes("loadGeminiKeySecure()"),
+    "linked check");
+  assert.ok(local.includes("navigator.onLine === false"),
+    "offline stays local");
+  assert.ok(local.includes('getElementById("photo-auto")'),
+    "same gemini pipeline");
+  const auto = js.slice(js.indexOf('$("photo-auto")'));
+  const fb = auto.slice(auto.indexOf("const fallbackLocal"));
+  assert.ok(fb.indexOf("localBypassGeminiOnce = true") >= 0 &&
+    fb.indexOf("localBypassGeminiOnce = true") <
+    fb.indexOf("localBtn.click()"), "fallback bypass");
+  assert.ok(js.includes("成果跟「Gemini 自動做卡」一模一樣"),
+    "honest zh copy");
+  assert.ok(!js.includes("照片不會傳出去"),
+    "no false no-upload claim");
+}
+console.log("mobile v3.10.639 local gemini tests OK");

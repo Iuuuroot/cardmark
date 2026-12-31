@@ -57,7 +57,7 @@ console.log("ok");
         self.assertEqual(out.returncode, 0, out.stderr)
 
     def test_desktop_local_makes_cards(self):
-        self.assertIn("def _local_photo_cards(self)", APP)
+        self.assertIn("def _local_photo_cards(self,", APP)
         self.assertIn("command=self._local_photo_cards", APP)
         self.assertIn('entries["photo_answer"].insert(', APP)
         self.assertIn("不用自己打", APP)

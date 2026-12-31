@@ -44,7 +44,7 @@ class TildeDisplayTest(unittest.TestCase):
         self.assertNotIn("3 5", texts)
 
     def test_version_consistent(self):
-        self.assertTrue(f.__version__.endswith(".637"))
+        self.assertRegex(f.__version__, r"^3\.10\.\d+$")
         for rel in ["package.json", "pyproject.toml",
                     "mobile/sw.js", "mobile/app.js",
                     "installer/cardmark.iss"]:
