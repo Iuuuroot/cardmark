@@ -3942,15 +3942,20 @@ body.kb-open #deck-sheet.show .sheet-card,
    was a full-DOM paint storm, and the !important transform
    hijacked in-flight springs (sheet rise, seg capsule,
    press rebound) into a .34s press curve mid-toggle. */
-html.theme-switching,html.theme-switching *,
-html.theme-switching *::before,
-html.theme-switching *::after{
-  transition:background-color .32s var(--ease-enter),
-    color .32s var(--ease-enter),
-    border-color .32s var(--ease-enter),
-    fill .32s var(--ease-enter),
-    stroke .32s var(--ease-enter),
-    opacity .25s var(--ease-enter)!important}
+/* v3.10.572: scoped surfaces only — the universal
+   selector put a colour transition on every node and
+   pseudo-element (hidden sheets, deck rows, theme
+   previews), which Android WebView repainted as one
+   long frame: the switch felt stuck, then jumped. */
+html.theme-switching body,html.theme-switching .dashboard,
+html.theme-switching .plan-card,html.theme-switching .today-card,
+html.theme-switching #card,html.theme-switching .sheet-card,
+html.theme-switching .deck-row,html.theme-switching .mode-tile,
+html.theme-switching .first-run,html.theme-switching input,
+html.theme-switching select,html.theme-switching textarea{
+  transition:background-color .22s var(--ease-enter),
+    color .22s var(--ease-enter),
+    border-color .22s var(--ease-enter)!important}
 /* Theme crossfade must not eat transform transitions: the
    shorthand above replaced them for 380ms, so closing a
    sheet or pressing a button right after toggling jumped.
@@ -3958,25 +3963,25 @@ html.theme-switching *::after{
 html.theme-switching [id$="-sheet"] .sheet-card,
 html.theme-switching #sheet .sheet-card{
   transition:transform var(--motion-open) var(--ease-sheet),
-    background-color .32s var(--ease-enter),
-    color .32s var(--ease-enter)!important}
+    background-color .22s var(--ease-enter),
+    color .22s var(--ease-enter)!important}
 html.theme-switching [id$="-sheet"].closing .sheet-card,
 html.theme-switching #sheet.closing .sheet-card{
   transition:transform var(--motion-close) var(--ease-exit),
-    background-color .32s var(--ease-enter),
-    color .32s var(--ease-enter)!important}
+    background-color .22s var(--ease-enter),
+    color .22s var(--ease-enter)!important}
 html.theme-switching button,html.theme-switching .pill,
 html.theme-switching .mode,html.theme-switching .grade,
 html.theme-switching .mc-option,html.theme-switching .mode-tile,
 html.theme-switching .match-tile,html.theme-switching .seg-indicator,
 html.theme-switching #toast{
   transition:transform .34s var(--spring-press),
-    background-color .32s var(--ease-enter),
-    color .32s var(--ease-enter),
-    border-color .32s var(--ease-enter),
+    background-color .22s var(--ease-enter),
+    color .22s var(--ease-enter),
+    border-color .22s var(--ease-enter),
     opacity .25s var(--ease-enter)!important}
 html.theme-switching button:active:not(:disabled){
-  transition-duration:.08s,.32s,.32s,.32s,.25s!important}
+  transition-duration:.08s,.22s,.22s,.22s,.25s!important}
 #stats-page .stats-hero{
   animation:list-rise .46s var(--spring-ios) backwards}
 #stats-page .stats-insight{

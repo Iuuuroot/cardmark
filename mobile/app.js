@@ -6860,7 +6860,11 @@ function backupStatsMap(raw) {
         (v) => !!cleanTextField(v).trim());
       const key = (found ? cleanTextField(value)
                          : cardQuestion(rec)).trim();
-      if (key) out[key] = rec;
+      // v3.10.571: same card listed twice kept the
+      // later record even when weaker (desktop mirror).
+      if (key) keepStronger(
+        out, canonicalStatsKey(key) || key,
+        cleanRecord(rec) || { ...rec });
     }
     return Object.keys(out).length ? out : null;
   }
@@ -6877,7 +6881,35 @@ function backupDailyMap(raw) {
       const [found, value] = aliasField(
         entry, ["date", "day", "日期", "日子"],
         (v) => !!cleanTextField(v).trim());
-      if (found) out[cleanTextField(value).trim()] = entry;
+      if (found) {
+        const day = validDayKey(
+          cleanTextField(value).trim()) ||
+          cleanTextField(value).trim();
+        if (Object.prototype.hasOwnProperty.call(out, day)) {
+          // v3.10.571: same day listed twice kept the
+          // smaller later counts (desktop mirror).
+          const merged = cleanDaily({ [day]: out[day] });
+          for (const [canon, counts] of Object.entries(
+                 cleanDaily({ [day]: entry }))) {
+            const old = merged[canon];
+            if (!old) setOwn(merged, canon, counts);
+            else {
+              const reviewed = Math.max(
+                old.reviewed, counts.reviewed);
+              setOwn(merged, canon, { reviewed,
+                correct: Math.min(reviewed, Math.max(
+                  old.correct, counts.correct)) });
+            }
+          }
+          if (Object.keys(merged).length) {
+            delete out[day];
+            for (const [canon, counts] of
+                   Object.entries(merged)) {
+              setOwn(out, canon, counts);
+            }
+          } else setOwn(out, day, entry);
+        } else setOwn(out, day, entry);
+      }
     }
     return Object.keys(out).length ? out : null;
   }
@@ -6942,6 +6974,19 @@ function normalizeBackupData(data) {
 // export (mirrors desktop _strip_backup_secret_settings).
 const BACKUP_SECRET_KEYS = new Set(
   ["geminiapikey", "geminikey", "apikey"]);
+function backupSecretKey(key) {
+  // v3.10.571: x-api-key / google_api_key / my_api_key /
+  // api_key_value / gemini_token / access_token rode
+  // through beside the clean top level (desktop
+  // _backup_secret_key); token_count/secretary stay.
+  const folded = backupFold(key);
+  return BACKUP_SECRET_KEYS.has(folded) ||
+    folded.includes("apikey") ||
+    folded.includes("geminikey") ||
+    folded.includes("password") ||
+    folded.endsWith("token") ||
+    folded.endsWith("secret");
+}
 function stripBackupSecretsDeep(value, depth = 0) {
   // v3.10.557: deep like share packs (v3.10.556) — a key
   // nested in a stats record, card extra or settings
@@ -6955,7 +7000,7 @@ function stripBackupSecretsDeep(value, depth = 0) {
   if (!value || typeof value !== "object") return value;
   const out = {};
   for (const [key, v] of Object.entries(value)) {
-    if (!BACKUP_SECRET_KEYS.has(backupFold(key))) {
+    if (!backupSecretKey(key)) {
       setOwn(out, key, stripBackupSecretsDeep(v, depth + 1));
     }
   }
@@ -6994,7 +7039,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.566",
+    app_version: "3.10.572",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -9347,7 +9392,15 @@ const IMPORT_HEADERS = { question: "q", front: "q", q: "q", text: "q", "back ext
   labels: "tags", label: "tags", "tag list": "tags",
   keywords: "tags", "關鍵字": "tags",
   hints: "hint", note: "hint", notes: "hint",
-  "備註": "hint", "說明": "hint", "提示欄": "hint" };
+  "備註": "hint", "說明": "hint", "提示欄": "hint",
+  // v3.10.567: bookkeeping columns are not card text
+  // (desktop mirror); extra columns land in the hint.
+  source: "ignore", "來源": "ignore", guid: "ignore",
+  deck: "ignore", "牌組": "ignore", notetype: "ignore",
+  "note type": "ignore", "card type": "ignore",
+  id: "ignore", uuid: "ignore", created: "ignore",
+  modified: "ignore", due: "ignore", interval: "ignore",
+  ease: "ignore", reviews: "ignore", lapses: "ignore" };
 function fillCustomColumns(columns) {
   // Mirrors desktop _fill_custom_columns (v3.10.384): custom
   // Anki field names in note order ask/answer/hint.
@@ -9387,6 +9440,14 @@ function isFormulaCell(text) {
 }
 function csvEscapeCell(text) {
   text = typeof text === "string" ? text : String(text ?? "");
+  // v3.10.568: every line separator import splits on is a
+  // line break inside the cell (desktop _csv_escape_cell,
+  // Anki field v3.10.554).  Left raw, U+0085 / U+2028 /
+  // U+2029 were not quoted, so import split the row there
+  // and lost the text before it; VT / FF / FS-GS-RS came
+  // back as replacement characters.
+  text = text.replace(
+    /\r\n?|[\v\f\u001c-\u001e\u0085\u2028\u2029]/g, "\n");
   // v3.10.384: any run of leading apostrophes before a
   // formula gets one more (desktop _csv_escape_cell);
   // mobile only looked one deep, so "''=SUM(A1)" exported
@@ -9506,6 +9567,15 @@ function ankiField(text) {
   out = out.replace(/&/g, "&amp;").replace(/</g, "&lt;")
     .replace(/>/g, "&gt;").replace(/"/g, "&quot;")
     .replace(/\n/g, "<br>");
+  // v3.10.568: a question reading like Anki's #columns:
+  // directive was eaten as that directive on re-import
+  // and the card vanished (desktop _anki_field).  The
+  // leading # is entity-escaped after HTML escaping;
+  // Anki renders it as # and import unescapes after the
+  // directive check.
+  out = out.replace(/^(\s*)([#\uff03])(\s*columns\s*:)/i,
+    (m, lead, hash, rest) => lead +
+      (hash === "#" ? "&#35;" : "&#65283;") + rest);
   if (lead.startsWith("'") &&
       isFormulaCell(lead.replace(/^'+/, ""))) {
     const at = out.indexOf("'");
@@ -9672,8 +9742,20 @@ function cleanImportField(text, html = true) {
   // apostrophe before anything else is untouched. Order
   // mirrors desktop: strip HTML, formula-unescape, then
   // entity-decode (&#39; must not be eaten as the escape).
-  const cleaned = stripImportHtml(stripBom(text)
-    .replace(DISPLAY_UNSAFE_RE, "\ufffd")).trim();
+  // v3.10.567: Anki media syntax is not card text
+  // (desktop mirror): [sound:...] drops, <img alt>
+  // keeps its alt text instead of skipping the row.
+  let rawField = stripBom(text)
+    .replace(DISPLAY_UNSAFE_RE, "\ufffd");
+  if (/\[sound:/i.test(rawField))
+    rawField = rawField.replace(/\[sound:[^\]\n]*\]/gi, "");
+  if (/<img/i.test(rawField))
+    rawField = rawField.replace(/<img\b[^>]*>/gi, (tag) => {
+      const alt = tag.match(
+        /alt\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
+      return alt ? (alt[1] ?? alt[2] ?? alt[3] ?? "") : "";
+    });
+  const cleaned = stripImportHtml(rawField).trim();
   return decodeImportEntities(csvUnescapeCell(cleaned)).trim();
 }
 // v3.10.429: mirror of desktop _sniff_import_separator —
@@ -9714,6 +9796,16 @@ function parseImportText(text, fmt, existing) {
     // v3.10.504: directives match on the folded spelling
     // (＃separator：ｔａｂ is the same header; desktop mirror).
     const low = importFold(stripped);
+    // v3.10.567: Excel's first "sep=;" line declares the
+    // separator (desktop mirror); it was a skipped data
+    // row and sniffing split on a comma in the answer.
+    const sepDeclared = headerBlock && !separator && line.match(
+      /^\s*(?:sep|ｓｅｐ)\s*[=＝]\s*(\\t|\t|[,;|，；｜])\s*$/i);
+    if (sepDeclared) {
+      separator = sepDeclared[1] === "\\t" ? "\t"
+        : sepDeclared[1];
+      continue;
+    }
     if (headerBlock && low.startsWith("#")) {
       // v3.10.384: directive / data / comment precedence
       // (mirrors desktop): a real Anki directive is a
@@ -9733,7 +9825,7 @@ function parseImportText(text, fmt, existing) {
         /^#\s*(tags|notetype|deck|guid) column\s*:\s*(\d+)$/);
       if (colMatch) {
         if (Number(colMatch[2]) <= 64) specialColumns[Number(colMatch[2]) - 1] =
-          colMatch[1] === "tags" ? "tags" : "";
+          colMatch[1] === "tags" ? "tags" : "ignore";
         continue;
       }
       const htmlMatch = low.match(/^#\s*html\s*:(.*)$/);
@@ -9793,7 +9885,8 @@ function parseImportText(text, fmt, existing) {
       (c) => importHeaderColumn(c));
     // v3.10.16: 2-column question,answer is a card, not header
     if (header.includes("q") && header.includes("a")
-        && header.filter(Boolean).length >= 3) {
+        && header.filter((h) =>
+             ["q", "a", "tags", "hint"].includes(h)).length >= 3) {
       columns = header; columnsExplicit = true;
       rows = rows.slice(1);
     }
@@ -9827,9 +9920,17 @@ function parseImportText(text, fmt, existing) {
     if (row.length === 1 &&
         importFold(row[0].trim()).startsWith("#")) return;
     const fields = { q: "", a: "", tags: "", hint: "" };
+    // v3.10.567: extra columns land in the hint instead
+    // of vanishing (desktop mirror); metadata is ignored.
+    const extra = [];
     row.forEach((cell, i) => {
       const key = columns[i];
+      if (key === "ignore") return;
       if (key in fields && !fields[key]) fields[key] = cell;
+      else if (cell.trim()) {
+        if (key === "tags") fields[key] += ";" + cell;
+        else extra.push(cell);
+      }
     });
     const clozeConvert = (s) => s.replace(
       /\{\{c\d+::(.+?)(?:::[^}]*)?\}\}/g, "{{$1}}");
@@ -9840,9 +9941,9 @@ function parseImportText(text, fmt, existing) {
       .map((m) => m.content.trim());
     if (clozeContents.length) {
       if (answer && answer !== question &&
-          !answer.includes("{{") && !question.includes(answer) &&
-          !fields.hint) {
-        fields.hint = answer;
+          !answer.includes("{{") && !question.includes(answer)) {
+        if (!fields.hint) fields.hint = answer;
+        else extra.push(answer);
       }
       answer = clozeContents.join("; ");
       question = maskCloze(question);
@@ -9873,7 +9974,10 @@ function parseImportText(text, fmt, existing) {
     if (key) seen.add(key);
     cards.push({ q: question, a: answer, tags,
                  cloze: clozeContents.length > 0,
-                 hint: cleanImportField(fields.hint, htmlFields) });
+                 hint: [cleanImportField(fields.hint, htmlFields),
+                        ...extra.map((cell) =>
+                          cleanImportField(cell, htmlFields))]
+                   .filter(Boolean).join("\n") });
   });
   return capImport(cards, warnings);
 }
@@ -10163,6 +10267,18 @@ function occlusionHtml(html, occlusions) {
   return html.replace(/(<img class="card-img"[^>]*>)/,
     `<span class="occ-wrap">$1${covers}</span>`);
 }
+function safeImageSrc(src) {
+  // v3.10.569: mirror of desktop _safe_image_src — one
+  // decision for rendering and the print linked count.
+  // Scheme case is not meaning (HTTPS:/DATA:IMAGE/), and
+  // a percent-encoded parent segment is still a parent.
+  if (/^(?:https?:\/\/|data:image\/)/i.test(src)) return true;
+  if (/^[a-z][a-z0-9+.-]*:/i.test(src) ||
+      src.startsWith("/") || src.startsWith("\\")) return false;
+  let decoded = src;
+  try { decoded = decodeURIComponent(src); } catch { /* raw */ }
+  return !decoded.split(/[\\/]/).includes("..");
+}
 // Image rendering on already-escaped HTML, same grammar as
 // imageSpans (balanced parens at any depth, angle
 // destinations, single/double-quoted titles — the regex
@@ -10224,13 +10340,16 @@ function renderMarkdownImages(html) {
       const cleanSrc = src.replace(/ /g, "%20");
       const rawSrc = cleanSrc.replace(/&amp;/g, "&");
       out += html.slice(pos, start);
-      out += (/^(?:https?:\/\/|data:image\/)/i.test(rawSrc) ||
-          (!/^[a-z][a-z0-9+.-]*:/i.test(rawSrc) &&
-           !rawSrc.startsWith("/") && !rawSrc.startsWith("\\") &&
-           !(function(){try{return decodeURIComponent(rawSrc)}catch(e){return rawSrc}})().split(/[\\/]/).includes("..")))
+      // v3.10.569: a photo that may not render keeps
+      // its alt in plain words (desktop mirror) — it
+      // used to print "!cat diagram" after the link
+      // pass ate the brackets.
+      out += safeImageSrc(rawSrc)
         ? `<img class="card-img" alt="${alt}" src="${cleanSrc}"` +
           ` decoding="async" draggable="false">`
-        : html.slice(start, k + 1);
+        : (altRaw.trim()
+            ? `（圖片：${altRaw.trim()} / image: ${altRaw.trim()}）`
+            : "（圖片 / image）");
       pos = k + 1;
     } else {
       out += html.slice(pos, bracket + 1); pos = bracket + 1;
@@ -10486,11 +10605,8 @@ function printLinkedImages(cards) {
       for (const span of imageSpans(raw)) {
         const src = displaySafe(span.path);
         if (/^data:image\//i.test(src)) continue;
-        if (/^(?:https?:\/\/|data:image\/)/i.test(src) ||
-            (!/^[a-z][a-z0-9+.-]*:/i.test(src) &&
-             !src.startsWith("/") && !src.startsWith("\\") &&
-             !src.replace(/\\/g, "/").split("/")
-               .includes(".."))) count++;
+        // v3.10.569: count exactly what renders.
+        if (safeImageSrc(src)) count++;
       }
     }
   }
@@ -10534,11 +10650,16 @@ function printableHtml(cards, title = "CardMark", lang = "zh") {
     // — the sheet printed #Food #food #Ｆｏｏｄ thrice.
     const seenTags = new Set();
     const tags = (Array.isArray(c.tags) ? c.tags : [])
+      // v3.10.569: a tag stored with its hash printed
+      // ##Food / #＃food, a hash-only tag ### — the
+      // sheet adds the one hash itself (desktop mirror).
       .map((t) => displaySafe(String(t ?? ""))
-        .replace(/\s+/g, " ").trim())
+        .replace(/\s+/g, " ").trim()
+        .replace(/^[#＃]+/, "").trim())
       .filter((t) => {
         if (!t) return false;
         const key = cleanTagName(t);
+        if (!key) return false;
         if (seenTags.has(key)) return false;
         seenTags.add(key);
         return true;
@@ -11229,19 +11350,60 @@ function shareImagesList(value) {
   }
   return [];
 }
+function shareImageNoteRef(entry) {
+  // v3.10.571: (reference, card_index), healed — a
+  // web-copy separator or zero-width mark inside a
+  // reference is not part of the file name.
+  if (typeof entry === "string") entry = { reference: entry };
+  if (!entry || typeof entry !== "object") return ["", 0];
+  const reference = displaySafe(shareFieldText(sideText(
+    aliasField(entry, SHARE_IMAGE_REF_KEYS)[1],
+    SHARE_IMAGE_REF_KEYS)))
+    .replace(/[\n\u200b-\u200d\ufeff\u00ad]/g, "")
+    .trim();
+  return [reference, shareCardIndex(aliasField(
+    entry, ["card_index", "index", "編號"])[1])];
+}
 function shareImageCount(pack) {
   // v3.10.556: only notes the importer keeps count.
+  // v3.10.571: a note pointing at a card the pack does
+  // not carry (or at an embedded data: photo) is not
+  // a missing file, and a pack with no usable notes
+  // still warns about the photos its card text
+  // references, exactly as parse derives them.
+  const rawCards = deckCards(pack || {});
+  const fields = [];
+  if (rawCards !== null) {
+    for (const entry of rawCards) {
+      if (fields.length >= SHARE_MAX_CARDS) break;
+      if (!entry || typeof entry !== "object") continue;
+      const card = shareCardFields(entry);
+      if (card.question.trim() && card.answer.trim()) {
+        fields.push(card);
+      }
+    }
+  }
   const [found, value] = aliasField(
     pack || {}, ["images", "圖片"]);
-  if (!found) return 0;
   let count = 0;
-  for (const entry of shareImagesList(value)) {
-    if (typeof entry === "string") {
-      if (entry.trim()) count++;
-    } else if (entry && typeof entry === "object" &&
-        sideText(aliasField(
-          entry, SHARE_IMAGE_REF_KEYS)[1],
-          SHARE_IMAGE_REF_KEYS).trim()) count++;
+  if (found) {
+    for (const entry of shareImagesList(value)) {
+      const [reference, index] = shareImageNoteRef(entry);
+      if (reference && !/^data:/i.test(reference) &&
+          (rawCards === null ||
+           (index >= 0 && index < fields.length))) {
+        if (++count >= 2 * SHARE_MAX_CARDS) return count;
+      }
+    }
+  }
+  if (count || rawCards === null) return count;
+  for (const card of fields) {
+    for (const side of ["question", "answer", "hint"]) {
+      for (const img of extractImageRefs(card[side])) {
+        if (!/^data:/i.test(img.reference) &&
+            ++count >= 2 * SHARE_MAX_CARDS) return count;
+      }
+    }
   }
   return count;
 }
@@ -11369,7 +11531,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   const cleanName = shareSingleLine(name);
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.566",
+    share_version: SHARE_VERSION, app_version: "3.10.572",
     name: [...cleanName].slice(0, 120).join("") ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -11491,35 +11653,38 @@ function parseSharePack(data) {
   let imagesTruncated = false;
   for (let entry of imagesFound
        ? shareImagesList(rawImages) : []) {
-    // v3.10.458: cap like desktop — a hostile pack listed
-    // 50,000 image references and the preview repeated the
-    // inflated count (and held them all in memory).
-    if (images.length >= 2 * SHARE_MAX_CARDS) {
-      imagesTruncated = true;
-      break;
-    }
-    if (typeof entry === "string") {
-      entry = { reference: entry };
-    }
     // v3.10.506: Reference/Side/Alt/CardIndex spellings are
     // the same image note; v3.10.542 adds src / 圖片,
     // the 答案 side and lines/{text} alt text.
-    const ref = entry && typeof entry === "object"
-      ? sideText(aliasField(
-          entry, SHARE_IMAGE_REF_KEYS)[1],
-          SHARE_IMAGE_REF_KEYS).trim() : "";
-    if (ref) {
-      if (ref.length > 2000) imagesTruncated = true;
+    // v3.10.571: a note for a card the pack does not
+    // carry, or for an embedded data: photo, is not a
+    // missing file; with no usable notes left, the
+    // photos in the card text are derived below.  Alt
+    // text is one display-safe line, capped.
+    const [ref, index] = shareImageNoteRef(entry);
+    if (ref && !/^data:/i.test(ref) &&
+        index >= 0 && index < cards.length) {
+      // v3.10.458: cap like desktop — a hostile pack
+      // listed 50,000 image references and the preview
+      // repeated the inflated count.
+      if (images.length >= 2 * SHARE_MAX_CARDS) {
+        imagesTruncated = true;
+        break;
+      }
+      const alt = entry && typeof entry === "object"
+        ? displaySafe(sideText(aliasField(
+            entry, ["alt", "說明", "替代文字"])[1],
+            ["alt", "說明", "替代文字"]))
+            .replace(/\s+/g, " ").trim() : "";
+      if ([...ref].length > 2000 ||
+          [...alt].length > 500) imagesTruncated = true;
       images.push({
-        card_index: shareCardIndex(aliasField(
-          entry, ["card_index", "index", "編號"])[1]),
+        card_index: index,
         side: SHARE_IMAGE_SIDES[backupFold(
           aliasField(entry, ["side", "面", "位置"])[1])] ||
           "question",
-        alt: displaySafe(sideText(aliasField(
-          entry, ["alt", "說明", "替代文字"])[1],
-          ["alt", "說明", "替代文字"])),
-        reference: capChars(displaySafe(ref), 2000),
+        alt: capChars(alt, 500),
+        reference: capChars(ref, 2000),
       });
     }
   }
@@ -11556,10 +11721,13 @@ function parseSharePack(data) {
     truncated: truncatedCards > 0 || imagesTruncated ||
       safeNum(data.truncated_cards) > 0 ||
       shareOn(data.truncated),
+    // v3.10.571: metadata is one line.
     exportedAt: displaySafe(sideText(
-      data.exported_at, ["exported_at"])),
+      data.exported_at, ["exported_at"]))
+      .replace(/\s+/g, " ").trim(),
     appVersion: displaySafe(sideText(
-      data.app_version, ["app_version"])),
+      data.app_version, ["app_version"]))
+      .replace(/\s+/g, " ").trim(),
     imageNote: sideText(data.image_note, ["image_note"]) ||
       SHARE_IMAGE_NOTE,
   };
@@ -11629,7 +11797,7 @@ function sharePackOut(pack) {
   if (!pack || typeof pack !== "object") return pack;
   const out = {};
   for (const [key, value] of Object.entries(pack)) {
-    if (!BACKUP_SECRET_KEYS.has(backupFold(key))) {
+    if (!backupSecretKey(key)) {
       out[key] = sharePackOut(value);
     }
   }
@@ -11670,12 +11838,15 @@ function decodeShareCode(text) {
     // v3.10.542: standard base64 (+/ and = padding,
     // full-width spellings too) is the same code.
     "０-９＿－+/=＋／＝-";
+  // v3.10.571: zero-width marks / a soft hyphen from a
+  // chat copy are wrap marks, not part of the code.
+  const wrap = "[\\s\u200b-\u200d\ufeff\u00ad]";
   const re = new RegExp(
     "[Cc\uFF23\uFF43][Mm\uFF2D\uFF4D][1\uFF11]" +
-    "[.\uFF0E\u3002:\uFF1A-]\\s*([" +
+    wrap + "*[.\uFF0E\u3002:\uFF1A-]" + wrap + "*([" +
     tokenChars + "]+)", "g");
   const contRe = new RegExp(
-    "^\\s+([" + tokenChars + "]+)");
+    "^" + wrap + "+([" + tokenChars + "]+)");
   let match, lastError = null, found = false;
   while ((match = re.exec(src)) !== null) {
     found = true;
@@ -11727,7 +11898,9 @@ function shareText(pack, language = "zh", includeCode = true) {
   // v3.10.542: 牌組名稱 / title, a lines/{text} name,
   // 卡片 / a map / one bare card and one image note
   // read the same in the message too.
-  const name = deckName(pack || {}) || "CardMark deck";
+  // v3.10.571: the message caps the name like parse.
+  const name = [...(deckName(pack || {}) ||
+    "CardMark deck")].slice(0, 120).join("");
   // The actual card list outranks a hand-written card_count
   // (desktop parity): a lying count printed "999 cards".
   const rawCards = deckCards(pack || {});
@@ -14752,38 +14925,107 @@ function contentBands(rowDark, maxBands = 12) {
 }
 
 // v3.10.512: on-device photo cards are made, not typed.
-// OCR blocks (when the device offers TextDetector) become
-// cover-the-text / answer-is-the-text; otherwise ink bands
-// become cover-the-band / answer-is-the-band-crop.  Even a
-// photo with neither makes one ready card (photo question,
-// photo answer) — never a blank required answer to type.
+// v3.10.572: OCR text becomes text cards — the whole photo
+// is no longer stuffed into every question.  A line that
+// reads term/meaning (apple 蘋果, apple: 蘋果, Q:/A:,
+// cloze) splits into question/answer; a question line
+// pairs with the next line; anything else becomes a
+// context cloze from its neighbouring OCR lines.  Only
+// when there is no OCR text do ink bands fall back to a
+// local context crop (never the whole photo per card),
+// and a photo with neither still makes one ready card.
+function ocrLinePair(line) {
+  const cloze = line.match(/\{\{([^{}]+)\}\}/);
+  if (cloze) return [line.replace(cloze[0], "____"),
+                     cloze[1].trim()];
+  let m = line.match(/^(.{1,80}?)\s*(?:[:：=]|—|–|\s-\s|\t)\s*(.+)$/);
+  if (m && /[\p{L}]/u.test(m[1]) && !/^\d+$/.test(m[1].trim()))
+    return [m[1].trim(), m[2].trim()];
+  m = line.match(/^(.+?)\s*(?:means|意思是|是|為)\s*(.+)$/i);
+  if (m && [...m[1]].length <= 40) return [m[1].trim(), m[2].trim()];
+  m = line.match(/^([A-Za-z][A-Za-z'’ .-]{0,60}?)\s+([\u3400-\u9fff].*)$/);
+  if (m) return [m[1].trim(), m[2].trim()];
+  m = line.match(/^([\u3400-\u9fff][\u3400-\u9fff·]{0,20}?)\s+([A-Za-z].*)$/);
+  if (m) return [m[1].trim(), m[2].trim()];
+  m = line.match(/^(.{1,60}?)\s*[（(]([^()（）]+)[)）]\s*$/);
+  if (m) return [m[1].trim(), m[2].trim()];
+  return null;
+}
+function ocrTextCards(lines, typed) {
+  const clean = (v) => capChars(
+    String(v || "").replace(/\s+/g, " ").trim(), 1000);
+  const seen = new Set(), rows = [];
+  for (const raw of lines || []) {
+    const line = clean(String(raw || "")
+      .replace(/^\s*(?:[-*•·]|\d+[.)、])\s*/, ""));
+    if (line && !seen.has(line)) { seen.add(line); rows.push(line); }
+  }
+  const cards = [], push = (q, a) => {
+    q = clean(q); a = clean(a);
+    if (q && a && q !== a) cards.push(
+      { q, a, hint: "", tags: ["auto"], cloze: false });
+  };
+  let pendingQ = "";
+  for (let i = 0; i < rows.length && cards.length < 20; i++) {
+    const line = rows[i];
+    const qm = line.match(/^(?:Q|問|題目)\s*[:：]\s*(.+)$/i);
+    const am = line.match(/^(?:A|答|答案|意思)\s*[:：]\s*(.+)$/i);
+    if (qm) { pendingQ = qm[1]; continue; }
+    if (am && pendingQ) { push(pendingQ, am[1]); pendingQ = ""; continue; }
+    if (pendingQ) { push(pendingQ, line); pendingQ = ""; continue; }
+    const pair = ocrLinePair(line);
+    if (pair) { push(pair[0], pair[1]); continue; }
+    const next = rows[i + 1];
+    const nextLoose = next && !ocrLinePair(next) &&
+      !/^(?:Q|A|問|答|題目|答案|意思)\s*[:：]/i.test(next);
+    const shortTerm = [...line].length <= 32 &&
+      line.split(/\s+/).length <= 4;
+    if (nextLoose && (/[?？]$/.test(line) ||
+        (shortTerm && (/[\u3400-\u9fff]/.test(next) !==
+                       /[\u3400-\u9fff]/.test(line) ||
+                       [...next].length > [...line].length + 8)))) {
+      push(line, next); i++; continue;
+    }
+    const ctx = [rows[i - 1], "____", rows[i + 1]]
+      .filter(Boolean).join("\n");
+    if (ctx !== "____") { push(ctx, line); continue; }
+    const word = (line.match(/[A-Za-z]{4,}/g) || [])
+      .sort((a, b) => b.length - a.length)[0];
+    if (word) push(line.replace(word, "____"), word);
+    else push("____", line);
+  }
+  if (pendingQ && cards.length < 20) push("____", pendingQ);
+  const q0 = clean(typed && typed.q), a0 = clean(typed && typed.a);
+  if (cards.length && q0)
+    cards[0].q = cards[0].q === "____" ? q0
+      : capChars(q0 + "\n" + cards[0].q, 1000);
+  if (cards.length && a0) cards[0].a = a0;
+  return cards.slice(0, 20);
+}
 function localPhotoCards(photo, blocks, bands, typed) {
   const img = `![photo](${photo})`;
   const clean = (v) => capChars(
     String(v || "").replace(/\s+/g, " ").trim(), 1000);
-  // v3.10.529 (Gemini review): what the user typed first is
-  // capped like the OCR text beside it (1000 chars), so a
-  // pasted wall of text cannot ride into every card.
   const q0 = clean(typed && typed.q);
   const a0 = clean(typed && typed.a);
-  const seen = new Set(), cards = [];
-  for (const b of (blocks || []).slice(0, 20)) {
-    const a = clean(b && b.text);
-    if (!a || seen.has(a)) continue;
-    seen.add(a);
-    const occ = [b.x, b.y, b.w, b.h].every(Number.isFinite) &&
-      b.w >= 2 && b.h >= 2
-      ? " " + occlusionSyntax(b.x, b.y, b.w, b.h, "") : "";
-    cards.push({ q: img + occ + (q0 ? "\n" + q0 : ""),
-      a: cards.length === 0 && a0 ? a0 : a,
-      hint: "", tags: ["auto"], cloze: false });
-  }
-  if (cards.length) return cards;
+  const ordered = [...(blocks || [])].sort((a, b) =>
+    ((a && a.y) || 0) - ((b && b.y) || 0) ||
+    ((a && a.x) || 0) - ((b && b.x) || 0));
+  const lines = ordered.flatMap((b) =>
+    String((b && b.text) || "").split(/\r\n|[\n\r\u2028\u2029]/));
+  const textCards = ocrTextCards(lines, typed);
+  if (textCards.length) return textCards;
+  const cards = [];
   for (const band of (bands || []).slice(0, 12)) {
     if (!band || !Number.isFinite(band.y) ||
         !Number.isFinite(band.h) || band.h < 1) continue;
-    cards.push({ q: img + " " + occlusionSyntax(
-        0, band.y, 100, band.h, "") + (q0 ? "\n" + q0 : ""),
+    // Local context crop around the band, occlusion remapped
+    // into it — not the whole photo repeated on every card.
+    const ctx = band.context ? `![photo](${band.context})` : img;
+    const oy = Number.isFinite(band.occY) ? band.occY : band.y;
+    const oh = Number.isFinite(band.occH) ? band.occH : band.h;
+    cards.push({ q: ctx + " " + occlusionSyntax(0, oy, 100, oh, "") +
+        (q0 ? "\n" + q0 : ""),
       a: cards.length === 0 && a0 ? a0
         : (band.crop ? `![photo](${band.crop})` : img),
       hint: "", tags: ["auto"], cloze: false });
@@ -14900,7 +15142,7 @@ if (typeof module !== "undefined" && module.exports) {
                      searchCards, searchTokens, searchText,
                      searchQueryBlank,
                      filterCards, formatDeck, streakDays, hintFor,
-                     visibleTags, tagLeaksAnswer, contentBands, localPhotoCards, parseGeminiCards, geminiErrorKind, THEMES,
+                     visibleTags, tagLeaksAnswer, contentBands, localPhotoCards, ocrTextCards, parseGeminiCards, geminiErrorKind, THEMES,
                      speechText, resultRowText, heatmapSummary, detectSpeechLanguage, makeMultipleChoice, sampleBatch,
                      mcEquivKey, mcContainsAnswer, normalizeChoice,
                      mcBuildableCards,
@@ -16189,15 +16431,19 @@ if (typeof document !== "undefined") {
       stats: {}, daily: {}, lang: "zh", mode: "all",
       shuffle: false, theme: "light" });
   }
+  let appliedTheme = "", themeMeta = null;
   function applyTheme() {
     state.theme = cleanTheme(state.theme);
+    if (state.theme === appliedTheme) return;
+    appliedTheme = state.theme;
+    const info = themeInfo(state.theme);
     document.documentElement.dataset.theme = state.theme;
     document.documentElement.style.colorScheme =
-      themeInfo(state.theme).dark ? "dark" : "light";
-    document.documentElement.style.background =
-      themeInfo(state.theme).bg;
-    const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.content = themeInfo(state.theme).bg;
+      info.dark ? "dark" : "light";
+    document.documentElement.style.background = info.bg;
+    if (!themeMeta) themeMeta =
+      document.querySelector('meta[name="theme-color"]');
+    if (themeMeta) themeMeta.content = info.bg;
     // Tiny side key for the head script: reading the theme on
     // the next boot must not JSON.parse megabytes of state.
     try { localStorage.setItem("cardmark.theme.v1", state.theme); }
@@ -22080,11 +22326,17 @@ if (typeof document !== "undefined") {
     if (el) setText(el,
       themeInfo(state.theme)[state.lang === "en" ? "en" : "zh"]);
   }
+  let syncedTheme = "";
   function syncThemeSelection() {
     const grid = $("theme-grid");
     if (!grid) return;
-    for (const b of grid.querySelectorAll(".theme-swatch")) {
-      const on = b.dataset.theme === state.theme;
+    // v3.10.572: touch only the old and new swatch — the
+    // 24-card scan + check rebuild ran inside the colour
+    // crossfade on every pick.
+    const paint = (id, on) => {
+      const b = grid.querySelector(
+        '[data-theme="' + id + '"]');
+      if (!b) return;
       b.classList.toggle("on", on);
       b.setAttribute("aria-pressed", String(on));
       const name = b.querySelector(".theme-name");
@@ -22096,8 +22348,27 @@ if (typeof document !== "undefined") {
         badge.textContent = "✓";
         name.appendChild(badge);
       } else if (!on && check) check.remove();
-    }
+    };
+    if (syncedTheme && syncedTheme !== state.theme)
+      paint(syncedTheme, false);
+    paint(state.theme, true);
+    syncedTheme = state.theme;
     syncThemeCurrent();
+  }
+  // Theme-only refresh: CSS variables repaint every
+  // surface; a full render() re-translated every label,
+  // re-synced scopes/seg and re-ran dashboard chrome
+  // inside the crossfade (v3.10.572 lag).  Only the
+  // theme button, picker ring and deferred save move.
+  function refreshAfterTheme() {
+    applyTheme();
+    syncThemeSelection();
+    const btn = $("theme");
+    if (btn && btn._label) setText(btn._label,
+      themeInfo(state.theme)[state.lang === "en" ? "en" : "zh"]);
+    if (btn) setAttr(btn, "aria-pressed",
+      String(themeInfo(state.theme).dark));
+    save(true);
   }
   let themeSheetOpen = false;
   function openThemeSheet() {
@@ -22160,15 +22431,15 @@ if (typeof document !== "undefined") {
         state.theme = th.id;
         if (th.dark) state.themeDark = th.id;
         else state.themeLight = th.id;
-        applyTheme();
-        // In-place ring/check move only (see above): no
-        // grid rebuild while colours crossfade.
-        refreshAfterLangTheme();
+        // In-place ring/check move only: no full render
+        // while colours crossfade (v3.10.572).
+        refreshAfterTheme();
       });
       frag.appendChild(b);
     }
     grid.replaceChildren(frag);
     grid.dataset.lang = state.lang;
+    syncedTheme = state.theme;
     syncThemeCurrent();
     if (focusTheme) {
       const back = grid.querySelector(
@@ -22192,7 +22463,7 @@ if (typeof document !== "undefined") {
       void root.offsetHeight;
       clearTimeout(themeSwitchTimer);
       themeSwitchTimer = setTimeout(() =>
-        root.classList.remove("theme-switching"), 380);
+        root.classList.remove("theme-switching"), 260);
     }
   }
   $("theme").addEventListener("click", () => {
@@ -22201,8 +22472,7 @@ if (typeof document !== "undefined") {
     // in More), but flipping back returns to the remembered
     // pick for that side instead of plain light/night.
     Object.assign(state, toggleThemeChoice(state));
-    applyTheme();  // render() saves state (theme persists)
-    refreshAfterLangTheme();
+    refreshAfterTheme();  // deferred save persists it
   });
   // v3.4.3: ONLY this button reveals the answer.  Tapping the
   // card body does nothing (no reveal/hide, no animation).
@@ -24382,10 +24652,9 @@ if (typeof document !== "undefined") {
     openSheet(c.toDataURL("image/jpeg", 0.9));
   });
   // Auto-make cards from the photo, no typing: device OCR
-  // (TextDetector) when the browser provides it — each text
-  // block becomes cover-the-block / answer-is-the-text.
-  // Otherwise ink-band splitting: each content band becomes
-  // cover-the-band / answer-is-the-band-crop. Either way the
+  // (TextDetector) text splits into question/answer text
+  // cards (v3.10.572, no whole photo per card).  Otherwise
+  // ink bands use a local context crop.  Either way the
   // cards land in the deck and Learn starts immediately.
   $("photo-local").addEventListener("click", async () => {
     // v3.10.512: local making actually makes the cards —
@@ -24458,18 +24727,32 @@ if (typeof document !== "undefined") {
           rowDark.push(dark / sample.width);
         }
         bands = contentBands(rowDark).map((band) => {
-          const c = document.createElement("canvas");
-          c.width = img.naturalWidth;
-          c.height = Math.max(1, Math.round(
-            band.h / 100 * img.naturalHeight));
-          const cctx = c.getContext("2d");
-          cctx.fillStyle = "#fff";
-          cctx.fillRect(0, 0, c.width, c.height);
-          cctx.drawImage(img, 0,
-            band.y / 100 * img.naturalHeight,
-            c.width, c.height, 0, 0, c.width, c.height);
+          const cropOf = (topPct, heightPct, maxW) => {
+            const c = document.createElement("canvas");
+            const scale = Math.min(1, maxW / img.naturalWidth);
+            c.width = Math.max(1, Math.round(
+              img.naturalWidth * scale));
+            c.height = Math.max(1, Math.round(
+              heightPct / 100 * img.naturalHeight * scale));
+            const cctx = c.getContext("2d");
+            cctx.fillStyle = "#fff";
+            cctx.fillRect(0, 0, c.width, c.height);
+            cctx.drawImage(img, 0,
+              topPct / 100 * img.naturalHeight,
+              img.naturalWidth,
+              heightPct / 100 * img.naturalHeight,
+              0, 0, c.width, c.height);
+            return c.toDataURL("image/jpeg", 0.8);
+          };
+          // v3.10.572: question is a local context crop
+          // (one band above/below), not the whole photo.
+          const top = Math.max(0, band.y - band.h);
+          const bottom = Math.min(100, band.y + band.h * 2);
           return { ...band,
-            crop: c.toDataURL("image/jpeg", 0.8) };
+            crop: cropOf(band.y, band.h, 768),
+            context: cropOf(top, bottom - top, 768),
+            occY: (band.y - top) / (bottom - top) * 100,
+            occH: band.h / (bottom - top) * 100 };
         });
       }
       if (pendingPhoto !== localPhoto ||
