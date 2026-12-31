@@ -4,7 +4,7 @@
 // tests/test_v360.py + tests/test_mobile.mjs cross-check this
 // list against mobile/ on disk and OFFLINE_SHELL in app.js, so
 // a new asset can never silently miss the precache.
-const CACHE = "cardmark-v3.10.559";
+const CACHE = "cardmark-v3.10.566";
 const SHELL = ["./", "index.html", "style.css", "app.js",
                "manifest.json", "icon-180.png", "icon-192.png", "icon-512.png",
                "icon-maskable-512.png",
@@ -45,12 +45,12 @@ function olderCaches(keys) {
 // Newest older cache first; never another app's cache on
 // this origin (the old global caches.match fill could
 // borrow a same-named icon/font from one).
-function matchOlder(request) {
+function matchOlder(request, ignoreSearch) {
   return caches.keys().then((keys) =>
     olderCaches(keys).reduce((chain, key) =>
       chain.then((found) => found || caches.open(key)
         .then((cache) => cache.match(request,
-                                      { ignoreSearch: true }))),
+          { ignoreSearch: ignoreSearch !== false }))),
       Promise.resolve(null)));
 }
 
@@ -83,7 +83,15 @@ self.addEventListener("install", (e) => {
         }))))
       .then((failed) => {
         const missing = failed.filter(Boolean);
-        if (!missing.length) return self.skipWaiting();
+        // v3.10.560: do not skipWaiting here.  A first
+        // install activates on its own; an update used to
+        // take over at once and delete the old cache while
+        // the open page still ran the old shell, so the
+        // next thing it fetched came from the new version
+        // mixed into the old page.  It waits now until
+        // Update now asks it to take over (SKIP_WAITING
+        // below) or every tab closes.
+        if (!missing.length) return null;
         throw new Error("CardMark precache incomplete, " +
           "keeping previous worker: " + missing.join(", "));
       }));
@@ -137,6 +145,47 @@ function matchShell(request) {
                                  { ignoreSearch: true }))
     .then((hit) => hit || matchOlder(request));
 }
+// v3.10.560: non-shell files (deck images, data) match
+// the exact URL — ignoreSearch served cat.jpg?v=1 for
+// ?v=2 — current cache first, then an older one offline.
+function matchRuntime(request) {
+  return caches.open(CACHE)
+    .then((cache) => cache.match(request,
+                                 { ignoreSearch: false }))
+    .then((hit) => hit || matchOlder(request, false));
+}
+// A cached redirect handed to a navigation can fail the
+// load outright; serve its body as a plain 200 instead.
+function serveCached(hit, request) {
+  if (hit && request.mode === "navigate" &&
+      hit.redirected &&
+      typeof Response === "function") {
+    try {
+      return new Response(hit.body,
+        { status: 200, statusText: "OK",
+          headers: hit.headers });
+    } catch (err) { /* fall through to the hit */ }
+  }
+  return hit;
+}
+// Runtime entries are capped so deck images cannot grow
+// the cache until the browser evicts the shell itself.
+const RUNTIME_MAX = 64;
+function trimRuntime(cache) {
+  if (typeof cache.keys !== "function" ||
+      typeof cache.delete !== "function") return null;
+  return cache.keys().then((keys) => {
+    const runtime = keys.filter((key) => {
+      try {
+        const rel = shellRel(new URL(key.url));
+        return rel !== null && !SHELL.includes(rel);
+      } catch (err) { return false; }
+    });
+    return Promise.all(runtime
+      .slice(0, Math.max(0, runtime.length - RUNTIME_MAX))
+      .map((key) => cache.delete(key)));
+  }).catch(() => {});
+}
 
 self.addEventListener("fetch", (e) => {
   if (e.request.method !== "GET") return;
@@ -155,33 +204,54 @@ self.addEventListener("fetch", (e) => {
   // with the previous version's style.css.  v3.10.497:
   // the previous cache is only a fallback for an entry
   // this cache is missing (evicted), never preferred.
+  // v3.10.560: only the shell is cache-first.  Every
+  // other same-origin file used to be cache-first with
+  // the query ignored, so a changed deck image or data
+  // file served its first copy forever; those go
+  // network-first now and fall back to the exact cached
+  // URL offline.  A reload / no-cache request bypasses
+  // the shell cache too (a hard reload was answered
+  // from cache), without storing the fresh copy into
+  // this version (v3.10.497).  Range requests keep
+  // their range on the network and are never stored.
+  const bypass = e.request.cache === "reload" ||
+    e.request.cache === "no-cache" ||
+    e.request.cache === "no-store";
+  const ranged = !!(e.request.headers &&
+    typeof e.request.headers.get === "function" &&
+    e.request.headers.get("range"));
+  const offline = () => (isShell
+      ? matchShell(e.request)
+      : matchRuntime(e.request))
+    .then((hit) => {
+      if (hit) return serveCached(hit, e.request);
+      if (e.request.mode === "navigate") {
+        return matchShell("index.html").then((index) =>
+          index ? serveCached(index, e.request)
+                : Response.error());
+      }
+      return Response.error();
+    });
+  if (isShell && !bypass && !ranged) {
+    e.respondWith(matchShell(e.request)
+      .then((hit) => hit
+        ? serveCached(hit, e.request)
+        : fetch(e.request))
+      .catch(offline));
+    return;
+  }
   e.respondWith(
-    matchShell(e.request)
-      .then((hit) => hit || fetch(e.request).then((res) => {
-        // v3.10.497: a shell asset fetched fresh may be a
-        // newer deploy than this worker; storing it in
-        // this version's cache would pair it with the old
-        // shell on the next load.  Serve it, don't keep
-        // it — the update check installs the new worker
-        // with its own complete shell.  Non-shell assets
-        // (deck images) still runtime-cache for offline.
-        // A failed put (206 partial, Vary: *, quota) must
-        // not surface as an unhandled rejection either.
-        if (!isShell && res.ok && res.type === "basic") {
-          const copy = res.clone();
-          caches.open(CACHE)
-            .then((c) => c.put(e.request, copy))
-            .catch(() => {});
-        }
-        return res;
-      }).catch(() => {
-        // Offline fallback is for page navigations only; assets
-        // fail honestly instead of receiving HTML bytes.
-        if (e.request.mode === "navigate") {
-          return matchShell("index.html");
-        }
-        return Response.error();
-      })));
+    fetch(e.request).then((res) => {
+      if (!isShell && !ranged && res.ok && res.status !== 206 &&
+          res.type === "basic") {
+        const copy = res.clone();
+        caches.open(CACHE)
+          .then((c) => c.put(e.request, copy)
+            .then(() => trimRuntime(c)))
+          .catch(() => {});
+      }
+      return res;
+    }).catch(offline));
 });
 
 // v3.10.546: "Update now" asks a waiting worker to take

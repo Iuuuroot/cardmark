@@ -422,6 +422,16 @@ function fitsChars(text, limit) {
   return value.length <= limit ||
     [...value].length <= limit;
 }
+// v3.10.564: truncation counts characters the way desktop
+// Python len/slicing does.  String.slice counts UTF-16
+// units, so an astral character (rare CJK, emoji) at the
+// boundary was halved into a lone surrogate and the cap
+// landed early; capChars keeps whole characters.
+function capChars(text, limit) {
+  const value = String(text ?? "");
+  return value.length <= limit ? value
+    : [...value].slice(0, limit).join("");
+}
 function cardFormTooLong(question, answer, hint) {
   for (const [name, value] of [["question", question],
       ["answer", answer], ["hint", hint]]) {
@@ -546,7 +556,7 @@ function parseDeck(text) {
       if (!m || m.index === undefined) continue;
       const left = content.slice(0, m.index).trim();
       const right = content.slice(m.index + m[0].length).trim();
-      if (left && right && left.length <= 100 &&
+      if (left && right && fitsChars(left, 100) &&
           !/^https?$/i.test(left)) return { q: left, a: right };
     }
     return null;
@@ -930,6 +940,12 @@ function starValue(value) {
 function isFavoriteKey(key) {
   if (typeof key !== "string") return false;
   if (FAVORITE_KEYS.has(key)) return true;
+  // v3.10.563 perf: a plain ASCII word folds only by
+  // lower-casing ("interval" took three regex passes on
+  // every whole-deck sweep; mirrors _is_favorite_key).
+  if (/^[A-Za-z]+$/.test(key)) {
+    return FAVORITE_KEYS.has(key.toLowerCase());
+  }
   // v3.10.500 perf: this runs over every key of every stats
   // record in aggregate/render scans (20,000 records x ~8
   // keys, ~64ms a scan on the phone).  Folding only trims,
@@ -982,6 +998,11 @@ const HINT_KEY_SET = new Set(HINT_KEYS);
 function isHintKey(key) {
   if (typeof key !== "string") return null;
   if (HINT_KEY_SET.has(key)) return key;
+  // v3.10.563 perf: plain ASCII word, see isFavoriteKey.
+  if (/^[A-Za-z]+$/.test(key)) {
+    const lowered = key.toLowerCase();
+    return HINT_KEY_SET.has(lowered) ? lowered : null;
+  }
   // v3.10.500 perf: same first-letter prefilter as
   // isFavoriteKey — cleanCard asks this of every key of
   // every card on load/restore/sync (20,000 cards), and
@@ -1422,6 +1443,14 @@ function recordSuspended(rec) {
   if (cleanBool(rec.suspended)) return true;
   for (const key of Object.keys(rec)) {
     if (key === "suspended") continue;
+    // v3.10.563 perf: plain ASCII words other than the
+    // flag itself cannot alias to it (canonical progress
+    // fields were folded one by one in every sweep).
+    if (/^[A-Za-z]+$/.test(key)) {
+      if (key.toLowerCase() === "suspended" &&
+          cleanBool(rec[key])) return true;
+      continue;
+    }
     const head = key.trim().charAt(0);
     if (["s", "S", "ｓ", "Ｓ"].includes(head) &&
         canonicalRecordKey(key) === "suspended" &&
@@ -1447,9 +1476,12 @@ const RECORD_KEYS = [
   "suspendedUntil"];
 const RECORD_KEY_BY_FOLD = new Map(
   RECORD_KEYS.map((name) => [backupFold(name), name]));
+// v3.10.563 perf: Set lookup, not a 19-entry linear scan
+// for every key of every record in whole-deck sweeps.
+const RECORD_KEY_SET = new Set(RECORD_KEYS);
 function canonicalRecordKey(key) {
   if (typeof key !== "string") return null;
-  if (RECORD_KEYS.includes(key)) return key;
+  if (RECORD_KEY_SET.has(key)) return key;
   return RECORD_KEY_BY_FOLD.get(backupFold(key)) || null;
 }
 function recordCount(rec, name) {
@@ -1457,13 +1489,22 @@ function recordCount(rec, name) {
   let value = safeNum(rec[name]);
   if (value) return value;
   for (const key of Object.keys(rec)) {
-    if (key !== name && canonicalRecordKey(key) === name) {
+    // v3.10.563 perf: canonical fields cannot alias to
+    // another counter; only look-alike keys need folding.
+    if (!RECORD_KEY_SET.has(key) &&
+        canonicalRecordKey(key) === name) {
       value = Math.max(value, safeNum(rec[key]));
     }
   }
   return value;
 }
 function canonicalStatsKey(key) {
+  // v3.10.563 perf: the stored id already in canonical
+  // shape is itself -- aliasStatsIndex asks this of every
+  // stats key on every dashboard/forecast/Learn sweep
+  // (mirrors _canonical_stats_key).
+  if (typeof key === "string" &&
+      /^[0-9a-f]{16}$/.test(key)) return key;
   const text = String(key ?? "");
   const folded = backupFold(text);
   return /^[0-9a-f]{16}$/.test(folded) ? folded : text;
@@ -1679,6 +1720,13 @@ function dailyCount(entry, name) {
     }
     if (key && /^[A-Za-z]/.test(key) &&
         key[0].toLowerCase() !== name[0]) continue;
+    // v3.10.563 perf: plain ASCII word folds by case only.
+    if (/^[A-Za-z]+$/.test(key)) {
+      if (key.toLowerCase() === name) {
+        best = Math.max(best, safeNum(entry[key]));
+      }
+      continue;
+    }
     const text = key.trim()
       .replace(/[\u200b\u200c\u200d\ufeff]/g, "")
       .replace(/[\uff01-\uff5e]/g, (ch) =>
@@ -2004,6 +2052,15 @@ function cleanLanguage(v) {
 // singularised, before values are substituted, so a deck
 // named "1 cards" keeps its own name.
 const COUNT_COPY_SINGULARS = [
+  ["missed card(s)", "missed card"],
+  ["pairable pair(s)", "pairable pair"],
+  ["active days", "active day"],
+  ["new cards are", "new card is"],
+  ["damaged entries in saved data were", "damaged entry in saved data was"],
+  ["cover(s) (hidden until you flip it); they are", "cover (hidden until you flip it); it is"],
+  ["duplicate(s)", "duplicate"],
+  ["warning(s)", "warning"],
+  ["warnings", "warning"],
   ["selected cards? They leave", "selected card? It leaves"],
   ["more cards were", "more card was"],
   ["more file(s) were", "more file was"],
@@ -3034,12 +3091,25 @@ function searchFold(text) {
     .replace(/ヹ/g, "ゑ").replace(/ヺ/g, "を")
     .replace(/['‘’ʼ`´′ʻʹˈ\-‐‑‒–—―−﹘﹣⁃_\u00ad\u0640\u200b-\u200d\ufeff]/g, "")
     .replace(/[\u061c\u180e\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufe00-\ufe0f\ufff9-\ufffb\u20e3\u02be\u1fbd\u1fbf\u1fcd\u1fce\u1fdd\u1fde\u1fed\u1fee\u1ffd\u{1f3fb}-\u{1f3ff}\u{e0100}-\u{e01ef}]/gu, "");
+  // v3.10.566: a vulgar fraction is the fraction typed
+  // (½ is 1/2), a spaced slash between digits joins
+  // (1 / 2 is 1/2), and a dot between letters joins
+  // like a hyphen (node.js is nodejs, U.S.A. is usa)
+  // while a decimal point stays.  Mirrors desktop.
+  out = out.replace(/[¼½¾⅐-⅞⅟↉]/g, (c) => ({
+    "¼": "1/4", "½": "1/2", "¾": "3/4", "⅐": "1/7",
+    "⅑": "1/9", "⅒": "1/10", "⅓": "1/3", "⅔": "2/3",
+    "⅕": "1/5", "⅖": "2/5", "⅗": "3/5", "⅘": "4/5",
+    "⅙": "1/6", "⅚": "5/6", "⅛": "1/8", "⅜": "3/8",
+    "⅝": "5/8", "⅞": "7/8", "⅟": "1/", "↉": "0/3" }[c]));
   return searchDigitFold(out.normalize("NFC"))
     .replace(/(?<=\d),(?=\d{3}(?:,\d{3})*(?:\D|$))/g, "")
     .replace(/(?<!\d)(\d{4})[/.](\d{1,2})[/.](\d{1,2})(?!\d)/g,
       "$1$2$3")
     .replace(/(?<!\d)(\d{1,2})[/.](\d{1,2})[/.](\d{4})(?!\d)/g,
-      "$1$2$3");
+      "$1$2$3")
+    .replace(/(?<=\p{L})\.(?=\p{L})/gu, "")
+    .replace(/(?<=\d)\s*\/\s*(?=\d)/g, "/");
 }
 // v3.10.428: punctuation people wrap a word in when copying
 // it from a sentence ("apple,", "「蘋果」", "#body,") is
@@ -3146,16 +3216,41 @@ function searchMatcher(query) {
       for (const t of tags) {
         const folded = searchFold(String(t ?? ""))
           .replace(/^#+/, "");
-        if (folded) tagSet.add("#" + folded);
+        if (folded) {
+          tagSet.add("#" + folded);
+          // v3.10.566: a multi-word tag also reads joined
+          // (#math101 for "Math 101").  Mirrors desktop.
+          tagSet.add("#" + folded.replace(SEARCH_SPACE_RE, ""));
+        }
       }
       hit = { q: c.q, a: c.a, hint: c.hint || "",
               tags: tagsKey, hay, tagSet };
       _searchCache.set(c, hit);
     }
-    return tokens.every((t) => t === "#"
-      ? hit.tagSet.size > 0
-      : t.startsWith("#") ? hit.tagSet.has(t)
-      : hit.hay.includes(t));
+    // v3.10.566: "#math 101" as shown is the multi-word
+    // tag, so a # token may consume the plain words
+    // after it when they join into a tag the card
+    // carries; #math alone still is not that tag, and
+    // "#food apple" still means tag + keyword when no
+    // such tag exists.  Mirrors desktop.
+    const go = (at) => {
+      if (at >= tokens.length) return true;
+      const t = tokens[at];
+      if (t === "#") return hit.tagSet.size > 0 && go(at + 1);
+      if (t.startsWith("#")) {
+        if (hit.tagSet.has(t) && go(at + 1)) return true;
+        let joined = t;
+        for (let nxt = at + 1; nxt < tokens.length; nxt++) {
+          if (tokens[nxt].startsWith("#")) break;
+          joined += tokens[nxt];
+          if (hit.tagSet.has(joined) && go(nxt + 1))
+            return true;
+        }
+        return false;
+      }
+      return hit.hay.includes(t) && go(at + 1);
+    };
+    return go(0);
   };
 }
 function searchCards(cards, query) {
@@ -6046,7 +6141,19 @@ function paletteFilter(items, query) {
   scored.sort((a, b) => a.rank - b.rank || a.at - b.at);
   return scored.map((s) => s.item);
 }
-function paletteNavIndex(key, at, count) {
+// v3.10.565: navigation/activation keys are the plain key
+// only.  Ctrl/Alt/Meta/Shift chords belong to the OS, the
+// browser or the text field (Ctrl+Home is caret-to-start,
+// Shift+Arrow extends a selection, Alt+Arrow is history,
+// Ctrl+Space toggles an IME) — the list/palette/search
+// handlers used to swallow them as plain navigation, and
+// Ctrl+Enter submitted typed answers and confirm fields.
+function plainKeyPress(e) {
+  return !!e && !e.ctrlKey && !e.metaKey && !e.altKey &&
+    !e.shiftKey;
+}
+function paletteNavIndex(key, at, count, opts) {
+  if (opts && opts.modified) return at;
   if (!count) return -1;
   if (key === "ArrowDown") return at < 0 ? 0 : (at + 1) % count;
   if (key === "ArrowUp")
@@ -6887,7 +6994,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.559",
+    app_version: "3.10.566",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -8204,8 +8311,8 @@ function cleanFolders(raw) {
     if (folders.length >= MAX_FOLDERS) continue;
     const rawId = aliasField(entry, FOLDER_ID_KEYS,
       (v) => Boolean(folderScalarText(v).trim()))[1];
-    let id = displaySafe(folderScalarText(rawId))
-      .trim().slice(0, 64);
+    let id = capChars(displaySafe(folderScalarText(rawId))
+      .trim(), 64);
     if (!id || used.has(backupFold(id))) {
       let n = 1;
       while (used.has(backupFold("folder-" + n))) n++;
@@ -8591,7 +8698,7 @@ function capImport(cards, warnings) {
   if (warnings.length > 100) {
     const extra = warnings.length - 100;
     warnings = warnings.slice(0, 100);
-    warnings.push(`...and ${extra} more warnings`);
+    warnings.push(`...and ${extra} more warning${extra === 1 ? "" : "s"}`);
   }
   return { cards, warnings };
 }
@@ -8639,7 +8746,7 @@ function parseQuizletText(text, termSep = "tab", cardSep = "newline",
     const key = normalizeQuestion(question);
     if (key && seen.has(key)) {
       warnings.push(`card ${number}: duplicate question skipped: ` +
-        question.split("\n")[0].slice(0, 60));
+        capChars(question.split("\n")[0], 60));
       return;
     }
     if (key) seen.add(key);
@@ -9760,7 +9867,7 @@ function parseImportText(text, fmt, existing) {
     const key = normalizeQuestion(question);
     if (key && seen.has(key)) {
       warnings.push(`row ${index + 1}: duplicate question skipped: ` +
-        question.split("\n")[0].slice(0, 60));
+        capChars(question.split("\n")[0], 60));
       return;
     }
     if (key) seen.add(key);
@@ -11262,7 +11369,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   const cleanName = shareSingleLine(name);
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.559",
+    share_version: SHARE_VERSION, app_version: "3.10.566",
     name: [...cleanName].slice(0, 120).join("") ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -11412,7 +11519,7 @@ function parseSharePack(data) {
         alt: displaySafe(sideText(aliasField(
           entry, ["alt", "說明", "替代文字"])[1],
           ["alt", "說明", "替代文字"])),
-        reference: displaySafe(ref).slice(0, 2000),
+        reference: capChars(displaySafe(ref), 2000),
       });
     }
   }
@@ -12278,7 +12385,7 @@ function makePersistedSession(input, now = Date.now()) {
   const queueIds = (Array.isArray(input.queueIds)
     ? input.queueIds : [])
     .filter((id) => typeof id === "string" && id &&
-            id.length <= 200)
+            fitsChars(id, 200))
     .slice(0, SESSION_MAX_QUEUE);
   if (!queueIds.length) return null;
   const index = Math.floor(Number(input.index));
@@ -12292,9 +12399,9 @@ function makePersistedSession(input, now = Date.now()) {
   return { v: SESSION_PERSIST_VERSION,
            deckId: typeof input.deckId === "string" &&
                    input.deckId.trim()
-             ? input.deckId.trim().slice(0, 200) : null,
+             ? capChars(input.deckId.trim(), 200) : null,
            deckName: typeof input.deckName === "string"
-             ? input.deckName.slice(0, 200) : "",
+             ? capChars(input.deckName, 200) : "",
            mode: cleanScope(input.mode),
            practiceKind: input.practiceKind,
            queueIds,
@@ -12379,6 +12486,32 @@ function validatePersistedSession(session, decks, now = Date.now()) {
 // of the currently focused element (-1 when focus is outside
 // the sheet), and Tab direction, return the index focus must
 // move to, or null to let Tab proceed naturally inside.
+// v3.10.561: only the topmost sheet/page is reachable.
+// Lower dialogs and the page behind used to stay in the
+// accessibility tree (aria-modal alone does not remove
+// them), so a screen reader could browse and activate
+// controls under the open dialog; full pages never inerted
+// the background at all.  Stack order decides the top;
+// open dialogs the stack has not seen yet follow in DOM
+// order, and an explicit top (the sheet just shown) wins.
+function modalIsolationPlan(openIds, stackIds, topOverride) {
+  const open = [...new Set((openIds || [])
+    .filter((id) => id != null && String(id))
+    .map(String))];
+  const ordered = [];
+  for (const id of [...(stackIds || []), ...open]) {
+    const key = String(id);
+    if (open.includes(key) && !ordered.includes(key)) {
+      ordered.push(key);
+    }
+  }
+  let top = ordered.length ? ordered[ordered.length - 1]
+                           : null;
+  if (topOverride && open.includes(String(topOverride))) {
+    top = String(topOverride);
+  }
+  return { top, inert: open.filter((id) => id !== top) };
+}
 function focusTrapTarget(count, currentIndex, shiftKey) {
   const n = Math.floor(Number(count));
   if (!Number.isFinite(n) || n <= 0) return null;
@@ -12445,7 +12578,7 @@ function parseAssessmentLockRecord(raw, now = Date.now(),
   // the owner's 5s heartbeat re-extends a live lock, so
   // clamping to now + TTL never unlocks a running exam.
   return { kind: data.kind,
-           tabId: String(data.tabId).slice(0, 200),
+           tabId: capChars(String(data.tabId), 200),
            expiresAt: Math.min(expiresAt,
                                at + ASSESSMENT_LOCK_TTL_MS) };
 }
@@ -13362,7 +13495,7 @@ function imeOwnsKey(e, compositionEndedAgoMs) {
 // triggers an action (Enter confirms the candidate first).
 function searchKeyAction(key, opts) {
   const o = opts || {};
-  if (o.composing) return null;
+  if (o.composing || o.modified) return null;
   if (key === "Enter") return o.count > 0 ? "open-first" : null;
   if (key === "ArrowDown") {
     return o.count > 0 ? "focus-first" : null;
@@ -13373,7 +13506,8 @@ function searchKeyAction(key, opts) {
 // Arrow navigation inside the result list: returns the index
 // to focus, -1 for "back to the search box", or null to leave
 // the key alone.  Movement clamps at both ends (no wrap).
-function resultNavIndex(key, index, count) {
+function resultNavIndex(key, index, count, opts) {
+  if (opts && opts.modified) return null;
   if (!count || count < 1) return null;
   if (key === "ArrowDown") {
     return Math.min(count - 1, Math.max(0, index) + 1);
@@ -13395,7 +13529,8 @@ function resultNavIndex(key, index, count) {
 // arithmetic as the result list, clamped, no wrap; -1 means
 // "before the first row" so a caller can hand focus back to
 // its search box.  Null leaves the key alone.
-function listNavIndex(key, index, count) {
+function listNavIndex(key, index, count, opts) {
+  if (opts && opts.modified) return null;
   if (!count || count < 1) return null;
   const at = Math.min(count - 1, Math.max(0, index));
   if (key === "ArrowDown") return Math.min(count - 1, at + 1);
@@ -13410,7 +13545,8 @@ function listNavIndex(key, index, count) {
 // Left/Right step one, Up/Down step a row.  Clamped, so Up
 // from the first row stays in the first row instead of
 // wrapping to the bottom.
-function gridNavIndex(key, index, count, cols) {
+function gridNavIndex(key, index, count, cols, opts) {
+  if (opts && opts.modified) return null;
   if (!count || count < 1) return null;
   const width = Math.max(1, Math.floor(Number(cols)) || 1);
   const at = Math.min(count - 1, Math.max(0, index));
@@ -13693,13 +13829,13 @@ function summarizeImportWarnings(warnings) {
   for (const warning of warnings || []) {
     const text = String(warning || "").toLowerCase();
     const bulk = text.match(
-      /^(\d+) (duplicate note\(s\) skipped|card\(s\) already in your decks skipped|note\(s\) with empty question\/answer skipped|image-only card\(s\) skipped|image-occlusion note\(s\) skipped)\b/);
+      /^(\d+) (duplicate notes? skipped|cards? already in your decks skipped|notes? with empty question\/answer skipped|image-only cards? skipped|image-occlusion notes? skipped|duplicate note\(s\) skipped|card\(s\) already in your decks skipped|note\(s\) with empty question\/answer skipped|image-only card\(s\) skipped|image-occlusion note\(s\) skipped)\b/);
     if (bulk) {
       const amount = Number(bulk[1]);
       if (bulk[2].startsWith("duplicate") ||
-          bulk[2].startsWith("card(s) already"))
+          bulk[2].startsWith("card"))
         out.duplicates += amount;
-      else if (bulk[2].startsWith("note(s) with empty"))
+      else if (bulk[2].startsWith("note") && bulk[2].includes("with empty"))
         out.blanks += amount;
       else out.other += amount;
       continue;
@@ -14623,8 +14759,8 @@ function contentBands(rowDark, maxBands = 12) {
 // photo answer) — never a blank required answer to type.
 function localPhotoCards(photo, blocks, bands, typed) {
   const img = `![photo](${photo})`;
-  const clean = (v) => String(v || "").replace(/\s+/g, " ")
-    .trim().slice(0, 1000);
+  const clean = (v) => capChars(
+    String(v || "").replace(/\s+/g, " ").trim(), 1000);
   // v3.10.529 (Gemini review): what the user typed first is
   // capped like the OCR text beside it (1000 chars), so a
   // pasted wall of text cannot ride into every card.
@@ -14757,7 +14893,7 @@ if (typeof module !== "undefined" && module.exports) {
                      parseOcclusions,
                      stripOcclusions, extractOcclusions, withOcclusions,
                      clozeAnswerWord, clozeFormAnswer, cardFormAnswer,
-                     cardFormTooLong, CARD_FIELD_MAX, fitsChars, capImport, IMPORT_MAX_CARDS,
+                     cardFormTooLong, CARD_FIELD_MAX, fitsChars, capChars, capImport, IMPORT_MAX_CARDS,
                      occlusionHtml, occlusionSyntax, cropOcclusionSyntax,
                      extractCardImages,
                      fsrsOptimize, cleanFsrsScale, textToCards, splitPreviewState, SPLIT_MAX_CARDS,
@@ -14794,7 +14930,7 @@ if (typeof module !== "undefined" && module.exports) {
                      DICTATION_NORMAL_RATE, DICTATION_SLOW_RATE,
                      cleanSpeechRate, dictationPlan, dictationHint,
                      KEYBOARD_SHORTCUTS, shortcutAction, cmdKeyPlatform,
-                     paletteFilter, paletteNavIndex, listNavIndex,
+                     paletteFilter, paletteNavIndex, plainKeyPress, listNavIndex,
                      gridNavIndex, dropRoute, planDrop,
                      BACKUP_KIND,
                      deckCoverLabel, cleanTestKinds, cleanTestCount, testKindCounts,
@@ -14848,6 +14984,7 @@ if (typeof module !== "undefined" && module.exports) {
                      SESSION_MAX_QUEUE, SESSION_PERSIST_KINDS,
                      makePersistedSession, parsePersistedSession,
                      validatePersistedSession, focusTrapTarget,
+                     modalIsolationPlan,
                      isExamLocked, examLockGate, assessmentLock,
                      clampSessionCounts, queueBelongsToCards,
                      PRACTICE_MODE_ORDER, modeSlideDirection,
@@ -16606,6 +16743,22 @@ if (typeof document !== "undefined") {
       if (token === announceToken) el.textContent = msg;
     });
   }
+  // v3.10.561: a form error used to be a passing toast
+  // plus focus on some fields and nothing at all on others
+  // (deck/folder name, card sides, split/quizlet/share
+  // text), so landing on the field never said it was the
+  // wrong one.  Mark it invalid and focus it; typing
+  // again clears the mark (wired with the v3.10.547 set).
+  function markFieldInvalid(id) {
+    const el = $(id);
+    if (!el) return;
+    el.setAttribute("aria-invalid", "true");
+    el.focus({ preventScroll: true });
+  }
+  function clearFieldInvalid(id) {
+    const el = $(id);
+    if (el) el.removeAttribute("aria-invalid");
+  }
   // Reveal/grade swap the focused button for its counterpart;
   // without this the focus falls to <body> and keyboard/SR
   // users restart from the top of the page every card.
@@ -17063,7 +17216,7 @@ if (typeof document !== "undefined") {
     if (!container) return;
     const o = opts || {};
     container.addEventListener("keydown", (e) => {
-      if (imeKey(e)) return;
+      if (imeKey(e) || !plainKeyPress(e)) return;
       const keys = o.grid
         ? ["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight",
            "Home", "End", "PageDown", "PageUp"]
@@ -17193,6 +17346,7 @@ if (typeof document !== "undefined") {
       const [entry] = sheetFocusStack.splice(at, 1);
       sheetFocusStack.push(entry);
       focusIntoSheet(id);
+      syncModalIsolation(id);
       return;
     }
     const opener = returnFocusOverride || document.activeElement;
@@ -17200,11 +17354,16 @@ if (typeof document !== "undefined") {
       returnFocus: opener && opener !== document.body &&
                    !sheet.contains(opener) ? opener : null });
     focusIntoSheet(id);
+    syncModalIsolation(id);
   }
   function deactivateFocusTrap(id) {
     const at = sheetFocusStack.findIndex((e) => e.id === id);
     if (at < 0) return;
     const [entry] = sheetFocusStack.splice(at, 1);
+    // v3.10.561: un-isolate what is underneath BEFORE focus
+    // returns there — the opener sat in an inert lower
+    // dialog/background, so the return check rejected it.
+    syncModalIsolation();
     if (at !== sheetFocusStack.length) return;  // not top: keep focus
     const back = entry.returnFocus;
     if (back && document.contains(back) &&
@@ -17275,7 +17434,8 @@ if (typeof document !== "undefined") {
   // did nothing and the user had to hunt the button.
   const enterConfirms = (inputId, buttonId) => {
     $(inputId).addEventListener("keydown", (e) => {
-      if (e.key === "Enter" && !imeKey(e)) {
+      if (e.key === "Enter" && plainKeyPress(e) &&
+          !imeKey(e)) {
         e.preventDefault();
         $(buttonId).click();
       }
@@ -17431,14 +17591,48 @@ if (typeof document !== "undefined") {
   }
   // v3.6.2: sheet show/hide race guard — rapid close→reopen
   // must not let the close timer hide the reopened sheet.
-  function syncBackgroundInert() {
-    const anyOpen = [...document.querySelectorAll(
-      "[id$='-sheet'], #sheet")].some((el) =>
-        !el.hidden && !el.classList.contains("closing"));
+  // v3.10.561: one modal at a time for assistive tech too.
+  // The old sync inerted only non-sheet background while a
+  // sheet was open: lower stacked sheets stayed browsable
+  // and activatable under the top dialog, full pages
+  // (stats/match/blocks/sprint, all aria-modal) never
+  // inerted anything, and the toast — checked by class
+  // although it carries only an id — went inert under a
+  // sheet, so its Undo/Update button could not be reached.
+  // Now the topmost open sheet/page alone stays live;
+  // lower dialogs and background go inert + aria-hidden.
+  // Toast and the sr announcer stay live (they announce
+  // over the dialog).  A closing sheet keeps its container
+  // live to catch taps through the fade (v3.9.4) while its
+  // card is inert and the whole layer aria-hidden.
+  function syncModalIsolation(topOverride) {
+    const traps = [...document.querySelectorAll(TRAP_SELECTOR)];
+    const open = traps.filter((el) => !el.hidden &&
+      !el.classList.contains("closing"));
+    const plan = modalIsolationPlan(
+      open.map((el) => el.id),
+      sheetFocusStack.map((e) => e.id), topOverride);
+    const inertTraps = new Set(plan.inert);
     document.querySelectorAll("body > *").forEach((el) => {
-      if (!el.id.endsWith("-sheet") && el.id !== "sheet" &&
-          !el.classList.contains("toast")) el.inert = anyOpen;
+      if (el.id === "toast" || el.id === "sr-announcer") {
+        el.inert = false;
+        return;
+      }
+      if (traps.includes(el)) {
+        if (el.classList.contains("closing")) {
+          el.inert = false;
+          el.setAttribute("aria-hidden", "true");
+          return;
+        }
+        const inert = inertTraps.has(el.id);
+        el.inert = inert;
+        if (inert) el.setAttribute("aria-hidden", "true");
+        else el.removeAttribute("aria-hidden");
+        return;
+      }
+      el.inert = Boolean(plan.top);
     });
+    return plan;
   }
   function showSheet(id, returnFocus) {
     const sheet = $(id);
@@ -17474,7 +17668,6 @@ if (typeof document !== "undefined") {
     });
     sheet.removeAttribute("aria-hidden");
     sheet.hidden = false;
-    syncBackgroundInert();
     if (reopening) {
       sheet.querySelectorAll(
         ".sheet-card, #browser-list, #deck-list, " +
@@ -17543,7 +17736,7 @@ if (typeof document !== "undefined") {
       card.inert = true;
     });
     sheet.setAttribute("aria-hidden", "true");
-    syncBackgroundInert();
+    syncModalIsolation();
     syncBodyScrollLock();
     setTimeout(() => {
       if (sheet.dataset.sheetToken === token) {
@@ -17568,8 +17761,18 @@ if (typeof document !== "undefined") {
   function closePage(id) {
     const el = $(id);
     if (!el || el.hidden || pageExitAnims.has(id)) return;
+    // v3.10.561: focus returns and the background un-isolates
+    // at close start; the exiting page itself goes inert +
+    // aria-hidden so it cannot be browsed while it fades
+    // (focus used to sit inside it until hidden landed).
+    deactivateFocusTrap(id);
+    el.inert = true;
+    el.setAttribute("aria-hidden", "true");
     const finish = () => {
       el.hidden = true;
+      el.inert = false;
+      el.removeAttribute("aria-hidden");
+      syncModalIsolation();
       const anyOpen = ["stats-page", "match-page",
         "blocks-page", "sprint-page"].some((pid) => {
           const page = $(pid);
@@ -19340,6 +19543,7 @@ if (typeof document !== "undefined") {
     cancelPageExit("stats-page");
     renderStats();
     setHidden($("stats-page"), false);
+    activateFocusTrap("stats-page");
     document.body.classList.add("stats-open");
     $("stats-page").scrollTop = 0;
   }
@@ -19665,6 +19869,10 @@ if (typeof document !== "undefined") {
       practice.dataset.folderId = folder.id;
       practice.dataset.action = "practice";
       practice.textContent = t("folderPractice");
+      // v3.10.561: repeated Practice/Edit/Delete buttons
+      // read alike in a button list; name the folder.
+      practice.setAttribute("aria-label",
+        t("folderPractice") + "\uFF1A" + folder.name);
       practice.addEventListener("click", () =>
         practiceFolder(folder));
       const edit = document.createElement("button");
@@ -19672,6 +19880,8 @@ if (typeof document !== "undefined") {
       edit.dataset.folderId = folder.id;
       edit.dataset.action = "edit";
       edit.textContent = t("folderEdit");
+      edit.setAttribute("aria-label",
+        t("folderEdit") + "\uFF1A" + folder.name);
       edit.addEventListener("click", () =>
         openFolderEdit(folder.id));
       const del = document.createElement("button");
@@ -19679,6 +19889,8 @@ if (typeof document !== "undefined") {
       del.dataset.folderId = folder.id;
       del.dataset.action = "delete";
       del.textContent = t("folderDelete");
+      del.setAttribute("aria-label",
+        t("folderDelete") + "\uFF1A" + folder.name);
       del.addEventListener("click", () => {
         // v3.7.2 QA (M10): in-app confirm sheet, never a
         // one-tap irreversible folder delete.
@@ -19871,6 +20083,7 @@ if (typeof document !== "undefined") {
         (warnings.length
           ? " " + importSkippedText(warnings) : ""));
       refreshQuizletPreview();
+      markFieldInvalid("quizlet-text");
       return;
     }
     const name = uniqueDeckName(
@@ -20361,6 +20574,7 @@ if (typeof document !== "undefined") {
     setHidden($("match-done"), true);
     cancelPageExit("match-page");
     setHidden($("match-page"), false);
+    activateFocusTrap("match-page");
     if (!wasOpen) pushOverlayHistory();
     document.body.classList.add("stats-open");
     renderMatchStatus();
@@ -20655,8 +20869,8 @@ if (typeof document !== "undefined") {
           time: examElapsedLabel(report.elapsedSeconds, state.lang) }) +
         (report.missedCards.length ? "\n" + report.missedCards
           .slice(0, 8).map((c) =>
-            "• " + speechText(c.q).slice(0, 40) + " → " +
-            speechText(c.a).slice(0, 40)).join("\n") : ""),
+            "• " + capChars(speechText(c.q), 40) + " → " +
+            capChars(speechText(c.a), 40)).join("\n") : ""),
       againLabel: () => t(mode === "spell" ? "spellAgain"
         : mode === "dictation" ? "dictationAgain" : "writeAgain"),
       again: () => startTyped(mode),
@@ -20689,6 +20903,7 @@ if (typeof document !== "undefined") {
     });
     $("test-count").value = testConfig.count;
     setText($("test-start"), t("testStart"));
+    $("test-kind-grid").removeAttribute("aria-invalid");
     setHidden($("test-hint"), true);
     showSheet("test-sheet");
   }
@@ -21726,8 +21941,8 @@ if (typeof document !== "undefined") {
           ? " · " + t("examUnanswered",
               { n: report.total - report.answered }) : "") +
         (missed.length ? "\n" + missed.slice(0, 8).map((c) =>
-          "• " + speechText(c.q).slice(0, 40) + " → " +
-          speechText(c.a).slice(0, 40)).join("\n") +
+          "• " + capChars(speechText(c.q), 40) + " → " +
+          capChars(speechText(c.a), 40)).join("\n") +
           (missed.length > 8
             ? "\n" + t("examMissedMore",
                 { n: missed.length - 8 }) : "") : ""),
@@ -22210,7 +22425,11 @@ if (typeof document !== "undefined") {
   // v3.10.547: typing again clears the invalid mark.
   for (const id of ["goal-input", "scheduler-retention",
                     "plan-target", "plan-daily-new",
-                    "plan-daily-review"]) {
+                    "plan-daily-review", "f-q", "f-a",
+                    "f-hint", "deck-rename-input",
+                    "folder-name", "folder-edit-name",
+                    "split-text", "quizlet-text",
+                    "share-paste", "browser-tag"]) {
     $(id).addEventListener("input", () =>
       $(id).removeAttribute("aria-invalid"));
   }
@@ -22280,6 +22499,9 @@ if (typeof document !== "undefined") {
       btn.classList.toggle("on", testKindsPicked.has(kind));
       btn.setAttribute("aria-pressed",
                        String(testKindsPicked.has(kind)));
+      if (testKindsPicked.size) {
+        $("test-kind-grid").removeAttribute("aria-invalid");
+      }
       $("test-hint").hidden = true;
     }));
   $("test-cancel").addEventListener("click", closeTestSheet);
@@ -22292,6 +22514,14 @@ if (typeof document !== "undefined") {
       const hint = $("test-hint");
       hint.textContent = t("testNoneKind");
       hint.hidden = false;
+      // v3.10.561: the group is the wrong field — mark it
+      // (described by the hint) and land on its first
+      // reachable kind instead of leaving focus on Start.
+      $("test-kind-grid").setAttribute(
+        "aria-invalid", "true");
+      const firstKind = document.querySelector(
+        "#test-kind-grid .test-kind:not(:disabled)");
+      if (firstKind) firstKind.focus({ preventScroll: true });
       return;
     }
     closeTestSheet();
@@ -22452,7 +22682,8 @@ if (typeof document !== "undefined") {
   $("blocks-input").addEventListener("keydown", (e) => {
     // v3.10.64: Enter confirming an IME candidate is not submit.
     if (imeKey(e)) return;
-    if (e.key === "Enter") submitBlocks();
+    if (e.key === "Enter" && plainKeyPress(e))
+      submitBlocks();
   });
   // v3.7.0 plan / share / sprint controls
   $("sprint-close").addEventListener("click", closeSprint);
@@ -22461,7 +22692,8 @@ if (typeof document !== "undefined") {
   $("sprint-skip").addEventListener("click", skipSprint);
   $("sprint-input").addEventListener("keydown", (e) => {
     if (imeKey(e)) return;
-    if (e.key === "Enter") submitSprint();
+    if (e.key === "Enter" && plainKeyPress(e))
+      submitSprint();
   });
   // ---- v3.7.2: today's picks + deck cover sheet ----
   function todayInfo(precomputed, agg) {
@@ -22879,6 +23111,7 @@ if (typeof document !== "undefined") {
       openSharePreview(parsed);
     } catch (err) {
       toast(t("shareBad", { e: importErrorText(err) }));
+      markFieldInvalid("share-paste");
     }
   });
   $("share-confirm").addEventListener("click",
@@ -22897,7 +23130,7 @@ if (typeof document !== "undefined") {
   $("typed-input").addEventListener("keydown", (e) => {
     // v3.10.64: IME composition Enter must not submit/leak answer.
     if (imeKey(e)) return;
-    if (e.key !== "Enter") return;
+    if (e.key !== "Enter" || !plainKeyPress(e)) return;
     if (practiceKind === "test") submitTestWritten();
     else submitTyped();
   });
@@ -22936,8 +23169,10 @@ if (typeof document !== "undefined") {
         ? "folderNameDuplicate"
         : problem === "too_long"
           ? "folderNameTooLong" : "folderNameEmpty"));
+      markFieldInvalid("folder-name");
       return;
     }
+    clearFieldInvalid("folder-name");
     // v3.7.2 QA (M10): MAX_FOLDERS checked at creation + toast.
     if (cleanFolders(state.folders).length >= MAX_FOLDERS) {
       toast(t("folderLimit", { n: MAX_FOLDERS }));
@@ -22985,8 +23220,10 @@ if (typeof document !== "undefined") {
           ? "folderNameDuplicate"
           : problem === "too_long"
             ? "folderNameTooLong" : "folderNameEmpty"));
+        markFieldInvalid("folder-edit-name");
         return;
       }
+      clearFieldInvalid("folder-edit-name");
       state.folders = renameFolder(state.folders,
         editingFolderId, typedName);
     }
@@ -23058,9 +23295,18 @@ if (typeof document !== "undefined") {
     debouncedSplit.cancel();
     if (assessmentBlocked()) return;
     const preview = splitPreviewState($("split-text").value);
-    if (preview.kind === "empty") { toast(t("splitEmpty")); return; }
+    if (preview.kind === "empty") {
+      toast(t("splitEmpty"));
+      markFieldInvalid("split-text");
+      return;
+    }
     const { cards } = capImport(preview.cards, []);
-    if (!cards.length) { toast(t("splitNone")); return; }
+    if (!cards.length) {
+      toast(t("splitNone"));
+      markFieldInvalid("split-text");
+      return;
+    }
+    clearFieldInvalid("split-text");
     const name = uniqueDeckName(
       $("split-name").value.trim() || t("splitTitle"),
       state.decks.map((d) => d.name));
@@ -23310,6 +23556,15 @@ if (typeof document !== "undefined") {
     if (!swipeGradeable()) return;      // sheet/lock/mode owns it
     grade(gesture === "swipe-right" ? 3 : 1, { committed: true });
   };
+  cardEl.addEventListener("contextmenu", (e) => {
+    // v3.10.565: a right-click chord mid-swipe raised the
+    // menu while the press stayed live; releasing after
+    // dismissing it could still grade.
+    if (!press) return;
+    e.preventDefault();
+    press = null;
+    clearSwipeVisual(true);
+  });
   cardEl.addEventListener("pointerup", (e) => endPress(e, false));
   cardEl.addEventListener("pointercancel", (e) => endPress(e, true));
   cardEl.addEventListener("lostpointercapture", (e) => {
@@ -23324,7 +23579,12 @@ if (typeof document !== "undefined") {
   document.querySelectorAll('label[for][tabindex="0"]')
     .forEach((label) => {
       label.addEventListener("keydown", (e) => {
-        if (e.key !== "Enter" && e.key !== " ") return;
+        // v3.10.565: holding Space re-clicked the file
+        // input on every repeat (Enter was guarded, Space
+        // was not), and Ctrl+Space opened the picker
+        // instead of toggling the IME.
+        if ((e.key !== "Enter" && e.key !== " ") ||
+            e.repeat || !plainKeyPress(e)) return;
         e.preventDefault();
         const input = $(label.getAttribute("for"));
         if (input) input.click();
@@ -23429,11 +23689,13 @@ if (typeof document !== "undefined") {
     // Enter during IME composition confirms the candidate;
     // it must never open a card.
     const composing = imeKey(e);
-    if (e.key === "Enter" && !composing) {
+    if (e.key === "Enter" && !composing &&
+        plainKeyPress(e)) {
       debouncedSearch.flush();  // search what is typed, now
     }
     const action = searchKeyAction(e.key, {
       count: searchShown.length, composing,
+      modified: !plainKeyPress(e),
       hasValue: !!$("search").value });
     if (!action) return;
     e.preventDefault();
@@ -23453,6 +23715,7 @@ if (typeof document !== "undefined") {
     }
   });
   $("results").addEventListener("keydown", (e) => {
+    if (!plainKeyPress(e)) return;
     const rows = [...$("results").querySelectorAll(".result")];
     const at = rows.indexOf(document.activeElement);
     if (at < 0) return;
@@ -24475,6 +24738,11 @@ if (typeof document !== "undefined") {
       downPointers.clear();
       cancelPhotoGesture();
     });
+    canvas.addEventListener("contextmenu", (e) => {
+      if (activePointer === null) return;
+      e.preventDefault();
+      cancelPhotoGesture();
+    });
     canvas.addEventListener("pointerup", (e) => {
       downPointers.delete(e.pointerId);
       if (e.pointerId !== activePointer) return;
@@ -24520,8 +24788,8 @@ if (typeof document !== "undefined") {
     const tooLong = cardFormTooLong(rawQ, rawA, hint);
     if (tooLong) {
       toast(t("cardTooLong"));
-      $({ question: "f-q", answer: "f-a",
-          hint: "f-hint" }[tooLong]).focus();
+      markFieldInvalid({ question: "f-q", answer: "f-a",
+                         hint: "f-hint" }[tooLong]);
       return;
     }
     const typedCloze = clozeSpans(rawQ).some(
@@ -24554,9 +24822,13 @@ if (typeof document !== "undefined") {
     const aEmpty = !a && !backPhoto && !editBack && !hasOcc;
     if (qEmpty || aEmpty) {
       toast(t(qEmpty ? "requiredQ" : "requiredA"));
-      $(qEmpty ? "f-q" : "f-a").focus();
+      clearFieldInvalid(qEmpty ? "f-a" : "f-q");
+      markFieldInvalid(qEmpty ? "f-q" : "f-a");
       return;
     }
+    clearFieldInvalid("f-q");
+    clearFieldInvalid("f-a");
+    clearFieldInvalid("f-hint");
     // v3.10.411: covers kept aside go back into the stored
     // question; the box itself only ever showed plain text.
     q = withOcclusions(q, pendingOcc);
@@ -25004,7 +25276,8 @@ if (typeof document !== "undefined") {
   enterConfirms("plan-daily-review", "plan-save");
   enterConfirms("test-count", "test-start");
   $("deck-rename-input").addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && !imeKey(e)) {
+    if (e.key === "Enter" && plainKeyPress(e) &&
+        !imeKey(e)) {
       e.preventDefault();
       $("deck-rename-save").click();
     }
@@ -25015,15 +25288,21 @@ if (typeof document !== "undefined") {
   $("deck-rename-save").addEventListener("click", () => {
     const typed = $("deck-rename-input").value
       .replace(/\s+/g, " ").trim();
-    if (!typed) { toast(t("deckNameEmpty")); return; }
+    if (!typed) {
+      toast(t("deckNameEmpty"));
+      markFieldInvalid("deck-rename-input");
+      return;
+    }
     if (deckSheetCreate) {
       const made = createDeck(state.decks, typed);
       if (!made.created) {
         toast(t(made.duplicate ? "deckNameDuplicate"
           : made.tooLong ? "deckNameTooLong"
           : "deckNameEmpty"));
+        markFieldInvalid("deck-rename-input");
         return;
       }
+      clearFieldInvalid("deck-rename-input");
       state.decks = made.decks;
       hideSheet("deck-rename-sheet");
       firstRunDismissed = true;
@@ -25048,11 +25327,13 @@ if (typeof document !== "undefined") {
         toast(t(result.duplicate ? "deckNameDuplicate"
           : result.tooLong ? "deckNameTooLong"
           : "deckNameEmpty"));
+        markFieldInvalid("deck-rename-input");
         return;
       }
       state.decks = result.decks;
       state.cards = state.decks[state.activeDeck].cards;
     }
+    clearFieldInvalid("deck-rename-input");
     hideSheet("deck-rename-sheet");
     if (flushOrWarn()) toast(t("deckRenamed", { name: deck.name }));
     renderDecks(true); render();
@@ -25482,7 +25763,7 @@ if (typeof document !== "undefined") {
   });
   $("browser-search").addEventListener("keydown", (e) => {
     const composing = imeKey(e);
-    if (composing) return;
+    if (composing || !plainKeyPress(e)) return;
     if (e.key === "Enter" || e.key === "ArrowDown") {
       debouncedBrowser.flush();
       const first = $("browser-list")
@@ -25515,7 +25796,13 @@ if (typeof document !== "undefined") {
   $("browser-fav").addEventListener("click", () => {
     if (assessmentBlocked()) return;
     const cards = browserSelected();
-    if (!cards.length) { toast(t("selectFirst")); return; }
+    if (!cards.length) {
+      toast(t("selectFirst"));
+      const firstBox = document.querySelector(
+        "#browser-list input[type=checkbox]");
+      if (firstBox) firstBox.focus({ preventScroll: true });
+      return;
+    }
     // v3.10.443: count only newly starred.
     let newly = 0;
     const seenIds = new Set();
@@ -25540,8 +25827,19 @@ if (typeof document !== "undefined") {
     if (folderPractice) { toast(t("folderReadonly")); return; }
     const cards = browserSelected();
     const tags = parseTagInput($("browser-tag").value);
-    if (!cards.length) { toast(t("selectFirst")); return; }
-    if (!tags.length) { toast(t("tagFirst")); return; }
+    if (!cards.length) {
+      toast(t("selectFirst"));
+      const firstBox = document.querySelector(
+        "#browser-list input[type=checkbox]");
+      if (firstBox) firstBox.focus({ preventScroll: true });
+      return;
+    }
+    if (!tags.length) {
+      toast(t("tagFirst"));
+      markFieldInvalid("browser-tag");
+      return;
+    }
+    clearFieldInvalid("browser-tag");
     let changed = 0;
     for (const card of cards) {
       const before = new Set((card.tags || [])
@@ -25560,7 +25858,13 @@ if (typeof document !== "undefined") {
     if (assessmentBlocked()) return;
     if (folderPractice) { toast(t("folderReadonly")); return; }
     const cards = browserSelected();
-    if (!cards.length) { toast(t("selectFirst")); return; }
+    if (!cards.length) {
+      toast(t("selectFirst"));
+      const firstBox = document.querySelector(
+        "#browser-list input[type=checkbox]");
+      if (firstBox) firstBox.focus({ preventScroll: true });
+      return;
+    }
     askConfirm(t("deleteManyConfirm", { n: cards.length }), () => {
       const before = state.cards.length;
       // v3.10.434: remember where each selected card sat
@@ -25944,7 +26248,7 @@ if (typeof document !== "undefined") {
     paletteAt = 0; renderPalette();
   });
   $("palette-input").addEventListener("keydown", (e) => {
-    if (imeKey(e)) return;
+    if (imeKey(e) || !plainKeyPress(e)) return;
     if (["ArrowDown", "ArrowUp", "Home", "End",
          "PageDown", "PageUp"].includes(e.key)) {
       e.preventDefault();
@@ -26442,6 +26746,16 @@ if (typeof document !== "undefined") {
         springSheetDrag(state, release.close,
           cancelled ? 0 : velocityY, !cancelled);
       };
+      sheet.addEventListener("contextmenu", (e) => {
+        const state = sheetDragState;
+        if (!state || state.sheet !== sheet ||
+            (state.phase !== "pending" &&
+             state.phase !== "dragging")) return;
+        e.preventDefault();
+        if (state.phase === "dragging" || state.baseOffset) {
+          springSheetDrag(state, false, 0, true);
+        } else sheetDragState = null;
+      });
       sheet.addEventListener("pointerup",
         (e) => endDrag(e, false));
       sheet.addEventListener("pointercancel",
@@ -26642,6 +26956,17 @@ if (typeof document !== "undefined") {
           springEdgeBack(page, state.x);
         }
       };
+      page.addEventListener("contextmenu", (e) => {
+        const state = edgeDragState;
+        if (!state || state.page !== page) return;
+        e.preventDefault();
+        edgeDragState = null;
+        if (state.phase === "dragging") {
+          edgeClickSwallow = { id, until: Date.now() + 400 };
+          page.classList.remove("edge-dragging");
+          springEdgeBack(page, state.x);
+        } else if (state.base) springEdgeBack(page, state.base);
+      });
       page.addEventListener("pointerup",
         (e) => endEdge(e, false));
       page.addEventListener("pointercancel",
