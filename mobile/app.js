@@ -183,6 +183,9 @@ function stripBom(text) {
 // literal backslashes on the phone.
 // v3.10.492: full-width Ｑ／Ａ／Ｔａｇｓ markers are the
 // same markers (IME left in full-width mode), like Ｈｉｎｔ.
+// v3.10.522: 提示欄 / 例句 / example / sentence markers
+// are the same hint marker (mirrors _HINT_WORDS) — they
+// used to fall through as answer text.
 const _DECK_Q_RE = new RegExp(
   "^(?:(?:\\*\\*|__)\\s*(?:q|ｑ|question|ｑｕｅｓｔｉｏｎ|front|ｆｒｏｎｔ|題目|問題|正面)" +
   "\\s*[:：]?\\s*(?:\\*\\*|__)\\s*[:：]?\\s*|" +
@@ -192,8 +195,8 @@ const _DECK_A_RE = new RegExp(
   "\\s*[:：]?\\s*(?:\\*\\*|__)\\s*[:：]?\\s*|" +
   "(?:a|ａ|answer|ａｎｓｗｅｒ|back|ｂａｃｋ|答案|背面)\\s*[:：]\\s*)(.*)$", "i");
 const _DECK_HINT_RE = new RegExp(
-  "^(?:(?:\\*\\*|__)\\s*(?:hint|ｈｉｎｔ|提示)\\s*[:：]?\\s*(?:\\*\\*|__)" +
-  "\\s*[:：]?\\s*|(?:hint|ｈｉｎｔ|提示)\\s*[:：]\\s*)(.*)$", "i");
+  "^(?:(?:\\*\\*|__)\\s*(?:hint|ｈｉｎｔ|提示欄|提示|例句|example|ｅｘａｍｐｌｅ|sentence|ｓｅｎｔｅｎｃｅ)\\s*[:：]?\\s*(?:\\*\\*|__)" +
+  "\\s*[:：]?\\s*|(?:hint|ｈｉｎｔ|提示欄|提示|例句|example|ｅｘａｍｐｌｅ|sentence|ｓｅｎｔｅｎｃｅ)\\s*[:：]\\s*)(.*)$", "i");
 const _DECK_TAGS_RE = new RegExp(
   "^(?:(?:\\*\\*|__)\\s*(?:tags?|ｔａｇｓ?|標籤)\\s*[:：]?\\s*(?:\\*\\*|__)" +
   "\\s*[:：]?\\s*|(?:tags?|ｔａｇｓ?|標籤)\\s*[:：]\\s*)(.*)$", "i");
@@ -439,8 +442,8 @@ function parseDeck(text) {
     "\\s*[:：]?\\s*(?:\\*\\*|__)\\s*[:：]?\\s*|" +
     "(?:a|ａ|answer|ａｎｓｗｅｒ|back|ｂａｃｋ|答案|背面)\\s*[:：]\\s*)(.*)$", "i");
   const HINT_MARKER = new RegExp(
-    "^(?:(?:\\*\\*|__)\\s*(?:hint|ｈｉｎｔ|提示)\\s*[:：]?\\s*(?:\\*\\*|__)" +
-    "\\s*[:：]?\\s*|(?:hint|ｈｉｎｔ|提示)\\s*[:：]\\s*)(.*)$", "i");
+    "^(?:(?:\\*\\*|__)\\s*(?:hint|ｈｉｎｔ|提示欄|提示|例句|example|ｅｘａｍｐｌｅ|sentence|ｓｅｎｔｅｎｃｅ)\\s*[:：]?\\s*(?:\\*\\*|__)" +
+    "\\s*[:：]?\\s*|(?:hint|ｈｉｎｔ|提示欄|提示|例句|example|ｅｘａｍｐｌｅ|sentence|ｓｅｎｔｅｎｃｅ)\\s*[:：]\\s*)(.*)$", "i");
   const TAGS_MARKER = new RegExp(
     "^(?:(?:\\*\\*|__)\\s*(?:tags?|ｔａｇｓ?|標籤)\\s*[:：]?\\s*(?:\\*\\*|__)" +
     "\\s*[:：]?\\s*|(?:tags?|ｔａｇｓ?|標籤)\\s*[:：]\\s*)(.*)$", "i");
@@ -981,6 +984,31 @@ function isHintKey(key) {
     .toLowerCase();
   return HINT_KEY_SET.has(text) ? text : null;
 }
+// v3.10.522: a hint stored as lines / {text: ...} is
+// the same hint (mirrors _hint_text) — only a plain
+// string was read, so those shapes restored with the
+// hint silently gone.
+function hintText(value, depth = 0) {
+  if (depth > 4) return "";
+  if (Array.isArray(value)) {
+    return value.map((item) => hintText(item, depth + 1))
+      .filter((line) => line.trim()).join("\n");
+  }
+  if (value && typeof value === "object") {
+    for (const key of Object.keys(value)) {
+      if (isHintKey(key) ||
+          ["text", "value", "content"].includes(
+            key.trim().toLowerCase())) {
+        const text = hintText(value[key], depth + 1);
+        if (text.trim()) return text;
+      }
+    }
+    return "";
+  }
+  return (typeof value === "string" ||
+    typeof value === "number" || typeof value === "boolean")
+    ? String(value) : "";
+}
 function cardHint(rec) {
   if (!rec || typeof rec !== "object" || Array.isArray(rec)) {
     return "";
@@ -989,10 +1017,7 @@ function cardHint(rec) {
   for (const key of Object.keys(rec)) {
     const canon = isHintKey(key);
     if (!canon || canon in found) continue;
-    const value = rec[key];
-    const text = (typeof value === "string" ||
-      typeof value === "number" || typeof value === "boolean")
-      ? String(value) : "";
+    const text = hintText(rec[key]);
     if (text.trim()) found[canon] = text;
   }
   for (const canon of HINT_KEYS) {
@@ -1230,6 +1255,26 @@ function canonicalStatsKey(key) {
   const text = String(key ?? "");
   const folded = backupFold(text);
   return /^[0-9a-f]{16}$/.test(folded) ? folded : text;
+}
+// v3.10.528: look-alike stats keys indexed by the card id
+// they spell (mirrors _alias_stats_index) — Learn indexed
+// these since v3.10.513, but the badge/stats sweeps read
+// only the exact key and counted zero beside it.
+function aliasStatsIndex(stats) {
+  let alias = null;
+  for (const key of Object.keys(stats || {})) {
+    const folded = canonicalStatsKey(key);
+    if (folded !== key) {
+      if (!alias) alias = new Map();
+      if (!alias.has(folded)) alias.set(folded, stats[key]);
+    }
+  }
+  return alias;
+}
+function statsRecord(stats, alias, id) {
+  const rec = (stats || {})[id];
+  return rec !== undefined ? rec
+    : (alias ? alias.get(id) : undefined);
 }
 function canonicalizeRecord(rec) {
   const grouped = new Map();
@@ -1795,18 +1840,31 @@ function healState(raw) {
   // v3.10.502: the snake spelling is the same switch;
   // canonical wins when present, the alias is dropped so
   // a stale copy cannot resurrect it on the next heal.
-  state.planNotify = cleanBool(src.planNotify);
+  // v3.10.527: the notify switch written the way it
+  // reads ("開啟" / "enabled") is on, like the reminder
+  // switch itself.
+  state.planNotify = reminderSwitchValue(src.planNotify);
   delete state.plan_notify;
   // v3.10.502: heal the once-a-day stamp (and its alias
   // spellings) to ISO — a compact/full-width stamp of
   // today used to miss the exact-string check and the
   // reminder fired again the same day.
-  state.planRemindedDate =
-    cleanRemindedDay(src.planRemindedDate) ||
-    cleanRemindedDay(src.plan_reminded_date) ||
-    cleanRemindedDay(src.remindedDate);
-  delete state.plan_reminded_date;
-  delete state.remindedDate;
+  // v3.10.527: every name for the stamp counts
+  // (reminded_date / last_reminded / 提醒日期 / a
+  // look-alike key), twins keep the latest valid day,
+  // and alias twins are dropped so a stale copy cannot
+  // resurrect beside the canonical stamp.
+  const stampFolds = new Set(["planremindeddate",
+    "remindeddate", "lastreminded", "lastremindeddate",
+    "提醒日期", "上次提醒"]);
+  let stamp = "";
+  for (const key of Object.keys(src)) {
+    if (!stampFolds.has(backupFold(key))) continue;
+    const cleaned = cleanRemindedDay(src[key]);
+    if (cleaned > stamp) stamp = cleaned;
+    if (key !== "planRemindedDate") delete state[key];
+  }
+  state.planRemindedDate = stamp;
   state.decks = cleanDecks(src.decks);
   // v3.9.1: total loss is damage, not a heal.  Decks that all
   // clean away (or card entries that all vanish) used to be
@@ -2853,8 +2911,12 @@ function tagLeaksAnswer(tag, expected) {
   // hint spelling the answer full-width (Ｐａｒｉｓ), with a
   // decomposed accent, or straße as STRASSE printed
   // verbatim before reveal.  Mirrors desktop _alnum_fold.
-  const squash = (v) => caseFoldExtra(String(v || "")
-    .normalize("NFC")
+  // v3.10.522: look-alike letters/digits fold too
+  // (Cyrillic а in Pаris, x² for x2, ٢ for 2) — those
+  // hints printed verbatim before reveal though MC
+  // options already read them as the same (v3.10.514).
+  const squash = (v) => caseFoldExtra(foldLookalikes(
+    String(v || "").normalize("NFC"))
     .replace(/[！-～]/g,
       (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0))
     .toLowerCase())
@@ -3990,16 +4052,7 @@ function learnQueue(cards, stats, limit = LEARN_ROUND_SIZE,
                     today = new Date()) {
   // v3.10.513: an upper-case/full-width stats key is the
   // same card; index those spellings once when one exists.
-  let aliasStats = null;
-  for (const key of Object.keys(stats || {})) {
-    const folded = canonicalStatsKey(key);
-    if (folded !== key) {
-      if (!aliasStats) aliasStats = new Map();
-      if (!aliasStats.has(folded)) {
-        aliasStats.set(folded, stats[key]);
-      }
-    }
-  }
+  const aliasStats = aliasStatsIndex(stats);
   const seen = new Set();
   const ranked = [];
   const todayKey = localDayKey(today);
@@ -4012,8 +4065,7 @@ function learnQueue(cards, stats, limit = LEARN_ROUND_SIZE,
     const speech = cardSpeech(card);
     if (!learnSideUsable(card.q, speech.qSpeech) ||
         !learnSideUsable(card.a, speech.aSpeech)) continue;
-    const rec = (stats || {})[id] ||
-      (aliasStats ? aliasStats.get(id) : undefined);
+    const rec = statsRecord(stats, aliasStats, id);
     const accuracy = cardAccuracy(rec);
     // Flat fields, not a key array per card (20,000 arrays
     // per Learn entry); wrong heals via safeNum so a junk
@@ -5189,9 +5241,15 @@ function shortcutAction(key, opts = {}) {
   if (alt) return null;
   // Fullwidth keys (１-４, ａ-ｄ, ／, fullwidth space) from a
   // Chinese IME/keyboard resolve like their ASCII twins.
-  const raw = String(key || "").replace(/[\u3000\uff01-\uff5e]/g,
+  let raw = String(key || "").replace(/[\u3000\uff01-\uff5e]/g,
     (c) => c === "\u3000" ? " "
       : String.fromCharCode(c.charCodeAt(0) - 0xfee0));
+  // v3.10.525: a key that looks like the listed key is the
+  // listed key (Arabic-layout ١-٤, French ², Cyrillic с/х
+  // for C/X) — the same fold MC options use; genuinely
+  // different letters still resolve to nothing.
+  if (raw.length === 1 && LOOKALIKE_FOLD[raw])
+    raw = LOOKALIKE_FOLD[raw];
   const lowered = raw.toLowerCase();
   if ((ctrl || meta) && typing &&
       (lowered === "z" || lowered === "v")) return null;
@@ -5218,6 +5276,13 @@ function shortcutAction(key, opts = {}) {
   // since it reports shift=false.  Shift symbols that ARE the
   // listed keys (? and *) fall through below.
   if (shift && /^[a-z]$/.test(lowered)) return null;
+  // v3.10.525: Shift+Space is scroll-up and Shift+→ is
+  // extend-selection, not the plain Space/→ the ? sheet
+  // lists — they used to reveal / skip.  Shift+digit
+  // still grades (AZERTY), Shift+?/* are the listed
+  // symbols, Shift+Esc still closes.
+  if (shift && [" ", "space", "spacebar", "arrowright",
+                "right"].includes(lowered)) return null;
   if (optionsVisible && "abcd".includes(lowered) &&
       lowered.length === 1) {
     return "option_" + (lowered.charCodeAt(0) - 97);
@@ -5237,6 +5302,16 @@ function shortcutAction(key, opts = {}) {
            y: "today", u: "undo", i: "stats",
            "/": "search" }[lowered] ||
     null;
+}
+
+// v3.10.525: Meta is Cmd only on Apple platforms; on
+// Windows/Linux/ChromeOS it is Win/Super/Search, whose
+// combos (Win+N/V/Z/K/F) belong to the OS — they used to
+// also fire new-card/paste/undo/palette/search behind the
+// OS surface (desktop fixed this in v3.10.473, the phone
+// dispatch never did).
+function cmdKeyPlatform(text) {
+  return /mac|iphone|ipad|ipod/i.test(String(text || ""));
 }
 
 /* ---- v3.10.52: command palette (cmdk principle, native
@@ -5297,20 +5372,30 @@ function dropRoute(name, type) {
     .replace(/[！-～]/g, (ch) =>
       String.fromCharCode(ch.charCodeAt(0) - 0xfee0))
     .replace(/。/g, ".")
-    .replace(/[ .]+$/, "")
+    // v3.10.524: a look-alike trailing space (NBSP, the
+    // ideographic space) or one-dot leader is the same
+    // name too; "deck.md\u00a0" used to route nowhere.
+    .replace(/\u2024/g, ".")
+    .replace(/[\s.]+$/, "")
     .toLowerCase();
   if (lower.endsWith(".cardmark.json")) return "share-file";
   const dot = lower.lastIndexOf(".");
   const ext = dot >= 0 ? lower.slice(dot + 1) : "";
-  if (["md", "markdown", "txt"].includes(ext))
+  if (["md", "markdown", "mdown", "mkd", "txt", "text"]
+      .includes(ext))
     return "import-file";
   if (["csv", "tsv", "apkg", "xlsx", "xls", "ods",
        "numbers", "pdf", "doc", "docx", "ppt", "pptx",
        "zip", "rar", "7z"].includes(ext))
     return "import-csv-file";
   if (ext === "json") return "backup-file";
-  if (["png", "jpg", "jpeg", "gif", "webp", "heic"]
-      .includes(ext)) return "album-file";
+  // v3.10.524: the picker takes image/*, so a photo whose
+  // extension is avif/bmp/heif/jfif/svg/tiff (often with no
+  // type carried by the drag) is the same photo, not an
+  // unsupported file.
+  if (["png", "jpg", "jpeg", "gif", "webp", "heic",
+       "heif", "avif", "bmp", "jfif", "svg", "tif",
+       "tiff"].includes(ext)) return "album-file";
   // No usable extension (dragged out of another app, saved
   // without one): the type the drag carries still says what
   // it is, so route by that instead of refusing the file.
@@ -5321,8 +5406,13 @@ function dropRoute(name, type) {
       mime === "text/tab-separated-values")
     return "import-csv-file";
   if (mime === "application/json") return "backup-file";
-  if (mime === "text/markdown" || mime === "text/plain")
+  if (mime === "text/markdown" ||
+      mime === "text/x-markdown" || mime === "text/plain")
     return "import-file";
+  // A PDF with no extension still earns the plain
+  // "that file kind" explanation from the import handler,
+  // not a generic unsupported shrug.
+  if (mime === "application/pdf") return "import-csv-file";
   return null;
 }
 /* v3.10.493: plan a multi-file drop honestly.  Deck files
@@ -5339,21 +5429,31 @@ const DROP_SINGLE_ROUTES = ["album-file", "backup-file",
 function planDrop(files) {
   const groups = [], byRoute = new Map();
   const unknown = [], folders = [], skipped = [];
+  // v3.10.524: one interactive sheet at a time, total --
+  // a photo plus a backup plus a share pack in one drop
+  // used to open all three sheets stacked (the note even
+  // said "one at a time"), and confirming the backup
+  // replaced the decks under the open photo editor.  The
+  // first interactive file runs; the rest are reported
+  // skipped, exactly like a second photo already was.
+  let interactiveTaken = false;
   for (const file of files || []) {
     if (!file) continue;
     if (file.isDirectory) { folders.push(file.name); continue; }
     const route = dropRoute(file.name, file.type);
     if (!route) { unknown.push(file.name); continue; }
+    if (DROP_SINGLE_ROUTES.includes(route)) {
+      if (interactiveTaken) {
+        skipped.push(file.name);
+        continue;
+      }
+      interactiveTaken = true;
+    }
     if (!byRoute.has(route)) {
       byRoute.set(route, []);
       groups.push([route, byRoute.get(route)]);
     }
-    const routed = byRoute.get(route);
-    if (DROP_SINGLE_ROUTES.includes(route) && routed.length) {
-      skipped.push(file.name);
-      continue;
-    }
-    routed.push(file);
+    byRoute.get(route).push(file);
   }
   return { groups, unknown, folders, skipped };
 }
@@ -5915,7 +6015,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.521",
+    app_version: "3.10.529",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -6937,13 +7037,18 @@ function achievementBadges(cards, stats, daily, matchBestSeconds,
     mastered = precomputed.mastered;
   } else {
     const seen = new Set();
+    const aliasStats = aliasStatsIndex(stats);
     for (const card of cards || []) {
       const id = cardId(card);
       if (seen.has(id)) continue;
       seen.add(id);
-      const rec = stats[id] || {};
-      cardAnswers += safeNum(rec.right) + safeNum(rec.wrong);
-      if (masteryBucket(stats[id]) === "mastered") mastered++;
+      // v3.10.528: a look-alike card id and Right/Wrong
+      // fields are the same progress — mastered counted
+      // them (recordCount) while answers read zero.
+      const rec = statsRecord(stats, aliasStats, id) || {};
+      cardAnswers += recordCount(rec, "right") +
+        recordCount(rec, "wrong");
+      if (masteryBucket(rec) === "mastered") mastered++;
     }
   }
   // v3.6.2: junk date keys cannot unlock answer badges.
@@ -6974,7 +7079,9 @@ function achievementBadges(cards, stats, daily, matchBestSeconds,
     ? NaN : parsePyNumber(matchBestSeconds);
   const best = Number.isFinite(bestNum) && bestNum > 0 ? bestNum : 0;
   const currentByKind = { answers, streak, mastered,
-    match: best ? Math.round(best * 10) / 10 : 0 };
+    // v3.10.528: hundredths, so 60.04s does not read "60"
+    // beside a locked one-minute badge.
+    match: best ? Math.round(best * 100) / 100 : 0 };
   return ACHIEVEMENT_BADGES.map(([id, icon, kind, target]) => {
     const current = currentByKind[kind];
     const unlocked = kind === "match"
@@ -6986,8 +7093,13 @@ function achievementBadges(cards, stats, daily, matchBestSeconds,
   });
 }
 function achievementSummary(badges) {
-  const total = (badges || []).length;
-  const unlocked = (badges || []).filter((b) => b.unlocked).length;
+  const rows = (badges || []).filter(
+    (b) => b && typeof b === "object");
+  const total = rows.length;
+  // v3.10.528: "false" / 未解鎖 is not unlocked; 已解鎖 / ✓ is.
+  const unlocked = rows.filter((b) => cleanBool(b.unlocked) ||
+    (typeof b.unlocked === "string" &&
+     ["已解鎖", "✓", "✔"].includes(b.unlocked.trim()))).length;
   return { total, unlocked,
            fraction: total ? unlocked / total : 0 };
 }
@@ -7722,18 +7834,23 @@ function statsSummary(cards, stats, daily, goal, today = new Date()) {
     day.setDate(day.getDate() + i);
     forecastKeys.push(localDayKey(day));
   }
+  const aliasStats = aliasStatsIndex(stats);
   for (const c of cards || []) {
     const id = cardId(c);
     if (seen.has(id)) continue;
     seen.add(id);
     totalCards++;
-    const rec = stats[id] || {};
-    right += safeNum(rec.right);
-    wrong += safeNum(rec.wrong);
-    if (!safeNum(rec.right) && !safeNum(rec.wrong)) unseenCards++;
-    if (masteryBucket(stats[id]) === "mastered") masteredCards++;
+    // v3.10.528: same look-alike id / Right-Wrong reading
+    // as the badges fed from this pass.
+    const rec = statsRecord(stats, aliasStats, id) || {};
+    const recRight = recordCount(rec, "right");
+    const recWrong = recordCount(rec, "wrong");
+    right += recRight;
+    wrong += recWrong;
+    if (!recRight && !recWrong) unseenCards++;
+    if (masteryBucket(rec) === "mastered") masteredCards++;
     if (recordSuspended(rec)) continue;
-    const dueKey = dueDayKey(stats[id]);
+    const dueKey = dueDayKey(rec);
     if (dueKey === null || dueKey <= todayKey) due++;
     if (dueKey) {
       let offset = forecastKeys.indexOf(dueKey);
@@ -8504,15 +8621,31 @@ function textToCards(text) {
     cards.push(card);
     return true;
   };
-  const separators = ["\t", " — ", " – ", " - ", "：", ": ", "＝", " = "];
+  const separators = ["\t", " — ", " – ", " - ", "：", ": ", "＝", " = ",
+    " － ", " − ", " → ", "→", " ⇒ ", "⇒"];
   const qMarker = /^(?:q|ｑ|question|ｑｕｅｓｔｉｏｎ|front|ｆｒｏｎｔ|題目|問題|正面)\s*[:：]/i;
   const fieldMarker =
-    /^(?:a|answer|back|答案|背面|hint|ｈｉｎｔ|提示|tags?|ｔａｇｓ?|標籤)\s*[:：]/i;
+    /^(?:a|answer|back|答案|背面|hint|ｈｉｎｔ|提示欄|提示|例句|example|ｅｘａｍｐｌｅ|sentence|ｓｅｎｔｅｎｃｅ|tags?|ｔａｇｓ?|標籤)\s*[:：]/i;
   const answerMarker = /^(?:a|ａ|answer|ａｎｓｗｅｒ|back|ｂａｃｋ|答案|背面)\s*[:：]/i;
   // v3.10.492: bullet / enumeration prefixes copied with
   // the notes are list furniture, not the question.
   const prefixRe =
-    /^(?:[-*+]\s+|[•・·▪◦]\s*|\d+[.)]\s+|\d+、\s*|\(\d+\)\s*|[①-⑳]\s*)/;
+    /^(?:>\s*|[-*+]\s+\[[ xX]\]\s+|[-*+]\s+|[•・·▪◦]\s*|\d+[.)]\s+|\d+、\s*|\(\d+\)\s*|[①-⑳]\s*)/;
+  // v3.10.523: a side wholly wrapped in bold/code/link
+  // furniture reads as the word inside.
+  const unwrap = (side) => {
+    side = String(side || "").trim();
+    for (let i = 0; i < 3; i++) {
+      let m = side.match(/^(?:\*\*([^*]{1,80})\*\*|＊＊([^＊]{1,80})＊＊)$/);
+      if (m) { side = (m[1] || m[2]).trim(); continue; }
+      m = side.match(/^`([^`]+)`$/);
+      if (m) { side = m[1].trim(); continue; }
+      m = side.match(/^\[([^\]]+)\]\([^)]*\)$/);
+      if (m) { side = m[1].trim(); continue; }
+      break;
+    }
+    return side;
+  };
   const boldRe = /(?:\*\*([^*]{1,80})\*\*|＊＊([^＊]{1,80})＊＊)/g;
   const looksPlain = (line) => {
     const stripped = line.replace(prefixRe, "");
@@ -8524,11 +8657,15 @@ function textToCards(text) {
   // invisible BOM / zero-width space is not term text.
   const pasted = String(text || "")
     .replace(/[\u00a0\u2000-\u200a\u202f\u205f\u3000]/g, " ")
-    .replace(/[\u200b\ufeff]/g, "");
+    .replace(/[\u200b\ufeff\u2060\u00ad\u180e]/g, "")
+    // v3.10.523: CR-only / Unicode line separators are
+    // the same line breaks.
+    .replace(/\r\n?|[\u2028\u2029\u0085\x0b\x0c]/g, "\n");
   for (const block of pasted.split(/\n\s*\n/)) {
     let lines = block.split("\n").map((l) => l.trim()).filter(Boolean);
     if (!lines.length) continue;
-    if (lines.some((l) => qMarker.test(l))) {
+    if (lines.some((l) =>
+        qMarker.test(l.replace(prefixRe, "")))) {
       let segment = [];
       const plain = [];
       const flush = () => {
@@ -8539,9 +8676,10 @@ function textToCards(text) {
         segment = [];
       };
       for (const line of lines) {
-        if (qMarker.test(line)) { flush(); segment.push(line); }
-        else if (segment.length && fieldMarker.test(line)) {
-          segment.push(line);
+        const bare = line.replace(prefixRe, "");
+        if (qMarker.test(bare)) { flush(); segment.push(bare); }
+        else if (segment.length && fieldMarker.test(bare)) {
+          segment.push(bare);
         } else if (segment.length && !(
             segment.some((item) => answerMarker.test(item)) &&
             looksPlain(line))) {
@@ -8556,8 +8694,54 @@ function textToCards(text) {
       lines = plain;
       if (!lines.length) continue;
     }
-    for (let line of lines) {
-      line = line.replace(prefixRe, "");
+    const splitLine = (line) => {
+      // v3.10.523: the earliest separator is the split.
+      let best = null;
+      for (const sep of separators) {
+        const at = line.indexOf(sep);
+        if (at >= 0 && (!best || at < best[0] ||
+            (at === best[0] && sep.length > best[1].length))) {
+          best = [at, sep];
+        }
+      }
+      return best ? [line.slice(0, best[0]),
+                     line.slice(best[0] + best[1].length)] : null;
+    };
+    const tableCells = (line) => {
+      if (!line.startsWith("|")) return null;
+      const cells = line.replace(/^\||\|$/g, "")
+        .split("|").map((c) => c.trim());
+      return cells.length >= 2 ? cells : null;
+    };
+    const tableSep = (cells) =>
+      cells.every((c) => /^:?-{3,}:?$/.test(c || "---"));
+    for (let index = 0; index < lines.length; index++) {
+      let line = lines[index].replace(prefixRe, "");
+      const cells = tableCells(line);
+      if (cells) {
+        if (tableSep(cells)) continue;
+        const nxt = index + 1 < lines.length
+          ? tableCells(lines[index + 1].replace(prefixRe, ""))
+          : null;
+        if (nxt && tableSep(nxt)) continue;
+        if (!add(unwrap(cells[0]),
+                 cells.slice(1).map(unwrap).join(" | "))) {
+          skipped++;
+        }
+        continue;
+      }
+      const heading = /^#{1,6}\s+/.test(line);
+      if (heading) line = line.replace(/^#{1,6}\s+/, "");
+      const parts = splitLine(line);
+      if (parts) {
+        const [left, right] = parts;
+        if (unwrap(left) !== left.trim() ||
+            unwrap(right) !== right.trim() ||
+            !/(?:\*\*[^*]{1,80}\*\*|＊＊[^＊]{1,80}＊＊)/.test(line)) {
+          if (!add(unwrap(left), unwrap(right))) skipped++;
+          continue;
+        }
+      }
       const bold = [...line.matchAll(boldRe)]
         .map((m) => m[1] || m[2]);
       if (bold.length) {
@@ -8566,15 +8750,8 @@ function textToCards(text) {
                  { cloze: true })) skipped++;
         continue;
       }
-      let done = false;
-      for (const sep of separators) {
-        const at = line.indexOf(sep);
-        if (at >= 0) {
-          done = add(line.slice(0, at), line.slice(at + sep.length));
-          break;
-        }
-      }
-      if (!done) skipped++;
+      if (heading) continue;
+      skipped++;
     }
   }
   return { cards, skipped };
@@ -9219,23 +9396,51 @@ function planQuotaInputProblem(value, cap) {
 // (on) and reminders the user turned off came back.
 // Canonical spelling wins, then aliases in order; within
 // one spelling an explicit off wins over a twin.
-const REMINDER_KEYS = ["reminder", "remind", "notify", "提醒"];
+// v3.10.527: mirror of _REMINDER_KEYS — reminders /
+// notification(s) / daily_reminder / reminder_enabled /
+// 提醒開關 / 每日提醒 with the switch off healed back on.
+// Keys compare folded (case, full-width, spaces, "_" and
+// "-" dropped), so dailyReminder is daily_reminder.
+const REMINDER_KEYS = ["reminder", "remind", "notify", "提醒",
+  "reminders", "notification", "notifications",
+  "dailyreminder", "remindersenabled", "reminderenabled",
+  "提醒開關", "每日提醒"];
 function isReminderKey(key) {
   if (typeof key !== "string") return null;
-  if (REMINDER_KEYS.includes(key)) return key;
   const text = key.trim()
     .replace(/[\u200b-\u200d\ufeff]/g, "")
     .replace(/[\uff01-\uff5e]/g,
              (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0))
-    .toLowerCase();
+    .toLowerCase().replace(/[\s_-]+/g, "");
   return REMINDER_KEYS.includes(text) ? text : null;
+}
+// v3.10.527: mirror of _reminder_switch_value — a value
+// written the way it reads ("開啟" / "enabled" / "✓")
+// healed OFF through cleanBool, turning reminders the
+// backup plainly said were on back off.
+const REMINDER_ON_WORDS = ["開啟", "開", "啟用", "是",
+  "✓", "✔", "☑", "enabled", "enable"];
+const REMINDER_OFF_WORDS = ["關閉", "關", "停用", "否",
+  "✗", "✘", "☒", "disabled", "disable"];
+function reminderSwitchValue(value) {
+  if (typeof value === "string") {
+    const text = value
+      .replace(/[\u200b-\u200d\ufeff]/g, "")
+      .replace(/[\uff01-\uff5e]/g,
+               (ch) => String.fromCharCode(
+                 ch.charCodeAt(0) - 0xFEE0))
+      .trim().toLowerCase();
+    if (REMINDER_ON_WORDS.includes(text)) return true;
+    if (REMINDER_OFF_WORDS.includes(text)) return false;
+  }
+  return cleanBool(value);
 }
 function planReminderValue(raw) {
   const found = {};
   for (const key of Object.keys(raw || {})) {
     const canon = isReminderKey(key);
     if (!canon) continue;
-    const on = cleanBool(raw[key]);
+    const on = reminderSwitchValue(raw[key]);
     found[canon] = (canon in found ? found[canon] : true) && on;
   }
   for (const canon of REMINDER_KEYS) {
@@ -9270,8 +9475,16 @@ function planReminderDue(plan, code, reminded,
   if (!plan || typeof plan !== "object") return false;
   if (!planReminderValue(plan)) return false;
   if (!PLAN_REMINDER_TOAST_CODES.includes(code)) return false;
-  return cleanRemindedDay(reminded) !==
-    (cleanRemindedDay(todayKey) || todayKey);
+  const stamp = cleanRemindedDay(reminded);
+  if (!stamp) return true;
+  const today = cleanRemindedDay(todayKey) || todayKey;
+  // v3.10.527: mirror of plan_reminder_due — a stamp of
+  // tomorrow means the clock went back after today's
+  // reminder fired; a stamp further out is junk and the
+  // caller restamps today.
+  const diff = (Date.parse(stamp + "T00:00:00Z") -
+                Date.parse(today + "T00:00:00Z")) / 86400000;
+  return !(diff >= 0 && diff <= 1);
 }
 function cleanStudyPlan(raw) {
   if (!raw || typeof raw !== "object") return null;
@@ -9337,9 +9550,15 @@ function studyReminder(info) {
     else if (info.todayTarget &&
              info.todayDone >= info.todayTarget) {
       code = "today_done";
-    } else if (info.streak > 0 && info.todayDone === 0) {
-      code = "streak_risk";
     } else if (info.status === "past") code = "past";
+    // v3.10.527: mirror of _study_reminder — a passed
+    // target outranks the streak line, and quotas switched
+    // off (todayTarget 0) must not nag about the streak
+    // every day while due/new stay quiet.
+    else if (info.streak > 0 && info.todayDone === 0 &&
+             info.todayTarget > 0) {
+      code = "streak_risk";
+    }
     // v3.10.440: mirror of _study_reminder — a passed target
     // gets its own gentle line (not the daily toast), behind
     // with nothing left today says nothing, and switched-off
@@ -9675,7 +9894,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   const cleanName = shareSingleLine(name);
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.521",
+    share_version: SHARE_VERSION, app_version: "3.10.529",
     name: [...cleanName].slice(0, 120).join("") ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -12581,11 +12800,14 @@ function contentBands(rowDark, maxBands = 12) {
 // photo with neither makes one ready card (photo question,
 // photo answer) — never a blank required answer to type.
 function localPhotoCards(photo, blocks, bands, typed) {
-  const q0 = String((typed && typed.q) || "").trim();
-  const a0 = String((typed && typed.a) || "").trim();
   const img = `![photo](${photo})`;
   const clean = (v) => String(v || "").replace(/\s+/g, " ")
     .trim().slice(0, 1000);
+  // v3.10.529 (Gemini review): what the user typed first is
+  // capped like the OCR text beside it (1000 chars), so a
+  // pasted wall of text cannot ride into every card.
+  const q0 = clean(typed && typed.q);
+  const a0 = clean(typed && typed.a);
   const seen = new Set(), cards = [];
   for (const b of (blocks || []).slice(0, 20)) {
     const a = clean(b && b.text);
@@ -12744,7 +12966,7 @@ if (typeof module !== "undefined" && module.exports) {
                      SPELL_ROUND_SIZE, DICTATION_ROUND_SIZE,
                      DICTATION_NORMAL_RATE, DICTATION_SLOW_RATE,
                      cleanSpeechRate, dictationPlan, dictationHint,
-                     KEYBOARD_SHORTCUTS, shortcutAction,
+                     KEYBOARD_SHORTCUTS, shortcutAction, cmdKeyPlatform,
                      paletteFilter, paletteNavIndex, listNavIndex,
                      gridNavIndex, dropRoute, planDrop,
                      BACKUP_KIND,
@@ -12764,7 +12986,7 @@ if (typeof module !== "undefined" && module.exports) {
                      detectQuizletSeparators,
                      PRACTICE_SCOPES, cleanScope, starredCards,
                      starredSummary, practiceScopeCards,
-                     recordFavorite, cardHint,
+                     recordFavorite, cardHint, hintText,
                      RECENT_RESULTS_MAX, mistakeScore, inMistakeBook,
                      mistakeCards, mistakeSummary, recentEntry, recentEntries,
                      recentResults, recordSuspended, lastWrongKey,
@@ -12775,7 +12997,8 @@ if (typeof module !== "undefined" && module.exports) {
                      cleanStats, cleanDaily, canonicalStatsKey, recordCount,
                      dailyEntry, localDayKey, parseDayKey,
                      isIsoDay, cleanStudyPlan, planQuotaInputProblem,
-                     planReminderValue, cleanRemindedDay,
+                     planReminderValue, reminderSwitchValue,
+                     cleanRemindedDay,
                      planReminderDue,
                      studyPlanForecast, SHARE_KIND,
                      makeSharePack, parseSharePack,
@@ -12901,7 +13124,7 @@ if (typeof document !== "undefined") {
       requiredA: "還沒填答案 — 先寫答案再儲存",
       cardTooLong: "內容太長了 — 一格最多 100,000 個字，刪掉一些再儲存",
       duplicateCard: "這個牌組已經有一張一樣的題目了。確定還要再加一張，就再按一次儲存；不想重複就改一下題目。", storage: "儲存空間約 {mb} MB（照片多時請留意）",
-      sample: "範例", themeLight: "淺色", themeNight: "夜晚", themePick: "主題（點選即時預覽）", themeTitle: "主題", themePickHint: "點一個主題，馬上換好。",
+      sample: "範例", themeLight: "淺色", themeNight: "夜晚", themePick: "主題（點選即時預覽）", themeTitle: "主題", themeMore: "更多主題", themePickHint: "點一個主題，馬上換好。",
       hint: "提示", next: "下一題", undoGrade: "復原評分", album: "選圖", camera: "拍照",
       more: "更多", moreTitle: "更多", image: "圖片",
       imageTitle: "圖片", moreGroupAdd: "新增卡片", moreGroupDeck: "牌組",
@@ -13347,6 +13570,7 @@ if (typeof document !== "undefined") {
       dropFolder: "{n} 個資料夾沒有匯入 — 請把裡面的檔案拖進來",
       dropOnlyFirst: "照片、備份和分享包一次只能處理一份，其餘 {n} 份沒有匯入，請再拖一次",
       dropNotFile: "拖進來的是連結或文字，不是檔案，沒有匯入 — 請把檔案拖進來",
+      dropFailed: "{n} 個檔案沒能開始匯入 — 請用「更多」裡的匯入選項選檔案",
       shortcut_close: "關閉彈窗／返回",
       paletteTitle: "快速搜尋",
       palettePh: "搜尋牌組、模式或功能…",
@@ -13418,7 +13642,7 @@ if (typeof document !== "undefined") {
       cardTooLong: "Too long — one box holds at most 100,000 characters; delete some and save again",
       duplicateCard: "This deck already has a card with the same question. Tap Save again to add it anyway, or change the question.",
       storage: "Storage ≈ {mb} MB (watch photo cards)", sample: "Sample",
-      themeLight: "Light", themeNight: "Night", themePick: "Theme (tap to preview)", themeTitle: "Theme", themePickHint: "Tap a theme and it changes right away.",
+      themeLight: "Light", themeNight: "Night", themePick: "Theme (tap to preview)", themeTitle: "Theme", themeMore: "More themes", themePickHint: "Tap a theme and it changes right away.",
       hint: "Hint", next: "Next", undoGrade: "Undo grade", album: "Album", camera: "Camera",
       more: "More", moreTitle: "More", image: "Image",
       imageTitle: "Image", moreGroupAdd: "Add cards", moreGroupDeck: "Deck",
@@ -13883,6 +14107,7 @@ if (typeof document !== "undefined") {
       dropFolder: "{n} folder(s) were not imported \u2014 drop the files inside instead",
       dropOnlyFirst: "Photos, backups and share packs open one at a time, so {n} more file(s) were not imported \u2014 drop them again",
       dropNotFile: "That was a link or text, not a file, so nothing was imported \u2014 drop a file instead",
+      dropFailed: "{n} file(s) could not start importing \u2014 pick them with the import options in More instead",
       shortcut_close: "Close sheet / go back",
       paletteTitle: "Quick search",
       palettePh: "Search decks, modes or features…",
@@ -15183,6 +15408,21 @@ if (typeof document !== "undefined") {
   let compositionEndedAt = -1e9;
   document.addEventListener("compositionend", () => {
     compositionEndedAt = performance.now();
+  }, true);
+  // v3.10.525: a held Enter repeats keydown and a focused
+  // button/label activates natively on every repeat (Next
+  // skipped card after card, a file label reopened the
+  // picker); field handlers already ignore repeat Enter
+  // via imeKey, but nothing stopped the native click.
+  // Capture-phase swallow, except multiline fields where
+  // holding Enter really means more newlines.
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" || !e.repeat) return;
+    const el = e.target;
+    if (el && (el.tagName === "TEXTAREA" ||
+               el.isContentEditable)) return;
+    e.preventDefault();
+    e.stopPropagation();
   }, true);
   const imeKey = (e) => imeOwnsKey(
     e, performance.now() - compositionEndedAt);
@@ -17197,9 +17437,19 @@ if (typeof document !== "undefined") {
   function matchBestSeconds() {
     let best = null;
     for (const [key, value] of Object.entries(state)) {
-      if (!key.startsWith("matchBest")) continue;
-      if (typeof value === "number" && value > 0) {
-        best = best === null ? value : Math.min(best, value);
+      // v3.10.528: match_best_6 / matchBest06 and a best
+      // written as text ("２５") are the same best the
+      // cleaner and desktop read; only exact matchBest
+      // numeric keys counted for the badge before.
+      const folded = key.replace(/[！-～]/g,
+        (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0))
+        .toLowerCase().replace(/[ _-]/g, "");
+      if (!/^matchbest\d+$/.test(folded)) continue;
+      const seconds = typeof value === "boolean"
+        ? NaN : parsePyNumber(value);
+      if (Number.isFinite(seconds) && seconds > 0) {
+        best = best === null ? seconds
+          : Math.min(best, seconds);
       }
     }
     return best;
@@ -17223,7 +17473,7 @@ if (typeof document !== "undefined") {
       const detail = badge.kind === "match"
         ? (badge.current
             ? t("badgeMatchBest",
-                { seconds: Math.round(badge.current) })
+                { seconds: Math.round(badge.current * 100) / 100 })
             : t("badgeMatchNone"))
         : t("badgeProgress", { current: badge.current,
                                target: badge.target });
@@ -19145,8 +19395,15 @@ if (typeof document !== "undefined") {
       box.value = text;
       box.style.position = "fixed";
       box.style.opacity = "0";
+      // v3.10.523: iOS Safari will not select a plain
+      // invisible box reliably; read-only + explicit
+      // range is the copy that actually copies.
+      box.readOnly = true;
+      box.style.fontSize = "16px";
       document.body.appendChild(box);
       box.select();
+      try { box.setSelectionRange(0, box.value.length); }
+      catch (err) {}
       let ok = false;
       try { ok = document.execCommand("copy"); } catch (err) {}
       box.remove();
@@ -20247,7 +20504,15 @@ if (typeof document !== "undefined") {
     for (const item of [...(e.dataTransfer.items || [])]) {
       if (item.kind !== "file") continue;
       const file = item.getAsFile();
-      if (!file) continue;
+      // v3.10.524: some browsers hand a dropped folder
+      // over with no File at all; it used to vanish
+      // silently beside the files that did import.
+      // Count it as the folder it is so the note says so.
+      if (!file) {
+        dropped.push({ name: "", type: "",
+                       isDirectory: true, file: null });
+        continue;
+      }
       let isDirectory = false;
       try {
         isDirectory = Boolean(
@@ -20261,13 +20526,22 @@ if (typeof document !== "undefined") {
         dropped.push({ name: file.name, type: file.type,
                        isDirectory: false, file });
     const plan = planDrop(dropped);
+    // v3.10.524: handing the files to the import input
+    // can fail outright (no DataTransfer constructor on
+    // older Safari); that used to be a silent continue
+    // and the file simply never imported, with no word.
+    let dispatched = 0, dispatchFailed = 0;
     for (const [route, routed] of plan.groups) {
       const input = $(route);
       try {
         const dt = new DataTransfer();
         routed.forEach((f) => dt.items.add(f.file || f));
         input.files = dt.files;
-      } catch (err) { continue; }
+      } catch (err) {
+        dispatchFailed += routed.length;
+        continue;
+      }
+      dispatched++;
       input.dispatchEvent(new Event("change",
         { bubbles: true }));
     }
@@ -20278,12 +20552,14 @@ if (typeof document !== "undefined") {
       notes.push(t("dropOnlyFirst",
         { n: plan.skipped.length }));
     if (plan.unknown.length) notes.push(t("dropUnknown"));
+    if (dispatchFailed)
+      notes.push(t("dropFailed", { n: dispatchFailed }));
     if (notes.length) {
       const msg = notes.join("；");
       // After an import dispatch its reading/summary toast
       // would erase this note in the same breath; let that
       // land first, then say what was left out.
-      if (plan.groups.length) setTimeout(() => toast(msg), 3000);
+      if (dispatched) setTimeout(() => toast(msg), 3000);
       else toast(msg);
     }
   });
@@ -23463,11 +23739,29 @@ if (typeof document !== "undefined") {
   let paletteItems = [], paletteShown = [], paletteAt = -1;
   function paletteCatalog() {
     const items = [];
+    // v3.10.526: a deck row is that deck, not its slot —
+    // rows keyed by index pointed at the next deck after
+    // another tab deleted/reordered decks (the refresh
+    // kept the selected slot, not the selected deck), and
+    // running the current deck restarted the session the
+    // deck sheet leaves alone.  Resolve by stable deck id
+    // at run time; the current deck says so and is a no-op
+    // unless folder practice is on.
+    ensureDeckIds(state);
     state.decks.forEach((deck, i) => items.push({
-      id: "deck:" + i, label: deck.name,
-      hint: t("paletteDeckHint", { n: deck.cards.length }),
+      id: "deck:" + (deck.id || i), label: deck.name,
+      hint: t("paletteDeckHint", { n: deck.cards.length }) +
+        (i === state.activeDeck && !folderPractice
+          ? " · " + t("deckCurrent") : ""),
       keywords: "deck 牌組",
-      run: () => switchDeck(i) }));
+      run: () => {
+        const at = state.decks.findIndex(
+          (d) => d.id && d.id === deck.id);
+        const target = at >= 0 ? at : i;
+        if (target === state.activeDeck && !folderPractice)
+          return;
+        switchDeck(target);
+      } }));
     // v3.10.428: every row answers to both languages — the
     // label follows the UI language, so typing "export" in a
     // Chinese UI (or 匯出 in an English one) used to find
@@ -23482,6 +23776,29 @@ if (typeof document !== "undefined") {
         hint: t("paletteModeHint"),
         keywords: "mode 模式 " + words,
         run: () => $(id).click() });
+    }
+    // v3.10.526: the practice entries beside the four
+    // modes were not findable at all — searching 今日 /
+    // 錯題 / 收藏 / 洗牌 found nothing, though the mode
+    // sheet and today card are right there.  Today runs
+    // startToday itself: its button is disabled when
+    // there is nothing to start, so a click would close
+    // the palette silently instead of saying so.
+    for (const [id, key, words, run] of [
+        ["today", "todayTitle",
+         "today picks start 今日 今日推薦 一鍵開始",
+          () => startToday()],
+        ["starred", "starredPractice",
+         "starred favorite practice 收藏 收藏專練",
+          () => $("starred-practice").click()],
+        ["mistakes", "mistakesPractice",
+         "mistakes wrong practice 錯題 錯題本 答錯",
+          () => $("mistakes-practice").click()],
+        ["shuffle", "shuffle", "shuffle random 洗牌 隨機",
+          () => $("shuffle").click()]]) {
+      items.push({ id: "mode:" + id, label: t(key),
+        hint: t("paletteModeHint"),
+        keywords: "mode 模式 " + words, run });
     }
     for (const [id, label, words, run] of [
         ["stats", t("statsPage"), "statistics stats 統計",
@@ -23548,8 +23865,34 @@ if (typeof document !== "undefined") {
         ["haptics", t("haptics"),
           "haptic vibration buzz 觸感 震動",
           () => $("haptics-toggle").click()],
-        ["theme-pick", t("themeTitle"),
-          "theme colour color appearance 主題 顏色 外觀 換主題",
+        // v3.10.526: every non-destructive More/Image row
+        // is findable — camera/album/draw, the Gemini key
+        // row, deck cover and the daily-goal/scheduler
+        // sheet used to find nothing by their own words
+        // (拍照 found only the generic image row, Gemini /
+        // 繪製 / 封面 / 每日目標 / FSRS found nothing).
+        ["camera", t("camera"),
+          "camera photo take picture 拍照 相機 照片",
+          () => $("camera-file").click()],
+        ["album", t("album"),
+          "album gallery choose photo image 選圖 相簿 照片 圖片",
+          () => $("album-file").click()],
+        ["draw", t("drawCard"),
+          "draw sketch canvas card 繪製 畫圖 畫卡 字卡",
+          () => $("draw-open").click()],
+        ["gemini-key", t("geminiKey"),
+          "gemini api key photo auto cards 鑰匙 拍照 自動做卡",
+          () => { openMoreSheet();
+                  $("gemini-key").focus(
+                    { preventScroll: true }); }],
+        ["deck-cover", t("coverTitle"),
+          "deck cover customise customize 牌組封面 封面 圖示 顏色",
+          () => $("today-cover").click()],
+        ["daily-goal", t("dailyGoal"),
+          "daily goal scheduler fsrs sm-2 每日目標 排程 複習排程",
+          () => $("goal-edit").click()],
+        ["theme-pick", t("themeMore"),
+          "theme colour color appearance more themes 主題 更多主題 顏色 外觀 換主題",
           () => openThemeSheet()],
         ["theme", t("shortcut_theme"),
           "theme dark light 主題 深色 淺色 夜晚",
@@ -23565,6 +23908,17 @@ if (typeof document !== "undefined") {
       items.push({ id: "feature:" + id, label,
         hint: t("paletteFeatureHint"),
         keywords: "feature 功能 " + words, run });
+    }
+    // v3.10.526: the damaged-data recovery row exists in
+    // More only while data is held; quick search mirrors
+    // that instead of never finding it.
+    if (!$("recovery-open").hidden) {
+      items.push({ id: "feature:recovery",
+        label: t("recoveryOpen"),
+        hint: t("paletteFeatureHint"),
+        keywords: "feature 功能 recovery damaged data " +
+          "救援 損壞資料 損壞資料救援",
+        run: () => $("recovery-open").click() });
     }
     return items;
   }
@@ -24461,7 +24815,12 @@ if (typeof document !== "undefined") {
       el.tagName === "TEXTAREA" || el.tagName === "SELECT" ||
       el.isContentEditable);
     const action = shortcutAction(e.key, {
-      ctrl: e.ctrlKey, meta: e.metaKey, shift: e.shiftKey,
+      ctrl: e.ctrlKey,
+      meta: e.metaKey && cmdKeyPlatform(
+        (navigator.userAgentData &&
+         navigator.userAgentData.platform) ||
+        navigator.platform || navigator.userAgent),
+      shift: e.shiftKey,
       alt: e.altKey, typing,
       optionsVisible: !$("mc-options").hidden && !!mcCurrent });
     if (!action) return;
