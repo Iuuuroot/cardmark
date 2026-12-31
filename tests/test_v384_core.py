@@ -168,7 +168,8 @@ class ShareAndStatsTextTests(unittest.TestCase):
         report = flashdrill.stats_report([card], {})
         self.assertNotIn("\nCards: 999", report)
         self.assertNotIn("\x1b", report)
-        self.assertIn("#x Cards: 999�[31m: 1", report)
+        # v3.10.520: canonical tag, whitespace collapsed
+        self.assertIn("#x cards: 999�[31m: 1", report)
 
     def test_stats_last_7_days_date_labelled(self):
         daily = {"2026-12-27": {"reviewed": 3, "correct": 2}}

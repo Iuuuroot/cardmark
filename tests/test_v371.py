@@ -59,10 +59,16 @@ class DeckCoverTests(unittest.TestCase):
                                             None, None)
         self.assertEqual(cleared, {})
         self.assertIn("deck-1", covers)  # input untouched
-        # Invalid pair clears instead of storing a broken cover.
+        # v3.10.519: one valid half sticks, the other half
+        # is kept; both junk clears instead of storing a
+        # broken cover.
         self.assertEqual(
             flashdrill.set_deck_cover(covers, "deck-1",
-                                      "junk", "star"), {})
+                                      "junk", "star"),
+            {"deck-1": {"color": "sky", "icon": "star"}})
+        self.assertEqual(
+            flashdrill.set_deck_cover(covers, "deck-1",
+                                      "junk", "junk"), {})
 
     def test_clean_covers_heals_junk(self):
         self.assertEqual(flashdrill.clean_deck_covers("junk"), {})
@@ -72,12 +78,24 @@ class DeckCoverTests(unittest.TestCase):
             "bad-color": {"color": "junk", "icon": "book"},
             "bad-icon": {"color": "mint", "icon": "junk"},
             "not-dict": "sky",
+            "all-junk": {"color": "junk", "icon": "junk"},
             "": {"color": "mint", "icon": "book"},
             42: {"color": "rose", "icon": "moon"},
         })
-        self.assertEqual(cleaned, {
-            "ok": {"color": "mint", "icon": "book"},
-            "42": {"color": "rose", "icon": "moon"}})
+        # v3.10.519: the chosen half sticks (the other
+        # half is the derived default); all-junk drops.
+        self.assertEqual(cleaned["ok"],
+                         {"color": "mint", "icon": "book"})
+        self.assertEqual(cleaned["42"],
+                         {"color": "rose", "icon": "moon"})
+        self.assertEqual(cleaned["bad-color"]["icon"],
+                         "book")
+        self.assertEqual(cleaned["bad-icon"]["color"],
+                         "mint")
+        self.assertEqual(cleaned["not-dict"]["color"],
+                         "sky")
+        self.assertNotIn("all-junk", cleaned)
+        self.assertNotIn("", cleaned)
         huge = {f"d{i}": {"color": "ink", "icon": "book"}
                 for i in range(500)}
         self.assertEqual(len(flashdrill.clean_deck_covers(huge)),
@@ -214,9 +232,11 @@ class RegressionTests(unittest.TestCase):
         self.assertLess(csv.field_size_limit(), 16 * 1024 * 1024)
 
     def test_junk_folder_decks_string_heals(self):
+        # v3.10.518: a bare string is ONE deck key (never
+        # split into characters), like _deck_key_list.
         folders = flashdrill.clean_folders(
             [{"name": "x", "decks": "abc"}])
-        self.assertEqual(folders[0]["decks"], [])
+        self.assertEqual(folders[0]["decks"], ["abc"])
         deck = cards(2)
         merged = flashdrill.folder_cards(
             {"decks": "ab"}, [{"key": "a", "cards": deck}])

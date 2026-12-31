@@ -59,7 +59,7 @@ class V310495CrossTab(unittest.TestCase):
         # cleared the cache instead of overstating it.
         hint = js.split("function refreshExamHint()")[1]
         hint = hint.split('$("exam-count")')[0]
-        self.assertIn("mcBuildableCards(", hint)
+        self.assertIn("examAvailableCount(", hint)
 
     def test_version_consistent(self):
         self.assertIn(f'__version__ = "{f.__version__}"',

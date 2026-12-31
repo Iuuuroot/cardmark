@@ -100,8 +100,10 @@ class FolderTests(unittest.TestCase):
             {"id": "a", "name": " 英文 ", "decks": ["x", "x", " y "]},
             {"name": ""}, {"id": "a", "name": "dup id"},
             "junk", None, {"id": "b", "decks": "notalist"}])
+        # v3.10.518: the two nameless junk folders are
+        # same-named twins and merge into one.
         self.assertEqual([f["id"] for f in cleaned],
-                         ["a", "folder-1", "folder-2", "b"])
+                         ["a", "folder-1", "folder-2"])
         self.assertEqual(cleaned[0]["name"], "英文")
         self.assertEqual(cleaned[0]["decks"], ["x", "y"])
         self.assertEqual(cleaned[1]["name"], "Folder")

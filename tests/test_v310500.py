@@ -75,7 +75,7 @@ class V310500Performance(unittest.TestCase):
             speech.index("stripImages(stripOcclusions(raw))"),
             speech.index("DISPLAY_UNSAFE_RE"))
         py = read("flashdrill.py")
-        self.assertIn('key[0] not in "fFsS"', py)
+        self.assertIn('key[0] not in "fFsSiI"', py)
         self.assertIn('key[0] not in "hHeEsS"', py)
         self.assertIn('if "{{" not in raw:', py)
 
