@@ -45,7 +45,7 @@ class GestureRecheck(unittest.TestCase):
 
     def test_chord_or_missed_release_cancels(self):
         self.assertGreaterEqual(JS.count("gesturePointerHeld(e)"), 4)
-        self.assertIn("chord / missed release: never grade", JS)
+        self.assertIn("chord / sheet / lock: never grade", JS)
         self.assertIn(
             "Chord / missed release: spring home, never close", JS)
         self.assertIn(

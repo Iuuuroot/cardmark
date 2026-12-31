@@ -139,7 +139,7 @@ console.log("ok");
         js = read("mobile", "app.js")
         # Win/Super gated at dispatch; held Enter swallowed
         # in capture except multiline fields.
-        self.assertIn("meta: e.metaKey && cmdKeyPlatform(", js)
+        self.assertIn("superKey: e.metaKey && !cmdKey", js)
         self.assertIn('e.key !== "Enter" || !e.repeat', js)
         self.assertIn('el.tagName === "TEXTAREA"', js)
 

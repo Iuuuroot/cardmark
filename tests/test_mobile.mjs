@@ -6095,11 +6095,11 @@ console.log("mobile v3.10.454 gesture tests OK");
   assert.ok(m.shareText({ name: "N\nfake", card_count: 999,
     cards: [{ question: "q", answer: "a" }], images: [],
     truncated: true, truncated_cards: 2 }, "en", false)
-    .includes("(1 cards)"));
+    .includes("(1 card)"));
   assert.ok(m.shareText({ name: "N", card_count: 1,
     cards: [{ question: "q", answer: "a" }], images: [],
     truncated: true, truncated_cards: 2 }, "en", false)
-    .includes("2 long card(s) shortened"));
+    .includes("2 long cards shortened"));
   const emoji = m.makeSharePack(
     [{ q: "\u{1F600}".repeat(60000), a: "b" }], "e");
   assert.equal([...emoji.cards[0].question].length, 60000);
@@ -8136,7 +8136,7 @@ console.log("mobile v3.10.524 drag-and-drop tests OK");
   assert.equal(m.cmdKeyPlatform("Linux x86_64"), false);
   const src = _rfs(new URL("../mobile/app.js", import.meta.url),
                    "utf8");
-  assert.ok(src.includes("meta: e.metaKey && cmdKeyPlatform("));
+  assert.ok(src.includes("superKey: e.metaKey && !cmdKey"));
   assert.ok(src.includes('e.key !== "Enter" || !e.repeat'));
 }
 console.log("mobile v3.10.525 shortcut tests OK");
@@ -8734,3 +8734,188 @@ console.log("mobile v3.10.545 cross-tab sync tests OK");
   assert.ok(sw.includes('e.data.type === "SKIP_WAITING"'));
 }
 console.log("mobile v3.10.546 PWA-update tests OK");
+// v3.10.547: accessibility re-checked — rolling numbers
+// carry sr-only text (aria-label on a generic element is
+// ignored), theme names are the swatch name (no preview
+// sample text), the exam sheet marks/focuses the field
+// that is actually wrong, photo tools/stage are labelled.
+{
+  assert.equal(m.parseExamConfig("20", "9999", 30).errorField,
+               "minutes");
+  assert.equal(m.parseExamConfig("99", "10", 30).errorField,
+               "count");
+  assert.equal(m.parseExamConfig("x", "y", 30).errorField,
+               "count");
+  assert.equal(m.parseExamConfig("20", "10", 30).errorField,
+               null);
+  assert.equal(m.parseExamConfig("20", "0.5", 30).errorField,
+               "minutes");
+  const src = _rfs(new URL("../mobile/app.js", import.meta.url),
+                   "utf8");
+  assert.ok(src.includes('sr.className = "sr-only"'));
+  assert.ok(!src.includes('el.setAttribute("aria-label", value)'));
+  assert.ok(src.includes(
+    'b.setAttribute("aria-label", th[en ? "en" : "zh"])'));
+  assert.ok(src.includes(
+    '"<span class=\\"theme-preview\\" aria-hidden=\\"true\\""') ||
+    src.includes('theme-preview" aria-hidden="true"'));
+  assert.ok(src.includes('ariaPhotoTools: "照片工具"'));
+  assert.ok(src.includes('ariaPhotoTools: "Photo tools"'));
+  assert.ok(src.includes(
+    '$("plan-target").setAttribute("aria-invalid", "true")'));
+  const html = _rfs(new URL("../mobile/index.html",
+                    import.meta.url), "utf8");
+  assert.ok(html.includes(
+    'id="exam-count" type="number" min="1" step="1" ' +
+    'value="20" enterkeyhint="go" ' +
+    'aria-describedby="exam-hint"'));
+  assert.ok(html.includes('data-i18n-aria="ariaDrawTools"'));
+  assert.ok(html.includes('id="photo-canvas" role="img"'));
+}
+console.log("mobile v3.10.547 accessibility tests OK");
+// v3.10.548: performance re-checked — Match samples first
+// at scale like desktop, sampling is sparse (same picks),
+// equiv keys are cached per card; a sample that cannot
+// fill the board still falls back to the exact full scan.
+{
+  const cards = Array.from({ length: 10000 }, (_, i) =>
+    ({ q: "question " + i, a: "answer " + i }));
+  const board = m.matchBoard(cards, 6, () => 0.42);
+  assert.equal(board.pairs, 6);
+  assert.equal(board.tiles.length, 12);
+  const dup = Array.from({ length: 5000 },
+    () => ({ q: "same", a: "same2" }));
+  const good = Array.from({ length: 6 }, (_, i) =>
+    ({ q: "gq" + i, a: "ga" + i }));
+  assert.equal(m.matchBoard([...dup, ...good], 6,
+                            () => 0.99).pairs, 6);
+  const { picked } = m.sampleBatch(cards, 64, () => 0.42);
+  assert.equal(new Set(picked).size, 64);
+  const src = _rfs(new URL("../mobile/app.js", import.meta.url),
+                   "utf8");
+  assert.ok(src.includes("function sampleBatch("));
+  assert.ok(!src.includes(
+    "Array.from({ length: entries.length }"));
+  assert.ok(src.includes("qEquiv:"));
+}
+console.log("mobile v3.10.548 performance tests OK");
+// v3.10.549: copy re-checked — English counts read the
+// count they show, share instructions name the real
+// buttons, and the HTML defaults match the live strings
+// (local photo cards are automatic, not manual/blank).
+{
+  assert.equal(m.singularizeCountCopy(
+    "{n} cards · {d} decks · {y} days", { n: 1, d: 1, y: 1 }),
+    "{n} card · {d} deck · {y} day");
+  assert.equal(m.singularizeCountCopy(
+    "{n} cards · {d} decks", { n: 2, d: 1 }),
+    "{n} cards · {d} deck");
+  assert.equal(m.singularizeCountCopy(
+    "1-{n} questions", { n: 1 }), "1 question");
+  const one = m.shareText({ name: "1 cards",
+    cards: [{ question: "q", answer: "a" }], images: [],
+    truncated: true, truncated_cards: 1 }, "en-US", false);
+  assert.ok(one.includes("1 cards (1 card)"));
+  assert.ok(one.includes("tap More"));
+  assert.ok(one.includes("Import pack file"));
+  assert.ok(one.includes("1 long card shortened"));
+  const zh = m.shareText({ name: "x",
+    cards: [{ question: "q", answer: "a" }], images: [] },
+    "zh", true);
+  assert.ok(zh.includes("點「更多」"));
+  assert.ok(zh.includes("「匯入分享包檔案」"));
+  assert.ok(zh.includes("「用分享碼匯入」"));
+  const src = _rfs(new URL("../mobile/app.js", import.meta.url),
+                   "utf8");
+  assert.ok(src.includes("singularizeCountCopy(s, vars)"));
+  assert.ok(!src.includes("desktop backup): overwrite"));
+  assert.ok(src.includes("folders and covers stay either way"));
+  const html = _rfs(new URL("../mobile/index.html",
+                    import.meta.url), "utf8");
+  assert.ok(html.includes("按下去直接在本機做成字卡"));
+  assert.ok(!html.includes("意思可以自己補，也可以先留空"));
+  assert.ok(html.includes("翻卡自己評：不會／有點難／記得／很熟"));
+}
+console.log("mobile v3.10.549 copy tests OK");
+
+// v3.10.550: desktop parity — share truncation reported
+// however tags are spelled, characters count as characters,
+// and the import cap warning is kept, not thrown away.
+{
+  const tags = Array.from({ length: 40 }, (_, i) => "t" + i);
+  for (const card of [
+      { q: "q", a: "a", "標籤": tags },
+      { q: "q", a: "a", tags: tags.join(" ") },
+      { q: "q", a: "a", "標籤": ["x".repeat(65)] }]) {
+    const pack = m.makeSharePack([card], "d");
+    assert.equal(pack.truncated, true);
+    assert.equal(pack.truncated_cards, 1);
+  }
+  const astral = "\u{20000}";
+  assert.equal(m.fitsChars(astral.repeat(51), 60), true);
+  assert.equal(m.cardFormTooLong(
+    astral.repeat(60000), "a", ""), null);
+  const capped = m.capImport(
+    Array.from({ length: 10005 }, () => ({})), []);
+  assert.equal(capped.cards.length, m.IMPORT_MAX_CARDS);
+  assert.equal(capped.warnings.length, 1);
+  const src = _rfs(new URL("../mobile/app.js", import.meta.url),
+                   "utf8");
+  assert.ok(src.includes("truncated.push(file.name)"));
+  assert.ok(src.includes('t("importTruncated"'));
+}
+console.log("mobile v3.10.550 desktop parity tests OK");
+
+// v3.10.551: shortcuts/gestures — Win/Super is the OS's
+// (never plain), an ambiguous first sheet move waits, and
+// a card swipe only grades on the surface it started on.
+{
+  assert.equal(m.shortcutAction("n", { superKey: true }), null);
+  assert.equal(m.shortcutAction(" ", { superKey: true }), null);
+  assert.equal(m.shortcutAction("n"), "next");
+  assert.equal(m.sheetDragIntent({ dx: 7, dy: 2 }), null);
+  assert.equal(m.sheetDragIntent(
+    { dx: 2, dy: -7, fromHandle: true }), null);
+  assert.equal(m.sheetDragIntent({ dx: 30, dy: 20 }), "scroll");
+  assert.equal(m.sheetDragIntent(
+    { dx: 2, dy: 20, scrollTop: 0 }), "drag");
+  const src = _rfs(new URL("../mobile/app.js",
+    import.meta.url), "utf8");
+  assert.ok(src.includes("superKey: e.metaKey && !cmdKey"));
+  assert.ok(src.includes(
+    "!anySheetOpen() && !assessmentBlocked()"));
+}
+console.log("mobile v3.10.551 shortcut/gesture tests OK");
+
+// v3.10.552: search — the word you typed is the word on
+// the card (emoji variants, invisible marks, casefold
+// expansions, digits, grouping/date punctuation, and
+// separator queries read the same as desktop).
+{
+  const cards = [
+    { q: "heart ❤ wave 👋", a: "x", tags: [] },
+    { q: "ᾳ ﬓ ᲀ ẛ", a: "x", tags: [] },
+    { q: "١٢٣ H₂O x²", a: "x", tags: [] },
+    { q: "1,000 people 2026-12-31", a: "x", tags: [] },
+    { q: "apple banana", a: "x", tags: [] },
+  ];
+  const n = (q) => m.searchCards(cards, q).length;
+  assert.equal(n("❤️"), 1);
+  assert.equal(n("👋🏽"), 1);
+  assert.equal(n("αι"), 1);
+  assert.equal(n("մն"), 1);
+  assert.equal(n("в"), 1);
+  assert.equal(n("123"), 2);  // digits card + the date
+  assert.equal(n("H2O"), 1);
+  assert.equal(n("x2"), 1);
+  assert.equal(n("1000"), 1);
+  assert.equal(n("2026/12/31"), 1);
+  assert.equal(n("apple\u0085banana"), 1);
+  assert.equal(n("\u0085"), cards.length);
+  assert.equal(m.searchQueryBlank("\u001c"), true);
+  assert.deepEqual(m.searchTokens("10,20"), ["10,20"]);
+  assert.equal(
+    m.paletteFilter([{ id: "a", label: "Apple" }],
+                    "\u0085").length, 1);
+}
+console.log("mobile v3.10.552 search tests OK");

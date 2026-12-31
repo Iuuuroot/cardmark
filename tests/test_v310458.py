@@ -81,8 +81,8 @@ class ShareRecheck(unittest.TestCase):
         self.assertEqual(pack["truncated_cards"], 1)
         en = flashdrill.share_text(pack, "en",
                                    include_code=False)
-        self.assertIn("1 long card(s) shortened", en)
-        self.assertNotIn("0 card(s) left out", en)
+        self.assertIn("1 long card shortened", en)
+        self.assertNotIn("0 cards left out", en)
         zh = flashdrill.share_text(pack, "zh",
                                    include_code=False)
         self.assertIn("1 張太長的卡被截短", zh)

@@ -113,9 +113,11 @@ class V310515ExamConfig(unittest.TestCase):
                              timeout=30)
         self.assertEqual(out.returncode, 0, out.stderr)
         got = json.loads(out.stdout)
+        # v3.10.547: errorField rides along (which box
+        # is wrong), None when the config is valid.
         self.assertEqual(got[0],
                          {"count": 8, "minutes": 10,
-                          "error": False})
+                          "error": False, "errorField": None})
         self.assertEqual(got[1]["count"], 16)
         self.assertEqual(got[1]["minutes"], 180)
         self.assertEqual(got[2]["count"], 20)

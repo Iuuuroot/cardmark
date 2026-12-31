@@ -82,7 +82,7 @@ class V310398Pipeline(unittest.TestCase):
 
     def test_mobile_browser_skips_noop_copies(self):
         js = read("mobile", "app.js")
-        self.assertIn("browserQuery.trim()", js)
+        self.assertIn("!searchQueryBlank(browserQuery)", js)
         self.assertIn("const filtered = browserMastery", js)
         self.assertIn('const right = recordCount(rec, "right");', js)
         self.assertNotIn(

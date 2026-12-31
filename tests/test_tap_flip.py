@@ -118,9 +118,9 @@ class MobileWiringTests(unittest.TestCase):
             self.assertIn(f'"{event}"', self.js)
         self.assertIn("classifyCardGesture", self.js)
         swipe = self.js.split("const endPress")[1].split("};")[0]
-        self.assertIn('if (mcCurrent && practiceKind !== "normal") '
-                      "return;", swipe)
-        self.assertIn("if (!revealed) return;", swipe)
+        # v3.10.551: endPress re-checks swipeGradeable
+        # (revealed, mode, sheet/page, assessment lock).
+        self.assertIn("if (!swipeGradeable()) return;", swipe)
         self.assertIn("grade(gesture ===", swipe)
         self.assertNotIn('cardEl.addEventListener("click"', self.js)
         # role="button" belongs to the file-picker labels, never
