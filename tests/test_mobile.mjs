@@ -1,7 +1,12 @@
 // Node tests for mobile/app.js pure logic: node tests/test_mobile.mjs
 import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
 import assert from "node:assert";
 import fsDefault, { readFileSync as _rfsRaw } from "node:fs";
+// v3.10.611: fileURLToPath, not URL pathname — on
+// Windows the pathname is "/C:/..." and path.join
+// drops the drive, so precache checks missed index.html
+// (the v606 EXE run). fileURLToPath also decodes %XX.
 // v3.10.606: a Windows checkout (core.autocrlf) gives every
 // text file CRLF endings, so source slices read here carry
 // \r\n where the assertions below spell \n (the v601 EXE
@@ -812,7 +817,7 @@ console.log("mobile v3.5.8 folders/mastery/quizlet tests OK");
   const fs = await import("node:fs");
   const path = await import("node:path");
   const mobileDir = path.join(
-    path.dirname(new URL(import.meta.url).pathname), "..",
+    path.dirname(fileURLToPath(import.meta.url)), "..",
     "mobile");
   for (const entry of m.OFFLINE_SHELL) {
     if (entry === "./") continue;
@@ -903,7 +908,7 @@ console.log("mobile v3.5.9 starred/offline/mode-sheet tests OK");
   const fs = await import("node:fs");
   const path = await import("node:path");
   const appJs = fs.readFileSync(path.join(
-    path.dirname(new URL(import.meta.url).pathname), "..",
+    path.dirname(fileURLToPath(import.meta.url)), "..",
     "mobile", "app.js"), "utf8");
   assert.equal(appJs.split("= serializeState(state)").length - 1, 1);
   assert.ok(appJs.includes("lastSavedJson"));
@@ -911,7 +916,7 @@ console.log("mobile v3.5.9 starred/offline/mode-sheet tests OK");
   assert.ok(appJs.includes("askConfirm"));
   assert.ok(appJs.includes(`app_version: "${VERSION}"`));
   const sw = fs.readFileSync(path.join(
-    path.dirname(new URL(import.meta.url).pathname), "..",
+    path.dirname(fileURLToPath(import.meta.url)), "..",
     "mobile", "sw.js"), "utf8");
   assert.ok(sw.includes(`const CACHE = "cardmark-v${VERSION}"`));
 }
@@ -1375,7 +1380,7 @@ console.log("mobile v3.7.0 plan/share/sprint tests OK");
   const fs = await import("node:fs");
   const path = await import("node:path");
   const mobileDir = path.join(
-    path.dirname(new URL(import.meta.url).pathname), "..",
+    path.dirname(fileURLToPath(import.meta.url)), "..",
     "mobile");
   const html = fs.readFileSync(
     path.join(mobileDir, "index.html"), "utf8");
@@ -1595,7 +1600,7 @@ console.log("mobile v3.7.2 cover/today/perf tests OK");
   const fs = await import("node:fs");
   const path = await import("node:path");
   const mobileDir = path.join(
-    path.dirname(new URL(import.meta.url).pathname), "..",
+    path.dirname(fileURLToPath(import.meta.url)), "..",
     "mobile");
   const html = fs.readFileSync(
     path.join(mobileDir, "index.html"), "utf8");
@@ -2653,7 +2658,7 @@ console.log("mobile v3.7.8 core-mirror tests OK");
   const fs = require("node:fs");
   const path = require("node:path");
   const root = path.join(path.dirname(
-    new URL(import.meta.url).pathname), "..");
+    fileURLToPath(import.meta.url)), "..");
   const appJs = fs.readFileSync(
     path.join(root, "mobile", "app.js"), "utf8");
   const html = fs.readFileSync(
@@ -4442,7 +4447,7 @@ console.log("mobile v3.8.6 evening finale tests OK");
   const fs2 = await import("node:fs");
   const path2 = await import("node:path");
   const dir = path2.join(path2.dirname(
-    new URL(import.meta.url).pathname), "..", "mobile");
+    fileURLToPath(import.meta.url)), "..", "mobile");
   const appJs = fs2.readFileSync(path2.join(dir, "app.js"), "utf8");
   const css = fs2.readFileSync(path2.join(dir, "style.css"), "utf8");
   const html = fs2.readFileSync(path2.join(dir, "index.html"), "utf8");
@@ -4517,7 +4522,7 @@ console.log("mobile v3.9.8 cross-tab tests OK");
   const fs3 = await import("node:fs");
   const path3 = await import("node:path");
   const dir3 = path3.join(path3.dirname(
-    new URL(import.meta.url).pathname), "..", "mobile");
+    fileURLToPath(import.meta.url)), "..", "mobile");
   const appJs3 = fs3.readFileSync(
     path3.join(dir3, "app.js"), "utf8");
   assert.ok(!appJs3.includes("browser-page"));
@@ -10367,3 +10372,153 @@ console.log("mobile v3.10.605 accessibility tests OK");
     "    env(safe-area-inset-bottom))"));
 }
 console.log("mobile v3.10.606 windows crlf tests OK");
+
+// v3.10.607 performance: mistake/today/due sweeps skip
+// canonical fields instead of folding right/reps/
+// last_reviewed per card; look-alike spellings still read.
+{
+  assert.ok(m.mistakeScore({ recent_results: [1, 1],
+    recentResults: [0, 0, 0], right: 5, wrong: 0 }) > 0);
+  assert.equal(m.mistakeScore({ recent_results: [0],
+    recentResults: [1, 1, 1], right: 5, wrong: 1 }), 0);
+  assert.ok(m.mistakeScore({ right: 1, wrong: 4, reps: 5,
+    due: "2026-12-31", last_reviewed: "2026-12-30" }) > 0);
+  assert.ok(m.mistakeScore({ right: 1, wrong: 4,
+    recent_results: [1, 0, 1] }) > 0);
+  const src607 = _rfs(new URL("../mobile/app.js",
+    import.meta.url), "utf8");
+  assert.ok(src607.includes("RECORD_KEY_SET.has(key)"));
+  assert.ok(src607.includes('aliasKeyMaybe(key, "r")'));
+  assert.ok(src607.includes('aliasKeyMaybe(name, "l")'));
+  assert.ok(src607.includes("RECORD_KEY_SET.has(name)"));
+}
+console.log("mobile v3.10.607 performance tests OK");
+
+// v3.10.608 copy: one card reads as one card all the way
+// through the sentence, and the streak says "1 day".
+{
+  assert.equal(m.singularizeCountCopy(
+    "Delete the {n} selected cards? You can tap Undo " +
+    "right after to get them all back", { n: 1 }),
+    "Delete the {n} selected card? You can tap Undo " +
+    "right after to get it back");
+  assert.equal(m.singularizeCountCopy(
+    "{n} more cards were over the limit or damaged " +
+    "and are not in this pack", { n: 1 }),
+    "{n} more card was over the limit or damaged " +
+    "and is not in this pack");
+  assert.equal(m.singularizeCountCopy(
+    "{remaining} cards left in today's plan, no need " +
+    "to finish them all at once", { remaining: 1 }),
+    "{remaining} card left in today's plan, no need " +
+    "to finish it all at once");
+  assert.equal(m.singularizeCountCopy(
+    "and {n} more (retry covers them all)", { n: 1 }),
+    "and {n} more (retry covers it too)");
+  assert.equal(m.singularizeCountCopy(
+    "and {n} more (retry covers them all)", { n: 2 }),
+    "and {n} more (retry covers them all)");
+  const src608 = _rfs(new URL("../mobile/app.js",
+    import.meta.url), "utf8");
+  assert.ok(src608.includes('day: "day"'));
+  assert.ok(src608.includes(
+    'counts.streak === 1 ? "day" : "days"'));
+  assert.ok(src608.includes(
+    'data.streakDays === 1 ? "day" : "days"'));
+  assert.ok(!src608.includes('+ " " + t("days")'));
+}
+console.log("mobile v3.10.608 copy tests OK");
+
+// v3.10.609 desktop parity: the reduce-motion switch works
+// on the phone too — it heals, rides in backups, restores
+// like desktop, and stills JS/CSS motion beside the OS.
+{
+  const deck = [{ name: "D", cards: [{ q: "a", a: "b" }] }];
+  for (const [raw, want] of [[true, true], ["開啟", true],
+      ["enabled", true], ["１", true], [1, true],
+      [false, false], ["關閉", false], [0, false]]) {
+    const parsed = m.parseBackup({ app: "cardmark", kind: "backup",
+      settings: { reduce_motion: raw }, decks: deck,
+      stats: {}, daily: {} });
+    assert.equal(parsed.settings.reduce_motion, want,
+      String(raw));
+  }
+  const junk = m.parseBackup({ app: "cardmark", kind: "backup",
+    settings: { reduce_motion: "junk" }, decks: deck,
+    stats: {}, daily: {} });
+  assert.ok(!("reduce_motion" in junk.settings));
+  const alias = m.parseBackup({ app: "cardmark", kind: "backup",
+    settings: { "減少動畫": "開啟" }, decks: deck,
+    stats: {}, daily: {} });
+  assert.equal(alias.settings.reduce_motion, true);
+  const made = m.makeBackup({ decks: deck, stats: {},
+    daily: {}, reduceMotion: true });
+  assert.equal(made.settings.reduce_motion, true);
+  const madeOff = m.makeBackup({ decks: deck, stats: {},
+    daily: {} });
+  assert.equal(madeOff.settings.reduce_motion, false);
+  const src609 = _rfs(new URL("../mobile/app.js",
+    import.meta.url), "utf8");
+  assert.ok(src609.includes(
+    "state.reduceMotion = reminderSwitchValue(src.reduceMotion)"));
+  assert.ok(src609.includes(
+    "state.reduceMotion = settings.reduce_motion"));
+  assert.ok(src609.includes(
+    "!!(state && state.reduceMotion)"));
+  assert.ok(src609.includes('"reduce-motion"'));
+  const css609 = _rfs(new URL("../mobile/style.css",
+    import.meta.url), "utf8");
+  assert.ok(css609.includes("html.reduce-motion *"));
+}
+console.log("mobile v3.10.609 desktop parity tests OK");
+
+// v3.10.610 shortcuts/gestures: a Ctrl/Alt/Meta click belongs
+// to the OS/browser and never activates a control; Shift+click
+// stays a plain click, links/checkboxes/fields keep native
+// chord behaviour.
+{
+  for (const [event, want] of [
+      [{ ctrlKey: true }, true], [{ altKey: true }, true],
+      [{ metaKey: true }, true],
+      [{ ctrlKey: true, shiftKey: true }, true],
+      [{ shiftKey: true }, false], [{}, false],
+      [null, false], [undefined, false]]) {
+    assert.equal(m.pointerChordClick(event), want,
+      JSON.stringify(event));
+  }
+  const src610 = _rfs(new URL("../mobile/app.js",
+    import.meta.url), "utf8");
+  assert.ok(src610.includes("function pointerChordClick(e)"));
+  assert.ok(src610.includes(
+    "if (!pointerChordClick(e)) return;"));
+  assert.ok(src610.includes(
+    "'button, label[role=\"button\"], '"));
+  assert.ok(src610.includes(
+    "el.matches('[id$=\"-sheet\"], #sheet')"));
+  assert.ok(src610.includes(
+    "e.stopPropagation();\n  }, true);"));
+}
+console.log("mobile v3.10.610 shortcuts/gestures tests OK");
+
+// v3.10.611 windows path: every on-disk lookup in this file
+// goes through fileURLToPath; the URL pathname form keeps a
+// leading slash before a Windows drive letter, so path.join
+// built a drive-less path and the precache check reported
+// index.html missing in the v606 EXE run.
+{
+  const fs611 = require("node:fs");
+  const path611 = require("node:path");
+  const self611 = _rfs(fileURLToPath(import.meta.url), "utf8");
+  assert.ok(self611.includes(
+    'import { fileURLToPath } from "node:url";'));
+  assert.ok(!self611.includes(
+    "new URL(import.meta.url)" + ".pathname"));
+  assert.ok((self611.match(/fileURLToPath\(import\.meta\.url\)/g)
+    || []).length >= 8);
+  const mobile611 = path611.join(
+    path611.dirname(fileURLToPath(import.meta.url)), "..",
+    "mobile");
+  assert.ok(fs611.existsSync(
+    path611.join(mobile611, "index.html")));
+}
+console.log("mobile v3.10.611 windows path tests OK");
