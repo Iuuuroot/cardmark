@@ -28,7 +28,7 @@ class V310503Export(unittest.TestCase):
         card = f.Card("q", "a", tags=["Food", "food"])
         self.assertIn("q,a,Food,,", f.export_cards([card], "csv"))
         self.assertEqual(f.export_cards([card], "anki"),
-                         "q\ta\tFood\n")
+                         "#separator:tab\n#html:true\nq\ta\tFood\n")
 
     def test_full_width_separator_and_hash_in_tag(self):
         self.assertEqual(

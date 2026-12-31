@@ -57,9 +57,9 @@ class ExportSpellingTest(unittest.TestCase):
     def test_cloze_alias_and_line_separators(self):
         anki = f.export_cards(CARDS, "anki")
         self.assertEqual(
-            anki.splitlines()[0],
+            anki.splitlines()[2],
             "a<br>b<br>c<br>d<br>e\tx\t")
-        self.assertEqual(len(anki.splitlines()), 3)
+        self.assertEqual(len(anki.splitlines()), 5)
         deck = f.export_cards(CARDS, "md")
         self.assertIn("Q: a\nb\nc\nd\ne\nA: x", deck)
         self.assertIn("Q: The {{Paris}} end", deck)
@@ -126,8 +126,9 @@ console.log(JSON.stringify({
         out = json.loads(result.stdout)
         self.assertEqual(out["cloze"], [True, True, False])
         self.assertTrue(out["anki"].startswith(
+            "#separator:tab\n#html:true\n"
             "a<br>b<br>c<br>d<br>e\tx\t\n"))
-        self.assertEqual(len(out["anki"].split("\n")), 4)
+        self.assertEqual(len(out["anki"].split("\n")), 6)
         self.assertIn("Q: a\nb\nc\nd\ne\nA: x", out["md"])
         self.assertIn("Q: The {{Paris}} end", out["md"])
         self.assertIn("Q: The [...] end", out["md"])

@@ -35,8 +35,7 @@ if (cards[0].q !== "apple" || cards[0].a !== "蘋果" ||
 const band = m.localPhotoCards("data:whole", [], [
   {y:40,h:10,crop:"data:crop",context:"data:ctx",
    occY:33.3,occH:33.3}], {});
-if (!band[0].q.includes("data:ctx") ||
-    band[0].q.includes("data:whole")) throw new Error("band");
+if (band.length !== 0) throw new Error("band");  // v587
 console.log("ok");
 """
         out = subprocess.run(["node", "-e", script], cwd=ROOT,

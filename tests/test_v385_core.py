@@ -388,7 +388,7 @@ class ExportShareTests(unittest.TestCase):
         self.assertIn("x;My_Tag", csv_text)
         anki = flashdrill.export_cards(
             [Card("plain", "text", tags=["t"])], "anki")
-        self.assertEqual(anki, "plain\ttext\tt\n")
+        self.assertEqual(anki, "#separator:tab\n#html:true\nplain\ttext\tt\n")
 
     def test_share_pack_cap_counts(self):
         cards = deck(flashdrill.SHARE_MAX_CARDS + 5)

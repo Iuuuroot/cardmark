@@ -178,6 +178,7 @@ class AnkiExportTests(unittest.TestCase):
         out = flashdrill.export_cards(cards, "anki")
         self.assertEqual(
             out,
+            "#separator:tab\n#html:true\n"
             "a&lt;b&gt;c &amp; &lt;b&gt;x&lt;/b&gt;\t"
             "1 &lt; 2 &amp; 3 &gt; 2<br>next\tt\n")
         back, warnings = flashdrill.parse_import_text(

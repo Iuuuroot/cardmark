@@ -12,6 +12,6 @@ class T(unittest.TestCase):
     def test_desktop_reference(self):
         cards=[f.Card(question="'=formula",answer="Paris",tags=[])]
         self.assertEqual(f.export_cards(cards,"anki"),
-                         "&#39;=formula\tParis\t\n")
+                         "#separator:tab\n#html:true\n&#39;=formula\tParis\t\n")
     def test_version(self): self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 if __name__=="__main__": unittest.main()

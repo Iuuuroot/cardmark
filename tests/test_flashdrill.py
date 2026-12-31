@@ -208,8 +208,9 @@ class ExportTests(unittest.TestCase):
     def test_anki_export(self):
         out = export_cards(self.cards, "anki")
         lines = out.strip().split("\n")
-        self.assertEqual(lines[0], "What is 2+2?\t4\tmath")
-        self.assertEqual(lines[1], "Multi<br>line?\tAnswer<br>with lines")
+        self.assertEqual(lines[0], "#separator:tab")
+        self.assertEqual(lines[2], "What is 2+2?\t4\tmath")
+        self.assertEqual(lines[3], "Multi<br>line?\tAnswer<br>with lines")
 
 
 class TypedAnswerTests(unittest.TestCase):

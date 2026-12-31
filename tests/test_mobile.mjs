@@ -5173,6 +5173,7 @@ console.log("mobile v3.10.384 safe-name tests OK");
     { q: "'=formula", a: "Paris", tags: [], hint: "" }];
   const txt = m.exportCardsAnki(cards);
   assert.equal(txt,
+    "#separator:tab\n#html:true\n" +
     "a&lt;b&gt; don't\tl1<br>l2 t\tmy_tag h\n" +
     "&#39;=formula\tParis\t\n");
   const back = m.parseImportText(txt, "txt").cards;
@@ -7833,9 +7834,9 @@ console.log("mobile v3.10.511 theme page tests OK");
   assert.ok(!ocr[0].q.includes("data:x"));
   const bands = m.localPhotoCards("data:x", [],
     [{ y: 10, h: 20, crop: "data:crop" }], {});
-  assert.equal(bands[0].a, "![photo](data:crop)");
+  assert.deepEqual(bands, []);  // v587: no image strip
   const bare = m.localPhotoCards("data:x", [], [], {});
-  assert.ok(bare[0].q && bare[0].a, "never blank");
+  assert.deepEqual(bare, []);  // v587: honest no-card
   const js = _rfs(new URL("../mobile/app.js",
     import.meta.url), "utf8");
   const handler = js.slice(js.indexOf('$("photo-local")'),
@@ -8267,6 +8268,7 @@ console.log("mobile v3.10.528 badge tests OK");
     { q: "a  \n b", a: long });
   assert.ok(bare[0].q.includes("a b"));
   assert.equal(bare[0].a.length, 1000);
+  assert.deepEqual(bare[0].tags, []);
   assert.deepEqual(
     m.storageSyncPendingActions({ mcAnswered: true }),
     ["reset-choice"]);
@@ -8969,8 +8971,9 @@ console.log("mobile v3.10.553 import tests OK");
     [true, true, false]);
   const anki = m.exportCardsAnki(cards);
   assert.ok(anki.startsWith(
+    "#separator:tab\n#html:true\n" +
     "a<br>b<br>c<br>d<br>e\tx\t\n"));
-  assert.equal(anki.split("\n").length, 4);
+  assert.equal(anki.split("\n").length, 6);
   const md = m.formatDeck(cards);
   assert.ok(md.includes("Q: a\nb\nc\nd\ne\nA: x"));
   assert.ok(md.includes("Q: The {{Paris}} end"));
@@ -9483,8 +9486,7 @@ console.log("mobile v3.10.571 backup tests OK");
   const band = m.localPhotoCards("data:whole", [], [
     { y: 40, h: 10, crop: "data:crop",
       context: "data:ctx", occY: 33.3, occH: 33.3 }], {});
-  assert.ok(band[0].q.includes("data:ctx"));
-  assert.ok(!band[0].q.includes("data:whole"));
+  assert.deepEqual(band, []);  // v587: no image strip
   const js = _rfs(new URL("../mobile/app.js",
     import.meta.url), "utf8");
   const css = _rfs(new URL("../mobile/style.css",
@@ -9662,3 +9664,199 @@ console.log("mobile v3.10.577 performance tests OK");
     "1 character");
 }
 console.log("mobile v3.10.578 copy tests OK");
+
+// v3.10.579: desktop parity — the test count reads the
+// same on phone and desktop, junk kinds never crash.
+{
+  assert.equal(m.cleanTestCount("３０"), 30);
+  assert.equal(m.cleanTestCount("30題"), 30);
+  assert.equal(m.cleanTestCount("30abc"), 20);
+  assert.equal(m.cleanTestCount("30.5"), 20);
+  assert.equal(m.cleanSprintSeconds("９０"), 90);
+  assert.equal(m.cleanSprintSeconds("90秒"), 90);
+  assert.equal(m.cleanSprintSeconds("90abc"), 60);
+  assert.deepEqual(m.cleanTestKinds(123), []);
+  assert.deepEqual(m.cleanTestKinds({ choice: true }),
+                   ["choice"]);
+  assert.deepEqual(m.cleanTestKinds([["choice"]]), []);
+}
+console.log("mobile v3.10.579 parity tests OK");
+
+// v3.10.580: shortcuts/gestures — chords belong to the
+// system; plain gestures unchanged.
+{
+  const base = { isPrimary: true, button: 0, buttons: 1 };
+  for (const mod of ["ctrlKey", "metaKey", "altKey"]) {
+    assert.equal(
+      m.primaryGesturePointer({ ...base, [mod]: true }),
+      false, mod);
+    assert.equal(
+      m.gesturePointerHeld({ buttons: 1, [mod]: true }),
+      false, mod);
+  }
+  assert.equal(m.primaryGesturePointer(base), true);
+  assert.equal(m.gesturePointerHeld({ buttons: 1 }), true);
+}
+console.log("mobile v3.10.580 gesture tests OK");
+
+// v3.10.581: search re-checked — math symbols read as
+// the keys typed for them, a long query still answers.
+{
+  const cards = [
+    { q: "3×4=12 12÷3=4 a≤b √9 π ∞", a: "math",
+      tags: ["Math 101", "food"] },
+    { q: "3*4", a: "typed", tags: [] },
+  ];
+  const n = (q) => m.searchCards(cards, q).length;
+  assert.equal(n("3x4"), 2);
+  assert.equal(n("3*4"), 2);
+  assert.equal(n("12/3"), 1);
+  assert.equal(n("a<=b"), 1);
+  assert.equal(n("sqrt9"), 1);
+  assert.equal(n("pi"), 1);
+  assert.equal(n("#math 101"), 1);
+  assert.equal(n("#math"), 0);
+  assert.equal(m.searchFold("約翰·史密斯"),
+               "約翰·史密斯");
+  const words = Array.from({ length: 3000 },
+    (_, i) => "w" + i);
+  const big = [{ q: words.join(" "), a: "y",
+                 tags: ["Math 101"] }];
+  assert.equal(
+    m.searchCards(big, words.join(" ")).length, 1);
+  assert.equal(m.searchCards(
+    big, "#math 101 " + words.join(" ")).length, 1);
+}
+console.log("mobile v3.10.581 search tests OK");
+
+// v3.10.582: import re-checked — a separator inside
+// quotes is card text, sep=";"/sep=tab declares, a
+// named Quizlet separator reads its full-width twin.
+{
+  const imp = (t, fmt) => m.parseImportText(t, fmt, []).cards
+    .map((c) => [c.q, c.a]);
+  assert.deepEqual(
+    imp('"apple,red";蘋果\n"banana,yellow";香蕉\n', "csv"),
+    [["apple,red", "蘋果"], ["banana,yellow", "香蕉"]]);
+  assert.deepEqual(imp('"apple\tred",蘋果\n', "txt"),
+                   [["apple\tred", "蘋果"]]);
+  assert.deepEqual(imp('sep=";"\napple;蘋果,好吃\n', "csv"),
+                   [["apple", "蘋果,好吃"]]);
+  assert.deepEqual(imp("sep=tab\napple\t蘋果,好吃\n", "csv"),
+                   [["apple", "蘋果,好吃"]]);
+  assert.deepEqual(imp("sep=banana\t蘋果\n", null),
+                   [["sep=banana", "蘋果"]]);
+  assert.deepEqual(
+    m.parseQuizletText("apple：蘋果\nbanana:香蕉",
+                       "colon", "newline", [])
+      .cards.map((c) => [c.q, c.a]),
+    [["apple", "蘋果"], ["banana", "香蕉"]]);
+  assert.equal(m.parseQuizletText(
+    "apple;蘋果", "；", "newline", []).cards.length, 0);
+}
+console.log("mobile v3.10.582 import tests OK");
+
+// v3.10.583: export re-checked — an Anki question
+// starting with # stays a card, headers say tab+HTML.
+{
+  const out = m.exportCardsAnki([
+    { q: "#fruit", a: "a #x", tags: [] },
+    { q: "#separator:comma", a: "蘋果", tags: [] },
+    { q: "＃fruit", a: "line1\nline2", tags: ["food"] },
+  ]);
+  assert.ok(out.startsWith(
+    "#separator:tab\n#html:true\n&#35;fruit\ta #x\t\n"));
+  assert.ok(out.includes("&#35;separator:comma\t蘋果\t\n"));
+  assert.ok(out.includes("&#65283;fruit\tline1<br>line2\tfood"));
+  assert.deepEqual(
+    m.parseImportText(out, null, []).cards
+      .map((c) => [c.q, c.a]),
+    [["#fruit", "a #x"], ["#separator:comma", "蘋果"],
+     ["＃fruit", "line1\nline2"]]);
+  assert.equal(m.exportCardsAnki([]), "");
+}
+console.log("mobile v3.10.583 export tests OK");
+
+// v3.10.584: print re-checked — a linked photo prints
+// as the link, a bold address is not repeated, and a
+// "# #food" tag prints one hash.
+{
+  const sheet = m.printableHtml([
+    { q: "[![cat](assets/cat.png)](https://example.com)",
+      a: "ans", tags: ["# #food"] },
+    { q: "[**https://example.com**](https://example.com)",
+      a: "ans", tags: [] },
+  ], "T", "zh");
+  assert.ok(sheet.includes('<img class="card-img" alt="cat"'));
+  assert.ok(sheet.includes('class="linked"'));
+  assert.ok(sheet.includes("#food</div>"));
+  assert.ok(!sheet.includes("##food"));
+  assert.equal(sheet.split('class="link-url"').length - 1, 1);
+}
+console.log("mobile v3.10.584 print tests OK");
+
+// v3.10.585: share re-checked — a titled photo is
+// listed in the pack and a parenthesised file name
+// stays whole.
+{
+  const pack = m.makeSharePack([
+    { q: '![cat](assets/cat.png "title")', a: "a" },
+    { q: "![dog](assets/dog(1).png)", a: "a" },
+  ], "x");
+  assert.deepEqual(pack.images.map((i) => i.reference),
+    ["assets/cat.png", "assets/dog(1).png"]);
+  assert.ok(m.shareText(pack, "en", false)
+    .includes("2 image references"));
+  const parsed = m.parseSharePack({
+    kind: "cardmark-share", share_version: 1, name: "x",
+    cards: [{ question: '![cat](assets/cat.png "title")',
+              answer: "a" }] });
+  assert.deepEqual(parsed.images.map((i) => i.reference),
+    ["assets/cat.png"]);
+}
+console.log("mobile v3.10.585 share tests OK");
+
+// v3.10.586: backup re-checked — settings entries and
+// a deck name map restore whole.
+{
+  const base = { kind: "cardmark-backup",
+    backup_version: 1, stats: {}, daily: {} };
+  const a = m.parseBackup({ ...base, settings: [
+    { key: "theme", value: "dark" },
+    { key: "gemini_api_key", value: "SECRET" }] });
+  assert.deepEqual(a.settings, { theme: "night" });
+  const b = m.parseBackup({ ...base,
+    settings: [["theme", "dark"]] });
+  assert.deepEqual(b.settings, { theme: "night" });
+  const c = m.parseBackup({ ...base, decks: {
+    "食物": [{ q: "apple", a: "蘋果" }],
+    "飲料": { cards: [{ q: "tea", a: "茶" }] } } });
+  assert.deepEqual(c.decks.map((d) => d.name),
+    ["食物", "飲料"]);
+  assert.deepEqual(c.decks.map((d) => d.cards[0].q),
+    ["apple", "tea"]);
+}
+console.log("mobile v3.10.586 backup tests OK");
+
+// v3.10.587: local photo making is normal text cards only.
+{
+  assert.deepEqual(m.localPhotoCards("data:whole", [], [
+    { y: 40, h: 10, crop: "data:crop",
+      context: "data:ctx" }], {}), []);
+  assert.deepEqual(
+    m.localPhotoCards("data:whole", [], [], {}), []);
+  const ocr = m.localPhotoCards("data:whole", [
+    { text: "apple 蘋果", x: 0, y: 0, w: 1, h: 1 }], [], {});
+  assert.deepEqual([ocr[0].q, ocr[0].a, ocr[0].tags],
+    ["apple", "蘋果", []]);
+  assert.ok(!JSON.stringify(ocr).includes("whole"));
+  assert.deepEqual(m.visibleTags(
+    { tags: ["auto", "#AUTO", "food"] }, "蘋果"), ["food"]);
+  const js = _rfs(new URL("../mobile/app.js",
+    import.meta.url), "utf8");
+  const handler = js.slice(js.indexOf('$("photo-local")'),
+                           js.indexOf('$("photo-auto")'));
+  assert.ok(handler.includes('toast(t("localNoText"))'));
+  assert.ok(!handler.includes("contentBands(rowDark)"));
+}
+console.log("mobile v3.10.587 local text tests OK");

@@ -19,7 +19,7 @@ class LocalPhotoCards(unittest.TestCase):
     def test_mobile_local_makes_cards(self):
         self.assertIn("function localPhotoCards(", JS)
         self.assertIn("TextDetector", JS)
-        self.assertIn("contentBands(rowDark)", JS)
+        self.assertNotIn("contentBands(rowDark)", JS)  # v587
         handler = JS[JS.index('$("photo-local")'):
                      JS.index('$("photo-auto")')]
         self.assertIn("localPhotoCards(photo, blocks, bands",
@@ -43,9 +43,9 @@ if (ocr.length !== 1 || ocr[0].q !== "apple" ||
   throw new Error("ocr");
 const bands = m.localPhotoCards("data:x", [],
   [{y:10,h:20,crop:"data:crop"}], {q:"", a:""});
-if (bands[0].a !== "![photo](data:crop)") throw new Error("band");
+if (bands.length !== 0) throw new Error("band");  // v587
 const bare = m.localPhotoCards("data:x", [], [], {});
-if (!bare[0].q || !bare[0].a) throw new Error("bare");
+if (bare.length !== 0) throw new Error("bare");  // v587
 const typed = m.localPhotoCards("data:x", [], [],
   {q:"Q", a:"意思"});
 if (typed[0].a !== "意思") throw new Error("typed");
