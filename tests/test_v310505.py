@@ -136,7 +136,7 @@ class V310505Backup(unittest.TestCase):
                        "function aliasField",
                        "stripBackupSecrets(settings)",
                        "stripBackupSecrets(cleanSettings)",
-                       "backupFold(data.kind)"):
+                       "backupKindOk(data.kind)"):
             self.assertIn(needle, js)
 
     def test_version_consistent(self):

@@ -1563,11 +1563,14 @@ console.log("mobile v3.7.2 cover/today/perf tests OK");
   // L7: share images type check + strict share_version.
   const pack = m.makeSharePack(
     [{ q: "q", a: "a", tags: [] }], "deck");
-  assert.throws(() => m.parseSharePack(
-    { ...pack, images: "assets/cat.jpg" }), /images are damaged/);
-  assert.throws(() => m.parseSharePack(
-    { ...pack, images: { reference: "x" } }),
-    /images are damaged/);
+  // v3.10.542: one image note / a bare reference is
+  // the same images (desktop parity), not damaged.
+  assert.equal(m.parseSharePack(
+    { ...pack, images: "assets/cat.jpg" })
+    .images[0].reference, "assets/cat.jpg");
+  assert.equal(m.parseSharePack(
+    { ...pack, images: { reference: "x" } })
+    .images[0].reference, "x");
   for (const bad of [1.5, 0, undefined, null, "1abc", "1_0", true]) {
     assert.throws(() => m.parseSharePack(
       { ...pack, share_version: bad }), /bad version/,
@@ -2221,6 +2224,9 @@ console.log("mobile v3.7.6 core-mirror tests OK");
     return { stores, calls, dispatch };
   }
   const cacheName = sw.match(/const CACHE = "([^"]+)"/)[1];
+  // v3.10.546: only a parseably older cache may lend.
+  const oldCacheName = cacheName.replace(
+    /(\d+)$/, (n) => String(Number(n) - 1));
   { // core asset fails: install rejects (v3.10.25 — the new
     // worker goes redundant, old complete shell keeps serving)
     const { calls, dispatch } = await runSw({ fail: ["app.js"] });
@@ -2240,7 +2246,7 @@ console.log("mobile v3.7.6 core-mirror tests OK");
   { // non-core failure filled from the previous cache
     const { stores, calls, dispatch } = await runSw({
       fail: ["icon-512.png"],
-      seed: { "cardmark-old": ["icon-512.png"] } });
+      seed: { [oldCacheName]: ["icon-512.png"] } });
     await dispatch("install");
     assert.equal(calls.skip, 1);
     assert.ok(stores.get(cacheName).has("icon-512.png"));
@@ -2248,11 +2254,11 @@ console.log("mobile v3.7.6 core-mirror tests OK");
   { // activate with partial core: old cache survives
     const { stores, calls, dispatch } = await runSw({ seed: {
       [cacheName]: ["index.html"],
-      "cardmark-old": ["index.html", "style.css", "app.js"],
+      [oldCacheName]: ["index.html", "style.css", "app.js"],
       "other-app": ["x"],
     } });
     await dispatch("activate");
-    assert.ok(stores.has("cardmark-old"));
+    assert.ok(stores.has(oldCacheName));
     assert.ok(stores.has("other-app"));
     assert.equal(calls.claim, 1);
   }
@@ -2260,10 +2266,10 @@ console.log("mobile v3.7.6 core-mirror tests OK");
     // old cache still survives (v3.10.25)
     const partial = await runSw({ seed: {
       [cacheName]: ["index.html", "style.css", "app.js"],
-      "cardmark-old": ["index.html"],
+      [oldCacheName]: ["index.html"],
     } });
     await partial.dispatch("activate");
-    assert.ok(partial.stores.has("cardmark-old"));
+    assert.ok(partial.stores.has(oldCacheName));
   }
   { // activate with complete shell: own old caches deleted only
     const shell = ["./", "index.html", "style.css", "app.js",
@@ -2273,11 +2279,11 @@ console.log("mobile v3.7.6 core-mirror tests OK");
       "fonts/OFL-openhuninn.txt"];
     const { stores, dispatch } = await runSw({ seed: {
       [cacheName]: shell,
-      "cardmark-old": ["index.html"],
+      [oldCacheName]: ["index.html"],
       "other-app": ["x"],
     } });
     await dispatch("activate");
-    assert.ok(!stores.has("cardmark-old"));
+    assert.ok(!stores.has(oldCacheName));
     assert.ok(stores.has("other-app"));
     assert.ok(stores.has(cacheName));
   }
@@ -4327,7 +4333,7 @@ console.log("mobile v3.8.4 accessibility tests OK");
   assert.equal(appJs.split("distinctAnswers(card").length - 1, 1);
   // Deck star updates in place; sheet-open + cross-tab
   // sync rebuild (v3.10.17 stale deck rows).
-  assert.equal(appJs.split("renderDecks(true)").length - 1, 4); // +v3.10.401 create deck
+  assert.equal(appJs.split("renderDecks(true)").length - 1, 5); // +v3.10.545 cleared sync
   assert.ok(layer.includes(
     "contain-intrinsic-size:auto 56px"));
   // Rules/version untouched by the speed pass.
@@ -7116,7 +7122,9 @@ console.log("mobile v3.10.496 remote-lock tests OK");
   const seed = (name, entries) =>
     stores.set(name, new Map(Object.entries(entries)));
   seed(cacheName, { "https://example.test/app/index.html": "new-index" });
-  seed("cardmark-old", {
+  // v3.10.546: fallback cache is a real older version.
+  seed(cacheName.replace(/(\d+)$/,
+       (n) => String(Number(n) - 1)), {
     "https://example.test/app/app.js": "old-app",
     "https://example.test/app/index.html": "old-index" });
   const cacheOf = (name) => {
@@ -8487,3 +8495,242 @@ console.log("mobile v3.10.538 deck editing tests OK");
   assert.equal(preview539.tagCount, 15);
 }
 console.log("mobile v3.10.539 import preview tests OK");
+{
+  // v3.10.540: export reads the shapes restore reads.
+  const cards540 = [
+    { "題目": ["line1", "line2"], "答案": { text: "ans" },
+      "標籤": "food bar", "提示": ["h1", "h2"],
+      "來源": "src" },
+    { q: "apple", a: "蘋果",
+      tags: { food: true, bar: false } },
+    null, "junk", { q: "", a: "" }];
+  const csv540 = m.exportCardsCsv(cards540);
+  assert.ok(csv540.includes(
+    '"line1\nline2",ans,bar;food,src,"h1\nh2"'));
+  assert.ok(!csv540.includes("[object"));
+  assert.ok(m.exportCardsAnki(cards540).includes(
+    "line1<br>line2\tans\tbar food"));
+  assert.ok(m.formatDeck(cards540).includes(
+    "Q: line1\nline2\nA: ans"));
+  assert.deepEqual(m.exportTags("food bar"),
+                   ["bar", "food"]);
+  assert.deepEqual(
+    m.exportTags({ food: true, bar: false }), ["food"]);
+  assert.deepEqual(m.exportTags(["My Tag"]), ["My_Tag"]);
+}
+console.log("mobile v3.10.540 export tests OK");
+{
+  // v3.10.541: print reads the shapes restore reads.
+  const alias541 = [
+    { "題目": ["line1", "line2"], "答案": { text: "ans" },
+      "標籤": "food bar", "提示": ["h1", "h2"] },
+    null, "junk", { q: "", a: "" }];
+  const sheet541 = m.printableHtml(alias541);
+  for (const text of ["line1", "line2", "#food", "h1"])
+    assert.ok(sheet541.includes(text), text);
+  assert.ok(sheet541.includes("· 2 張"));
+  assert.ok(!sheet541.includes("[object"));
+  const deck541 = m.printableHtml(
+    { "牌組名稱": "My Deck", "卡片": alias541 });
+  assert.ok(deck541.includes("line1"));
+  assert.ok(deck541.includes("My Deck"));
+  assert.ok(m.printableHtml({ q: "apple", a: "x" })
+    .includes("apple"));
+  assert.ok(m.printableHtml([{ q: "q", a: "a" }],
+    { text: "My Deck" }).includes("<title>My Deck —"));
+  assert.ok(m.printableHtml([{ q: "q", a: "a" }], "T",
+    "簡體中文").includes('<html lang="zh-Hant"'));
+  assert.equal(m.printLinkedImages(
+    [{ "題目": "![alt](assets/pic.png)", "答案": "a" }]), 1);
+}
+console.log("mobile v3.10.541 print tests OK");
+
+{
+  // v3.10.542: share pack reads the shapes it shows.
+  const cards542 = [
+    { q: "apple", a: "蘋果" }, { q: "cat", a: "貓" }];
+  const made542 = m.makeSharePack(
+    { "牌組名稱": "Fruit", "卡片": cards542 });
+  assert.equal(made542.card_count, 2);
+  assert.equal(made542.name, "Fruit");
+  assert.equal(m.makeSharePack(
+    { c1: cards542[0] }).card_count, 1);
+  assert.equal(m.makeSharePack(cards542[0]).card_count, 1);
+  assert.equal(m.makeSharePack(
+    cards542, ["My", "Deck"]).name, "My Deck");
+  const pack542 = m.makeSharePack(cards542, "Fruit");
+  const alias542 = { ...pack542 };
+  delete alias542.kind; delete alias542.share_version;
+  alias542["類型"] = "分享包"; alias542["版本"] = "v1";
+  assert.equal(m.parseSharePack(alias542).cardCount, 2);
+  assert.throws(() => m.parseSharePack(
+    { ...pack542, kind: "cardmark-backup" }),
+    /not a CardMark share pack/);
+  const img542 = m.parseSharePack({ ...pack542,
+    images: [{ "圖片": "x.png", side: "答案",
+               card_index: "１", alt: ["a", "b"] }] });
+  assert.equal(img542.images[0].side, "answer");
+  assert.equal(img542.images[0].card_index, 1);
+  assert.equal(img542.images[0].alt, "a\nb");
+  const cloze542 = m.parseSharePack({ ...pack542,
+    cards: [{ q: "a", a: "b", "填空": "開啟" }],
+    truncated: "開啟" });
+  assert.equal(cloze542.cards[0].cloze, true);
+  assert.equal(cloze542.truncated, true);
+  assert.equal(m.sharePackPreview(
+    { ...pack542, truncated: "開啟" }).truncated, true);
+  const text542 = m.shareText(
+    { "牌組名稱": "水果", "卡片": cards542,
+      images: { src: "x.png" } }, "zh", false);
+  assert.ok(text542.includes("水果（2 張卡）"), text542);
+  assert.ok(text542.includes("1 個圖片引用"), text542);
+  const code542 = m.encodeShareCode(pack542);
+  const token542 = code542.slice(4);
+  const std542 = Buffer.from(
+    token542.replace(/-/g, "+").replace(/_/g, "/"),
+    "base64").toString("base64");
+  assert.equal(m.decodeShareCode(
+    "CM1." + std542).cardCount, 2);
+  assert.equal(m.decodeShareCode(
+    "CM1：" + token542).cardCount, 2);
+  assert.equal(m.decodeShareCode(
+    "CM1. " + token542).cardCount, 2);
+}
+console.log("mobile v3.10.542 share tests OK");
+
+{
+  // v3.10.543: backup reads the shapes it shows.
+  const deck543 = { id: "d1", name: "Deck",
+    cards: [{ q: "apple", a: "蘋果" }] };
+  const alias543 = {
+    "類型": "備份", "版本": "v1", "牌組": [deck543],
+    "學習進度": { x: { right: 2 } },
+    "每日紀錄": { "2026-12-31":
+      { reviewed: 3, correct: 2 } },
+    "設定": [{ theme: "night" }] };
+  const parsed543 = m.parseBackup(alias543);
+  assert.equal(parsed543.decks.length, 1);
+  assert.equal(parsed543.decks[0].cards.length, 1);
+  assert.equal(parsed543.stats.x.right, 2);
+  assert.equal(
+    parsed543.daily["2026-12-31"].reviewed, 3);
+  assert.equal(parsed543.settings.theme, "night");
+  const junkTwin543 = m.parseBackup({
+    kind: "junk", "類型": "備份",
+    backup_version: "junk", "版本": "第1版",
+    decks: "junk", "牌組": { d1: deck543 },
+    stats: "junk", "進度": [{ id: "x", right: 1 }],
+    daily: [{ "日期": "2026-12-31",
+              reviewed: 1, correct: 1 }] });
+  assert.equal(junkTwin543.decks[0].id, "d1");
+  assert.equal(junkTwin543.stats.x.right, 1);
+  assert.equal(m.parseBackup({
+    kind: "cardmark backup", backup_version: "1.0",
+    decks: deck543 }).decks.length, 1);
+  assert.throws(() => m.parseBackup({
+    kind: "cardmark-share", backup_version: 1,
+    decks: [deck543] }), /not a CardMark backup/);
+  assert.throws(() => m.parseBackup({
+    "類型": "備份", "版本": 2, "牌組": [deck543] }),
+    /newer CardMark/);
+  assert.throws(() => m.parseBackup({
+    kind: "cardmark-backup", backup_version: 1,
+    stats: "junk", decks: [deck543] }), /damaged/);
+}
+console.log("mobile v3.10.543 backup tests OK");
+
+{
+  // v3.10.544: restore merge reads the choice as written.
+  const cur544 = { stats: { x: { right: 1 } }, daily: {} };
+  for (const mode544 of ["Merge", "合併", "ＭＥＲＧＥ"]) {
+    assert.equal(m.mergeBackupData(
+      cur544, { stats: { x: { right: 5 } } }, mode544)
+      .stats.x.right, 5);
+  }
+  const alias544 = {
+    "學習進度": [{ id: "x", right: 5 }],
+    "每日紀錄": [{ date: "2026-12-31",
+                   reviewed: 3, correct: 2 }],
+    "設定": [{ theme: "night",
+               folders: { f1: { name: "F",
+                                decks: ["d1"] } },
+               deck_covers: [{ id: "d1", color: "sky",
+                               icon: "star" }] }],
+    "牌組": { d1: { name: "D",
+                    cards: [{ q: "a", a: "b" }] } } };
+  const merged544 = m.mergeBackupData(cur544, alias544, "合併");
+  assert.equal(merged544.stats.x.right, 5);
+  assert.equal(merged544.daily["2026-12-31"].reviewed, 3);
+  assert.equal(merged544.settings.folders[0].id, "f1");
+  assert.equal(merged544.settings.deck_covers.d1.color, "sky");
+  assert.equal(merged544.decks[0].id, "d1");
+  assert.equal(m.mergeBackupData(cur544, alias544, "覆蓋")
+    .stats.x.right, 5);
+  assert.throws(() => m.mergeBackupData(cur544, {}, "覆蓋"),
+    /empty/);
+  assert.throws(() => m.mergeBackupData(cur544, {}, "junk"),
+    /unknown restore mode/);
+  const plan544 = m.planBackupDeckMerge(
+    "D", { d1: { name: "D", cards: [] } }, []);
+  assert.equal(plan544.decks[0].name, "D (2)");
+  const union544 = m.mergeFoldersCovers(
+    [], {}, { f1: { name: "F", decks: ["d1"] } },
+    [{ id: "d1", color: "sky", icon: "star" }]);
+  assert.equal(union544.folders[0].id, "f1");
+  assert.equal(union544.covers.d1.color, "sky");
+}
+console.log("mobile v3.10.544 restore merge tests OK");
+{
+  // v3.10.545: cross-tab sync — same question stays one
+  // card, a clear is adopted, side keys sync.
+  const clone545 = (o) => JSON.parse(JSON.stringify(o));
+  const base545 = { decks: [{ id: "d1", name: "A",
+      cards: [{ q: "q1", a: "a1" }] }],
+    stats: {}, daily: {}, folders: [], deckCovers: {},
+    activeDeck: 0 };
+  const local545 = clone545(base545);
+  const healed545 = clone545(base545);
+  local545.decks[0].cards[0].a = "local";
+  healed545.decks[0].cards[0].a = "remote";
+  healed545.decks[0].cards[0].hint = "hh";
+  const merged545 = m.mergePendingProgress(
+    local545, healed545, base545);
+  assert.equal(merged545.decks[0].cards.length, 1);
+  assert.equal(merged545.decks[0].cards[0].a, "local");
+  assert.equal(merged545.decks[0].cards[0].hint, "hh");
+  const keys545 = { state: "K", assessment: "A",
+    geminiKey: "G", firstRun: "F",
+    lastSavedJson: "{\"x\":1}" };
+  assert.equal(m.storageSyncPlan({ key: null }, keys545),
+               "cleared");
+  assert.equal(m.storageSyncPlan(
+    { key: "K", newValue: null }, keys545), "cleared");
+  assert.equal(m.storageSyncPlan(
+    { key: "K", newValue: "{}" }, keys545), "adopt");
+  assert.equal(m.storageSyncPlan(
+    { key: "G", newValue: "k" }, keys545), "gemini-key");
+}
+console.log("mobile v3.10.545 cross-tab sync tests OK");
+// v3.10.546: PWA update re-checked — worker script fetched
+// fresh (plain-register fallback), hourly + bfcache-restore
+// checks, Update now asks the waiting worker to take over.
+{
+  const src = _rfs(new URL("../mobile/app.js", import.meta.url),
+                   "utf8");
+  assert.ok(src.includes('{ updateViaCache: "none" }'));
+  assert.ok(src.includes("swPlainRegister"));
+  assert.ok(src.includes(
+    "setInterval(maybeCheck, UPDATE_CHECK_MS)"));
+  assert.ok(src.includes('window.addEventListener("pageshow"'));
+  assert.ok(src.includes("if (!e.persisted) return;"));
+  assert.ok(src.includes(
+    'waiting.postMessage({ type: "SKIP_WAITING" })'));
+  assert.ok(src.includes("updateReloadArmed"));
+  const sw = _rfs(new URL("../mobile/sw.js", import.meta.url),
+                  "utf8");
+  assert.ok(sw.includes("function matchOlder(request)"));
+  assert.ok(sw.includes("cacheCmp(k) !== 1"));
+  assert.ok(!sw.includes("caches.match(url)"));
+  assert.ok(sw.includes('e.data.type === "SKIP_WAITING"'));
+}
+console.log("mobile v3.10.546 PWA-update tests OK");

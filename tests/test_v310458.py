@@ -35,11 +35,12 @@ class ShareRecheck(unittest.TestCase):
         self.assertIn("function shareSingleLine", JS)
         self.assertIn("shareSingleLine(name)", JS)
         self.assertIn("shareSingleLine(deckName(data))", JS)
-        # v3.10.506: Name spelling too.
-        self.assertIn('shareSingleLine(field("name"))', JS)
+        # v3.10.542: 牌組名稱 / title and lines/{text}
+        # names too (deckName), still single-line.
+        self.assertIn("deckName(pack || {})", JS)
         # Share text counts the actual cards, not a
         # hand-written card_count.
-        self.assertIn("Array.isArray(rawCards)", JS)
+        self.assertIn("deckCards(pack || {})", JS)
 
     def test_embedded_photo_not_missing_and_images_capped(self):
         pack = {"kind": "cardmark-share", "share_version": 1,

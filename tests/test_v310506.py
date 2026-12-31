@@ -128,7 +128,7 @@ class V310506Share(unittest.TestCase):
 
     def test_mobile_mirror_wiring(self):
         js = read("mobile", "app.js")
-        for needle in ("backupFold(data.kind)",
+        for needle in ("backupKindOk(data.kind)",
                        "function shareTokenFold",
                        "function sharePackOut",
                        "stripBackupSecrets({ ...pack })",

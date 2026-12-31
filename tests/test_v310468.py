@@ -81,7 +81,7 @@ class Wiring(unittest.TestCase):
     def test_storage_sync_refreshes_picker(self):
         at = JS.index('window.addEventListener("storage"')
         self.assertIn("renderThemePicker();",
-                      JS[at:at + 6000])
+                      JS[at:at + 12000])  # v3.10.545 handler grew
 
     def test_head_map_own_keys_only(self):
         self.assertIn(

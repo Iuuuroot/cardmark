@@ -60,7 +60,11 @@ class V31021(unittest.TestCase):
     def test_sw_atomic_shell(self):
         sw = read("mobile", "sw.js")
         self.assertIn("SHELL.map((url) => cache.match(url))", sw)
-        self.assertIn("caches.match(url).then((hit)", sw)
+        # v3.10.546: the non-core fill borrows only from
+        # older cardmark caches, never the global match
+        # (another app on this origin / a newer update).
+        self.assertIn("matchOlder(url).then((hit)", sw)
+        self.assertNotIn("caches.match(url)", sw)
         self.assertNotIn("caches.match(e.request", sw)
         # v3.10.497: fetch goes through matchShell (current
         # cache first, previous only for an evicted entry).

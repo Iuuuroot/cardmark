@@ -67,7 +67,9 @@ class V310442Print(unittest.TestCase):
         self.assertIn("Array.isArray(cards)", block)
         # v3.10.501: sliced by character, not UTF-16 unit.
         self.assertIn("].slice(0, 200).join(\"\")", block)
-        self.assertIn('.split("-")[0] === "zh"', block)
+        # v3.10.541: language read the way it reads
+        # (簡體中文 / cht), not just the primary subtag.
+        self.assertIn('cleanLanguage(sideText(', block)
         # Double-marker and wide-code fixes.
         self.assertIn("ul{list-style:none", block)
         self.assertIn("pre{white-space:pre-wrap", block)
