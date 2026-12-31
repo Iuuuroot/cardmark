@@ -61,7 +61,7 @@ class V310443Tags(unittest.TestCase):
         i = js.index("function parseTagInput(")
         block = js[i:i + 700]
         self.assertIn("，、；｜", block)
-        self.assertIn("parseTagInput, masteryLevel", js)
+        self.assertIn("parseTagInput, tagList, cardTagList", js)
         self.assertIn('parseTagInput($("f-tags").value)', js)
         self.assertIn('parseTagInput($("browser-tag").value)',
                       js)

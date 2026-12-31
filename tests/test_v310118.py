@@ -48,9 +48,9 @@ class SuspendedTests(unittest.TestCase):
         # v3.10.384: suspended checks go through cleanBool
         # so suspended:"false" does not vanish the card.
         self.assertIn(
-            "if (rec && cleanBool(rec.suspended)) continue;", js)
+            "if (rec && recordSuspended(rec)) continue;", js)
         # v3.10.384: statsSummary early-continues on suspended
-        self.assertIn("if (cleanBool(rec.suspended)) continue;", js)
+        self.assertIn("if (recordSuspended(rec)) continue;", js)
     def test_version(self):
         self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 if __name__ == "__main__":

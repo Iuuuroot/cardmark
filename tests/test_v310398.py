@@ -84,9 +84,9 @@ class V310398Pipeline(unittest.TestCase):
         js = read("mobile", "app.js")
         self.assertIn("browserQuery.trim()", js)
         self.assertIn("const filtered = browserMastery", js)
-        self.assertIn("const right = safeNum(rec.right);", js)
+        self.assertIn('const right = recordCount(rec, "right");', js)
         self.assertNotIn(
-            "return total ? safeNum(rec.right) / total", js)
+            "return total ? recordCount(rec, \"right\") / total", js)
 
     def test_version_consistent(self):
         self.assertTrue(f.__version__.startswith("3.10."))

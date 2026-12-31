@@ -17,7 +17,10 @@ class CasefoldTests(unittest.TestCase):
     def test_mobile_mirrors(self):
         js = (ROOT / "mobile/app.js").read_text(encoding="utf-8")
         self.assertIn("function caseFoldExtra", js)
-        self.assertIn("caseFoldExtra(speechText(text)", js)
+        # v3.10.514: look-alike fold sits between.
+        self.assertIn(
+            "caseFoldExtra(foldLookalikes(speechText(text)",
+            js)
         for pair in ("µ", "ſ", "ϕ", "և"):
             self.assertIn(pair, js)
     def test_version(self):

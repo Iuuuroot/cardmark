@@ -51,8 +51,8 @@ class RecentTextSpellings(unittest.TestCase):
 
     def test_mobile_mirror(self):
         self.assertIn("function recentEntry(item)", JS)
-        self.assertIn("raw.map(recentEntry)", JS)
-        self.assertIn("out.recent_results.map(recentEntry)", JS)
+        self.assertIn("value.map(recentEntry)", JS)
+        self.assertIn("recentEntries(out.recent_results)", JS)
 
 
 class FutureLastWrong(unittest.TestCase):

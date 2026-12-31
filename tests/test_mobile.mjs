@@ -1262,10 +1262,28 @@ console.log("mobile v3.7.0 plan/share/sprint tests OK");
   assert.deepEqual(m.setDeckCover(covers, "deck-1", null, null),
                    {});
   assert.deepEqual(m.cleanDeckCovers("junk"), {});
-  assert.deepEqual(m.cleanDeckCovers({
+  // v3.10.519: one chosen half sticks; both junk drops.
+  assert.equal(m.cleanDeckCovers({
     ok: { color: "mint", icon: "book" },
-    bad: { color: "junk", icon: "book" } }),
-    { ok: { color: "mint", icon: "book" } });
+    bad: { color: "junk", icon: "book" } }).bad.icon,
+    "book");
+  assert.deepEqual(m.cleanDeckCovers({
+    bad: { color: "junk", icon: "junk" } }), {});
+  assert.deepEqual(m.cleanDeckCovers({
+    a: { Color: "sky", Icon: "star" },
+    b: { "顏色": "天空藍", "圖示": "星星" },
+    c: { color: "#3B82F6", icon: "⭐" },
+    d: "rose/moon" }), {
+    a: { color: "sky", icon: "star" },
+    b: { color: "sky", icon: "star" },
+    c: { color: "sky", icon: "star" },
+    d: { color: "rose", icon: "moon" } });
+  assert.deepEqual(m.setDeckCover(
+    { d: { color: "sky", icon: "star" } }, "d", "rose"),
+    { d: { color: "rose", icon: "star" } });
+  assert.equal(m.deckCoverFor(
+    { " deck ": { color: "sky", icon: "star" } },
+    "deck").custom, true);
   // v3.10.486: glyph ink readable on every cover colour
   // (white was 2.0-2.8:1 on amber/mint/teal/coral), the
   // newest cover sticks at the cap, look-alike stored
@@ -1321,9 +1339,11 @@ console.log("mobile v3.7.0 plan/share/sprint tests OK");
   assert.deepEqual(parsed.settings, {});
   assert.throws(() => m.parseBackup({ kind: "cardmark-backup",
     backup_version: 1, stats: {}, daily: "junk" }), /damaged/);
-  // Regression heals: folder string decks, junk due, shortcut Y.
+  // Regression heals: folder string decks (v3.10.518: one
+  // deck key, never split), junk due, shortcut Y.
   assert.deepEqual(
-    m.cleanFolders([{ name: "x", decks: "abc" }])[0].decks, []);
+    m.cleanFolders([{ name: "x", decks: "abc" }])[0].decks,
+    ["abc"]);
   assert.equal(m.isDue({ due: "junk" }), true);
   assert.equal(m.isDue({ due: "2026-13-99" }), true);
   assert.equal(m.shortcutAction("y"), "today");
@@ -1400,7 +1420,8 @@ console.log("mobile v3.7.2 cover/today/perf tests OK");
   assert.deepEqual(healed.decks[0].cards.map((c) => c.q),
                    ["42", "ok"]);
   assert.equal(healed.decks[0].cards[0].a, "");
-  assert.deepEqual(healed.decks[0].cards[0].tags, []);
+  // v3.10.520: a string tags field is the tag it names.
+  assert.deepEqual(healed.decks[0].cards[0].tags, ["nope"]);
   assert.equal(healed.decks[0].cards[0].hint, "9");
   // v3.10.472: stored tags heal to the canonical spelling
   // (Geo -> geo), like every tag entry point already did.
@@ -1439,7 +1460,7 @@ console.log("mobile v3.7.2 cover/today/perf tests OK");
   const parsedBackup = m.parseBackup(backupJson(0));
   assert.equal(parsedBackup.decks[0].name, "5");
   assert.deepEqual(parsedBackup.decks[0].cards,
-    [{ q: "1", a: "2", tags: [], hint: "" }]);
+    [{ q: "1", a: "2", tags: ["x"], hint: "" }]); // v520 string tag
   assert.equal(m.mergeBackupData({ stats: {}, daily: {} },
     parsedBackup, "overwrite").active_deck, 0);
   assert.equal(m.makeBackup({ decks: three, activeDeck: 99,
@@ -7804,3 +7825,174 @@ console.log("mobile v3.10.511 theme page tests OK");
   assert.ok(js.includes("if (!a && frontPhoto)"));
 }
 console.log("mobile v3.10.512 local photo tests OK");
+{
+  // v3.10.513 Learn progress: look-alike fields/id count.
+  const cards = [{ q: "mastered", a: "m", tags: [] },
+                 { q: "new", a: "n", tags: [] }];
+  const id = m.cardId(cards[0]);
+  const stats = {};
+  stats[id.toUpperCase()] = { Right: 20, Wrong: 0, Reps: 5,
+    Due: "2999-01-01", recentResults: [1, 0] };
+  const cleaned = m.cleanStats(stats);
+  assert.deepEqual(Object.keys(cleaned), [id]);
+  assert.equal(cleaned[id].right, 20);
+  assert.equal(cleaned[id].due, "2999-01-01");
+  assert.deepEqual(cleaned[id].recent_results, [1, 0]);
+  assert.deepEqual(
+    m.learnQueue(cards, stats, 20, new Date(2026, 11, 31))
+      .map((c) => c.q),
+    ["new", "mastered"]);
+  assert.equal(m.masteryLevel(stats[id.toUpperCase()]), 3);
+}
+console.log("mobile v3.10.513 learn progress tests OK");
+
+{
+  // v3.10.514: multiple choice — look-alike options are
+  // the same option (Cyrillic/Greek twins, super/subscript
+  // digits, other-script digits, 1e3, 50 percent, 1'000,
+  // date separators); real spelling still distinguishes.
+  assert.equal(m.normalizeChoice("P\u0430ris"), "paris");
+  assert.equal(m.normalizeChoice("T\u03bfkyo"), "tokyo");
+  assert.equal(m.normalizeChoice("x\u00b2"), "x2");
+  assert.equal(m.normalizeChoice("H\u2082O"), "h2o");
+  assert.equal(m.normalizeChoice("\u0662"), "2");
+  assert.notEqual(m.normalizeChoice("café"),
+                  m.normalizeChoice("cafe"));
+  assert.equal(m.mcEquivKey("\u0662"), m.mcEquivKey("2"));
+  assert.equal(m.mcEquivKey("1e3"), m.mcEquivKey("1000"));
+  assert.equal(m.mcEquivKey("50 percent"),
+               m.mcEquivKey("50%"));
+  assert.equal(m.mcEquivKey("1'000"),
+               m.mcEquivKey("1000"));
+  assert.equal(m.mcEquivKey("2026/12/31"),
+               m.mcEquivKey("2026-12-31"));
+  assert.equal(m.mcEquivKey("2026-13-01"), null);
+  assert.equal(m.mcEquivKey("1 1/2\uff05"),
+               m.mcEquivKey("3/2%"));
+  const card = { q: "capital", a: "Paris" };
+  const built = m.makeMultipleChoice(card,
+    [card, { q: "a", a: "P\u0430ris" },
+     { q: "b", a: "London" }, { q: "c", a: "Berlin" }],
+    () => 0.5);
+  assert.deepEqual(built.options.slice().sort(),
+                   ["Berlin", "London", "Paris"]);
+}
+console.log("mobile v3.10.514 choice tests OK");
+
+{
+  // v3.10.516: Match — same-value tiles never share a
+  // board, raw cloze masks, look-alike best keys merge.
+  const mk = (q, a) => ({ q, a, tags: [] });
+  assert.equal(m.matchBoard(
+    [mk("one", "2"), mk("two", "2.0"),
+     mk("three", "3"), mk("four", "4")],
+    6, () => 0.5).pairs, 3);
+  assert.equal(m.matchBoard(
+    [mk("2", "2.0"), mk("three", "3"), mk("four", "4")],
+    6, () => 0.5).pairs, 2);
+  const cloze = m.matchBoard(
+    [mk("Paris is in {{c1::France}}", "France"),
+     mk("three", "3"), mk("four", "4")], 6, () => 0.5);
+  assert.ok(cloze.tiles.some(
+    (t) => t.text === "Paris is in [...]"));
+  assert.ok(!cloze.tiles.some(
+    (t) => t.text.includes("c1::")));
+  const healed = m.healState({ cards: [mk("a", "1")],
+    matchBest06: "２５", matchBest6: 30 });
+  assert.equal(healed.matchBest6, 25);
+  assert.ok(!("matchBest06" in healed));
+}
+console.log("mobile v3.10.516 match tests OK");
+
+{
+  // v3.10.517: Mistake book — a miss written the way it
+  // reads ("wrong"/"✗"/"錯", one string "0,1,0",
+  // recentResults key) stays in the book.
+  assert.ok(m.mistakeScore(
+    { recent_results: ["wrong"] }) > 0);
+  assert.ok(m.mistakeScore({ recentResults: [0] }) > 0);
+  assert.ok(m.mistakeScore(
+    { recent_results: "0,1,0" }) > 0);
+  assert.ok(m.mistakeScore(
+    { Right: 0, Wrong: 3, Reps: 0 }) > 0);
+  assert.deepEqual(m.recentEntries("✗✓✗"), [0, 1, 0]);
+  assert.equal(m.recordSuspended({ Suspended: true }),
+               true);
+  assert.equal(m.lastWrongKey(
+    { LastWrong: "2026-12-30" }, "2026-12-31"),
+    "2026-12-30");
+  assert.equal(m.mistakeScore(
+    { recent_results: ["錯", "對", "對"] }), 0);
+}
+console.log("mobile v3.10.517 mistake tests OK");
+
+{
+  // v3.10.518: Folders — a look-alike folder is the same
+  // folder (Name/Decks/full-width keys, same-look names
+  // merge, membership shapes, summary counts once).
+  const cleaned = m.cleanFolders([
+    { Name: "英文", Decks: ["d1"] },
+    { name: "英文", decks: ["d2"] },
+    { "ｎａｍｅ": "數學", "ｄｅｃｋｓ": "d3" },
+    { name: "B", decks: { d4: true, d5: false } }]);
+  assert.deepEqual(cleaned.map((x) => [x.name, x.decks]),
+    [["英文", ["d1", "d2"]], ["數學", ["d3"]], ["B", ["d4"]]]);
+  const summary = m.folderSummary(
+    { Name: "A", Decks: ["d1", "d1", "x", "x"] },
+    [{ key: "d1", cards: [] }], {});
+  assert.equal(summary.deckCount, 1);
+  assert.equal(summary.missing, 1);
+  assert.equal(m.createFolder(cleaned, "英文").folder, null);
+  assert.equal(m.renameFolder(cleaned, cleaned[1].id,
+    "英文")[1].name, "數學");
+  assert.deepEqual(m.folderRawDecks({ members: [{ id: "d9" }] }),
+    ["d9"]);
+  assert.equal(m.cleanFolders([{ id: 0, name: 0, decks: [0] }])
+    [0].name, "0");
+}
+console.log("mobile v3.10.518 folder tests OK");
+
+{
+  // v3.10.520: tags — any spelling/shape is the same
+  // tags (string, map, tag/標籤/labels), deduped.
+  assert.deepEqual(m.cardTagList({ "標籤": "Food food bar" }),
+    ["bar", "food"]);
+  assert.deepEqual(
+    m.cardTagList({ tags: [], labels: [{ name: "food" }] }),
+    ["food"]);
+  assert.deepEqual(
+    m.tagList({ food: true, bar: false }), ["food"]);
+  const cleaned = m.cleanCard(
+    { q: "q", a: "a", tags: [], tag: "food" });
+  assert.deepEqual(cleaned.tags, ["food"]);
+  assert.ok(!("tag" in cleaned));
+  assert.deepEqual(m.parseGeminiCards(JSON.stringify(
+    [{ q: "q", a: "a", labels: "Food food" }]))[0].tags,
+    ["food"]);
+}
+console.log("mobile v3.10.520 tag tests OK");
+
+{
+  // v3.10.521: starred — 收藏/favorited/is_favorite keys,
+  // "★"/收藏 values, 收藏 scope, 收藏牌組 setting.
+  assert.equal(m.recordFavorite({ "收藏": true }), true);
+  assert.equal(m.recordFavorite({ is_favorite: "★" }), true);
+  assert.equal(m.recordFavorite({ favorite: "☆" }), false);
+  assert.equal(m.recordFavorite({ favorite: "未收藏" }), false);
+  assert.equal(m.cleanScope("收藏專練"), "favorites");
+  assert.equal(m.cleanScope("starred"), "favorites");
+  assert.equal(m.cleanScope("junk"), "all");
+  const deck = m.cleanDeck(
+    { name: "D", favorite: false, starred: true, cards: [] });
+  assert.equal(deck.favorite, true);
+  assert.ok(!("starred" in deck));
+  assert.deepEqual(
+    m.canonicalSettings({ "收藏牌組": "/a.md" }).favorite_decks,
+    ["/a.md"]);
+  assert.deepEqual(
+    m.canonicalSettings(
+      { starred_decks: { "/a": true, "/b": false } })
+      .favorite_decks,
+    ["/a"]);
+}
+console.log("mobile v3.10.521 starred tests OK");

@@ -44,7 +44,7 @@ class ExamWarningWords(unittest.TestCase):
                      '"exam_warning": "Under a minute left"',
                      '"exam_critical": "Last 10 seconds"'):
             self.assertIn(text, APP_PY)
-        self.assertIn("exam_time_warning_key(remaining)", APP_PY)
+        self.assertIn("exam_time_warning_key(remaining_exact)", APP_PY)
         self.assertIn('text += " · ⚠ " + self._t(warning_key)',
                       APP_PY)
 

@@ -28,7 +28,7 @@ class SuspendedCountsTests(unittest.TestCase):
     def test_mobile_mistake_summary(self):
         js = (ROOT / "mobile/app.js").read_text(encoding="utf-8")
         i = js.index("function mistakeSummary")
-        self.assertIn("cleanBool(rec.suspended)",
+        self.assertIn("recordSuspended(rec)",
                       js[i:i + 700])
     def test_version(self):
         self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")

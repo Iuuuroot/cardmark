@@ -8,7 +8,7 @@ class T(unittest.TestCase):
         self.assertNotIn("suspended", f._clean_record({"suspended":"false","right":1}))
         self.assertIs(f._clean_record({"suspended":"true"})["suspended"], True)
     def test_mobile_order(self):
-        i=JS.index("if (cleanBool(rec.suspended)) continue;\n    if (isDue) due++;")
+        i=JS.index("if (recordSuspended(rec)) continue;\n    if (isDue) due++;")
         self.assertGreater(i,0)
     def test_version(self): self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 if __name__=="__main__": unittest.main()
