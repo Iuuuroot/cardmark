@@ -4585,3 +4585,11 @@ html.theme-switching #theme-sheet .sheet-card{
   .theme-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media (max-width:300px){
   .theme-grid{grid-template-columns:minmax(0,1fr)}}
+
+/* v3.10.609: the in-app reduce-motion switch (restored
+   from a desktop backup) stills CSS animation too, not
+   only the OS prefers-reduced-motion setting. */
+html.reduce-motion *,html.reduce-motion *::before,
+html.reduce-motion *::after{
+  animation:none!important;transition:none!important;
+  scroll-behavior:auto!important}

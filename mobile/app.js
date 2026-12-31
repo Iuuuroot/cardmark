@@ -1512,7 +1512,9 @@ function recordSuspended(rec) {
   if (!rec || typeof rec !== "object") return false;
   if (cleanBool(rec.suspended)) return true;
   for (const key of Object.keys(rec)) {
-    if (key === "suspended") continue;
+    // v3.10.607 perf: canonical fields cannot alias to
+    // the flag (mirrors desktop subset exit).
+    if (RECORD_KEY_SET.has(key)) continue;
     // v3.10.563 perf: plain ASCII words other than the
     // flag itself cannot alias to it (canonical progress
     // fields were folded one by one in every sweep).
@@ -2190,6 +2192,13 @@ const COUNT_COPY_SINGULARS = [
   ["warning(s)", "warning"],
   ["warnings", "warning"],
   ["selected cards? They leave", "selected card? It leaves"],
+  ["selected cards? You can tap Undo right after to get them all back",
+   "selected card? You can tap Undo right after to get it back"],
+  ["more cards were over the limit or damaged and are not",
+   "more card was over the limit or damaged and is not"],
+  ["cards left in today's plan, no need to finish them all at once",
+   "card left in today's plan, no need to finish it all at once"],
+  ["more (retry covers them all)", "more (retry covers it too)"],
   ["more cards were", "more card was"],
   ["were imported", "was imported"],
   ["more file(s) were", "more file was"],
@@ -2358,6 +2367,12 @@ function healState(raw) {
     ["mode", ["mode"]], ["shuffle", ["shuffle"]],
     ["haptics", ["haptics", "震動", "觸覺回饋",
                  "vibration", "vibrate"]],
+    // v3.10.609: the desktop reduce-motion switch is a
+    // phone setting too (desktop parity).
+    ["reduceMotion", ["reduceMotion", "reduce_motion",
+                      "減少動畫", "減少動態", "動畫減少",
+                      "reduceAnimations",
+                      "motionReduction"]],
     ["planNotify", ["planNotify", "plan_notify"]],
     ["dailyGoal", ["dailyGoal", "daily_goal",
                    // v3.10.531: 每日目標 / goal / target
@@ -2397,7 +2412,7 @@ function healState(raw) {
       const [found, value] = aliasField(
         raw, names, (v) => !!themeIdOrNull(v));
       if (found) src[canon] = value;
-    } else if (canon === "haptics" &&
+    } else if (["haptics", "reduceMotion"].includes(canon) &&
                !appearanceSwitchOk(src[canon])) {
       const [found, value] = aliasField(
         raw, names, appearanceSwitchOk);
@@ -2479,6 +2494,11 @@ function healState(raw) {
   // turned shuffle:"false" on and haptics:0 stayed on.
   state.shuffle = cleanBool(src.shuffle);
   state.haptics = cleanHaptics(src.haptics);
+  // v3.10.609: heal the reduce-motion switch like desktop
+  // clean_settings (開啟 / enabled is on); the alias twin
+  // is dropped so a stale copy cannot resurrect it.
+  state.reduceMotion = reminderSwitchValue(src.reduceMotion);
+  delete state.reduce_motion;
   // v3.10.502: the snake spelling is the same switch;
   // canonical wins when present, the alias is dropped so
   // a stale copy cannot resurrect it on the next heal.
@@ -3572,9 +3592,12 @@ function recentResults(rec) {
       raw.length <= RECENT_RESULTS_MAX &&
       raw.every((x) => x === 0 || x === 1) &&
       !Object.keys(rec).some((key) =>
-        key !== "recent_results" &&
-        ["r", "R", "ｒ", "Ｒ"].includes(
-          key.trim().charAt(0)) &&
+        // v3.10.607 perf: canonical fields (right/reps
+        // above all) cannot alias to the window; folding
+        // them on every mistake/today sweep was the cost
+        // counters already skip (mirrors desktop).
+        !RECORD_KEY_SET.has(key) &&
+        aliasKeyMaybe(key, "r") &&
         canonicalRecordKey(key) === "recent_results")) {
     return raw;
   }
@@ -3584,9 +3607,8 @@ function recentResults(rec) {
   // (mirrors flashdrill._recent_results).
   let best = recentEntries(raw);
   for (const key of Object.keys(rec)) {
-    if (key === "recent_results") continue;
-    const head = key.trim().charAt(0);
-    if (["r", "R", "ｒ", "Ｒ"].includes(head) &&
+    if (!RECORD_KEY_SET.has(key) &&
+        aliasKeyMaybe(key, "r") &&
         canonicalRecordKey(key) === "recent_results") {
       const parsed = recentEntries(rec[key]);
       if (parsed.length > best.length) best = parsed;
@@ -3637,9 +3659,10 @@ function lastWrongKey(rec, todayKey) {
     String((rec || {}).last_wrong || "")) || "";
   if (!key && rec && typeof rec === "object") {
     for (const name of Object.keys(rec)) {
-      if (name === "last_wrong") continue;
-      const head = name.trim().charAt(0);
-      if (["l", "L", "ｌ", "Ｌ"].includes(head) &&
+      // v3.10.607 perf: canonical fields (last_reviewed
+      // / last above all) cannot alias to last_wrong.
+      if (!RECORD_KEY_SET.has(name) &&
+          aliasKeyMaybe(name, "l") &&
           canonicalRecordKey(name) === "last_wrong") {
         key = validDayKey(String(rec[name] || "")) || "";
         if (key) break;
@@ -6371,6 +6394,16 @@ function plainKeyPress(e) {
   return !!e && !e.ctrlKey && !e.metaKey && !e.altKey &&
     !e.shiftKey;
 }
+// v3.10.610: a Ctrl/Alt/Meta click is the OS/browser's
+// click (Ctrl+click menu / new tab, Alt+click, Cmd+click),
+// never a plain activation.  Drag gestures already refused
+// these chords (v3.10.580), but a chorded click still ran
+// the button under it — grading, deleting, toggling a
+// switch or opening the file picker behind the menu.
+// Shift+click stays a plain click, like the drag rule.
+function pointerChordClick(e) {
+  return !!e && !!(e.ctrlKey || e.metaKey || e.altKey);
+}
 function paletteNavIndex(key, at, count, opts) {
   if (opts && opts.modified) return at;
   if (!count) return -1;
@@ -7314,7 +7347,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.606",
+    app_version: "3.10.611",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -7322,6 +7355,11 @@ function makeBackup(state, exportedAt) {
                 theme_dark: cleanThemeSide(state.themeDark, true),
                 mode: state.mode, shuffle: !!state.shuffle,
                 haptics: state.haptics !== false,
+                // v3.10.609: reduce-motion rides in the
+                // backup like desktop — a phone backup used
+                // to drop the switch the desktop set.
+                reduce_motion: reminderSwitchValue(
+                  state.reduceMotion ?? state.reduce_motion),
                 daily_goal: cleanDailyGoal(state.dailyGoal),
                 scheduler_algorithm:
                   cleanSchedulerAlgorithm(state.schedulerAlgorithm),
@@ -7511,6 +7549,15 @@ function parseBackup(data) {
     if (boolSettingOk(settings.haptics)) {
       settings.haptics = cleanHaptics(settings.haptics);
     } else delete settings.haptics;
+  }
+  // v3.10.609: a recognisable reduce-motion spelling
+  // (開啟 / enabled / full-width / 0) restores like
+  // desktop; junk drops and keeps the local switch.
+  if ("reduce_motion" in settings) {
+    if (boolSettingOk(settings.reduce_motion)) {
+      settings.reduce_motion =
+        reminderSwitchValue(settings.reduce_motion);
+    } else delete settings.reduce_motion;
   }
   if ("plan_notify" in settings) {
     if (boolSettingOk(settings.plan_notify)) {
@@ -12046,7 +12093,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   const cleanName = shareSingleLine(name);
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.606",
+    share_version: SHARE_VERSION, app_version: "3.10.611",
     name: [...cleanName].slice(0, 120).join("") ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -13960,7 +14007,7 @@ function dueDayKey(rec) {
   for (const key of Object.keys(rec)) {
     // v3.10.592 perf: a missing due folded every field
     // name; only a d-initial look-alike can be Due.
-    if (key !== "due" && rec[key] &&
+    if (!RECORD_KEY_SET.has(key) && rec[key] &&
         aliasKeyMaybe(key, "d") &&
         canonicalRecordKey(key) === "due") {
       return parseDayValue(rec[key]);
@@ -15320,7 +15367,8 @@ function mergePendingProgress(local, healed, base) {
     // flipping to night and back lost sakura.
     for (const key of ["lang", "theme", "themeLight",
                        "themeDark", "mode", "shuffle",
-                       "haptics", "dailyGoal", "schedulerAlgorithm",
+                       "haptics", "reduceMotion",
+                       "dailyGoal", "schedulerAlgorithm",
                        "fsrsRetention", "fsrsScale", "planNotify",
                        "planRemindedDate"]) {
       if (!sameJson(local[key], base[key])) {
@@ -15527,6 +15575,7 @@ function mergePendingProgress(local, healed, base) {
     "daily", "folders", "deckCovers", "studyPlan",
     "activeDeck", "lang", "theme", "themeLight",
     "themeDark", "mode", "shuffle", "haptics",
+    "reduceMotion",
     "dailyGoal", "schedulerAlgorithm", "fsrsRetention",
     "fsrsScale", "planNotify", "planRemindedDate"]);
   const bestKeys = new Set();
@@ -15910,7 +15959,8 @@ if (typeof module !== "undefined" && module.exports) {
                      DICTATION_NORMAL_RATE, DICTATION_SLOW_RATE,
                      cleanSpeechRate, dictationPlan, dictationHint,
                      KEYBOARD_SHORTCUTS, shortcutAction, cmdKeyPlatform,
-                     paletteFilter, paletteNavIndex, plainKeyPress, listNavIndex,
+                     paletteFilter, paletteNavIndex, plainKeyPress, pointerChordClick,
+                     listNavIndex,
                      gridNavIndex, dropRoute, planDrop,
                      BACKUP_KIND,
                      deckCoverLabel, cleanTestKinds, cleanTestCount, cleanCount, testKindCounts,
@@ -16032,7 +16082,7 @@ if (typeof document !== "undefined") {
   const $ = (id) => document.getElementById(id);
   const STR = {
     zh: { due: "今天要複習", total: "總卡數", acc: "正確率", streak: "連續學習",
-      days: "天", all: "全部", dueM: "今天要複習", missed: "錯多於對", fav: "收藏",
+      days: "天", day: "天", all: "全部", dueM: "今天要複習", missed: "錯多於對", fav: "收藏",
       shuffle: "洗牌", search: "搜尋題目 / 答案 / #標籤", noResult: "找不到符合的卡片",
       haptics: "觸感回饋", hapticsHint: "答對／答錯時手機輕震一下；不支援震動的手機（例如 iPhone 瀏覽器）開了也沒效果。",
       emptyDeckTitle: "這個牌組還沒有卡片",
@@ -16552,7 +16602,7 @@ if (typeof document !== "undefined") {
       updateReady: "有新版本 — 練完這一張，點「現在更新」就會換新版，牌組和進度不會不見",
       updateNow: "現在更新" },
     en: { due: "Due today", total: "Total", acc: "Accuracy", streak: "Streak",
-      days: "days", all: "All", dueM: "Due", missed: "More misses", fav: "Starred",
+      days: "days", day: "day", all: "All", dueM: "Due", missed: "More misses", fav: "Starred",
       shuffle: "Shuffle", search: "Search cards / #tag",
       haptics: "Haptic feedback", hapticsHint: "A light buzz on right/wrong answers; on phones without vibration (e.g. iPhone browsers) this does nothing.",
       emptyDeckTitle: "This deck has no cards yet",
@@ -17179,7 +17229,14 @@ if (typeof document !== "undefined") {
       shuffle: false, theme: "light" });
   }
   let appliedTheme = "", themeMeta = null;
+  // v3.10.609: CSS animations follow the in-app switch
+  // too, not only the OS media query.
+  function applyReduceMotionClass() {
+    document.documentElement.classList.toggle(
+      "reduce-motion", !!(state && state.reduceMotion));
+  }
   function applyTheme() {
+    applyReduceMotionClass();
     state.theme = cleanTheme(state.theme);
     if (state.theme === appliedTheme) return;
     appliedTheme = state.theme;
@@ -17197,6 +17254,7 @@ if (typeof document !== "undefined") {
     catch (e) { /* blocked storage: head falls back to state */ }
   }
   applyTheme();
+  applyReduceMotionClass();
   let queue = [], index = 0, revealed = false, reviewed = 0, correct = 0;
   let slotSwapLockUntil = 0;  // v3.9.1 reveal/grade slot lock
   let lastGradeUndo = null;  // v3.6.2 Ctrl+Z
@@ -17363,8 +17421,14 @@ if (typeof document !== "undefined") {
   // native reimplementation): each digit is a 0-9 strip moved
   // with transform; tabular-nums keeps columns aligned.
   // Reduced motion / non-numeric text: plain text instantly.
-  const reduceMotion = () => window.matchMedia &&
-    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  // v3.10.609: the in-app switch (restored from a desktop
+  // backup) reduces motion beside the OS setting, like
+  // desktop resolve_reduce_motion — turning it off never
+  // re-enables motion the OS asked to remove.
+  const reduceMotion = () =>
+    !!(state && state.reduceMotion) ||
+    (window.matchMedia &&
+     window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   function rollNumber(el, text) {
     if (!el) return;
     const value = String(text);
@@ -18162,7 +18226,7 @@ if (typeof document !== "undefined") {
     rollNumber($("m-due"), counts.due);
     rollNumber($("m-total"), counts.total);
     rollNumber($("m-acc"), counts.acc);
-    rollNumber($("m-streak"), counts.streak + " " + t("days"));
+    rollNumber($("m-streak"), counts.streak + " " + t(counts.streak === 1 ? "day" : "days"));
     // Language/theme switches cannot change plan/today
     // numbers either: reuse the last computed pair instead
     // of two more full-deck scans per switch.
@@ -18298,6 +18362,25 @@ if (typeof document !== "undefined") {
         !document.body.classList.contains("stats-open")) return;
     syncBodyScrollLock();
   }
+  // v3.10.610: chorded clicks never activate a control
+  // (see pointerChordClick).  Capture phase, so no button /
+  // row / backdrop handler runs; links and checkboxes keep
+  // their native chord behaviour (new tab, multi-select),
+  // and text fields keep caret placement.
+  document.addEventListener("click", (e) => {
+    if (!pointerChordClick(e)) return;
+    const el = e.target;
+    const control = el && el.closest
+      ? el.closest('button, label[role="button"], ' +
+          '[role="option"], [role="switch"], ' +
+          '[role="radio"], [role="tab"]')
+      : null;
+    const backdrop = !!(el && el.matches &&
+      el.matches('[id$="-sheet"], #sheet'));
+    if (!control && !backdrop) return;
+    e.preventDefault();
+    e.stopPropagation();
+  }, true);
   document.addEventListener("pointerdown", healScrollLock, true);
   document.addEventListener("touchstart", healScrollLock,
     { capture: true, passive: true });
@@ -18616,8 +18699,9 @@ if (typeof document !== "undefined") {
      baseline so reopening never morphs from a stale size. */
   const sheetMorphState = new WeakMap();
   const prefersReducedMotion = () =>
-    typeof window.matchMedia === "function" &&
-    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    !!(state && state.reduceMotion) ||
+    (typeof window.matchMedia === "function" &&
+     window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   function resetSheetMorph(sheet) {
     const card = sheet && sheet.querySelector(".sheet-card");
     if (!card) return;
@@ -20478,7 +20562,7 @@ if (typeof document !== "undefined") {
       ring.style.strokeDashoffset = offset;
     }
     ring.classList.toggle("reached", data.goalReached);
-    rollNumber($("s-streak"), data.streakDays + " " + t("days"));
+    rollNumber($("s-streak"), data.streakDays + " " + t(data.streakDays === 1 ? "day" : "days"));
     rollNumber($("s-total-reviewed"), data.totalReviewed);
     rollNumber($("s-acc"), data.accuracyPercent === null
       ? "—" : data.accuracyPercent + "%");
@@ -25180,6 +25264,13 @@ if (typeof document !== "undefined") {
     }
     if (typeof settings.haptics === "boolean") {
       state.haptics = settings.haptics;
+    }
+    // v3.10.609: the desktop reduce-motion switch applies
+    // on the phone too — it used to restore into nothing
+    // and every animation kept playing.
+    if (typeof settings.reduce_motion === "boolean") {
+      state.reduceMotion = settings.reduce_motion;
+      applyReduceMotionClass();
     }
     if (typeof settings.plan_notify === "boolean") {
       state.planNotify = settings.plan_notify;
