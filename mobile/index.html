@@ -25,7 +25,7 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
   // v3.10.510: a theme stored under its displayed name
   // ("櫻吹雪粉" / "Sakura Pink" / "夜晚" / "dark") paints
   // as itself on first load, not a light flash.
-  var themeAliases = {"淺色": "light", "夜晚": "night", "櫻吹雪粉": "sakura", "sakurapink": "sakura", "宇治抹茶": "matcha", "ujimatcha": "matcha", "杏桃晚霞": "apricot", "apricotdusk": "apricot", "晴空潟湖": "lagoon", "skylagoon": "lagoon", "薰衣草雲": "lavender", "lavendercloud": "lavender", "香草奶油": "butter", "vanillabutter": "butter", "極光午夜": "aurora", "auroramidnight": "aurora", "蜜桃汽水": "peach", "peachsoda": "peach", "薄荷蘇打": "mint", "mintsoda": "mint", "檸檬雪酪": "lemon", "lemonsorbet": "lemon", "藍莓優格": "blueberry", "blueberryyogurt": "blueberry", "玫瑰拿鐵": "rose", "roselatte": "rose", "深海藍調": "ocean", "deepocean": "ocean", "落日珊瑚": "coral", "sunsetcoral": "coral", "霧紫星雲": "nebula", "nebulaviolet": "nebula", "焦糖布丁": "caramel", "caramelpudding": "caramel", "霧灰藍": "mist", "mistgreyblue": "mist", "鼠尾草": "sage", "燕麥沙": "sand", "oatsand": "sand", "梅灰紫": "plum", "plumgrey": "plum", "松林夜": "forest", "pinenight": "forest", "可可夜": "cocoa", "cocoanight": "cocoa", "dark": "night", "深色": "night"};
+  var themeAliases = {"淺色": "light", "夜晚": "night", "櫻吹雪粉": "sakura", "sakurapink": "sakura", "宇治抹茶": "matcha", "ujimatcha": "matcha", "杏桃晚霞": "apricot", "apricotdusk": "apricot", "晴空潟湖": "lagoon", "skylagoon": "lagoon", "薰衣草雲": "lavender", "lavendercloud": "lavender", "香草奶油": "butter", "vanillabutter": "butter", "極光午夜": "aurora", "auroramidnight": "aurora", "蜜桃汽水": "peach", "peachsoda": "peach", "薄荷蘇打": "mint", "mintsoda": "mint", "檸檬雪酪": "lemon", "lemonsorbet": "lemon", "藍莓優格": "blueberry", "blueberryyogurt": "blueberry", "玫瑰拿鐵": "rose", "roselatte": "rose", "深海藍調": "ocean", "deepocean": "ocean", "落日珊瑚": "coral", "sunsetcoral": "coral", "霧紫星雲": "nebula", "nebulaviolet": "nebula", "焦糖布丁": "caramel", "caramelpudding": "caramel", "霧灰藍": "mist", "mistgreyblue": "mist", "鼠尾草": "sage", "燕麥沙": "sand", "oatsand": "sand", "梅灰紫": "plum", "plumgrey": "plum", "松林夜": "forest", "pinenight": "forest", "可可夜": "cocoa", "cocoanight": "cocoa", "dark": "night", "深色": "night", "darkmode": "night", "深色模式": "night", "夜晚模式": "night", "黑色": "night", "lightmode": "light", "淺色模式": "light", "白色": "light"};
   var themeId = function (v) {
     if (typeof v !== "string") return null;
     var folded = v.replace(/[\u200b-\u200d\ufeff]/g, "")
@@ -35,8 +35,25 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
     if (Object.prototype.hasOwnProperty.call(bgMap, folded)) {
       return folded;
     }
-    return Object.prototype.hasOwnProperty.call(
-      themeAliases, folded) ? themeAliases[folded] : null;
+    if (Object.prototype.hasOwnProperty.call(
+          themeAliases, folded)) {
+      return themeAliases[folded];
+    }
+    // v3.10.536: 櫻吹雪粉主題 / theme-sakura paints as
+    // itself on first load too.
+    var parts = ["theme", "主題"];
+    for (var j = 0; j < parts.length; j++) {
+      var w = parts[j];
+      var inner = folded.indexOf(w) === 0
+        ? folded.slice(w.length)
+        : folded.slice(-w.length) === w
+          ? folded.slice(0, -w.length) : null;
+      if (inner && Object.prototype.hasOwnProperty.call(
+            bgMap, inner)) return inner;
+      if (inner && Object.prototype.hasOwnProperty.call(
+            themeAliases, inner)) return themeAliases[inner];
+    }
+    return null;
   };
   try {
     var cached = localStorage.getItem("cardmark.theme.v1");
@@ -68,7 +85,11 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
       saved = JSON.parse(raw);
     } catch (e) { continue; }  // blocked/corrupt: try next key
     if (!saved || typeof saved !== "object") continue;
-    saved.theme = themeId(saved.theme);
+    // v3.10.536: 主題 / 外觀 in stored state paints too,
+    // and a junk canonical theme does not block it.
+    saved.theme = themeId(saved.theme) ||
+      themeId(saved["主題"]) || themeId(saved["外觀"]) ||
+      themeId(saved.appearance);
     if (saved.theme && known(saved.theme) &&
         saved.theme !== "light") {
       document.documentElement.dataset.theme = saved.theme;

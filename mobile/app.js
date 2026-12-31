@@ -1025,6 +1025,104 @@ function cardHint(rec) {
   }
   return "";
 }
+// v3.10.537: the question/answer written the way the
+// edit form reads is the same side (mirrors
+// _card_question / _card_answer) — 題目/答案, 問題 and
+// front/back / 正面/背面 restored with the whole card
+// gone, and a side stored as lines or {text: ...}
+// dropped the same way.
+const QUESTION_KEYS = ["q", "question", "front",
+                       "題目", "問題", "正面"];
+const ANSWER_KEYS = ["a", "answer", "back", "答案", "背面"];
+function sideText(value, keys, depth = 0) {
+  if (depth > 4) return "";
+  if (Array.isArray(value)) {
+    return value.map((item) => sideText(item, keys, depth + 1))
+      .filter((line) => line.trim()).join("\n");
+  }
+  if (value && typeof value === "object") {
+    const wanted = new Set(keys.map(backupFold));
+    for (const key of Object.keys(value)) {
+      if (wanted.has(backupFold(key)) ||
+          ["text", "value", "content"].includes(
+            key.trim().toLowerCase())) {
+        const text = sideText(value[key], keys, depth + 1);
+        if (text.trim()) return text;
+      }
+    }
+    return "";
+  }
+  return (typeof value === "string" ||
+    typeof value === "number" || typeof value === "boolean")
+    ? String(value) : "";
+}
+function cardSide(rec, keys) {
+  if (!rec || typeof rec !== "object" || Array.isArray(rec)) {
+    return "";
+  }
+  const [, value] = aliasField(
+    rec, keys, (v) => !!sideText(v, keys).trim());
+  return sideText(value, keys);
+}
+function cardQuestion(rec) {
+  return cardSide(rec, QUESTION_KEYS);
+}
+function cardAnswer(rec) {
+  return cardSide(rec, ANSWER_KEYS);
+}
+// v3.10.538: the deck written the way the deck form
+// reads is the same deck (mirrors flashdrill
+// _deck_name / _deck_cards / _deck_id).  Only
+// name/cards/id were read, so 牌組名稱 / 卡片,
+// title / items or deck_id restored as an empty
+// deck called "Deck" with its cards gone, a name
+// stored as lines or {text: ...} healed to "Deck",
+// and cards stored as a {key: card} map or one bare
+// card object dropped the same way.  A blank or
+// junk canonical field falls through to a usable
+// twin; junk still counts as junk.
+const DECK_NAME_KEYS = ["name", "title", "deck_name",
+                        "牌組名稱", "牌組名", "名稱",
+                        "名字"];
+const DECK_CARDS_KEYS = ["cards", "items", "notes",
+                         "卡片", "字卡"];
+const DECK_ID_KEYS = ["id", "deck_id", "編號"];
+function deckName(rec) {
+  if (!rec || typeof rec !== "object" ||
+      Array.isArray(rec)) return "";
+  const [, value] = aliasField(
+    rec, DECK_NAME_KEYS,
+    (v) => !!sideText(v, DECK_NAME_KEYS).trim());
+  return sideText(value, DECK_NAME_KEYS)
+    .replace(/\s+/g, " ").trim();
+}
+function deckCardsList(value) {
+  if (Array.isArray(value)) return value;
+  if (value && typeof value === "object") {
+    if (cardQuestion(value).trim() ||
+        cardAnswer(value).trim()) return [value];
+    return Object.values(value).filter(
+      (item) => item && typeof item === "object" &&
+                !Array.isArray(item));
+  }
+  return null;
+}
+function deckCards(rec) {
+  if (!rec || typeof rec !== "object" ||
+      Array.isArray(rec)) return null;
+  const [, value] = aliasField(
+    rec, DECK_CARDS_KEYS,
+    (v) => deckCardsList(v) !== null);
+  return deckCardsList(value);
+}
+function deckIdValue(rec) {
+  if (!rec || typeof rec !== "object" ||
+      Array.isArray(rec)) return "";
+  const [, value] = aliasField(
+    rec, DECK_ID_KEYS,
+    (v) => !!cleanTextField(v).trim());
+  return cleanTextField(value).trim();
+}
 // v3.10.505: a backup field under a look-alike key is the
 // same field (mirrors flashdrill._backup_fold /
 // _backup_field).  Only exact spellings were read, so a
@@ -1078,6 +1176,21 @@ function aliasField(rec, names, usable) {
 // Canonical spelling wins; twins are dropped so a stale
 // copy cannot resurrect on the next heal; unknown keys
 // survive.
+// v3.10.536: a recognisable on/off spelling for an
+// appearance switch — 開啟 / enabled count, junk does
+// not (mirrors flashdrill.appearance_switch_ok).
+function appearanceSwitchOk(value) {
+  if (typeof value === "boolean") return true;
+  if (typeof value === "number") return Number.isFinite(value);
+  if (typeof value === "string") {
+    return ["true", "false", "1", "0", "yes", "no", "y",
+      "n", "on", "off", "enabled", "enable", "disabled",
+      "disable", "開啟", "開", "啟用", "是", "✓", "✔",
+      "☑", "關閉", "關", "停用", "否", "✗", "✘", "☒"]
+      .includes(backupFold(value));
+  }
+  return false;
+}
 const SETTING_KEYS = [
   "language", "theme", "theme_light", "theme_dark",
   "reduce_motion", "mode", "shuffle", "haptics",
@@ -1099,12 +1212,52 @@ function canonicalSettings(settings) {
     if (key in out) continue;
     const folded = backupFold(key);
     let canon = byFold.get(folded) ||
-      (folded === "lang" ? "language" :
+      (["lang", "locale", "uilanguage", "interfacelanguage",
+        "displaylanguage", "preferredlanguage", "語言", "语言",
+        "介面語言", "界面語言", "語言設定", "顯示語言"]
+         .includes(folded) ? "language" :
        // v3.10.521: starred decks under 收藏牌組 /
        // favourite_decks / starred_decks (mirrors
        // canonical_settings).
        ["favouritedecks", "starreddecks", "收藏牌組"]
-         .includes(folded) ? "favorite_decks" : null);
+         .includes(folded) ? "favorite_decks" :
+       // v3.10.531: the goal under 每日目標 /
+       // daily_target / goal / target (mirrors
+       // canonical_settings).
+       ["dailytarget", "goal", "target", "每日目標",
+        "每日目標張數", "今日目標"]
+         .includes(folded) ? "daily_goal" :
+       // v3.10.532: the plan under 學習計畫 (mirrors
+       // canonical_settings).
+       ["學習計畫", "學習計劃"].includes(folded)
+         ? "study_plan" :
+       // v3.10.533: the FSRS setup under 排程 /
+       // 想記住多少 / scheduler / retention (mirrors
+       // canonical_settings).
+       ["scheduler", "algorithm", "schedulertype",
+        "排程", "複習排程", "排程方式"]
+         .includes(folded) ? "scheduler_algorithm" :
+       ["retention", "desiredretention",
+        "targetretention", "retentionrate", "保留率", "想記住多少", "記住多少"]
+         .includes(folded) ? "fsrs_retention" :
+       ["scale", "stabilityscale", "personalscale",
+        "間隔調整", "複習間隔調整"]
+         .includes(folded) ? "fsrs_scale" :
+       // v3.10.536: the appearance under 主題 / 外觀 /
+       // appearance and the per-side / switch spellings
+       // (mirrors canonical_settings).
+       ["主題", "更多主題", "主題設定", "外觀", "外觀主題",
+        "appearance", "colortheme", "colourtheme"]
+         .includes(folded) ? "theme" :
+       ["lighttheme", "淺色主題", "亮色主題"]
+         .includes(folded) ? "theme_light" :
+       ["darktheme", "nighttheme", "夜晚主題", "深色主題",
+        "暗色主題"].includes(folded) ? "theme_dark" :
+       ["減少動畫", "減少動態", "動畫減少",
+        "reduceanimations", "motionreduction"]
+         .includes(folded) ? "reduce_motion" :
+       ["震動", "觸覺回饋", "haptic", "vibration", "vibrate"]
+         .includes(folded) ? "haptics" : null);
     if (!canon && /^matchbest\d+$/.test(folded)) {
       // v3.10.516: match_best_06 is the 6-pair best; twins
       // merge to the faster time (mirrors desktop).
@@ -1112,7 +1265,49 @@ function canonicalSettings(settings) {
     }
     if (canon) {
       if (!(canon in out)) out[canon] = settings[key];
-      else if (canon.startsWith("match_best_")) {
+      else if (["theme", "theme_light", "theme_dark"]
+                   .includes(canon)) {
+        // v3.10.536: a junk canonical theme must not
+        // block a good 主題 twin (mirrors desktop).
+        if (!themeIdOrNull(out[canon]) &&
+            themeIdOrNull(settings[key]))
+          out[canon] = settings[key];
+      } else if (["reduce_motion", "haptics"]
+                   .includes(canon)) {
+        if (!appearanceSwitchOk(out[canon]) &&
+            appearanceSwitchOk(settings[key]))
+          out[canon] = settings[key];
+      } else if (canon === "language") {
+        // v3.10.535: a junk canonical language must not
+        // block a good 語言 twin (mirrors desktop).
+        if (!cleanLanguage(out[canon]) &&
+            cleanLanguage(settings[key]))
+          out[canon] = settings[key];
+      } else if (canon === "daily_goal") {
+        // v3.10.531: a junk canonical goal must not
+        // block a good alias twin beside it.
+        if (!dailyGoalSettingOk(out[canon]) &&
+            dailyGoalSettingOk(settings[key]))
+          out[canon] = settings[key];
+      } else if (canon === "study_plan") {
+        // v3.10.532: a junk canonical plan must not
+        // block a good 學習計畫 twin; explicit null
+        // is a legal clear and wins (mirrors desktop).
+        if (out[canon] != null &&
+            !cleanStudyPlan(out[canon]) &&
+            cleanStudyPlan(settings[key]))
+          out[canon] = settings[key];
+      } else if (["scheduler_algorithm", "fsrs_retention",
+                  "fsrs_scale"].includes(canon)) {
+        // v3.10.533: a junk canonical FSRS setting must
+        // not block a good 排程 / 想記住多少 twin.
+        const ok = canon === "scheduler_algorithm"
+          ? schedulerAlgorithmSettingOk
+          : canon === "fsrs_retention"
+            ? retentionSettingOk : fsrsScaleSettingOk;
+        if (!ok(out[canon]) && ok(settings[key]))
+          out[canon] = settings[key];
+      } else if (canon.startsWith("match_best_")) {
         const times = [out[canon], settings[key]]
           .filter((v) => typeof v !== "boolean")
           .map((v) => parsePyNumber(v))
@@ -1515,11 +1710,8 @@ function cleanCard(raw) {
   // card (aliasField only scans when the canonical
   // spelling carries nothing usable, so the hot path
   // is unchanged).
-  const textOk = (v) => !!cleanTextField(v).trim();
-  const q = cleanTextField(
-    aliasField(raw, ["q", "question"], textOk)[1]);
-  const a = cleanTextField(
-    aliasField(raw, ["a", "answer"], textOk)[1]);
+  const q = displaySafe(cardQuestion(raw));
+  const a = displaySafe(cardAnswer(raw));
   if (!q && !a) return null;
   // v3.10.520: any tag spelling/shape heals to the
   // canonical deduped tags on load (cardTagList).
@@ -1534,9 +1726,10 @@ function cleanCard(raw) {
     // v3.10.505: look-alike spellings canonicalise away,
     // like the hint aliases above.
     else if (!["q", "a", "tags", "cloze"].includes(key) &&
-             ["q", "question", "a", "answer", "tags",
-              "tag", "標籤", "labels", "label",
-              "cloze"].some((name) =>
+             ["q", "question", "front", "題目", "問題",
+              "正面", "a", "answer", "back", "答案",
+              "背面", "tags", "tag", "標籤", "labels",
+              "label", "cloze"].some((name) =>
                backupFold(key) === backupFold(name))) {
       delete card[key];
     }
@@ -1558,19 +1751,18 @@ function cleanDeck(raw, fallbackName) {
     return null;
   }
   // v3.10.505: Name/Cards/Id spellings are the same deck.
-  const name = cleanTextField(aliasField(
-    raw, ["name"], (v) => !!cleanTextField(v).trim())[1])
-    .trim() || fallbackName || "Deck";
-  const rawId = aliasField(raw, ["id"],
-    (v) => typeof v === "string" && !!v.trim())[1];
+  // v3.10.538: 牌組名稱 / 卡片 / deck_id and a
+  // lines/{text} name or map/bare-card cards too.
+  const name = displaySafe(deckName(raw)) ||
+    fallbackName || "Deck";
+  const rawId = deckIdValue(raw);
   const deck = { ...raw, name, favorite: recordFavorite(raw),
-           id: typeof rawId === "string" && rawId.trim()
-             ? rawId.trim() : null,
-           cards: cleanCards(aliasField(
-             raw, ["cards"], Array.isArray)[1]) };
+           id: rawId || null,
+           cards: cleanCards(deckCards(raw) || []) };
   for (const key of Object.keys(deck)) {
     if (!["name", "id", "cards", "favorite"].includes(key) &&
-        (["name", "id", "cards"].some((field) =>
+        ([...DECK_NAME_KEYS, ...DECK_CARDS_KEYS,
+          ...DECK_ID_KEYS].some((field) =>
           backupFold(key) === backupFold(field)) ||
          // v3.10.521: a star alias twin (starred: true
          // beside favorite) survived cleaning and
@@ -1699,13 +1891,47 @@ const THEME_ALIASES = (() => {
     map.set(backupFold(th.zh), th.id);
     map.set(backupFold(th.en), th.id);
   }
-  map.set("dark", "night");
-  map.set(backupFold("深色"), "night");
+  // v3.10.536: "dark mode" / 深色模式 / 白色 are the
+  // side they read as (mirrors clean_theme_setting).
+  for (const w of ["dark", "darkmode", "深色", "深色模式",
+                   "夜晚模式", "夜間模式", "黑色", "黑色模式",
+                   "黑夜", "暗色", "暗色模式"])
+    map.set(backupFold(w), "night");
+  for (const w of ["lightmode", "淺色模式", "白色",
+                   "白色模式", "白天", "亮色", "亮色模式"])
+    map.set(backupFold(w), "light");
   return map;
 })();
 function themeIdOrNull(v) {
+  if (v && typeof v === "object" && !Array.isArray(v)) {
+    const [found, inner] = aliasField(
+      v, ["id", "name", "theme", "主題"],
+      (x) => typeof x === "string" && !!x.trim());
+    if (!found) return null;
+    v = inner;
+  }
   if (typeof v !== "string") return null;
-  return THEME_ALIASES.get(backupFold(v)) || null;
+  const folded = backupFold(v);
+  const hit = THEME_ALIASES.get(folded);
+  if (hit) return hit;
+  // 櫻吹雪粉主題 / "Sakura Pink theme" / theme-sakura
+  for (const prefix of ["theme", "主題"]) {
+    if (folded.startsWith(prefix) &&
+        folded.length > prefix.length) {
+      const inner = THEME_ALIASES.get(
+        folded.slice(prefix.length));
+      if (inner) return inner;
+    }
+  }
+  for (const suffix of ["theme", "主題", "模式", "mode"]) {
+    if (folded.endsWith(suffix) &&
+        folded.length > suffix.length) {
+      const inner = THEME_ALIASES.get(
+        folded.slice(0, -suffix.length));
+      if (inner) return inner;
+    }
+  }
+  return null;
 }
 function cleanTheme(v) {
   return themeIdOrNull(v) || "light";
@@ -1716,9 +1942,22 @@ function cleanTheme(v) {
 function cleanLanguage(v) {
   if (typeof v !== "string") return null;
   const folded = backupFold(v);
-  if (folded === "en" || folded === "english") return "en";
-  if (["zh", "zhtw", "zhhant", "chinese"].includes(folded) ||
-      ["中文", "繁體中文", "繁体中文"].includes(v.trim())) {
+  const text = v.trim();
+  // v3.10.535: "en-US" / "eng" / "英文" and "zh-Hans" /
+  // "cht" / "簡體中文" are the language they read as
+  // (mirrors flashdrill.clean_language).
+  if (folded === "en" || folded === "eng" ||
+      /^en[a-z]{2,6}$/.test(folded) ||
+      /^english(us|uk|gb|au|ca|nz|in|sg|hk|tw|language)?$/.test(folded.replace(/[^a-z]/g, "")) ||
+      ["英文", "英語", "英语"].some((w) => text.startsWith(w))) {
+    return "en";
+  }
+  if (["zh", "zho", "chi", "cht", "chs"].includes(folded) ||
+      /^zh[a-z]{2,8}$/.test(folded) ||
+      /^chinese(traditional|simplified|language|taiwan|hongkong)?$/.test(folded.replace(/[^a-z]/g, "")) ||
+      ["中文", "漢語", "汉语", "華語", "华语", "國語", "国语",
+       "繁體", "繁体", "簡體", "简体", "正體"]
+        .some((w) => text.includes(w))) {
     return "zh";
   }
   return null;
@@ -1734,8 +1973,12 @@ function cleanThemeSide(v, dark) {
 }
 function cleanThemeMemory(raw) {
   const src = raw && typeof raw === "object" ? raw : {};
-  const theme = cleanTheme(
-    aliasField(src, ["theme"])[1]);
+  // v3.10.536: 主題 / 外觀 in stored state is the same
+  // pick, and a junk canonical theme does not block it.
+  const theme = cleanTheme(aliasField(
+    src, ["theme", "主題", "更多主題", "外觀", "appearance",
+          "colorTheme", "colourTheme"],
+    (v) => !!themeIdOrNull(v))[1]);
   const dark = themeInfo(theme).dark;
   // v3.10.509: theme_light / ThemeLight / "Sakura" are
   // the same remembered pick.
@@ -1746,9 +1989,12 @@ function cleanThemeMemory(raw) {
   };
   return {
     theme,
-    themeLight: side(["themeLight", "theme_light"], false) ||
+    themeLight: side(["themeLight", "theme_light",
+                      "lightTheme", "淺色主題"], false) ||
       (dark ? "light" : theme),
-    themeDark: side(["themeDark", "theme_dark"], true) ||
+    themeDark: side(["themeDark", "theme_dark",
+                     "darkTheme", "nightTheme", "夜晚主題",
+                     "深色主題"], true) ||
       (dark ? theme : "night"),
   };
 }
@@ -1770,18 +2016,42 @@ function healState(raw) {
   // a stale copy cannot resurrect on the next heal.
   const src = { ...raw };
   const STATE_ALIASES = [
-    ["lang", ["lang", "language"]], ["theme", ["theme"]],
-    ["themeLight", ["themeLight", "theme_light"]],
-    ["themeDark", ["themeDark", "theme_dark"]],
+    ["lang", ["lang", "language",
+              // v3.10.535: 語言 / locale in stored state
+              // is the same language.
+              "locale", "uiLanguage", "ui_language",
+              "語言", "语言", "介面語言", "界面語言",
+              "語言設定", "顯示語言"]],
+    ["theme", ["theme", "主題", "更多主題", "外觀",
+               "appearance", "colorTheme", "colourTheme"]],
+    ["themeLight", ["themeLight", "theme_light",
+                    "lightTheme", "淺色主題"]],
+    ["themeDark", ["themeDark", "theme_dark",
+                   "darkTheme", "nightTheme", "夜晚主題",
+                   "深色主題"]],
     ["mode", ["mode"]], ["shuffle", ["shuffle"]],
-    ["haptics", ["haptics"]],
+    ["haptics", ["haptics", "震動", "觸覺回饋",
+                 "vibration", "vibrate"]],
     ["planNotify", ["planNotify", "plan_notify"]],
-    ["dailyGoal", ["dailyGoal", "daily_goal"]],
+    ["dailyGoal", ["dailyGoal", "daily_goal",
+                   // v3.10.531: 每日目標 / goal / target
+                   // in stored state is the same goal.
+                   "每日目標", "每日目標張數", "今日目標",
+                   "dailyTarget", "goal", "target"]],
     ["schedulerAlgorithm",
-     ["schedulerAlgorithm", "scheduler_algorithm"]],
-    ["fsrsRetention", ["fsrsRetention", "fsrs_retention"]],
-    ["fsrsScale", ["fsrsScale", "fsrs_scale"]],
-    ["studyPlan", ["studyPlan", "study_plan"]],
+     ["schedulerAlgorithm", "scheduler_algorithm",
+      // v3.10.533: 排程 / scheduler in stored state
+      // is the same pick.
+      "scheduler", "algorithm", "排程", "複習排程",
+      "排程方式"]],
+    ["fsrsRetention", ["fsrsRetention", "fsrs_retention",
+      "retention", "desiredRetention", "保留率", "想記住多少", "記住多少"]],
+    ["fsrsScale", ["fsrsScale", "fsrs_scale", "scale",
+      "stabilityScale", "間隔調整", "複習間隔調整"]],
+    ["studyPlan", ["studyPlan", "study_plan",
+                   // v3.10.532: 學習計畫 in stored state
+                   // is the same plan.
+                   "學習計畫", "學習計劃"]],
     ["deckCovers", ["deckCovers", "deck_covers"]],
     ["folders", ["folders"]],
     ["activeDeck", ["activeDeck", "active_deck"]],
@@ -1792,6 +2062,52 @@ function healState(raw) {
   for (const [canon, names] of STATE_ALIASES) {
     if (!(canon in src)) {
       const [found, value] = aliasField(raw, names);
+      if (found) src[canon] = value;
+    } else if (["theme", "themeLight", "themeDark"]
+                 .includes(canon) &&
+               !themeIdOrNull(src[canon])) {
+      // v3.10.536: a junk stored theme must not block a
+      // good 主題 twin beside it.
+      const [found, value] = aliasField(
+        raw, names, (v) => !!themeIdOrNull(v));
+      if (found) src[canon] = value;
+    } else if (canon === "haptics" &&
+               !appearanceSwitchOk(src[canon])) {
+      const [found, value] = aliasField(
+        raw, names, appearanceSwitchOk);
+      if (found) src[canon] = value;
+    } else if (canon === "lang" && !cleanLanguage(src[canon])) {
+      // v3.10.535: a junk stored language must not block
+      // a good 語言 twin beside it.
+      const [found, value] = aliasField(
+        raw, names, (v) => !!cleanLanguage(v));
+      if (found) src[canon] = value;
+    } else if (canon === "dailyGoal" &&
+               !dailyGoalSettingOk(src[canon])) {
+      // v3.10.531: a junk stored goal must not block
+      // a good 每日目標 twin beside it.
+      const [found, value] = aliasField(
+        raw, names, dailyGoalSettingOk);
+      if (found) src[canon] = value;
+    } else if (["schedulerAlgorithm", "fsrsRetention",
+                "fsrsScale"].includes(canon)) {
+      // v3.10.533: a junk stored FSRS setting must not
+      // block a good 排程 / 想記住多少 twin beside it.
+      const ok = canon === "schedulerAlgorithm"
+        ? schedulerAlgorithmSettingOk
+        : canon === "fsrsRetention"
+          ? retentionSettingOk : fsrsScaleSettingOk;
+      if (!ok(src[canon])) {
+        const [found, value] = aliasField(raw, names, ok);
+        if (found) src[canon] = value;
+      }
+    } else if (canon === "studyPlan" &&
+               src[canon] != null &&
+               !cleanStudyPlan(src[canon])) {
+      // v3.10.532: a junk stored plan must not block
+      // a good 學習計畫 twin; explicit null clears.
+      const [found, value] = aliasField(
+        raw, names, (v) => !!cleanStudyPlan(v));
       if (found) src[canon] = value;
     }
   }
@@ -2157,20 +2473,70 @@ const FSRS_WEIGHTS = [0.4872, 1.4003, 3.7145, 13.8206, 5.1618,
   1.2298, 0.8975, 0.031, 1.6474, 0.1367, 1.0461, 2.1072,
   0.0793, 0.3246, 1.587, 0.2272, 2.8755];
 const FSRS_DECAY = -0.5, FSRS_FACTOR = 19 / 81;
+function schedulerMarkers(value) {
+  // v3.10.533: the displayed label (依記憶調整 FSRS /
+  // 經典排程 SM-2) is the same choice (mirrors
+  // flashdrill._scheduler_markers).
+  if (typeof value !== "string") return [false, false];
+  const folded = backupFold(value);
+  return [folded.includes("fsrs") ||
+            value.includes("依記憶") ||
+            ["memory", "memorybased"].includes(folded),
+          folded.includes("sm2") ||
+            value.includes("經典") ||
+            ["classic", "sm"].includes(folded)];
+}
+function schedulerAlgorithmSettingOk(value) {
+  const [fsrs, sm2] = schedulerMarkers(value);
+  return fsrs !== sm2;
+}
 function cleanSchedulerAlgorithm(value) {
   // v3.10.509: "ＦＳＲＳ" is the same choice, not SM-2.
-  return typeof value === "string" &&
-    backupFold(value) === "fsrs" ? "fsrs" : "sm2";
+  const [fsrs, sm2] = schedulerMarkers(value);
+  return fsrs && !sm2 ? "fsrs" : "sm2";
+}
+function fsrsNumber(value) {
+  // v3.10.533: "95%" / "９５％" / "150%" / "x1.5" are
+  // the same setting; a boolean is junk, not 97%/80%
+  // (mirrors flashdrill._fsrs_number).
+  if (typeof value === "boolean" || value == null ||
+      Array.isArray(value) ||
+      typeof value === "object") return null;
+  if (typeof value === "number")
+    return Number.isFinite(value) ? [value, false] : null;
+  if (typeof value !== "string") return null;
+  let text = value.trim()
+    .replace(/\p{Nd}/gu, (ch) => ch.normalize("NFKC"))
+    .replace(/％/g, "%").replace(/．/g, ".")
+    .replace(/＋/g, "+")
+    .replace(/[－−]/g, "-");
+  let percent = false;
+  if (text.endsWith("%")) {
+    percent = true; text = text.slice(0, -1).trim();
+  } else if (/percent$/i.test(text)) {
+    percent = true; text = text.slice(0, -7).trim();
+  }
+  if (/^[xX×]/.test(text)) text = text.slice(1).trim();
+  else if (/[xX×]$/.test(text)) text = text.slice(0, -1).trim();
+  if (!/^[+-]?(\d[\d_]*(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/
+        .test(text)) return null;
+  const n = Number(text.replace(/_/g, ""));
+  return Number.isFinite(n) ? [n, percent] : null;
+}
+function retentionSettingOk(value) {
+  return fsrsNumber(value) !== null;
+}
+function fsrsScaleSettingOk(value) {
+  return fsrsNumber(value) !== null;
 }
 function cleanRetention(value) {
   // v3.10.384: null/blank/array heals to the 0.90 default
   // like desktop; Number(null) is 0, which used to clamp
   // to the 0.80 floor (longest intervals) on the phone.
-  if (value == null || Array.isArray(value) ||
-      (typeof value === "string" && !value.trim())) return 0.9;
-  let n = parsePyNumber(value);
-  if (!Number.isFinite(n)) return 0.9;
-  if (n > 1) n /= 100;
+  const parsed = fsrsNumber(value);
+  if (!parsed) return 0.9;
+  let [n, percent] = parsed;
+  if (percent || n > 1) n /= 100;
   return Math.min(0.97, Math.max(0.8, n));
 }
 function typedIntProblem(value, low, high) {
@@ -2193,6 +2559,12 @@ function typedIntProblem(value, low, high) {
 function retentionInputProblem(value) {
   // Typed "how much to remember" percent (80-97); clearing
   // the box used to heal to 90, 10/999 clamped silently.
+  // v3.10.533: the box is labelled 80-97%, so "90%"
+  // typed in it is the percent it reads as.
+  if (typeof value === "string") {
+    value = value.trim().replace(/＋/g, "+")
+      .replace(/[－−]/g, "-").replace(/[%％]$/, "").trim();
+  }
   return typedIntProblem(value, 80, 97);
 }
 const fsrsClampD = (d) => Math.min(10, Math.max(1, d));
@@ -2228,10 +2600,11 @@ function cleanFsrsScale(value) {
   // v3.10.384: same null/blank/array healing as retention
   // (desktop default 1.0; Number(null)=0 clamped to the
   // 0.5 floor and halved intervals on the phone).
-  if (value == null || Array.isArray(value) ||
-      (typeof value === "string" && !value.trim())) return 1;
-  const n = parsePyNumber(value);
-  return Number.isFinite(n) ? Math.min(2, Math.max(0.5, n)) : 1;
+  const parsed = fsrsNumber(value);
+  if (!parsed) return 1;
+  let [n, percent] = parsed;
+  if (percent) n /= 100;
+  return Math.min(2, Math.max(0.5, n));
 }
 // v3.10.50 FSRS optimizer: grid-search a personal stability
 // scale over the review log (mirrors flashdrill.fsrs_optimize).
@@ -2389,7 +2762,7 @@ function fsrsUpdate(rec, grade, today = new Date(), retention = 0.9,
   // 約 2 個月後 before you pick (mirrors flashdrill).
   function nextReviewLabel(days, lang) {
     const n = Math.max(1, Math.trunc(Number(days)) || 1);
-    const en = String(lang || "").toLowerCase().startsWith("en");
+    const en = cleanLanguage(lang) === "en";  // v3.10.535
     if (n === 1) return en ? "tomorrow" : "明天";
     if (n < 30) return en ? `in ${n} days` : `${n} 天後`;
     if (n < 365) {
@@ -3333,12 +3706,22 @@ const SPEECH_SCRIPT_RANGES = [
 ];
 const SPEECH_SCRIPT_MARKERS = [
   ["ru-RU", "uk-UA", "іїєґІЇЄҐ"],
+  // v3.10.534: Macedonian/Serbian/Kazakh letters read as
+  // Russian, Urdu/Pashto as Persian (mirrors desktop).
+  ["ru-RU", "mk-MK", "ѓќЃЌ"],
+  ["ru-RU", "sr-RS", "ђћџЂЋЏ"],
+  ["ru-RU", "kk-KZ", "әғқңұһӘҒҚҢҰҺ"],
+  ["ar-SA", "ps-AF", "ښږڅځډړڼېۍ"],
+  ["ar-SA", "ur-PK", "ٹڈڑےھ"],
   ["ar-SA", "fa-IR", "پچگژ"],
 ];
 const SPEECH_LATIN_MARKERS = [
   ["es-ES", "ñÑ¡¿"], ["de-DE", "ßẞ"], ["tr-TR", "ğĞışİ"],
   ["pl-PL", "ąćęłńśźżĄĆĘŁŃŚŹŻ"], ["hu-HU", "őűŐŰ"],
-  ["cs-CZ", "řůěŘŮĚ"], ["ro-RO", "ășțĂȘȚ"],
+  ["cs-CZ", "řůěčďňšťžŘŮĚČĎŇŠŤŽ"],
+  ["is-IS", "þðÞÐ"], ["mt-MT", "ħĦ"],
+  ["lv-LV", "ģķļņĢĶĻŅ"], ["lt-LT", "ėįųĖĮŲ"],
+  ["cy-GB", "ŵŷŴŶ"], ["eo", "ĉĝĥĵŝŭĈĜĤĴŜŬ"], ["ro-RO", "ășțĂȘȚ"],
   ["pt-PT", "ãõÃÕ"], ["vi-VN", "đơưĐƠƯ"], ["fr-FR", "œŒ"],
 ];
 function detectSpeechLanguage(text) {
@@ -3886,7 +4269,7 @@ function examElapsedLabel(seconds, lang) {
   const hours = Math.floor(total / 3600);
   const minutes = Math.floor((total % 3600) / 60);
   const secs = total % 60;
-  if (lang === "en") {
+  if (cleanLanguage(lang) === "en") {  // v3.10.535
     const parts = [];
     if (hours) parts.push(hours + " hr");
     if (minutes || hours) parts.push(minutes + " min");
@@ -4547,10 +4930,25 @@ const DICTATION_NORMAL_RATE = 0.95;
 const DICTATION_SLOW_RATE = 0.65;
 const TYPED_MODES = ["write", "spell", "dictation"];
 function cleanSpeechRate(rate) {
-  if (typeof rate === "boolean") return 1;
-  const n = Number(rate);
-  return Number.isFinite(n) && n > 0
-    ? Math.min(1.5, Math.max(0.5, n)) : 1;
+  // v3.10.534: "65%" / "６５％" / "０．６５" / "x0.65" /
+  // "0.65倍" / the displayed 慢速 label are the slow
+  // rate they read as; junk/zero/negative read as
+  // normal, like desktop (mirrors clean_speech_rate).
+  if (typeof rate === "string") {
+    const label = rate.trim();
+    if (label === "慢速" || label === "慢速重播" ||
+        /^(slow|slow replay)$/i.test(label))
+      return DICTATION_SLOW_RATE;
+    if (label === "正常" || label === "正常速度" ||
+        /^normal$/i.test(label)) return 1;
+    if (label.endsWith("倍")) rate = label.slice(0, -1).trim();
+  }
+  const parsed = fsrsNumber(rate);
+  if (!parsed) return 1;
+  let [n, percent] = parsed;
+  if (percent) n /= 100;
+  if (n <= 0) return 1;
+  return Math.min(1.5, Math.max(0.5, n));
 }
 function dictationPlan(card) {
   const question = speechText(card.q);
@@ -6015,7 +6413,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.529",
+    app_version: "3.10.539",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -6208,7 +6606,10 @@ function parseBackup(data) {
     (typeof v === "number" && Number.isFinite(v)) ||
     (typeof v === "string" &&
      ["true", "false", "1", "0", "yes", "no", "y", "n",
-      "on", "off"].includes(backupFold(v)));
+      "on", "off", "enabled", "enable", "disabled",
+      "disable", "開啟", "開", "啟用", "是", "✓", "✔",
+      "☑", "關閉", "關", "停用", "否", "✗", "✘", "☒"]
+       .includes(backupFold(v)));
   if ("shuffle" in settings) {
     if (boolSettingOk(settings.shuffle)) {
       settings.shuffle = cleanBool(settings.shuffle);
@@ -6232,21 +6633,20 @@ function parseBackup(data) {
   // settings instead of healing to defaults that overwrite
   // the local FSRS setup on restore (v3.10.384).
   if ("scheduler_algorithm" in settings) {
-    if (typeof settings.scheduler_algorithm === "string" &&
-        ["sm2", "fsrs"].includes(
-          backupFold(settings.scheduler_algorithm))) {
+    // v3.10.533: the displayed label restores as itself.
+    if (schedulerAlgorithmSettingOk(
+          settings.scheduler_algorithm)) {
       settings.scheduler_algorithm =
         cleanSchedulerAlgorithm(settings.scheduler_algorithm);
     } else delete settings.scheduler_algorithm;
   }
-  for (const [key, clean] of [["fsrs_retention", cleanRetention],
-                              ["fsrs_scale", cleanFsrsScale]]) {
+  for (const [key, clean, ok] of [
+        ["fsrs_retention", cleanRetention, retentionSettingOk],
+        ["fsrs_scale", cleanFsrsScale, fsrsScaleSettingOk]]) {
     if (key in settings) {
-      const raw = settings[key];
-      if ((typeof raw === "number" && Number.isFinite(raw)) ||
-          (typeof raw === "string" && raw.trim() &&
-           Number.isFinite(parsePyNumber(raw)))) {
-        settings[key] = clean(raw);
+      // v3.10.533: "95%" / "150%" restore; boolean drops.
+      if (ok(settings[key])) {
+        settings[key] = clean(settings[key]);
       } else delete settings[key];
     }
   }
@@ -6894,11 +7294,12 @@ function deckSummary(deck, stats) {
   // per occurrence; mastery dedupes — both as before.
   const todayKey = localDayKey();
   const counts = { unseen: 0, learning: 0, mastered: 0 };
+  const aliasStats = aliasStatsIndex(stats || {});
   const seen = new Set();
   let due = 0;
   for (const card of cards) {
     const id = cardId(card);
-    const rec = (stats || {})[id];
+    const rec = statsRecord(stats || {}, aliasStats, id);
     if (!(rec && recordSuspended(rec)) && isDueOn(rec, todayKey)) due++;
     if (seen.has(id)) continue;
     seen.add(id);
@@ -6934,12 +7335,16 @@ function masteryBucket(rec) {
 }
 function masterySummary(cards, stats) {
   const counts = { unseen: 0, learning: 0, mastered: 0 };
+  const aliasStats = aliasStatsIndex(stats || {});
   const seen = new Set();
   for (const card of cards || []) {
     const id = cardId(card);
     if (seen.has(id)) continue;
     seen.add(id);
-    counts[masteryBucket((stats || {})[id])]++;
+    // v3.10.530: look-alike id is the same card the
+    // stats page beside the progress bar reads.
+    counts[masteryBucket(statsRecord(
+      stats || {}, aliasStats, id))]++;
   }
   const total = counts.unseen + counts.learning + counts.mastered;
   const fractions = {};
@@ -7622,10 +8027,44 @@ function parseQuizletText(text, termSep = "tab", cardSep = "newline",
   });
   return capImport(cards, warnings);
 }
+// v3.10.539: mirror of import_preview_sample — a photo-only
+// side previews as plain words, never its ![photo](data:...)
+// syntax, one line, clipped by code point so an emoji at the
+// cut is not split into a broken half.
+function previewSample(text, limit = 80) {
+  const raw = String(text ?? "");
+  let plain = speechText(raw);
+  if (!plain) {
+    plain = extractCardImages(raw).images.length ||
+      raw.includes("{{occ:")
+      ? "（照片）"
+      : raw.replace(/\s+/g, " ").trim();
+  }
+  const cap = cleanPreviewLimit(limit, 80);
+  const chars = [...plain];
+  return chars.slice(0, cap).join("") +
+    (chars.length > cap ? "…" : "");
+}
+// Preview limit healed like desktop _clean_count: bool/junk/
+// NaN/Infinity is the default, full-width digits count,
+// floats truncate, negative is none.  Math.max(0, limit)
+// read NaN as no samples and true as one beside desktop's 5.
+function cleanPreviewLimit(value, fallback = 5) {
+  if (typeof value === "boolean" || value == null)
+    return fallback;
+  const folded = typeof value === "string"
+    ? value.replace(/[\uff10-\uff19]/g,
+        (ch) => String(ch.charCodeAt(0) - 0xff10)).trim()
+    : value;
+  const number = typeof folded === "number" ? folded
+    : (/^[+-]?\d+$/.test(folded) ? Number(folded) : NaN);
+  return Number.isFinite(number)
+    ? Math.max(0, Math.trunc(number)) : fallback;
+}
 function quizletPreview(text, termSep, cardSep, existing, limit = 5) {
   const { cards, warnings } = parseQuizletText(
     text, termSep, cardSep, existing);
-  return { cards: cards.slice(0, Math.max(0, limit)),
+  return { cards: cards.slice(0, cleanPreviewLimit(limit)),
            total: cards.length, warnings };
 }
 function detectQuizletSeparators(text) {
@@ -7671,7 +8110,7 @@ function isLeech(rec) {
   const reviews = safeNum(rec.right) + safeNum(rec.wrong);
   return reviews >= 3 && safeEase(rec.ease ?? 2.5) <= LEECH_EASE;
 }
-function dailyGoalValue(value, sentinel = 999) {
+function dailyGoalValue(value, sentinel = 999, shapes = false) {
   // v3.10.487: mirror of _daily_goal_value — numbers
   // truncate; text must be a plain integer spelling
   // (full-width digits and 3_0 included).  parseInt
@@ -7681,9 +8120,28 @@ function dailyGoalValue(value, sentinel = 999) {
   if (typeof value === "number") {
     return Number.isFinite(value) ? Math.trunc(value) : null;
   }
+  // v3.10.531: mirror — "30張" / "30 cards", a
+  // full-width sign, {cards: 30} and [30] are the
+  // same goal, not junk healing to 20.
+  // Containers only for the goal itself (shapes):
+  // a plan quota written [30] stays junk (v3.10.488).
+  if (shapes && Array.isArray(value))
+    return value.length === 1
+      ? dailyGoalValue(value[0], sentinel, true) : null;
+  if (shapes && value && typeof value === "object") {
+    for (const [key, item] of Object.entries(value)) {
+      if (["cards", "card", "goal", "target", "value",
+           "amount", "count", "張數", "每日目標"]
+          .includes(backupFold(key)))
+        return dailyGoalValue(item, sentinel, true);
+    }
+    return null;
+  }
   if (typeof value !== "string") return null;
   const text = value.trim().replace(/\p{Nd}/gu,
-    (ch) => ch.normalize("NFKC"));
+    (ch) => ch.normalize("NFKC"))
+    .replace(/＋/g, "+").replace(/[－−]/g, "-")
+    .replace(/\s*(?:張|題|個|cards?|questions?)\s*$/i, "");
   if (!/^[+-]?\d(_?\d)*$/.test(text)) return null;
   const digits = text.replace(/^[+-]/, "").replace(/_/g, "")
     .replace(/^0+/, "");
@@ -7692,7 +8150,7 @@ function dailyGoalValue(value, sentinel = 999) {
   return parseInt(text.replace(/_/g, ""), 10);
 }
 function cleanDailyGoal(value) {
-  const goal = dailyGoalValue(value);
+  const goal = dailyGoalValue(value, 999, true);
   return goal === null ? DEFAULT_DAILY_GOAL
     : Math.max(1, Math.min(500, goal));
 }
@@ -7701,13 +8159,19 @@ function dailyGoalSettingOk(value) {
   // adopting — plain integer spelling or finite number;
   // "30.5"/"1e2"/junk keep the local goal.
   return typeof value !== "boolean" &&
-    dailyGoalValue(value) !== null;
+    dailyGoalValue(value, 999, true) !== null;
 }
 function goalInputProblem(value) {
   // v3.10.404: mirror of daily_goal_input_problem — typed
   // input must not silently become 20/clamped on save.
   // v3.10.432: shares typedIntProblem, so a leading zero
   // ("020") is invalid here like desktop, not accepted.
+  // v3.10.531: mirror — "30張" typed in the box
+  // labelled 每日目標（張） is the goal it reads as.
+  if (typeof value === "string")
+    value = value.trim().replace(/＋/g, "+")
+      .replace(/[－−]/g, "-")
+      .replace(/\s*(?:張|題|個|cards?|questions?)\s*$/i, "");
   return typedIntProblem(value, 1, 500);
 }
 
@@ -7773,12 +8237,16 @@ function dueForecast(cards, stats, days = 14, today = new Date()) {
     keys.push(localDayKey(day));
   }
   const seen = new Set();
+  // v3.10.530: look-alike id / Due spelling counts in
+  // the bars like the due number beside them.
+  const aliasStats = aliasStatsIndex(stats || {});
   for (const c of cards || []) {
     const id = cardId(c);
     if (seen.has(id)) continue;
     seen.add(id);
-    if ((stats || {})[id] && recordSuspended(stats[id])) continue;
-    const due = dueDayKey((stats || {})[id]);
+    const rec = statsRecord(stats || {}, aliasStats, id);
+    if (rec && recordSuspended(rec)) continue;
+    const due = dueDayKey(rec);
     if (!due) continue;
     let offset = keys.indexOf(due);
     if (offset < 0 && due < keys[0]) offset = 0;
@@ -9350,28 +9818,49 @@ function planInt(value, fallback, cap) {
   return n === null ? fallback
                     : Math.max(0, Math.min(cap, n));
 }
-function planField(raw, snake, camel) {
+// v3.10.532: mirror of _PLAN_*_KEYS — a quota under
+// 每日新卡 / 每日複習 / new_quota / DailyNew / daily-new
+// used to be no plan at all beside the quotas it could
+// not see.  Keys compare folded (backupFold).
+const PLAN_NEW_KEYS = ["dailynew", "每日新卡",
+  "每日新卡張數", "每日新卡配額", "新卡配額", "newquota",
+  "newcardquota", "newcards", "dailynewcards",
+  "newperday", "newcardsperday"];
+const PLAN_REVIEW_KEYS = ["dailyreview", "每日複習",
+  "每日複習張數", "每日複習配額", "複習配額",
+  "reviewquota", "reviewcardquota", "reviewcards",
+  "dailyreviewcards", "reviewperday",
+  "reviewcardsperday"];
+const PLAN_TARGET_KEYS = ["targetdate", "目標日期",
+  "考試日期", "examdate", "deadline", "targetday",
+  "target"];
+function planEntries(raw, keys) {
+  const found = [];
+  for (const key of Object.keys(raw)) {
+    const prio = keys.indexOf(backupFold(key));
+    if (prio >= 0) found.push([prio, raw[key]]);
+  }
+  found.sort((a, b) => a[0] - b[0]);
+  return found.map((item) => item[1]);
+}
+function planField(raw, keys) {
   // Mirror of _plan_field: the first usable spelling
-  // wins; a junk snake value no longer blocks a good
-  // camel one (or the reverse).
-  for (const key of [snake, camel]) {
-    if (key in raw && raw[key] != null &&
-        typeof raw[key] !== "boolean" &&
-        dailyGoalValue(raw[key], 9999) !== null) {
-      return raw[key];
+  // wins; a junk canonical value no longer blocks a
+  // good alias one (or the reverse), explicit 0 stays.
+  const values = planEntries(raw, keys);
+  for (const value of values) {
+    if (value != null && typeof value !== "boolean" &&
+        dailyGoalValue(value, 9999) !== null) {
+      return value;
     }
   }
-  for (const key of [snake, camel]) {
-    if (key in raw) return raw[key];
-  }
-  return null;
+  return values.length ? values[0] : null;
 }
 function planTarget(raw) {
-  // Mirror of _plan_target: either spelling, full-width
+  // Mirror of _plan_target: any spelling, full-width
   // digits heal, containers/bools are not dates (an
   // array used to stringify into a real target here).
-  for (const key of ["target_date", "targetDate"]) {
-    const value = raw[key];
+  for (const value of planEntries(raw, PLAN_TARGET_KEYS)) {
     if (typeof value === "string" ||
         (typeof value === "number" &&
          Number.isInteger(value))) {
@@ -9386,6 +9875,13 @@ function planQuotaInputProblem(value, cap) {
   // v3.10.432: mirror of plan_quota_input_problem —
   // clearing a quota box used to heal to the 10/50
   // defaults and over-cap values clamped silently.
+  // v3.10.532: mirror — "30張" typed in the box
+  // labelled 每日新卡（張） is the quota it reads as;
+  // stored "30張" already healed, only typing refused.
+  if (typeof value === "string")
+    value = value.trim().replace(/＋/g, "+")
+      .replace(/[－−]/g, "-")
+      .replace(/\s*(?:張|題|個|cards?|questions?)\s*$/i, "");
   return typedIntProblem(value, 0, cap);
 }
 // v3.10.502: mirror of _plan_reminder — the reminder
@@ -9493,15 +9989,15 @@ function cleanStudyPlan(raw) {
   // v3.10.489: either spelling, first usable wins —
   // a junk target_date used to block a good targetDate.
   let target = planTarget(raw);
-  const hasQuota = "daily_new" in raw || "daily_review" in raw ||
-    "dailyNew" in raw || "dailyReview" in raw;
+  const hasQuota = planEntries(raw, PLAN_NEW_KEYS).length ||
+    planEntries(raw, PLAN_REVIEW_KEYS).length;
   if (!target && !hasQuota) return null;
   return {
     target_date: target,
-    daily_new: planInt(planField(raw, "daily_new", "dailyNew"),
+    daily_new: planInt(planField(raw, PLAN_NEW_KEYS),
                        PLAN_DEFAULT_NEW, PLAN_MAX_NEW),
     daily_review: planInt(
-      planField(raw, "daily_review", "dailyReview"),
+      planField(raw, PLAN_REVIEW_KEYS),
                           PLAN_DEFAULT_REVIEW, PLAN_MAX_REVIEW),
     // v3.10.384: missing defaults on, explicit 0/null/""
     // means off; !== false healed every explicit off back
@@ -9810,9 +10306,7 @@ function shareCardFieldsChecked(card) {
   const fields = shareCardFields(card);
   const src = card || {};
   // v3.10.506: Question/Answer spellings are the same card.
-  const textOk = (v) => !!shareScalar(v).trim();
-  const raw = [aliasField(src, ["question", "q"], textOk)[1] ?? "",
-               aliasField(src, ["answer", "a"], textOk)[1] ?? "",
+  const raw = [cardQuestion(src), cardAnswer(src),
                cardHint(src)];
   const truncated = raw.some((v) => {
     const text = displaySafe(shareScalar(v));
@@ -9834,11 +10328,8 @@ function shareCardFields(card) {
   // v3.10.506: Question/Answer/Tags/Cloze spellings are the
   // same card (backup v3.10.505 rule); a blank canonical
   // side falls through to a usable twin.
-  const textOk = (v) => !!shareScalar(v).trim();
-  const question =
-    aliasField(src, ["question", "q"], textOk)[1] ?? "";
-  const answer =
-    aliasField(src, ["answer", "a"], textOk)[1] ?? "";
+  const question = cardQuestion(src);
+  const answer = cardAnswer(src);
   // v3.10.520: any tag spelling/shape (cardTagList),
   // capped like desktop share fields.
   const tags = [];
@@ -9894,7 +10385,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   const cleanName = shareSingleLine(name);
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.529",
+    share_version: SHARE_VERSION, app_version: "3.10.539",
     name: [...cleanName].slice(0, 120).join("") ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -9963,12 +10454,15 @@ function parseSharePack(data) {
     throw new Error(
       "share pack was made by a newer CardMark version");
   }
-  if (!Array.isArray(data.cards)) {
+  // v3.10.538: 卡片 / items and a map or bare-card
+  // shape are the same cards (see deckCards).
+  const rawCards = deckCards(data);
+  if (rawCards === null) {
     throw new Error("share pack cards are damaged");
   }
   const cards = [];
   let truncatedCards = 0;
-  for (const entry of data.cards) {
+  for (const entry of rawCards) {
     if (cards.length >= SHARE_MAX_CARDS) break;
     if (!entry || typeof entry !== "object") continue;
     const [f, wasTruncated] = shareCardFieldsChecked(entry);
@@ -10025,13 +10519,13 @@ function parseSharePack(data) {
     });
   }
   return {
-    name: [...shareSingleLine(data.name)]
+    name: [...shareSingleLine(deckName(data))]
       .slice(0, 120).join("") || "CardMark deck",
     cards, images, cardCount: cards.length,
-    droppedCards: Math.max(0, data.cards.length - cards.length) +
+    droppedCards: Math.max(0, rawCards.length - cards.length) +
       Math.max(safeNum(data.dropped_cards),
         Math.max(0, safeNum(data.original_card_count) -
-          data.cards.length)),
+          rawCards.length)),
     truncatedCards: truncatedCards +
       Math.max(0, safeNum(data.truncated_cards)),
     exportedAt: displaySafe(String(data.exported_at || "")),
@@ -10043,15 +10537,14 @@ function sharePackPreview(data) {
   const parsed = parseSharePack(data);
   const tags = [...new Set(
     parsed.cards.flatMap((c) => c.tags))].sort();
-  const samples = parsed.cards.slice(0, 3).map((card) => {
-    const text = speechText(card.q) || card.q.trim();
-    return text.slice(0, 80) + (text.length > 80 ? "…" : "");
-  });
+  const samples = parsed.cards.slice(0, 3).map(
+    (card) => previewSample(card.q));
   return { name: parsed.name, cardCount: parsed.cardCount,
            droppedCards: parsed.droppedCards,
            truncatedCards: parsed.truncatedCards,
            imageCount: parsed.images.length,
-           tags: tags.slice(0, 12), samples,
+           tags: tags.slice(0, 12), tagCount: tags.length,
+           samples,
            exportedAt: parsed.exportedAt,
            appVersion: parsed.appVersion };
 }
@@ -10544,7 +11037,7 @@ function deckCoverLabel(kind, name, lang) {
     ? coverColorId(name) : coverIconId(name);
   const pair = table[resolved || coverId(name)];
   if (!pair) return String(name || "");
-  return lang === "en" ? pair[1] : pair[0];
+  return cleanLanguage(lang) === "en" ? pair[1] : pair[0];
 }
 function coverHash(text) {
   let h = 0x811c9dc5;
@@ -11065,6 +11558,105 @@ function speakableText(opts) {
   }
   return speechText(o.learnPrompt != null ? o.learnPrompt : card.q);
 }
+// v3.10.534: a read-aloud language written the way it
+// reads is the same language — "zh_TW" / "ZH-tw" /
+// "zh-Hant" / "zh" / "中文" / "english" (mirrors
+// flashdrill.clean_speech_language).  Junk is null.
+const SPEECH_LANGUAGE_DEFAULTS = {
+  zh: "zh-TW", en: "en-US", ja: "ja-JP", ko: "ko-KR",
+  ru: "ru-RU", uk: "uk-UA", el: "el-GR", he: "he-IL",
+  ar: "ar-SA", fa: "fa-IR", ur: "ur-PK", ps: "ps-AF",
+  th: "th-TH", hi: "hi-IN", bn: "bn-IN", pa: "pa-IN",
+  gu: "gu-IN", or: "or-IN", ta: "ta-IN", te: "te-IN",
+  kn: "kn-IN", ml: "ml-IN", si: "si-LK", lo: "lo-LA",
+  my: "my-MM", ka: "ka-GE", am: "am-ET", km: "km-KH",
+  mn: "mn-MN", hy: "hy-AM", es: "es-ES", de: "de-DE",
+  tr: "tr-TR", pl: "pl-PL", hu: "hu-HU", cs: "cs-CZ",
+  ro: "ro-RO", pt: "pt-PT", vi: "vi-VN", fr: "fr-FR",
+  mk: "mk-MK", sr: "sr-RS", kk: "kk-KZ", is: "is-IS",
+  mt: "mt-MT", lv: "lv-LV", lt: "lt-LT", et: "et-EE",
+  cy: "cy-GB", eo: "eo", it: "it-IT", nl: "nl-NL",
+  sv: "sv-SE", da: "da-DK", nb: "nb-NO", fi: "fi-FI",
+  id: "id-ID", bg: "bg-BG", sk: "sk-SK", ca: "ca-ES",
+};
+const SPEECH_LANGUAGE_NAMES = {
+  "中文": "zh-TW", "繁體中文": "zh-TW",
+  "繁体中文": "zh-TW", "简体中文": "zh-CN",
+  "簡體中文": "zh-CN", "英文": "en-US",
+  "日文": "ja-JP", "韓文": "ko-KR", "俄文": "ru-RU",
+  "烏克蘭文": "uk-UA", "希臘文": "el-GR",
+  "希伯來文": "he-IL", "阿拉伯文": "ar-SA",
+  "波斯文": "fa-IR", "烏爾都文": "ur-PK",
+  "普什圖文": "ps-AF", "泰文": "th-TH",
+  "印地文": "hi-IN", "孟加拉文": "bn-IN",
+  "旁遮普文": "pa-IN", "古吉拉特文": "gu-IN",
+  "奧里亞文": "or-IN", "泰米爾文": "ta-IN",
+  "泰盧固文": "te-IN", "卡納達文": "kn-IN",
+  "馬拉雅拉姆文": "ml-IN", "僧伽羅文": "si-LK",
+  "寮文": "lo-LA", "緬甸文": "my-MM",
+  "喬治亞文": "ka-GE", "阿姆哈拉文": "am-ET",
+  "高棉文": "km-KH", "蒙古文": "mn-MN",
+  "亞美尼亞文": "hy-AM", "西班牙文": "es-ES",
+  "德文": "de-DE", "土耳其文": "tr-TR",
+  "波蘭文": "pl-PL", "匈牙利文": "hu-HU",
+  "捷克文": "cs-CZ", "羅馬尼亞文": "ro-RO",
+  "葡萄牙文": "pt-PT", "越南文": "vi-VN",
+  "法文": "fr-FR",
+  chinese: "zh-TW", english: "en-US",
+  japanese: "ja-JP", korean: "ko-KR",
+  russian: "ru-RU", ukrainian: "uk-UA",
+  greek: "el-GR", hebrew: "he-IL", arabic: "ar-SA",
+  persian: "fa-IR", urdu: "ur-PK", pashto: "ps-AF",
+  thai: "th-TH", hindi: "hi-IN", bengali: "bn-IN",
+  punjabi: "pa-IN", gujarati: "gu-IN", odia: "or-IN",
+  tamil: "ta-IN", telugu: "te-IN", kannada: "kn-IN",
+  malayalam: "ml-IN", sinhala: "si-LK", lao: "lo-LA",
+  burmese: "my-MM", georgian: "ka-GE",
+  amharic: "am-ET", khmer: "km-KH",
+  mongolian: "mn-MN", armenian: "hy-AM",
+  spanish: "es-ES", german: "de-DE",
+  turkish: "tr-TR", polish: "pl-PL",
+  hungarian: "hu-HU", czech: "cs-CZ",
+  romanian: "ro-RO", portuguese: "pt-PT",
+  vietnamese: "vi-VN", french: "fr-FR",
+  macedonian: "mk-MK", serbian: "sr-RS",
+  kazakh: "kk-KZ", icelandic: "is-IS",
+  maltese: "mt-MT", latvian: "lv-LV",
+  lithuanian: "lt-LT", estonian: "et-EE",
+  welsh: "cy-GB", esperanto: "eo", italian: "it-IT",
+  dutch: "nl-NL", swedish: "sv-SE", danish: "da-DK",
+  norwegian: "nb-NO", finnish: "fi-FI",
+  indonesian: "id-ID", bulgarian: "bg-BG",
+  slovak: "sk-SK", catalan: "ca-ES",
+};
+function cleanSpeechLanguage(value) {
+  if (typeof value !== "string") return null;
+  const text = value.trim();
+  if (!text) return null;
+  if (SPEECH_LANGUAGE_NAMES[text])
+    return SPEECH_LANGUAGE_NAMES[text];
+  const folded = backupFold(text);
+  if (SPEECH_LANGUAGE_NAMES[folded])
+    return SPEECH_LANGUAGE_NAMES[folded];
+  const parts = text.split(/[-_\s－−]+/).filter(Boolean);
+  if (!parts.length || !/^[A-Za-z]{2,3}$/.test(parts[0]))
+    return null;
+  const primary = parts[0].toLowerCase();
+  const rest = parts.slice(1);
+  const script = rest.find(
+    (p) => p.length === 4 && /^[A-Za-z]+$/.test(p));
+  if (primary === "zh" && script &&
+      ["hant", "hans"].includes(script.toLowerCase()))
+    return script.toLowerCase() === "hant"
+      ? "zh-TW" : "zh-CN";
+  const region = rest.find(
+    (p) => /^([A-Za-z]{2}|\d{3})$/.test(p));
+  if (region) return primary + "-" + region.toUpperCase();
+  if (script)
+    return primary + "-" + script[0].toUpperCase() +
+      script.slice(1).toLowerCase();
+  return SPEECH_LANGUAGE_DEFAULTS[primary] || primary;
+}
 // v3.10.403: speechSynthesis reports failures through
 // utterance.onerror, which used to be unhandled — tapping
 // the speaker on a device whose voice engine fails (no voice
@@ -11090,19 +11682,29 @@ function ttsVoicePick(voices, lang) {
   const list = (Array.isArray(voices) ? voices : [])
     .filter((v) => v && typeof v.lang === "string" && v.lang);
   if (!list.length) return { voice: null, state: "loading" };
-  const want = String(lang || "").toLowerCase().replace("_", "-");
+  // v3.10.534: tags canonicalise on both sides — a
+  // voice tagged "zh-Hant" used to lose to a zh-CN
+  // voice listed first for a zh-TW card, "zh_TW" only
+  // matched by primary, and the device default voice
+  // lost to a novelty voice listed before it.
+  const want = cleanSpeechLanguage(lang) || "";
   const primary = want.split("-")[0];
-  const norm = (v) => v.lang.toLowerCase().replace("_", "-");
-  const voice = list.find((v) => norm(v) === want) ||
-    list.find((v) => norm(v).split("-")[0] === primary) || null;
+  const norm = (v) => cleanSpeechLanguage(v.lang) || "";
+  const pick = (fits) =>
+    list.find((v) => fits(v) && v.default) ||
+    list.find(fits) || null;
+  const voice = pick((v) => norm(v) === want) ||
+    (primary
+      ? pick((v) => norm(v).split("-")[0] === primary)
+      : null);
   return voice ? { voice, state: "match" }
     : { voice: null, state: "missing" };
 }
 // Plain name of the card's language for the no-voice note,
 // in the UI language (never a BCP-47 code).
 function ttsLanguageName(lang, uiLang) {
-  const primary = String(lang || "").toLowerCase()
-    .replace("_", "-").split("-")[0];
+  const primary = (cleanSpeechLanguage(lang) || "")
+    .split("-")[0];
   const names = { zh: ["中文", "Chinese"], en: ["英文", "English"],
     ja: ["日文", "Japanese"], ko: ["韓文", "Korean"],
     ru: ["俄文", "Russian"], uk: ["烏克蘭文", "Ukrainian"],
@@ -11121,7 +11723,27 @@ function ttsLanguageName(lang, uiLang) {
     tr: ["土耳其文", "Turkish"], pl: ["波蘭文", "Polish"],
     hu: ["匈牙利文", "Hungarian"], cs: ["捷克文", "Czech"],
     ro: ["羅馬尼亞文", "Romanian"], pt: ["葡萄牙文", "Portuguese"],
-    vi: ["越南文", "Vietnamese"], fr: ["法文", "French"] };
+    vi: ["越南文", "Vietnamese"], fr: ["法文", "French"],
+    ur: ["烏爾都文", "Urdu"], ps: ["普什圖文", "Pashto"],
+    mk: ["馬其頓文", "Macedonian"],
+    sr: ["塞爾維亞文", "Serbian"],
+    kk: ["哈薩克文", "Kazakh"],
+    is: ["冰島文", "Icelandic"],
+    mt: ["馬爾他文", "Maltese"],
+    lv: ["拉脫維亞文", "Latvian"],
+    lt: ["立陶宛文", "Lithuanian"],
+    et: ["愛沙尼亞文", "Estonian"],
+    cy: ["威爾斯文", "Welsh"],
+    eo: ["世界語", "Esperanto"],
+    it: ["義大利文", "Italian"],
+    nl: ["荷蘭文", "Dutch"], sv: ["瑞典文", "Swedish"],
+    da: ["丹麥文", "Danish"],
+    nb: ["挪威文", "Norwegian"],
+    fi: ["芬蘭文", "Finnish"],
+    id: ["印尼文", "Indonesian"],
+    bg: ["保加利亞文", "Bulgarian"],
+    sk: ["斯洛伐克文", "Slovak"],
+    ca: ["加泰隆尼亞文", "Catalan"] };
   const pair = names[primary];
   if (!pair) return uiLang === "en" ? "this language" : "這個語言";
   return uiLang === "en" ? pair[1] : pair[0];
@@ -11685,8 +12307,11 @@ const HAPTIC_PATTERNS = {
 function cleanHaptics(value) {
   // Default on, but an explicit off stays off in every
   // stored spelling ("false"/"off"/0), like cleanBool.
+  // v3.10.536: 開啟 / enabled is on — cleanBool healed
+  // it off beside the word the switch reads as.
   if (typeof value === "boolean" || typeof value === "number" ||
-      typeof value === "string") return cleanBool(value);
+      typeof value === "string")
+    return reminderSwitchValue(value);
   return true;
 }
 // Returns a copy of the pattern, or null when haptics are off
@@ -12095,15 +12720,45 @@ function importProgress(done, total) {
            complete: at >= cap };
 }
 function summarizeImportWarnings(warnings) {
+  // v3.10.539: bulk warnings carry their count ("5 duplicate
+  // note(s) skipped" is five, not one), the suppressed tail
+  // carries its count too, and cap/separator warnings are
+  // not skipped cards — the preview used to undercount the
+  // bulk rows and call the cap a skipped card.  Mirror of
+  // desktop import_summary's anchored leads.
   const out = { total: 0, duplicates: 0, blanks: 0, other: 0 };
   for (const warning of warnings || []) {
     const text = String(warning || "").toLowerCase();
-    out.total++;
+    const bulk = text.match(
+      /^(\d+) (duplicate note\(s\) skipped|card\(s\) already in your decks skipped|note\(s\) with empty question\/answer skipped|image-only card\(s\) skipped|image-occlusion note\(s\) skipped)\b/);
+    if (bulk) {
+      const amount = Number(bulk[1]);
+      if (bulk[2].startsWith("duplicate") ||
+          bulk[2].startsWith("card(s) already"))
+        out.duplicates += amount;
+      else if (bulk[2].startsWith("note(s) with empty"))
+        out.blanks += amount;
+      else out.other += amount;
+      continue;
+    }
+    const suppressed = text.match(
+      /^\.\.\. ?and (\d+) more warnings?\b/);
+    if (suppressed) {
+      out.other += Number(suppressed[1]);
+      continue;
+    }
+    if (text.startsWith("truncated:") ||
+        text.startsWith("import truncated at") ||
+        text.startsWith("import capped at") ||
+        text.startsWith("separator must not be empty") ||
+        text.startsWith("term and card separators must differ"))
+      continue;
     if (text.includes("duplicate")) out.duplicates++;
     else if (text.includes("empty") || text.includes("blank") ||
              text.includes("skipped")) out.blanks++;
     else out.other++;
   }
+  out.total = out.duplicates + out.blanks + out.other;
   return out;
 }
 function importErrorKind(error) {
@@ -12864,8 +13519,9 @@ function parseGeminiCards(text) {
   const out = [], seen = new Set();
   for (const r of rows.slice(0, 20)) {
     if (!r || typeof r !== "object") continue;
-    const q = geminiCleanText(r.q || r.question, 500);
-    const a = geminiCleanText(r.a || r.answer || r.meaning, 1000);
+    const q = geminiCleanText(cardQuestion(r), 500);
+    const a = geminiCleanText(
+      cardAnswer(r) || r.meaning, 1000);
     if (!a) continue;
     const dedupe = q + "\n" + a;
     if (seen.has(dedupe)) continue;
@@ -12928,7 +13584,10 @@ if (typeof module !== "undefined" && module.exports) {
                      fsrsUpdate, scheduleUpdate, fsrsInterval,
                      nextReviewLabel, previewInterval, daysUntilDue,
                      fsrsRetrievability, cleanSchedulerAlgorithm,
-                     cleanRetention, retentionInputProblem, parseOcclusions,
+                     cleanRetention, retentionInputProblem,
+                     schedulerAlgorithmSettingOk,
+                     retentionSettingOk, fsrsScaleSettingOk,
+                     parseOcclusions,
                      stripOcclusions, extractOcclusions, withOcclusions,
                      clozeAnswerWord, clozeFormAnswer, cardFormAnswer,
                      cardFormTooLong, CARD_FIELD_MAX,
@@ -12982,7 +13641,7 @@ if (typeof module !== "undefined" && module.exports) {
                      toggleDeckInFolder, folderCards, folderSummary,
                      folderDeckKeys, folderRawDecks, folderIdMatches,
                      folderSummaries, decodeSeparator,
-                     parseQuizletText, quizletPreview,
+                     parseQuizletText, quizletPreview, previewSample,
                      detectQuizletSeparators,
                      PRACTICE_SCOPES, cleanScope, starredCards,
                      starredSummary, practiceScopeCards,
@@ -13065,7 +13724,7 @@ if (typeof module !== "undefined" && module.exports) {
                      mergePendingProgress, removeOneCard, restoreRemovedCards,
                      pickRemoteAssessmentLock,
                      gameEntryBlockedKind, speakableText, ttsErrorKind,
-                     ttsVoicePick, ttsLanguageName,
+                     ttsVoicePick, ttsLanguageName, cleanSpeechLanguage,
                      makeAssessmentLockRecord,
                      parseAssessmentLockRecord, radioGroupTarget,
                      planBackupDeckMerge, backupSummary,
@@ -17978,7 +18637,8 @@ if (typeof document !== "undefined") {
     for (const card of preview.cards) {
       const row = document.createElement("div");
       row.className = "quizlet-preview-item";
-      row.textContent = card.q + "  →  " + card.a;
+      row.textContent = previewSample(card.q, 60) +
+        "  →  " + previewSample(card.a, 60);
       box.appendChild(row);
     }
     if (preview.warnings.length) {
@@ -21152,7 +21812,7 @@ if (typeof document !== "undefined") {
       $("split-preview").textContent = t("splitNone");
       return;
     }
-    const clip = (v) => v.length > 40 ? v.slice(0, 40) + "…" : v;
+    const clip = (v) => previewSample(v, 40);
     const lines = [t("splitPreview",
       { n: state.total, s: state.skipped }),
       t("splitSample", { samples: state.samples.map(
@@ -23270,7 +23930,10 @@ if (typeof document !== "undefined") {
     const mergedGoal = goalSheetMerge(goalBase, {
       dailyGoal: cleanDailyGoal($("goal-input").value),
       schedulerAlgorithm: schedulerDraft,
-      retentionPercent: Number($("scheduler-retention").value),
+      // v3.10.533: "90%" typed in the percent box
+      // applies (Number("90%") is NaN and dropped it).
+      retentionPercent: Math.round(cleanRetention(
+        $("scheduler-retention").value) * 100),
     }, state);
     state.dailyGoal = mergedGoal.dailyGoal;
     state.schedulerAlgorithm = mergedGoal.schedulerAlgorithm;
