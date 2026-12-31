@@ -21,7 +21,11 @@ class RetentionScaleHealingTests(unittest.TestCase):
             self.assertEqual(f.clean_fsrs_scale(v), 1.0)
     def test_mobile_mirrors(self):
         js = (ROOT / "mobile/app.js").read_text(encoding="utf-8")
-        self.assertEqual(js.count("Array.isArray(value) ||"), 2)
+        # v3.10.533: one shared fsrsNumber guard now
+        # (percent spellings, boolean junk) feeds both
+        # cleaners instead of two copies.
+        self.assertEqual(js.count("Array.isArray(value) ||"), 1)
+        self.assertIn("function fsrsNumber(value)", js)
     def test_version(self):
         self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 if __name__ == "__main__":

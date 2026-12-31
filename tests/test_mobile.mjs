@@ -140,6 +140,12 @@ assert.equal(m.dailyGoalSettingOk("30.5"), false);
 assert.equal(m.dailyGoalSettingOk("1e2"), false);
 assert.equal(m.goalInputProblem("３０"), null);
 assert.equal(m.goalInputProblem("０２０"), "invalid");
+// v3.10.531: 每日目標 alias / "30張" / {cards:30} count.
+assert.equal(m.cleanDailyGoal("30張"), 30);
+assert.equal(m.cleanDailyGoal({ cards: 30 }), 30);
+assert.equal(m.canonicalSettings({ "每日目標": 30 })
+  .daily_goal, 30);
+assert.equal(m.goalInputProblem("30張"), null);
 // v3.10.404: typed goal input is checked, not silently healed.
 assert.equal(m.goalInputProblem(""), "empty");
 assert.equal(m.goalInputProblem("abc"), "invalid");
@@ -8266,3 +8272,218 @@ console.log("mobile v3.10.528 badge tests OK");
   assert.ok(js.includes("pendingMc.token === tokenBefore"));
 }
 console.log("mobile v3.10.529 gemini review tests OK");
+{
+  // v3.10.530: forecast bars / mastery progress read a
+  // look-alike id and Due spelling like the numbers beside.
+  const cards = [{ q: "q", a: "a", tags: [], hint: "" }];
+  const today = new Date("2026-12-31T12:00:00");
+  const stats = { [m.cardId(cards[0]).toUpperCase()]: {
+    Due: "2027-01-02", Right: 9, Wrong: 1, Reps: 3 } };
+  assert.equal(m.dueForecast(cards, stats, 14, today)[2].due, 1);
+  assert.equal(m.masterySummary(cards, stats).mastered, 1);
+  const susp = { [m.cardId(cards[0])]: {
+    Due: "2027-01-02", Suspended: true } };
+  assert.equal(
+    m.dueForecast(cards, susp, 14, today)
+      .reduce((n, d) => n + d.due, 0), 0);
+}
+console.log("mobile v3.10.530 stats chart tests OK");
+{
+  // v3.10.532: plan quotas under 每日新卡 / new_quota /
+  // DailyNew and a plan under 學習計畫 count; typing
+  // "30張" in the 每日新卡（張） box saves.
+  const plan = m.cleanStudyPlan(
+    { "每日新卡": 30, "每日複習": 40 });
+  assert.equal(plan.daily_new, 30);
+  assert.equal(plan.daily_review, 40);
+  assert.equal(m.cleanStudyPlan(
+    { "目標日期": "2027-01-01" }).target_date,
+    "2027-01-01");
+  assert.equal(m.cleanStudyPlan(
+    { daily_new: 0, "每日新卡": 30 }).daily_new, 0);
+  assert.equal(m.canonicalSettings(
+    { study_plan: "junk",
+      "學習計畫": { daily_new: 30 } })
+    .study_plan.daily_new, 30);
+  assert.equal(m.planQuotaInputProblem("30張", 500), null);
+  assert.equal(m.planQuotaInputProblem("501張", 500),
+               "range");
+}
+console.log("mobile v3.10.532 study plan quota tests OK");
+{
+  // v3.10.533: FSRS setup under 排程 / 想記住多少 and
+  // the displayed label count; "95%" is 95%, a boolean
+  // is junk, typing "90%" in the percent box saves.
+  const out = m.canonicalSettings(
+    { "排程": "依記憶調整 FSRS", "想記住多少": "95%",
+      "間隔調整": "150%" });
+  assert.equal(out.scheduler_algorithm, "依記憶調整 FSRS");
+  assert.equal(out.fsrs_retention, "95%");
+  assert.equal(m.cleanSchedulerAlgorithm("依記憶調整"),
+               "fsrs");
+  assert.equal(m.cleanSchedulerAlgorithm("經典排程 SM-2"),
+               "sm2");
+  assert.equal(m.cleanRetention("９５％"), 0.95);
+  assert.equal(m.cleanRetention(true), 0.9);
+  assert.equal(m.cleanFsrsScale("150%"), 1.5);
+  assert.equal(m.canonicalSettings(
+    { scheduler_algorithm: "junk", "排程": "fsrs" })
+    .scheduler_algorithm, "fsrs");
+  assert.equal(m.retentionInputProblem("90%"), null);
+  assert.equal(m.retentionInputProblem("90.5%"), "invalid");
+}
+console.log("mobile v3.10.533 fsrs settings tests OK");
+{
+  // v3.10.534: read-aloud rate/language written the way
+  // they read count; zh-Hant and default voices win.
+  for (const v of ["65%", "６５％", "０．６５", "x0.65",
+                   "0.65倍", "慢速", "Slow"])
+    assert.equal(m.cleanSpeechRate(v), 0.65, String(v));
+  for (const v of [true, "fast", null, 0, -1, ""])
+    assert.equal(m.cleanSpeechRate(v), 1, String(v));
+  for (const v of ["zh_TW", "zh-Hant", "zh", "中文"])
+    assert.equal(m.cleanSpeechLanguage(v), "zh-TW", v);
+  assert.equal(m.cleanSpeechLanguage("zh-Hans-CN"),
+               "zh-CN");
+  assert.equal(m.cleanSpeechLanguage("junk language"),
+               null);
+  assert.equal(m.detectSpeechLanguage("čau"), "cs-CZ");
+  assert.equal(m.detectSpeechLanguage("اردو ٹھیک"),
+               "ur-PK");
+  const hant = { lang: "zh-Hant" };
+  assert.equal(m.ttsVoicePick(
+    [{ lang: "zh-CN" }, hant], "zh-TW").voice, hant);
+  const def = { lang: "en-US", default: true };
+  assert.equal(m.ttsVoicePick(
+    [{ lang: "en-US" }, def], "en-US").voice, def);
+  assert.equal(m.ttsLanguageName("ur-PK", "zh"),
+               "烏爾都文");
+}
+console.log("mobile v3.10.534 read-aloud settings tests OK");
+{
+  // v3.10.535: language under 語言 / locale and written
+  // en-US / 英文 / zh-Hans counts; junk twin unblocked.
+  for (const v of ["en-US", "eng", "英文", "English (US)"])
+    assert.equal(m.cleanLanguage(v), "en", v);
+  for (const v of ["zh-Hans", "cht", "簡體中文", "中文"])
+    assert.equal(m.cleanLanguage(v), "zh", v);
+  assert.equal(m.cleanLanguage("englishman"), null);
+  assert.equal(
+    m.canonicalSettings({ "語言": "en-US" }).language,
+    "en-US");
+  assert.equal(m.canonicalSettings(
+    { language: "xx", locale: "英文" }).language, "英文");
+  assert.equal(m.healState(
+    { decks: [{ name: "d", cards: [] }], "語言": "en-US" }
+  ).lang, "en");
+  assert.equal(m.nextReviewLabel(1, "英文"), "tomorrow");
+  assert.equal(m.examElapsedLabel(65, "EN"), "1 min 5 sec");
+}
+console.log("mobile v3.10.535 language setting tests OK");
+{
+  // v3.10.536: appearance under 主題 / 外觀 and written
+  // dark mode / 深色模式 counts; junk twin unblocked;
+  // 開啟 switch is on.
+  assert.equal(
+    m.canonicalSettings({ "主題": "櫻吹雪粉" }).theme,
+    "櫻吹雪粉");
+  assert.equal(m.canonicalSettings(
+    { theme: "junk", "主題": "dark mode" }).theme,
+    "dark mode");
+  assert.equal(m.themeIdOrNull("深色模式"), "night");
+  assert.equal(m.themeIdOrNull("櫻吹雪粉主題"), "sakura");
+  assert.equal(m.themeIdOrNull({ id: "sakura" }), "sakura");
+  assert.equal(m.themeIdOrNull("junk"), null);
+  assert.equal(m.cleanThemeMemory(
+    { "主題": "櫻吹雪粉", "夜晚主題": "ocean" }).themeDark,
+    "ocean");
+  assert.equal(m.healState(
+    { decks: [{ name: "d", cards: [] }], theme: "junk",
+      "主題": "櫻吹雪粉", "震動": "開啟" }).theme, "sakura");
+  assert.equal(m.cleanHaptics("開啟"), true);
+  assert.equal(m.cleanHaptics("關閉"), false);
+}
+console.log("mobile v3.10.536 appearance settings tests OK");
+{
+  // v3.10.537: card editing — 題目/答案, front/back and
+  // line/{text} sides are the same side.
+  const c1 = m.cleanCard({ "題目": "apple", "答案": "蘋果" });
+  assert.equal(c1.q, "apple");
+  assert.equal(c1.a, "蘋果");
+  assert.ok(!("題目" in c1) && !("答案" in c1));
+  const c2 = m.cleanCard(
+    { front: ["c", "at"], back: { text: "貓" } });
+  assert.equal(c2.q, "c\nat");
+  assert.equal(c2.a, "貓");
+  const c3 = m.cleanCard(
+    { q: "", "問題": "bird", a: [], "背面": "鳥" });
+  assert.equal(c3.q, "bird");
+  assert.equal(c3.a, "鳥");
+  assert.equal(
+    m.makeSharePack([{ "正面": "dog", "背面": "狗" }])
+      .cards[0].question, "dog");
+  assert.equal(m.parseGeminiCards(JSON.stringify(
+    [{ "題目": "apple", "答案": "蘋果" }]))[0].a, "蘋果");
+}
+console.log("mobile v3.10.537 card editing tests OK");
+{
+  // v3.10.538: deck editing — 牌組名稱/卡片, title/items,
+  // deck_id and line/{text} names, map/bare-card cards.
+  const d1 = m.cleanDeck({ "牌組名稱": "英文",
+    "卡片": [{ q: "a", a: "b" }], deck_id: "d1" });
+  assert.equal(d1.name, "英文");
+  assert.equal(d1.id, "d1");
+  assert.equal(d1.cards.length, 1);
+  assert.ok(!("牌組名稱" in d1) && !("卡片" in d1) &&
+            !("deck_id" in d1));
+  const d2 = m.cleanDeck({ name: ["英文", "單字"],
+    cards: { c1: { q: "a", a: "b" } } });
+  assert.equal(d2.name, "英文 單字");
+  assert.equal(d2.cards.length, 1);
+  const d3 = m.cleanDeck({ title: { text: "英文" },
+    items: { q: "a", a: "b" } });
+  assert.equal(d3.name, "英文");
+  assert.equal(d3.cards.length, 1);
+  const d4 = m.cleanDeck({ name: "", "牌組名稱": "英文",
+    cards: "junk", "字卡": [] });
+  assert.equal(d4.name, "英文");
+  assert.equal(d4.cards.length, 0);
+  assert.equal(m.cleanDeck({ name: "keep", title: "drop",
+    cards: [] }).name, "keep");
+  const pack = m.makeSharePack([{ q: "a", a: "b" }], "英文");
+  pack["牌組名稱"] = pack.name; delete pack.name;
+  pack["卡片"] = { c1: pack.cards[0] }; delete pack.cards;
+  const parsed = m.parseSharePack(pack);
+  assert.equal(parsed.name, "英文");
+  assert.equal(parsed.cards.length, 1);
+}
+console.log("mobile v3.10.538 deck editing tests OK");
+{
+  // v3.10.539: import preview counts + plain samples.
+  assert.deepEqual(m.summarizeImportWarnings([
+    "5 duplicate note(s) skipped",
+    "3 note(s) with empty question/answer skipped",
+    "2 image-only card(s) skipped",
+    "truncated: kept first 10000 cards",
+    "...and 23 more warnings",
+    "separator must not be empty"]),
+    { total: 33, duplicates: 5, blanks: 3, other: 25 });
+  assert.equal(m.previewSample(
+    "![photo](data:image/png;base64," + "A".repeat(200) + ")"),
+    "（照片）");
+  assert.equal(m.previewSample("a\nb"), "a b");
+  const text539 = Array.from({ length: 9 },
+    (_, i) => `t${i}\td${i}`).join("\n");
+  assert.equal(m.quizletPreview(text539, "tab", "newline",
+    [], NaN).cards.length, 5);
+  assert.equal(m.quizletPreview(text539, "tab", "newline",
+    [], "２").cards.length, 2);
+  const pack539 = m.makeSharePack(
+    [{ q: "![p](x.jpg)", a: "b",
+       tags: Array.from({ length: 15 }, (_, i) => "t" + i) }],
+    "x");
+  const preview539 = m.sharePackPreview(pack539);
+  assert.deepEqual(preview539.samples, ["（照片）"]);
+  assert.equal(preview539.tagCount, 15);
+}
+console.log("mobile v3.10.539 import preview tests OK");

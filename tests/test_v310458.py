@@ -34,7 +34,7 @@ class ShareRecheck(unittest.TestCase):
         # Phone: make/parse/share-text all single-line.
         self.assertIn("function shareSingleLine", JS)
         self.assertIn("shareSingleLine(name)", JS)
-        self.assertIn("shareSingleLine(data.name)", JS)
+        self.assertIn("shareSingleLine(deckName(data))", JS)
         # v3.10.506: Name spelling too.
         self.assertIn('shareSingleLine(field("name"))', JS)
         # Share text counts the actual cards, not a
