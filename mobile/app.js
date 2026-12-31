@@ -5362,7 +5362,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.510",
+    app_version: "3.10.512",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -9052,7 +9052,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   const cleanName = shareSingleLine(name);
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.510",
+    share_version: SHARE_VERSION, app_version: "3.10.512",
     name: [...cleanName].slice(0, 120).join("") ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -11835,6 +11835,45 @@ function contentBands(rowDark, maxBands = 12) {
                         h: (b - a) / rows.length * 100 }));
 }
 
+// v3.10.512: on-device photo cards are made, not typed.
+// OCR blocks (when the device offers TextDetector) become
+// cover-the-text / answer-is-the-text; otherwise ink bands
+// become cover-the-band / answer-is-the-band-crop.  Even a
+// photo with neither makes one ready card (photo question,
+// photo answer) — never a blank required answer to type.
+function localPhotoCards(photo, blocks, bands, typed) {
+  const q0 = String((typed && typed.q) || "").trim();
+  const a0 = String((typed && typed.a) || "").trim();
+  const img = `![photo](${photo})`;
+  const clean = (v) => String(v || "").replace(/\s+/g, " ")
+    .trim().slice(0, 1000);
+  const seen = new Set(), cards = [];
+  for (const b of (blocks || []).slice(0, 20)) {
+    const a = clean(b && b.text);
+    if (!a || seen.has(a)) continue;
+    seen.add(a);
+    const occ = [b.x, b.y, b.w, b.h].every(Number.isFinite) &&
+      b.w >= 2 && b.h >= 2
+      ? " " + occlusionSyntax(b.x, b.y, b.w, b.h, "") : "";
+    cards.push({ q: img + occ + (q0 ? "\n" + q0 : ""),
+      a: cards.length === 0 && a0 ? a0 : a,
+      hint: "", tags: ["auto"], cloze: false });
+  }
+  if (cards.length) return cards;
+  for (const band of (bands || []).slice(0, 12)) {
+    if (!band || !Number.isFinite(band.y) ||
+        !Number.isFinite(band.h) || band.h < 1) continue;
+    cards.push({ q: img + " " + occlusionSyntax(
+        0, band.y, 100, band.h, "") + (q0 ? "\n" + q0 : ""),
+      a: cards.length === 0 && a0 ? a0
+        : (band.crop ? `![photo](${band.crop})` : img),
+      hint: "", tags: ["auto"], cloze: false });
+  }
+  if (cards.length) return cards;
+  return [{ q: img + (q0 ? "\n" + q0 : ""),
+    a: a0 || img, hint: "", tags: ["auto"], cloze: false }];
+}
+
 // Gemini auto photo cards (v3.10.384): the photo goes to
 // Gemini with the user's own key (stored only in this
 // device's localStorage, never in state/backup/share).
@@ -11936,7 +11975,7 @@ if (typeof module !== "undefined" && module.exports) {
                      fsrsOptimize, cleanFsrsScale, textToCards, splitPreviewState, SPLIT_MAX_CARDS,
                      searchCards, searchTokens, searchText,
                      filterCards, formatDeck, streakDays, hintFor,
-                     visibleTags, tagLeaksAnswer, contentBands, parseGeminiCards, geminiErrorKind, THEMES,
+                     visibleTags, tagLeaksAnswer, contentBands, localPhotoCards, parseGeminiCards, geminiErrorKind, THEMES,
                      speechText, resultRowText, heatmapSummary, detectSpeechLanguage, makeMultipleChoice,
                      mcEquivKey, mcContainsAnswer, normalizeChoice,
                      mcBuildableCards,
@@ -12118,7 +12157,7 @@ if (typeof document !== "undefined") {
       requiredA: "還沒填答案 — 先寫答案再儲存",
       cardTooLong: "內容太長了 — 一格最多 100,000 個字，刪掉一些再儲存",
       duplicateCard: "這個牌組已經有一張一樣的題目了。確定還要再加一張，就再按一次儲存；不想重複就改一下題目。", storage: "儲存空間約 {mb} MB（照片多時請留意）",
-      sample: "範例", themeLight: "淺色", themeNight: "夜晚", themePick: "主題（點選即時預覽）",
+      sample: "範例", themeLight: "淺色", themeNight: "夜晚", themePick: "主題（點選即時預覽）", themeTitle: "主題", themePickHint: "點一個主題，馬上換好。",
       hint: "提示", next: "下一題", undoGrade: "復原評分", album: "選圖", camera: "拍照",
       more: "更多", moreTitle: "更多", image: "圖片",
       imageTitle: "圖片", moreGroupAdd: "新增卡片", moreGroupDeck: "牌組",
@@ -12253,7 +12292,7 @@ if (typeof document !== "undefined") {
       retentionBad: "「想記住多少」還沒填好 — 請填 80 到 97 的整數（90 是一般建議），原本的設定沒有改。",
       schedulerSaved: "✓ 排程已設為 {algorithm}",
       fsrsOptimize: "依我的紀錄調整複習間隔",
-      occHint: "在照片上拖曳框住答案，測驗時會先蓋住，翻面才看得到。", drawCard: "繪製字卡", autoCard: "Gemini 自動做卡（需 Key）", geminiKey: "Gemini 的鑰匙（API Key，拍照自動做卡，只存這台裝置）", geminiKeyPh: "貼上你的 Gemini API Key", geminiEditCard: "這張卡已經做好了，Gemini 自動做卡是給新照片用的 — 這張直接改題目與意思就好；想自動做新卡，先取消編輯，再拍照新增", geminiNeedKey: "還沒貼 Gemini Key — 貼上才能自動做卡；不想用 Key 就回上一頁按「本機做卡」", geminiWorking: "Gemini 辨識中…", geminiKeySaveFail: "⚠ Key 沒存下來 — 這台裝置空間不足。先匯出備份、刪掉不用的牌組或照片卡清出空間，再貼一次 Key；不想清也可以改用「本機做卡」", geminiQuota: "Gemini 額度用完了，已停止，不會自動付費。換一支 Key，或改用下方「本機做卡」", geminiFail: "Gemini 沒做成卡，照片還在。可以再試一次，或改用下方「本機做卡」自己做", geminiBusy: "Gemini 現在忙不過來（不是你的照片或 Key 的問題），照片還在。等一下再試，或改用下方「本機做卡」", geminiTimeout: "等 Gemini 等太久了，照片還在。可以再試一次，或改用下方「本機做卡」自己做", geminiOffline: "現在沒有網路，Gemini 用不了。改用本機做卡（不用網路），或連上網路再試。", geminiAuth: "Gemini Key 不能用（打錯或沒權限），已停止。檢查 Key，或改用下方「本機做卡」", autoDone: "✓ 已自動做成 {n} 張卡，開始測驗", autoNone: "這張照片找不到可以切成卡的內容。換一張清楚一點的，或改用「本機做卡」自己遮", photoCardTitle: "照片卡", photoFront: "照片放題目面", photoBack: "照片放答案面", photoSideHintFront: "測驗時會先看到這張照片，再想答案。", photoSideHintBack: "測驗時先看題目，翻面才會看到這張照片。", localCard: "本機做卡（不用 Key、不用網路）", localCardHint: "照片不會傳出去。自己遮擋、繪製、裁切、標註；意思可以自己補，也可以先留空。", geminiCardHint: "照片會上傳給 Gemini（需要網路和 Key），自動填好題目與意思；不想上傳就用本機做卡。", toolOcc: "遮擋", toolDraw: "繪製", toolCrop: "裁切", cropApply: "套用裁切", undoDraw: "復原一筆", clearDraw: "清除繪製", drawHint: "在照片上直接畫（圈重點、寫字都可以），儲存後會跟照片一起存。", cropHint: "拖曳框出要保留的部分，再按「套用裁切」；框外會被切掉。", cropNone: "還沒框選範圍 — 先在照片上拖曳框出要保留的部分，再按套用裁切", drawNone: "還沒畫任何東西", drawColorRed: "紅色筆", drawColorBlack: "黑色筆", drawColorBlue: "藍色筆",
+      occHint: "在照片上拖曳框住答案，測驗時會先蓋住，翻面才看得到。", drawCard: "繪製字卡", autoCard: "Gemini 自動做卡（需 Key）", geminiKey: "Gemini 的鑰匙（API Key，拍照自動做卡，只存這台裝置）", geminiKeyPh: "貼上你的 Gemini API Key", geminiEditCard: "這張卡已經做好了，Gemini 自動做卡是給新照片用的 — 這張直接改題目與意思就好；想自動做新卡，先取消編輯，再拍照新增", geminiNeedKey: "還沒貼 Gemini Key — 貼上才能自動做卡；不想用 Key 就回上一頁按「本機做卡」", geminiWorking: "Gemini 辨識中…", geminiKeySaveFail: "⚠ Key 沒存下來 — 這台裝置空間不足。先匯出備份、刪掉不用的牌組或照片卡清出空間，再貼一次 Key；不想清也可以改用「本機做卡」", geminiQuota: "Gemini 額度用完了，已停止，不會自動付費。換一支 Key，或改用下方「本機做卡」", geminiFail: "Gemini 沒做成卡，照片還在。可以再試一次，或改用下方「本機做卡」自己做", geminiBusy: "Gemini 現在忙不過來（不是你的照片或 Key 的問題），照片還在。等一下再試，或改用下方「本機做卡」", geminiTimeout: "等 Gemini 等太久了，照片還在。可以再試一次，或改用下方「本機做卡」自己做", geminiOffline: "現在沒有網路，Gemini 用不了。改用本機做卡（不用網路），或連上網路再試。", geminiAuth: "Gemini Key 不能用（打錯或沒權限），已停止。檢查 Key，或改用下方「本機做卡」", autoDone: "✓ 已自動做成 {n} 張卡，開始測驗", autoNone: "這張照片找不到可以切成卡的內容。換一張清楚一點的，或改用「本機做卡」自己遮", photoCardTitle: "照片卡", photoFront: "照片放題目面", photoBack: "照片放答案面", photoSideHintFront: "測驗時會先看到這張照片，再想答案。", photoSideHintBack: "測驗時先看題目，翻面才會看到這張照片。", localCard: "本機做卡（不用 Key、不用網路）", localCardHint: "照片不會傳出去。按下去直接在本機做成字卡、題目和答案先填好（可改），馬上開始測驗，不用自己打。", geminiCardHint: "照片會上傳給 Gemini（需要網路和 Key），自動填好題目與意思；不想上傳就用本機做卡。", toolOcc: "遮擋", toolDraw: "繪製", toolCrop: "裁切", cropApply: "套用裁切", undoDraw: "復原一筆", clearDraw: "清除繪製", drawHint: "在照片上直接畫（圈重點、寫字都可以），儲存後會跟照片一起存。", cropHint: "拖曳框出要保留的部分，再按「套用裁切」；框外會被切掉。", cropNone: "還沒框選範圍 — 先在照片上拖曳框出要保留的部分，再按套用裁切", drawNone: "還沒畫任何東西", drawColorRed: "紅色筆", drawColorBlack: "黑色筆", drawColorBlue: "藍色筆",
       occAdded: "✓ 已加入遮蓋，儲存後生效", occClear: "清除遮蓋", occNone: "還沒有遮蓋 — 在照片上拖曳框住答案", occCleared: "✓ 遮蓋已清除，儲存後生效", occCount: "已有 {n} 個遮蓋，測驗時會先蓋住、翻面才看得到", occTooSmall: "框太小了 — 在照片上拖大一點，框住要蓋住的答案", cropTooSmall: "框太小了 — 在照片上拖大一點，框出要保留的部分",
       fsrsOptimizeNeed: "需要至少 50 筆複習紀錄（目前 {samples} 筆），先複習一陣子再來。",
       fsrsOptimizeDone: "✓ 已依 {samples} 筆紀錄調整：之後複習間隔會{dir}一點，不用再設定。",
@@ -12634,7 +12673,7 @@ if (typeof document !== "undefined") {
       cardTooLong: "Too long — one box holds at most 100,000 characters; delete some and save again",
       duplicateCard: "This deck already has a card with the same question. Tap Save again to add it anyway, or change the question.",
       storage: "Storage ≈ {mb} MB (watch photo cards)", sample: "Sample",
-      themeLight: "Light", themeNight: "Night", themePick: "Theme (tap to preview)",
+      themeLight: "Light", themeNight: "Night", themePick: "Theme (tap to preview)", themeTitle: "Theme", themePickHint: "Tap a theme and it changes right away.",
       hint: "Hint", next: "Next", undoGrade: "Undo grade", album: "Album", camera: "Camera",
       more: "More", moreTitle: "More", image: "Image",
       imageTitle: "Image", moreGroupAdd: "Add cards", moreGroupDeck: "Deck",
@@ -12774,7 +12813,7 @@ if (typeof document !== "undefined") {
       retentionBad: "How much to remember is not saved — enter a whole number from 80 to 97 (90 is a good default). Your current setting is unchanged.",
       schedulerSaved: "✓ Scheduler set to {algorithm}",
       fsrsOptimize: "Tune review spacing from my history",
-      occHint: "Drag on the photo to box the answer; it stays covered until you flip the card.", drawCard: "Draw a card", autoCard: "Gemini auto-make cards (key needed)", geminiKey: "Gemini API Key (photo auto-cards, this device only)", geminiKeyPh: "Paste your Gemini API Key", geminiEditCard: "This card is already made — Gemini auto-make is for a new photo. Edit the question and meaning here, or cancel and add a new photo card to auto-make more", geminiNeedKey: "No Gemini key yet — paste one for auto cards, or go back and tap Make on this device", geminiWorking: "Gemini is reading the photo…", geminiKeySaveFail: "⚠ The key was not saved — this device is out of storage. Export a backup and remove unused decks or photo cards to free space, then paste the key again; or use Make on this device instead", geminiQuota: "Gemini quota is used up — stopped, no auto payment. Use another key, or make the card on this device below", geminiFail: "Gemini made no cards; your photo is still here. Retry, or make it on this device below", geminiBusy: "Gemini is busy right now (not your photo or key); your photo is still here. Wait and retry, or make it on this device below", geminiTimeout: "Gemini took too long; your photo is still here. Retry, or make it on this device below", geminiOffline: "No network right now, so Gemini cannot run. Make the card on this device instead, or reconnect and retry.", geminiAuth: "That Gemini key does not work (typo or no permission) — stopped. Check the key, or make the card on this device below", autoDone: "✓ Made {n} cards — quiz starts now", autoNone: "Nothing in this photo could be split into cards. Try a clearer photo, or cover it yourself on this device", photoCardTitle: "Photo card", photoFront: "Photo on question side", photoBack: "Photo on answer side", photoSideHintFront: "You see this photo first, then recall the answer.", photoSideHintBack: "You see the question first; the photo appears on reveal.", localCard: "Make on this device (no key, no network)", localCardHint: "The photo never leaves this device. Cover, draw, crop and annotate yourself; add the meaning or leave it blank.", geminiCardHint: "The photo is uploaded to Gemini (network and key needed); it fills in question and meaning. Use on-device making if you do not want to upload.", toolOcc: "Cover", toolDraw: "Draw", toolCrop: "Crop", cropApply: "Apply crop", undoDraw: "Undo stroke", clearDraw: "Clear drawing", drawHint: "Draw right on the photo (circle, underline, write); it saves with the photo.", cropHint: "Drag to box the part to keep, then tap Apply crop; the rest is cut away.", cropNone: "Nothing boxed yet — drag on the photo to box the part to keep, then Apply crop", drawNone: "Nothing drawn yet", drawColorRed: "Red pen", drawColorBlack: "Black pen", drawColorBlue: "Blue pen",
+      occHint: "Drag on the photo to box the answer; it stays covered until you flip the card.", drawCard: "Draw a card", autoCard: "Gemini auto-make cards (key needed)", geminiKey: "Gemini API Key (photo auto-cards, this device only)", geminiKeyPh: "Paste your Gemini API Key", geminiEditCard: "This card is already made — Gemini auto-make is for a new photo. Edit the question and meaning here, or cancel and add a new photo card to auto-make more", geminiNeedKey: "No Gemini key yet — paste one for auto cards, or go back and tap Make on this device", geminiWorking: "Gemini is reading the photo…", geminiKeySaveFail: "⚠ The key was not saved — this device is out of storage. Export a backup and remove unused decks or photo cards to free space, then paste the key again; or use Make on this device instead", geminiQuota: "Gemini quota is used up — stopped, no auto payment. Use another key, or make the card on this device below", geminiFail: "Gemini made no cards; your photo is still here. Retry, or make it on this device below", geminiBusy: "Gemini is busy right now (not your photo or key); your photo is still here. Wait and retry, or make it on this device below", geminiTimeout: "Gemini took too long; your photo is still here. Retry, or make it on this device below", geminiOffline: "No network right now, so Gemini cannot run. Make the card on this device instead, or reconnect and retry.", geminiAuth: "That Gemini key does not work (typo or no permission) — stopped. Check the key, or make the card on this device below", autoDone: "✓ Made {n} cards — quiz starts now", autoNone: "Nothing in this photo could be split into cards. Try a clearer photo, or cover it yourself on this device", photoCardTitle: "Photo card", photoFront: "Photo on question side", photoBack: "Photo on answer side", photoSideHintFront: "You see this photo first, then recall the answer.", photoSideHintBack: "You see the question first; the photo appears on reveal.", localCard: "Make on this device (no key, no network)", localCardHint: "The photo never leaves this device. Tap to make ready cards on this device — question and answer prefilled (editable), quiz starts at once, no typing.", geminiCardHint: "The photo is uploaded to Gemini (network and key needed); it fills in question and meaning. Use on-device making if you do not want to upload.", toolOcc: "Cover", toolDraw: "Draw", toolCrop: "Crop", cropApply: "Apply crop", undoDraw: "Undo stroke", clearDraw: "Clear drawing", drawHint: "Draw right on the photo (circle, underline, write); it saves with the photo.", cropHint: "Drag to box the part to keep, then tap Apply crop; the rest is cut away.", cropNone: "Nothing boxed yet — drag on the photo to box the part to keep, then Apply crop", drawNone: "Nothing drawn yet", drawColorRed: "Red pen", drawColorBlack: "Black pen", drawColorBlue: "Blue pen",
       occAdded: "✓ Cover added; applies after saving", occClear: "Clear covers", occNone: "No covers yet — drag on the photo to box the answer", occCleared: "✓ Covers cleared; applies after saving", occCount: "You have {n} cover(s); hidden until you flip the card", occTooSmall: "That box is too small — drag a bigger box over the answer", cropTooSmall: "That box is too small — drag a bigger box over the part to keep",
       fsrsOptimizeNeed: "Needs at least 50 review records first (have {samples}); review for a while, then come back.",
       fsrsOptimizeDone: "✓ Adjusted from {samples} reviews: gaps between reviews will get a bit {dir}. Nothing else to set.",
@@ -14787,7 +14826,7 @@ if (typeof document !== "undefined") {
     moreSheetOpen = true;
     syncRecoveryEntry();
     syncAssessmentLockRows(currentAssessmentLock().locked);
-    renderThemePicker();
+    syncThemeCurrent();
     const keyInput = $("gemini-key");
     if (keyInput) keyInput.placeholder = t("geminiKeyPh");
     if (keyInput && document.activeElement !== keyInput) {
@@ -18896,6 +18935,11 @@ if (typeof document !== "undefined") {
       closeMoreSheet();
     } else if (e.target === $("more-sheet")) closeMoreSheet(true);
   });
+  $("theme-open").addEventListener("click", openThemeSheet);
+  $("theme-close").addEventListener("click", closeThemeSheet);
+  $("theme-sheet").addEventListener("click", (e) => {
+    if (e.target === $("theme-sheet")) closeThemeSheet();
+  });
   $("image-open").addEventListener("click", openImageSheet);
   $("image-close").addEventListener("click", closeImageSheet);
   $("image-sheet").addEventListener("click", (e) => {
@@ -18952,20 +18996,70 @@ if (typeof document !== "undefined") {
     refreshAfterLangTheme();
   });
 
+  // v3.10.512: the picker is its own sheet behind one
+  // More row (real-device video: the 24 cards inline in
+  // More repainted with overlapping names / ghost text on
+  // switch).  Picking used to rebuild the whole grid twice
+  // (refreshAfterLangTheme + an explicit second render)
+  // in the middle of the 380ms all-surfaces colour
+  // crossfade, over a backdrop-blurred sheet — Android
+  // WebView left the old names painted under the new
+  // ones.  Now the grid is built once per language
+  // (atomically, via a fragment) and a pick only moves
+  // the ring/check in place; names are never redrawn.
+  function syncThemeCurrent() {
+    const el = $("theme-current");
+    if (el) setText(el,
+      themeInfo(state.theme)[state.lang === "en" ? "en" : "zh"]);
+  }
+  function syncThemeSelection() {
+    const grid = $("theme-grid");
+    if (!grid) return;
+    for (const b of grid.querySelectorAll(".theme-swatch")) {
+      const on = b.dataset.theme === state.theme;
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-pressed", String(on));
+      const name = b.querySelector(".theme-name");
+      const check = name && name.querySelector(".theme-check");
+      if (on && name && !check) {
+        const badge = document.createElement("span");
+        badge.className = "theme-check";
+        badge.setAttribute("aria-hidden", "true");
+        badge.textContent = "✓";
+        name.appendChild(badge);
+      } else if (!on && check) check.remove();
+    }
+    syncThemeCurrent();
+  }
+  let themeSheetOpen = false;
+  function openThemeSheet() {
+    themeSheetOpen = true;
+    renderThemePicker();
+    showSheet("theme-sheet", $("theme-open"));
+    $("theme-open").setAttribute("aria-expanded", "true");
+  }
+  function closeThemeSheet() {
+    if (!themeSheetOpen) return;
+    themeSheetOpen = false;
+    hideSheet("theme-sheet");
+    $("theme-open").setAttribute("aria-expanded", "false");
+  }
   function renderThemePicker() {
     const grid = $("theme-grid");
     if (!grid) return;
-    // v3.10.396: rebuilding the grid used to drop keyboard
-    // focus to <body> on every pick (the focused swatch was
-    // removed), so keyboard / screen-reader users lost their
-    // place in the 24-theme menu.  Remember which swatch had
-    // focus and restore it on the rebuilt one; opening the
-    // sheet (focus elsewhere) never steals focus.
+    if (grid.children.length === THEMES.length &&
+        grid.dataset.lang === state.lang) {
+      syncThemeSelection();
+      return;
+    }
+    // Rebuilding drops keyboard focus to <body>; remember
+    // which swatch had it and restore it on the twin.
+    // Opening the sheet (focus elsewhere) never steals it.
     const focused = document.activeElement;
     const focusTheme = focused && grid.contains(focused)
       ? focused.dataset.theme : null;
-    grid.innerHTML = "";
     const en = state.lang === "en";
+    const frag = document.createDocumentFragment();
     for (const th of THEMES) {
       const b = document.createElement("button");
       b.type = "button";
@@ -18995,11 +19089,15 @@ if (typeof document !== "undefined") {
         if (th.dark) state.themeDark = th.id;
         else state.themeLight = th.id;
         applyTheme();
+        // In-place ring/check move only (see above): no
+        // grid rebuild while colours crossfade.
         refreshAfterLangTheme();
-        renderThemePicker();
       });
-      grid.appendChild(b);
+      frag.appendChild(b);
     }
+    grid.replaceChildren(frag);
+    grid.dataset.lang = state.lang;
+    syncThemeCurrent();
     if (focusTheme) {
       const back = grid.querySelector(
         '[data-theme="' + focusTheme + '"]');
@@ -21061,11 +21159,112 @@ if (typeof document !== "undefined") {
   // Otherwise ink-band splitting: each content band becomes
   // cover-the-band / answer-is-the-band-crop. Either way the
   // cards land in the deck and Learn starts immediately.
-  $("photo-local").addEventListener("click", () => {
-    // Local making: no key, no network — jump to the tools.
-    const stage = $("photo-stage");
-    if (stage) stage.scrollIntoView({ block: "center" });
-    toast(t("localCardHint"));
+  $("photo-local").addEventListener("click", async () => {
+    // v3.10.512: local making actually makes the cards —
+    // it used to only scroll to the tools and leave a
+    // blank required answer to type (real-device report).
+    if (assessmentBlocked()) return;
+    if (folderPractice) { toast(t("folderReadonly")); return; }
+    if (editingCard) {
+      const stage = $("photo-stage");
+      if (stage) stage.scrollIntoView({ block: "center" });
+      toast(t("localCardHint")); return;
+    }
+    if (!pendingPhoto) { toast(t("photoBad")); return; }
+    const localDeckId = addDeckId, localPhoto = pendingPhoto;
+    const img = $("photo-preview");
+    if (!img.naturalWidth || !img.naturalHeight) {
+      toast(t("photoBad")); return;
+    }
+    const btn = $("photo-local");
+    btn.disabled = true;
+    try {
+      const shrink = (srcImg, maxW, quality) => {
+        const c = document.createElement("canvas");
+        const scale = Math.min(1, maxW / srcImg.naturalWidth);
+        c.width = Math.max(1, Math.round(
+          srcImg.naturalWidth * scale));
+        c.height = Math.max(1, Math.round(
+          srcImg.naturalHeight * scale));
+        const ctx = c.getContext("2d");
+        ctx.fillStyle = "#fff";
+        ctx.fillRect(0, 0, c.width, c.height);
+        ctx.drawImage(srcImg, 0, 0, c.width, c.height);
+        if (drawStrokes.length) ctx.drawImage(
+          $("photo-canvas"), 0, 0, c.width, c.height);
+        return c;
+      };
+      const photo = shrink(img, 768, 0.72)
+        .toDataURL("image/jpeg", 0.72);
+      // Device OCR when offered; failure just falls through
+      // to ink bands — still no typing either way.
+      let blocks = [];
+      try {
+        if (typeof TextDetector !== "undefined") {
+          const found = await new TextDetector().detect(img);
+          blocks = (found || []).map((r) => {
+            const b = r.boundingBox || {};
+            return { text: r.rawValue || "",
+              x: b.x / img.naturalWidth * 100,
+              y: b.y / img.naturalHeight * 100,
+              w: b.width / img.naturalWidth * 100,
+              h: b.height / img.naturalHeight * 100 };
+          });
+        }
+      } catch (e) { blocks = []; }
+      let bands = [];
+      if (!blocks.some((b) => String(b.text).trim())) {
+        const sample = shrink(img, 200, 0.8);
+        const ctx = sample.getContext("2d");
+        const data = ctx.getImageData(
+          0, 0, sample.width, sample.height).data;
+        const rowDark = [];
+        for (let y = 0; y < sample.height; y++) {
+          let dark = 0;
+          for (let x = 0; x < sample.width; x++) {
+            const i = (y * sample.width + x) * 4;
+            if (data[i] + data[i + 1] + data[i + 2] < 420) {
+              dark++;
+            }
+          }
+          rowDark.push(dark / sample.width);
+        }
+        bands = contentBands(rowDark).map((band) => {
+          const c = document.createElement("canvas");
+          c.width = img.naturalWidth;
+          c.height = Math.max(1, Math.round(
+            band.h / 100 * img.naturalHeight));
+          const cctx = c.getContext("2d");
+          cctx.fillStyle = "#fff";
+          cctx.fillRect(0, 0, c.width, c.height);
+          cctx.drawImage(img, 0,
+            band.y / 100 * img.naturalHeight,
+            c.width, c.height, 0, 0, c.width, c.height);
+          return { ...band,
+            crop: c.toDataURL("image/jpeg", 0.8) };
+        });
+      }
+      if (pendingPhoto !== localPhoto ||
+          assessmentBlocked() || folderPractice) return;
+      const cards = localPhotoCards(photo, blocks, bands, {
+        q: $("f-q").value, a: $("f-a").value });
+      const deck = state.decks.find(
+        (d) => d.id === localDeckId) ||
+        state.decks[state.activeDeck];
+      if (!deck) { toast(t("storageSynced")); return; }
+      const snapshot = snapshotState();
+      deck.cards.push(...cards);
+      state.activeDeck = state.decks.indexOf(deck);
+      state.cards = deck.cards;
+      deckListEpoch++;
+      if (!flushSaveChecked()) {
+        rollbackState(snapshot); return;
+      }
+      closeSheet();
+      toast(t("autoDone", { n: cards.length }));
+      state.mode = "all"; state.shuffle = false;
+      start(cards[0]);
+    } finally { btn.disabled = false; }
   });
   $("photo-auto").addEventListener("click", async () => {
     // v3.10.450: editing an existing photo card shows this
@@ -21379,6 +21578,13 @@ if (typeof document !== "undefined") {
     // covered text), counts as filled.
     const hasOcc = pendingOcc.length > 0 ||
       /\{\{occ:/.test(rawQ);
+    // v3.10.512: a photo card never blocks on a blank
+    // typed side — the photo itself fills that side
+    // (editable later), so save goes straight to quiz.
+    if (!a && frontPhoto) a = `![photo](${photo})`;
+    if (!q && backPhoto) {
+      q = "看照片，想答案 / Look at the photo, recall the answer";
+    }
     const qEmpty = !q && !frontPhoto && !editFront;
     const aEmpty = !a && !backPhoto && !editBack && !hasOcc;
     if (qEmpty || aEmpty) {
@@ -22549,6 +22755,9 @@ if (typeof document !== "undefined") {
         ["haptics", t("haptics"),
           "haptic vibration buzz 觸感 震動",
           () => $("haptics-toggle").click()],
+        ["theme-pick", t("themeTitle"),
+          "theme colour color appearance 主題 顏色 外觀 換主題",
+          () => openThemeSheet()],
         ["theme", t("shortcut_theme"),
           "theme dark light 主題 深色 淺色 夜晚",
           () => $("theme").click()],
@@ -22778,6 +22987,8 @@ if (typeof document !== "undefined") {
           ["plan-sheet", closePlanSheet],
           ["share-sheet", closeShareSheet],
           ["split-sheet", () => hideSheet("split-sheet")],
+          ["theme-sheet", closeThemeSheet],
+          ["theme-sheet", closeThemeSheet],
           ["image-sheet", closeImageSheet],
           ["more-sheet", () => closeMoreSheet(true)],
           ["sheet", closeSheet]]);
