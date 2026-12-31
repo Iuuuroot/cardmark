@@ -11298,3 +11298,26 @@ console.log("mobile v3.10.639 local gemini tests OK");
     "stuck morph clears");
 }
 console.log("mobile v3.10.640 scroll unlock tests OK");
+
+// v3.10.641: a trailing ">" after a word shows as itself
+// in options/tiles, not stripped as quote markup.
+{
+  for (const [raw, want] of [["a >", "a >"], ["5 >", "5 >"],
+      ["a>", "a>"], ["<x>", "<x>"], ["x > y >", "x > y >"],
+      ["> quote", "quote"], ["a > b", "a > b"]]) {
+    assert.equal(m.speechText(raw), want, raw);
+  }
+  const cards = [["greater?", "a >"], ["x", "a"],
+    ["y", "apple"], ["z", "banana"], ["w", "cherry"]]
+    .map(([q, a]) => ({ q, a }));
+  for (let seed = 0; seed < 20; seed++) {
+    let state = seed + 1;
+    const rng = () => {
+      state = (state * 1103515245 + 12345) % 2147483648;
+      return state / 2147483648;
+    };
+    const built = m.makeMultipleChoice(cards[0], cards, rng);
+    assert.ok(built.options.includes("a >"));
+  }
+}
+console.log("mobile v3.10.641 trailing greater display tests OK");
