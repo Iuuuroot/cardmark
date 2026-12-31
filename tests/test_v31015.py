@@ -103,7 +103,7 @@ class V31015(unittest.TestCase):
         self.assertIn("local-only decks", js)
         self.assertIn("function flushSaveChecked()", js)
         self.assertGreaterEqual(js.count("flushSaveChecked()"), 3)
-        self.assertIn('["q", "a", "tags", "hint"].includes(h)', js)
+        self.assertIn('["q", "a", "tags", "hint", "ignore"].includes(h)', js)
 
     def test_icon_evidence_and_workflow_notes(self):
         self.assertEqual(len(app.ICONS), 56)

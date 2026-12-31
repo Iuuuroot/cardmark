@@ -10522,3 +10522,184 @@ console.log("mobile v3.10.610 shortcuts/gestures tests OK");
     path611.join(mobile611, "index.html")));
 }
 console.log("mobile v3.10.611 windows path tests OK");
+
+// v3.10.612 search: a negated symbol keeps its negation.
+// The slash in ≠ / ≮ / ∉ is a combining mark the accent
+// strip used to eat, so "a ≠ b" folded to "a = b" and
+// a!=b found nothing.  Mirrors desktop.
+{
+  assert.equal(m.searchFold("≠"), "!=");
+  assert.equal(m.searchFold("≮"), "!<");
+  assert.equal(m.searchFold("≯"), "!>");
+  assert.equal(m.searchFold("≰"), "!<=");
+  assert.equal(m.searchFold("≱"), "!>=");
+  assert.equal(m.searchFold("≉"), "!~=");
+  assert.equal(m.searchFold("∉"), "!∈");
+  assert.equal(m.searchFold("≢"), "!≡");
+  assert.equal(m.searchFold("↛"), "!→");
+  assert.equal(m.searchFold("≠"), "!=");
+  assert.equal(m.searchFold("≮"), "!<");
+  assert.equal(m.searchFold("ø"), "o");
+  assert.equal(m.searchFold("café"), "cafe");
+  const cards612 = [
+    { q: "a ≠ b", a: "x", tags: [] },
+    { q: "a = b", a: "y", tags: [] },
+    { q: "x ≮ 5", a: "z", tags: [] },
+    { q: "x < 5", a: "w", tags: [] }];
+  assert.deepEqual(
+    m.searchCards(cards612, "a=b").map((c) => c.q),
+    ["a = b"]);
+  assert.deepEqual(
+    m.searchCards(cards612, "a!=b").map((c) => c.q),
+    ["a ≠ b"]);
+  assert.deepEqual(
+    m.searchCards(cards612, "x<5").map((c) => c.q),
+    ["x < 5"]);
+  assert.deepEqual(
+    m.searchCards(cards612, "x!<5").map((c) => c.q),
+    ["x ≮ 5"]);
+}
+console.log("mobile v3.10.612 search tests OK");
+
+// v3.10.613 import: a named metadata column beside
+// question/answer is header evidence; vocabulary-sheet
+// context columns are kept as the hint.  Mirrors desktop.
+{
+  for (const name of ["source", "id", "guid", "deck"]) {
+    const r = m.parseImportText(
+      `question,answer,${name}\napple,蘋果,x\n`, "csv", []);
+    assert.equal(r.cards.length, 1, name);
+    assert.equal(r.cards[0].q, "apple", name);
+    assert.deepEqual(r.cards[0].tags, [], name);
+  }
+  for (const name of ["chapter", "page", "pronunciation",
+                      "詞性", "音標", "單元"]) {
+    const r = m.parseImportText(
+      `question,answer,${name}\napple,蘋果,x\n`, "csv", []);
+    assert.equal(r.cards.length, 1, name);
+    assert.equal(r.cards[0].hint, "x", name);
+  }
+  // Two-column question,answer is still a card; an
+  // unknown third column still does not make a header.
+  assert.equal(m.parseImportText(
+    "question,answer\napple,蘋果\n", "csv", []).cards.length, 2);
+  assert.equal(m.parseImportText(
+    "question,answer,xyz\napple,蘋果,x\n", "csv", [])
+    .cards.length, 2);
+}
+console.log("mobile v3.10.613 import tests OK");
+
+// v3.10.614 export: an Anki file opens with directives,
+// so its first row is a note, not a header -- a q / a
+// card tagged a/b (or source/hint/tags) vanished on
+// re-import and the next card lost its tags.  Mirrors
+// desktop.
+{
+  for (const tag of ["a/b", "source", "hint", "tags"]) {
+    const out = m.exportCardsAnki([
+      { q: "q", a: "a", tags: [tag] },
+      { q: "apple", a: "蘋果", tags: ["food"] }]);
+    const r = m.parseImportText(out, "txt", []);
+    assert.equal(r.cards.length, 2, tag);
+    assert.equal(r.cards[0].q, "q", tag);
+    assert.deepEqual(r.cards[0].tags, [tag], tag);
+    assert.deepEqual(r.cards[1].tags, ["food"], tag);
+  }
+  for (const head of ["#separator:tab\n", "#html:false\n",
+                      "#tags column:3\n", "#deck:Food\n"]) {
+    const r = m.parseImportText(head + "q\ta\ta/b\n",
+                                "txt", []);
+    assert.equal(r.cards.length, 1, head);
+    assert.deepEqual(r.cards[0].tags, ["a/b"], head);
+  }
+  // A directive file with a Front/Back/Tags row still
+  // maps by name.
+  assert.deepEqual(m.parseImportText(
+    "#separator:tab\nFront\tBack\tTags\n" +
+    "apple\t蘋果\tfood\n", "txt", []).cards[0].tags,
+    ["food"]);
+  // A plain sheet's header and an Excel sep= sheet
+  // still map by name.
+  assert.equal(m.parseImportText(
+    "question,answer,source\napple,蘋果,x\n",
+    "csv", []).cards[0].q, "apple");
+  assert.deepEqual(m.parseImportText(
+    "sep=;\nquestion;answer;tags\napple;蘋果;food\n",
+    "csv", []).cards[0].tags, ["food"]);
+}
+console.log("mobile v3.10.614 export tests OK");
+
+// v3.10.615 print: a titled / angle-bracket link printed
+// as raw syntax on the phone sheet, address lost, while
+// desktop and phone photos read that spelling.  Mirrors
+// desktop.
+{
+  const sheet = (t) => m.printLinkUrls(
+    m.markdownToHtml(m.printText(t), true));
+  assert.ok(sheet("[call](<tel:+886912345678>)")
+    .includes("call <span class=\"link-url\">" +
+              "(+886912345678)</span>"));
+  for (const t of [
+      "[docs](https://example.com \"Guide\")",
+      "[docs](https://example.com 'Guide')",
+      "[docs]( https://example.com )"]) {
+    assert.ok(sheet(t).includes(
+      "(https://example.com)</span>"), t);
+    assert.ok(!sheet(t).includes("[docs]"), t);
+    assert.ok(!sheet(t).includes("Guide"), t);
+  }
+  assert.ok(sheet(
+    "[docs](<https://example.com/a b> \"Guide\")")
+    .includes("(https://example.com/a%20b)</span>"));
+  assert.ok(sheet("[file](<notes/my file.pdf>)")
+    .includes("(notes/my file.pdf)</span>"));
+  assert.ok(sheet("[call](tel:+886912 \"Mom\")")
+    .includes("(+886912)</span>"));
+  // Screen rendering reads the spelling too.
+  assert.ok(m.markdownToHtml(
+    "[docs](https://example.com \"Guide\")")
+    .includes("<a href=\"https://example.com\""));
+  // A titled dangerous scheme shows only the label; a
+  // malformed link stays literal.
+  assert.equal(sheet("[docs](javascript:alert(1) \"x\")"),
+               "docs");
+  for (const t of ["[x](<>)",
+      "[docs](https://example.com \"Guide\" extra)",
+      "[docs](https://example.com (Guide))"]) {
+    assert.ok(!sheet(t).includes("<a href="), t);
+    assert.ok(sheet(t).includes("["), t);
+  }
+  // Plain links unchanged.
+  assert.ok(sheet("[plain](https://example.com)")
+    .includes("(https://example.com)</span>"));
+  const html = m.printableHtml([{
+    q: "[docs](<https://example.com/a b> \"Guide\")",
+    a: "a", tags: [], hint: ""}]);
+  assert.ok(html.includes(
+    "(https://example.com/a%20b)"));
+  assert.ok(!html.includes("Guide"));
+}
+console.log("mobile v3.10.615 print tests OK");
+
+// v3.10.616 Setup installer: the Windows release now
+// carries cardmark-setup-v<version>.exe beside the
+// portable exe and the APK.  Phone code is unchanged
+// apart from the version; pin the installer contract
+// here too so the mobile mirror run catches a drift.
+{
+  const iss = _rfs(new URL(
+    "../installer/cardmark.iss", import.meta.url), "utf8");
+  assert.ok(iss.includes("AppId={{"), "stable AppId");
+  assert.ok(iss.includes("DefaultDirName={autopf}"));
+  assert.ok(iss.includes("{autodesktop}"));
+  assert.ok(iss.includes("{group}"));
+  assert.ok(iss.includes("{uninstallexe}"));
+  assert.ok(!/^\[UninstallDelete\]/m.test(iss),
+    "uninstall keeps %APPDATA% data");
+  const wf = _rfs(new URL(
+    "../.github/workflows/build-exe.yml",
+    import.meta.url), "utf8");
+  assert.ok(wf.includes("installer\\cardmark.iss"));
+  assert.ok(wf.includes("dist/cardmark-setup-*.exe"));
+}
+console.log("mobile v3.10.616 setup tests OK");
