@@ -3261,7 +3261,13 @@ function searchFold(text) {
   // plain number/date (1,000 is 1000, 2026/12/31 is
   // 2026-12-31).  Mirrors desktop.
   const raw = String(text || "");
-  if (SEARCH_FOLD_PLAIN_RE.test(raw))
+  // v3.10.626: inf / sqrt(9) typed plainly find the
+  // symbol card, so the plain fast path must not
+  // skip those spellings. Mirrors desktop.
+  if (SEARCH_FOLD_PLAIN_RE.test(raw)
+      && !/(?<![a-z])inf(?![a-z])/.test(raw.toLowerCase())
+      && !/(?<![a-z])sqrt(?:\s*\(\s*|\s+)(?=[0-9a-z(])/
+        .test(raw.toLowerCase()))
     return raw.toLowerCase();
   let out = caseFoldExtra(raw.normalize("NFC")
     .replace(/[！-～]/g,
@@ -3282,6 +3288,12 @@ function searchFold(text) {
   // v3.10.596: typed +- is plus-minus, not a joining
   // hyphen to drop. Mirrors desktop.
   out = out.replace(/\+-/g, "±").replace(/-\+/g, "∓");
+  // v3.10.622: typed hyphen arrows are arrows, not a
+  // joining hyphen to drop (a->b is a→b, not a>b);
+  // the symbol folds back to the typed spelling
+  // below, so both read the same. Mirrors desktop.
+  out = out.replace(/<->/g, "↔")
+    .replace(/->/g, "→").replace(/<-/g, "←");
   out = out
     .replace(/æ/g, "ae").replace(/œ/g, "oe")
     .replace(/ø/g, "o").replace(/đ/g, "d")
@@ -3319,7 +3331,11 @@ function searchFold(text) {
     .replace(/[α-ω]/g, (c) => ({"α":"alpha","β":"beta","γ":"gamma","δ":"delta","ε":"epsilon","ζ":"zeta","η":"eta","θ":"theta","ι":"iota","κ":"kappa","λ":"lambda","μ":"mu","ν":"nu","ξ":"xi","ο":"omicron","π":"pi","ρ":"rho","σ":"sigma","τ":"tau","υ":"upsilon","φ":"phi","χ":"chi","ψ":"psi","ω":"omega"}[c] || c))
     .replace(/±/g, "+-").replace(/∓/g, "-+")
     .replace(/°/g, "deg")
-    .replace(/℃/g, "degc").replace(/℉/g, "degf");
+    .replace(/℃/g, "degc").replace(/℉/g, "degf")
+    // v3.10.622: an arrow reads as typed.
+    .replace(/→/g, "->").replace(/←/g, "<-")
+    .replace(/↔/g, "<->").replace(/⇒/g, "=>")
+    .replace(/⇔/g, "<=>");
   out = out.replace(/[¼½¾⅐-⅞⅟↉]/g, (c) => ({
     "¼": "1/4", "½": "1/2", "¾": "3/4", "⅐": "1/7",
     "⅑": "1/9", "⅒": "1/10", "⅓": "1/3", "⅔": "2/3",
@@ -3337,7 +3353,12 @@ function searchFold(text) {
     // plain letters or digits is multiplication too
     // (3*4, 3·4, a*b).  Mirrors desktop.
     .replace(/(?<=[0-9a-z])[*·∙•](?=[0-9a-z])/g, "x")
-    .replace(/(?<=\d)\s*\/\s*(?=\d)/g, "/");
+    .replace(/(?<=\d)\s*\/\s*(?=\d)/g, "/")
+    // v3.10.626: inf / sqrt(9) read as the symbol's
+    // typed form (infinity / sqrt9). Mirrors desktop.
+    .replace(/(?<![a-z])inf(?![a-z])/g, "infinity")
+    .replace(/(?<![a-z])sqrt(?:\s*\(\s*|\s+)(?=[0-9a-z(])/g,
+      "sqrt");
 }
 // v3.10.428: punctuation people wrap a word in when copying
 // it from a sentence ("apple,", "「蘋果」", "#body,") is
@@ -3353,7 +3374,16 @@ function searchTokens(query) {
   // an ASCII comma stays literal (10,20 is one token).
   return searchFold(String(query || "")
       .replace(/[，、；]/g, " ")).split(SEARCH_SPACE_RE)
-    .map((t) => t.replace(SEARCH_TOKEN_TRIM_RE, ""))
+    // v3.10.622: an arrow alone is a keyword, not
+    // edge punctuation to trim away (-> / =>).
+    // v3.10.629: a comparison / plus-minus / approx
+    // alone is a keyword too — trimming != / <= / ~=
+    // to "=" (and +- to "+") matched every card with
+    // an equals sign, and !< / !> trimmed to nothing.
+    .map((t) => ["->", "<-", "<->", "=>", "<=>",
+      "!=", "<=", ">=", "+-", "~=", "!<", "!>"]
+      .includes(t) ? t
+      : t.replace(SEARCH_TOKEN_TRIM_RE, ""))
     .filter(Boolean);
 }
 // v3.10.428: card text as a person sees it, for searching —
@@ -3823,10 +3853,53 @@ function tagLeaksAnswer(tag, expected) {
     .toLowerCase())
     .replace(/[^\p{L}\p{N}]/gu, "");
   const want = squash(expected);
-  if (!want) return false;
   const got = squash(tag);
-  return !!got && (got.includes(want) || want.includes(got) &&
-                   (got.length >= 2 || /[\u3400-\u9fff]/.test(got)));
+  if (want && got && (got.includes(want) ||
+      want.includes(got) &&
+      (got.length >= 2 || /[\u3400-\u9fff]/.test(got))))
+    return true;
+  // v3.10.632: a symbol answer folded to nothing above,
+  // so a hint "It is !=" for the not-equal sign, "pi"
+  // for pi or "->" for the arrow printed verbatim
+  // before reveal.  Typed and symbol spellings fold to
+  // the same words and must match as whole tokens, so
+  // pine/info do not block a pi/infinity hint.
+  // Desktop _hint_leaks mirrors this.
+  const arrows = {
+    "<->": " arrowlr ", "↔": " arrowlr ",
+    "<=>": " dblarrowlr ", "⇔": " dblarrowlr ",
+    "->": " arrowr ", "→": " arrowr ",
+    "<-": " arrowl ", "←": " arrowl ",
+    "=>": " dblarrowr ", "⇒": " dblarrowr ",
+    "!<->": " negarrowlr ", "↮": " negarrowlr ",
+    "!<=>": " negdblarrowlr ", "⇎": " negdblarrowlr ",
+    "!->": " negarrowr ", "↛": " negarrowr ",
+    "!<-": " negarrowl ", "↚": " negarrowl "};
+  const symbols = {
+    "!=": " notequal ", "≠": " notequal ",
+    "!<=": " notlessequal ", "≰": " notlessequal ",
+    "!>=": " notgreaterequal ", "≱": " notgreaterequal ",
+    "!<": " notless ", "≮": " notless ",
+    "!>": " notgreater ", "≯": " notgreater ",
+    "<=": " lessequal ", "≤": " lessequal ",
+    ">=": " greaterequal ", "≥": " greaterequal ",
+    "+-": " plusminus ", "±": " plusminus ",
+    "~=": " approx ", "≈": " approx ",
+    "π": " pi ", "pi": " pi ",
+    "∞": " infinity ", "inf": " infinity ",
+    "infinity": " infinity ",
+    "√": " sqrt ", "sqrt": " sqrt "};
+  const tokens = (v) => String(v || "")
+    .replace(/!<->|!<=>|!->|!<-|!=>|<->|<=>|->|<-|=>|[↔⇔→←⇒↮⇎↛↚]/g,
+      (m) => arrows[m])
+    .replace(/!<=|!>=|!=|!<|!>|<=|>=|\+-|~=|[≠≰≱≮≯≤≥±≈π∞√]|(?<![A-Za-z])(?:infinity|inf|pi)(?![A-Za-z])|(?<![A-Za-z])sqrt(?=\s*\(|\s+[0-9A-Za-z(]|[0-9A-Za-z])/gi,
+      (m) => symbols[m.toLowerCase()])
+    .toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
+  const wantTokens = tokens(expected);
+  if (!wantTokens.length) return false;
+  const gotTokens = tokens(tag);
+  return gotTokens.some((_, i) =>
+    wantTokens.every((t, j) => gotTokens[i + j] === t));
 }
 function visibleTags(card, expected) {
   // v3.10.587: legacy local/Gemini cards carried an "auto"
@@ -4175,9 +4248,92 @@ function speechText(text) {
   } else {
     cleaned = subMdLinks(cleaned
       .replace(/```[a-zA-Z0-9_-]*/g, " ").replace(/```/g, " ")
-      .replace(/\{\{|\}\}/g, ""))
-      .replace(/[#>*_`~|]+/g, " ")
-      .replace(/\s+/g, " ").trim();
+      .replace(/\{\{|\}\}/g, ""));
+    // v3.10.633: shield math ">" (typed arrow/comparison)
+    // through the markup pass, like desktop speech_text:
+    // "->" showed as "-", "a >= b" as "a = b" in multiple
+    // choice / Match.  A leading "> quote" still strips.
+    // v3.10.635: shield the "~" of a typed approx
+    // (~=) like desktop: "~=" showed as "=" in
+    // multiple choice / Match.  "~~struck~~" strips.
+    if (cleaned.includes("~=")) {
+      cleaned = cleaned.replace(/~=/g, "\ue108=");
+    }
+    if (cleaned.includes(">")) {
+      const chars = cleaned.split("");
+      for (let i = 0; i < chars.length; i++) {
+        if (chars[i] !== ">") continue;
+        const prev = i ? cleaned[i - 1] : "";
+        const nxt = i + 1 < cleaned.length
+          ? cleaned[i + 1] : "";
+        const before = cleaned.slice(0, i).trimEnd();
+        const prevNs = before ? before[before.length - 1] : "";
+        const rest = cleaned.slice(i + 1).trimStart();
+        const nextNs = rest ? rest[0] : "";
+        const alnum = (c) => !!c && /[\p{L}\p{N}]/u.test(c);
+        if ("-=<!".includes(prev) && prev || nxt === "=" ||
+            (alnum(prevNs) && alnum(nextNs)) ||
+            (!prevNs && /[0-9]/.test(nxt)) ||
+            cleaned.trim() === ">") {
+          chars[i] = "\ue107";
+        }
+      }
+      cleaned = chars.join("");
+    }
+    // v3.10.636: shield "*", "#", "_" and "|" inside
+    // a real answer like desktop: "2*3" showed as
+    // "2 3", "C#" as "C", "a_b" as "a b", "|x|" as
+    // "x".  "**bold**", "_ital_", "# heading" and
+    // table pipes still strip.
+    // v3.10.637: shield a single "~" meaning about /
+    // a range like desktop: "~5" showed as "5",
+    // "3~5" as "3 5".  "~~struck~~" still strips.
+    if (/[*#_|~]/.test(cleaned)) {
+      const shield = {"*": "\ue109", "#": "\ue10a",
+        "_": "\ue10b", "|": "\ue10c", "~": "\ue108"};
+      const chars = cleaned.split("");
+      const lone = cleaned.trim();
+      const alnum = (c) => !!c && /[\p{L}\p{N}]/u.test(c);
+      for (let i = 0; i < chars.length; i++) {
+        const ch = chars[i];
+        if (!(ch in shield)) continue;
+        const prev = i ? cleaned[i - 1] : "";
+        const nxt = i + 1 < cleaned.length
+          ? cleaned[i + 1] : "";
+        const before = cleaned.slice(0, i).trimEnd();
+        const prevNs = before ? before[before.length - 1] : "";
+        const rest = cleaned.slice(i + 1).trimStart();
+        const nextNs = rest ? rest[0] : "";
+        let keep = lone === ch;
+        if (ch === "*") {
+          keep = keep || (alnum(prevNs) && alnum(nextNs)
+            && prev !== "*" && nxt !== "*");
+        } else if (ch === "#") {
+          keep = keep || alnum(prev)
+            || (!prevNs && /[0-9]/.test(nextNs));
+        } else if (ch === "_") {
+          keep = keep || (alnum(prev) && alnum(nxt));
+        } else if (ch === "|") {
+          keep = keep || ((alnum(prev) || alnum(nxt))
+            && prev !== "|" && nxt !== "|");
+        } else if (ch === "~") {
+          keep = keep || (prev !== "~" && nxt !== "~" && (
+            (alnum(prevNs) && alnum(nextNs))
+            || (!prevNs && /[0-9]/.test(nextNs))
+            || (/[0-9]/.test(prev) && !nextNs)));
+        }
+        if (keep) chars[i] = shield[ch];
+      }
+      cleaned = chars.join("");
+    }
+    cleaned = cleaned.replace(/[#>*_`~|]+/g, " ")
+      .replace(/\s+/g, " ").trim()
+      .replace(/\ue107/g, ">")
+      .replace(/\ue108/g, "~")
+      .replace(/\ue109/g, "*")
+      .replace(/\ue10a/g, "#")
+      .replace(/\ue10b/g, "_")
+      .replace(/\ue10c/g, "|");
   }
   if (raw.length <= 200) {
     if (_speechTextCache.size >= 512) _speechTextCache.clear();
@@ -4591,7 +4747,34 @@ function mcEquivKey(text) {
     return canon(BigInt(m[1]), BigInt(m[2]), m[3]);
   }
   m = /^([+-]?)(\d[\d,]*(?:\.\d*)?|\.\d+)(%?)$/.exec(clean);
-  if (!m) return null;
+  if (!m) {
+    // v3.10.630: a symbol typed the plain way is the
+    // same option as the symbol itself (!= next to
+    // the not-equal sign made two options correct).
+    // Arrow words keep direction apart; the rest
+    // folds through normalizeQuestion.  Mirrors
+    // flashdrill._mc_symbol_key.
+    const arrowRe =
+      /!<->|!<=>|!->|!<-|!=>|<->|<=>|->|<-|=>|[↔⇔→←⇒↮⇎↛↚]/;
+    const symbolRe =
+      /!<=|!>=|!=|!<|!>|<=|>=|\+-|~=|[≠≰≱≮≯≤≥±≈π∞√]|(?<![A-Za-z])(?:infinity|inf|pi)(?![A-Za-z])|(?<![A-Za-z])sqrt(?=\s*\(|\s+[0-9A-Za-z(]|[0-9A-Za-z])/i;
+    if (!arrowRe.test(raw) && !symbolRe.test(raw)) {
+      return null;
+    }
+    const words = {
+      "<->": " arrowlr ", "↔": " arrowlr ",
+      "<=>": " dblarrowlr ", "⇔": " dblarrowlr ",
+      "->": " arrowr ", "→": " arrowr ",
+      "<-": " arrowl ", "←": " arrowl ",
+      "=>": " dblarrowr ", "⇒": " dblarrowr ",
+      "!<->": " negarrowlr ", "↮": " negarrowlr ",
+      "!<=>": " negdblarrowlr ", "⇎": " negdblarrowlr ",
+      "!->": " negarrowr ", "↛": " negarrowr ",
+      "!<-": " negarrowl ", "↚": " negarrowl "};
+    const key = normalizeQuestion(raw.replace(
+      new RegExp(arrowRe.source, "g"), (x) => words[x]));
+    return key ? "sym:" + key : null;
+  }
   const digits = m[2].replace(/,/g, "");
   const dot = digits.indexOf(".");
   const whole = dot < 0 ? digits : digits.slice(0, dot);
@@ -5397,10 +5580,13 @@ function matchTileKey(text) {
   // "2.0", "1e3" beside "1000", "50%" beside "50 percent",
   // "2026/12/31" beside "2026-12-31" shared a board, so
   // either answer looked right for either question.
-  if (text && (/^[\p{N}+\-.]/u.test(text))) {
-    const equiv = mcEquivKey(text);
-    if (equiv) return equiv;
-  }
+  // v3.10.631: the numeric first-character gate kept
+  // symbol tiles out (not-equal / infinity normalised to
+  // nothing, root keyed as its radicand, pi and typed
+  // spellings shared a board).  Every tile keys through
+  // mcEquivKey first; plain words return null there.
+  const equiv = text ? mcEquivKey(text) : null;
+  if (equiv) return equiv;
   return normalizeChoice(text);
 }
 function matchPairsCount(pairs) {
@@ -5665,6 +5851,36 @@ const TYPED_SHIELD = { "#": "\ue100", ">": "\ue101",
   "]": "\ue106" };
 const TYPED_UNSHIELD = Object.fromEntries(
   Object.entries(TYPED_SHIELD).map(([k, v]) => [v, k]));
+// v3.10.634: negated comparisons too (!< is \u226e,
+// !<= is \u2270); before, !< graded as plain <.
+// v3.10.625: a symbol typed the plain way is the symbol
+// for typed-answer grading (-> is \u2192, != is \u2260,
+// +- is \u00b1). Each pair shares a placeholder through
+// source stripping and the scanner, then restores as
+// the symbol. Mirrors flashdrill.py.
+const TYPED_SYMBOL_PAIRS = [
+  ["!<->", "\u21ae"], ["!<=>", "\u21ce"],
+  ["!->", "\u219b"], ["!<-", "\u219a"],
+  ["<->", "\u2194"], ["<=>", "\u21d4"],
+  ["->", "\u2192"], ["<-", "\u2190"],
+  ["=>", "\u21d2"], ["!=", "\u2260"],
+  ["<=", "\u2264"], [">=", "\u2265"],
+  ["+-", "\u00b1"], ["~=", "\u2248"],
+  ["!<=", "\u2270"], ["!>=", "\u2271"],
+  ["!<", "\u226e"], ["!>", "\u226f"]];
+const TYPED_SYMBOL_MAP = {};
+const TYPED_SYMBOL_RESTORE = {};
+TYPED_SYMBOL_PAIRS.forEach(([typed, symbol], i) => {
+  const ph = String.fromCharCode(0xe110 + i);
+  TYPED_SYMBOL_MAP[typed] = ph;
+  TYPED_SYMBOL_MAP[symbol] = ph;
+  TYPED_SYMBOL_RESTORE[ph] = symbol;
+});
+const TYPED_SYMBOL_RE = new RegExp(
+  Object.keys(TYPED_SYMBOL_MAP)
+    .sort((a, b) => b.length - a.length)
+    .map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+    .join("|"), "g");
 
 function typedSourceText(text) {
   // speechText that keeps math symbols Markdown would eat.
@@ -5748,6 +5964,11 @@ function normalizeTypedAnswer(text) {
   // stays: don't == dont, well-known == well known,
   // Paris. == paris, 3,952 == 3952.
   let s = stripBom(text);
+  // v3.10.625: sqrt9/pi/inf typed plainly are the
+  // symbols; pine/info/bare sqrt unchanged.
+  s = s.replace(/(?<![A-Za-z])sqrt\s*\(?\s*(?=[0-9A-Za-z(])/gi, "\u221a")
+    .replace(/(?<![A-Za-z])(?:infinity|inf)(?![A-Za-z])/gi, "\u221e")
+    .replace(/(?<![A-Za-z])pi(?![A-Za-z])/gi, "\u03c0");
   if (/[^\x00-\x7F]/.test(s)) {
     // Superscripts become powers before NFKC flattens them
     // (x² -> x^2, not x2); subscripts flatten as before
@@ -5760,6 +5981,8 @@ function normalizeTypedAnswer(text) {
       .replaceAll("÷", "/").replaceAll("⁄", "/")
       .replaceAll("∕", "/");
   }
+  s = s.replace(TYPED_SYMBOL_RE,
+    (m) => TYPED_SYMBOL_MAP[m]);
   s = caseFoldExtra(typedSourceText(s).toLowerCase())
     .replace(/['\u2019]/g, "");
   const chars = [...s];
@@ -5787,7 +6010,8 @@ function normalizeTypedAnswer(text) {
   const out = [];
   for (let i = 0; i < chars.length; i++) {
     const ch = chars[i];
-    if (isAlnum(ch) || TYPED_KEEP_SYMBOLS.has(ch)) {
+    if (isAlnum(ch) || TYPED_KEEP_SYMBOLS.has(ch) ||
+        ch in TYPED_SYMBOL_RESTORE) {
       out.push(ch);
     } else if ("-–—".includes(ch)) {
       const prev = neighbour(i, -1), nxt = neighbour(i, 1);
@@ -5856,7 +6080,10 @@ function normalizeTypedAnswer(text) {
   // Spacing around kept symbols is not meaning: a + b == a+b,
   // C ++ == c++, 1 / 2 == 1/2, $ 5 == $5, 10 % == 10%.
   result = result.replace(
-    /\s*([+\/%^=<>*#~|$€£¥°≤≥≠±√∞&@[\]′.:!-])\s*/g, "$1");
+    /\s*([+\/%^=<>*#~|$€£¥°≤≥≠±√∞&@[\]′.:!\ue110-\ue121-])\s*/g,
+    "$1");
+  result = result.replace(/[\ue110-\ue121]/g,
+    (c) => TYPED_SYMBOL_RESTORE[c]);
   // .5 and 0.5 are the same number typed two ways.
   result = result.replace(/(^|[^0-9])\.([0-9])/g,
     (m, pre, digit) => pre + "0." + digit);
@@ -5917,7 +6144,14 @@ function typedVariants(expected) {
     if (key && !variants.includes(key)) variants.push(key);
   };
   add(display);
+  // v3.10.625: the raw spelling too — source text eats
+  // the > of a typed arrow (a -> b reads a - b), so an
+  // answer written -> must still accept the symbol.
+  add(expected);
   add(stripParentheticals(display));
+  for (const part of String(expected || "").split(/[;；]/)) {
+    add(part);
+  }
   for (const part of display.split(/[;；]/)) {
     add(part);
     add(stripParentheticals(part));
@@ -7355,7 +7589,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.618",
+    app_version: "3.10.637",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -8099,27 +8333,48 @@ function backupSummary(backup) {
   // keys, although restore reads those shapes and drops
   // the junk (desktop backup_summary mirrors this).
   const b = backup && typeof backup === "object" ? backup : {};
-  const decks = cleanDecks(backupDecksList(b.decks) || []);
+  const rawDecks = backupDecksList(b.decks) || [];
+  const decks = cleanDecks(rawDecks);
   const settings = canonicalSettings(
     b.settings && typeof b.settings === "object" &&
     !Array.isArray(b.settings) ? b.settings : {});
   const dropped = b.dropped && typeof b.dropped === "object"
     ? b.dropped : {};
+  const rawStats = backupStatsMap(b.stats) || {};
+  const rawDaily = backupDailyMap(b.daily) || {};
+  const rawFolders = foldersList(settings.folders);
+  const rawCovers = coversMap(settings.deck_covers);
+  const cards = decks.reduce((sum, d) => sum + d.cards.length, 0);
+  const stats = Object.keys(cleanStats(rawStats)).length;
+  const daily = Object.keys(cleanDaily(rawDaily)).length;
+  const folders = cleanFolders(rawFolders).length;
+  const covers = Object.keys(cleanDeckCovers(rawCovers)).length;
+  // v3.10.620: the dropped warning counts the loss in
+  // this very backup, not only the recorded tally — a
+  // hand-made backup with junk cards/stats and no
+  // dropped field summarised clean, then parse reported
+  // entries left out.  Max, not sum: a parsed backup
+  // carries the recorded tally beside cleaned entries,
+  // so adding would count the same loss twice.
+  const actual =
+    Math.max(0, rawDecks.length - decks.length) +
+    Math.max(0, rawDecks.reduce((sum, d) =>
+      sum + (deckCards(d) || []).length, 0) - cards) +
+    Math.max(0, Object.keys(rawStats).length - stats) +
+    Math.max(0, Object.keys(rawDaily).length - daily) +
+    Math.max(0, rawFolders.length - folders) +
+    Math.max(0, Object.keys(rawCovers).length - covers);
+  const recorded = ["decks", "cards", "stats", "daily",
+                    "folders", "covers"].reduce((sum, k) =>
+    sum + (Number(dropped[k]) > 0 ? Number(dropped[k]) : 0), 0);
   return {
     decks: decks.length,
-    cards: decks.reduce((sum, d) => sum + d.cards.length, 0),
-    stats: Object.keys(cleanStats(
-      backupStatsMap(b.stats) || {})).length,
-    daily: Object.keys(cleanDaily(
-      backupDailyMap(b.daily) || {})).length,
-    folders: cleanFolders(
-      foldersList(settings.folders)).length,
-    covers: Object.keys(cleanDeckCovers(
-      coversMap(settings.deck_covers))).length,
-    // v3.10.13: entries cleaning dropped from a partial backup.
-    dropped: ["decks", "cards", "stats", "daily", "folders",
-              "covers"].reduce((sum, k) =>
-      sum + (Number(dropped[k]) > 0 ? Number(dropped[k]) : 0), 0),
+    cards,
+    stats,
+    daily,
+    folders,
+    covers,
+    dropped: Math.max(actual, recorded),
     // v3.10.399: decks: [] carries no decks — say so on the
     // confirm sheet instead of implying decks will restore.
     hasDecks: decks.length > 0,
@@ -9563,8 +9818,44 @@ function normalizeQuestion(text) {
   // label/rect, or a parenthesised filename, are duplicates
   // on desktop but were distinct here (the cloze unwrap
   // turned {{occ:...:lab}} into "occ ... lab" key text).
+  // v3.10.623: a typed arrow and the arrow symbol are
+  // the same question for duplicate detection, like
+  // paste split and search.  Desktop mirrors.
+  const arrows = {
+    "<->": " <-> ", "↔": " <-> ", "<=>": " <=> ",
+    "⇔": " <=> ", "->": " -> ", "→": " -> ",
+    "<-": " <- ", "←": " <- ", "=>": " => ",
+    "⇒": " => ", "!<->": " negarrowlr ",
+    "↮": " negarrowlr ", "!<=>": " negdblarrowlr ",
+    "⇎": " negdblarrowlr ", "!->": " negarrowr ",
+    "↛": " negarrowr ", "!<-": " negarrowl ",
+    "↚": " negarrowl "};
+  // v3.10.627: a typed comparison / root / pi /
+  // infinity and its symbol are the same question,
+  // like grading and search; pine/info and a bare
+  // sqrt unchanged, negated comparisons distinct.
+  // Desktop mirrors.
+  const symbols = {
+    "!=": " notequal ", "≠": " notequal ",
+    "!<=": " notlessequal ", "≰": " notlessequal ",
+    "!>=": " notgreaterequal ",
+    "≱": " notgreaterequal ",
+    "!<": " notless ", "≮": " notless ",
+    "!>": " notgreater ", "≯": " notgreater ",
+    "<=": " lessequal ", "≤": " lessequal ",
+    ">=": " greaterequal ", "≥": " greaterequal ",
+    "+-": " plusminus ", "±": " plusminus ",
+    "~=": " approx ", "≈": " approx ",
+    "π": " pi ", "pi": " pi ",
+    "∞": " infinity ", "inf": " infinity ",
+    "infinity": " infinity ",
+    "√": " sqrt ", "sqrt": " sqrt "};
   return normalizeChoice(unwrapCloze(
-    stripOcclusions(stripImages(String(text || "")))));
+    stripOcclusions(stripImages(String(text || ""))))
+    .replace(/!<->|!<=>|!->|!<-|!=>|<->|<=>|->|<-|=>|[↔⇔→←⇒↮⇎↛↚]/g,
+      (m) => arrows[m])
+    .replace(/!<=|!>=|!=|!<|!>|<=|>=|\+-|~=|[≠≰≱≮≯≤≥±≈π∞√]|(?<![A-Za-z])(?:infinity|inf|pi)(?![A-Za-z])|(?<![A-Za-z])sqrt(?=\s*\(|\s+[0-9A-Za-z(]|[0-9A-Za-z])/gi,
+      (m) => symbols[m.toLowerCase()]));
 }
 function duplicateQuestions(cards) {
   const groups = new Map();
@@ -10520,7 +10811,9 @@ function textToCards(text) {
     return true;
   };
   const separators = ["\t", " — ", " – ", " - ", "：", ": ", "＝", " = ",
-    " － ", " − ", " → ", "→", " ⇒ ", "⇒"];
+    " － ", " − ", " → ", "→", " ⇒ ", "⇒",
+    // v3.10.621: ASCII arrows and a pipe, same separator.
+    " => ", "=>", " -> ", "->", " | ", "|", " ｜ ", "｜"];
   const qMarker = /^(?:q|ｑ|question|ｑｕｅｓｔｉｏｎ|front|ｆｒｏｎｔ|題目|問題|正面)\s*[:：]/i;
   const fieldMarker =
     /^(?:a|answer|back|答案|背面|hint|ｈｉｎｔ|提示欄|提示|例句|example|ｅｘａｍｐｌｅ|sentence|ｓｅｎｔｅｎｃｅ|tags?|ｔａｇｓ?|標籤)\s*[:：]/i;
@@ -12169,7 +12462,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   const cleanName = shareSingleLine(name);
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.618",
+    share_version: SHARE_VERSION, app_version: "3.10.637",
     name: [...cleanName].slice(0, 120).join("") ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -12598,8 +12891,33 @@ function shareText(pack, language = "zh", includeCode = true) {
   }
   // v3.10.424: same truncation disclosure + code label as
   // desktop share_text (mobile silently omitted both).
-  const dropped = Math.max(0, safeNum(field("dropped_cards")));
-  const shortened =
+  // v3.10.619: say what the importer will drop or
+  // shorten in this very pack too (desktop share_text
+  // mirror) — a hand-made pack with a blank or
+  // over-long card and no truncated flag printed a
+  // clean message, then the preview reported the loss.
+  let actualDropped = 0, actualShortened = 0, kept = 0;
+  if (rawCards !== null) {
+    for (const entry of rawCards) {
+      if (!entry || typeof entry !== "object") {
+        actualDropped++; continue;
+      }
+      if (kept >= SHARE_MAX_CARDS) {
+        actualDropped++; continue;
+      }
+      const [fields, wasTruncated] =
+        shareCardFieldsChecked(entry);
+      if (!fields.question.trim() ||
+          !fields.answer.trim()) {
+        actualDropped++; continue;
+      }
+      kept++;
+      if (wasTruncated) actualShortened++;
+    }
+  }
+  const dropped = actualDropped +
+    Math.max(0, safeNum(field("dropped_cards")));
+  const shortened = actualShortened +
     Math.max(0, safeNum(field("truncated_cards")));
   if (shareOn(field("truncated")) ||
       dropped > 0 || shortened > 0) {
