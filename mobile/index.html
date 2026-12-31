@@ -425,7 +425,7 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
       <button type="button" id="photo-side" class="pill ghost" data-i18n="photoFront">照片放題目面</button>
     </div>
     <p class="folder-hint" id="photo-side-hint" data-i18n="photoSideHintFront">測驗時會先看到這張照片，再想答案。</p>
-    <div id="photo-stage"><img id="photo-preview" alt="" data-i18n-aria="ariaPhotoPreview"><canvas id="photo-canvas" role="img" data-i18n-aria="ariaPhotoPreview"></canvas></div>
+    <!-- v3.10.576: the preview image carries the name once; the drawing canvas over it is decoration to a screen reader, not a second identical image. --><div id="photo-stage"><img id="photo-preview" alt="" data-i18n-aria="ariaPhotoPreview"><canvas id="photo-canvas" aria-hidden="true"></canvas></div>
     <div class="photo-tools" id="draw-tools" role="group" data-i18n-aria="ariaDrawTools" hidden>
       <button type="button" class="draw-color on" data-color="#e03131" style="--c:#e03131" aria-pressed="true" data-i18n-aria="drawColorRed"></button>
       <button type="button" class="draw-color" data-color="#1c1c1e" style="--c:#1c1c1e" aria-pressed="false" data-i18n-aria="drawColorBlack"></button>

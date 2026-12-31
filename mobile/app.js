@@ -2052,6 +2052,7 @@ function cleanLanguage(v) {
 // singularised, before values are substituted, so a deck
 // named "1 cards" keeps its own name.
 const COUNT_COPY_SINGULARS = [
+  ["file(s), but they contain", "file, but it contains"],
   ["missed card(s)", "missed card"],
   ["pairable pair(s)", "pairable pair"],
   ["active days", "active day"],
@@ -2104,14 +2105,48 @@ const COUNT_COPY_SINGULARS = [
   ["cover(s)", "cover"],
   ["pair(s)", "pair"],
 ];
+// v3.10.578: the plural side reads as the count too —
+// "2 card(s) / 2 file(s)" beside two plain cards/files.
+const COUNT_COPY_PLURALS = [
+  ["file(s), but they contain", "files, but they contain"],
+  ["missed card(s)", "missed cards"],
+  ["pairable pair(s)", "pairable pairs"],
+  ["cover(s) (hidden until you flip it); they are",
+   "covers (hidden until you flip it); they are"],
+  ["duplicate(s)", "duplicates"],
+  ["warning(s)", "warnings"],
+  ["more file(s) were", "more files were"],
+  ["photo(s); they are", "photos; they are"],
+  ["cover(s); they are", "covers; they are"],
+  ["image reference(s)", "image references"],
+  ["file(s) were", "files were"],
+  ["folder(s) were", "folders were"],
+  ["card(s) were", "cards were"],
+  ["card(s)", "cards"],
+  ["file(s)", "files"],
+  ["folder(s)", "folders"],
+  ["line(s)", "lines"],
+  ["photo(s)", "photos"],
+  ["cover(s)", "covers"],
+  ["pair(s)", "pairs"],
+];
 function singularizeCountCopy(template, vars) {
   if (typeof template !== "string" || !vars) return template;
   let out = template;
   for (const [name, value] of Object.entries(vars)) {
     const one = value === 1 ||
       (typeof value === "string" && value.trim() === "1");
-    if (!one) continue;
     const esc = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    if (!one) {
+      for (const [bracketed, plural] of COUNT_COPY_PLURALS) {
+        const phrase = bracketed.replace(/[.*+?^${}()|[\]\\]/g,
+          "\\$&");
+        out = out.replace(new RegExp(
+          "(\\{" + esc + "\\}\\s+)" + phrase + "(?![A-Za-z])", "g"),
+          "$1" + plural);
+      }
+      continue;
+    }
     out = out.replace(new RegExp(
       "\\b1-\\{" + esc + "\\}\\s+questions\\b", "g"),
       "1 question");
@@ -3047,6 +3082,16 @@ const SEARCH_SPACE_RE = /[\s\u0085\u001c-\u001f]+/g;
 function searchQueryBlank(query) {
   return !String(query || "").replace(SEARCH_SPACE_RE, "");
 }
+// v3.10.577: plain text (ASCII without the joining /
+// number punctuation, CJK, hiragana, Hangul) folds by
+// case alone — none of the script rules below can touch
+// it — so it skips every normalize/replace pass.  First
+// search over a 10,000-card deck folded every card
+// through all of them (~260ms locally).  Anything else
+// takes the full fold, with identical results.  Mirrors
+// desktop _SEARCH_FOLD_PLAIN_RE.
+const SEARCH_FOLD_PLAIN_RE =
+  /^[\x00-\x26\x28-\x2B\x30-\x5E\x61-\x7F\u3001\u3002\u3008-\u3011\u3014-\u301F\u3041-\u3096\u309D-\u309F\u30FB\u3400-\u4DBF\u4E00-\u9FFF\uAC00-\uD7A3\u{20000}-\u{2A6DF}\u{2A700}-\u{2B73F}\u{2B740}-\u{2B81F}\u{2B820}-\u{2CEAF}\u{2CEB0}-\u{2EBEF}\u{30000}-\u{3134F}]*$/u;
 function searchFold(text) {
   // v3.10.460: accents drop (cafe finds café), katakana
   // folds to hiragana, and apostrophes / hyphens /
@@ -3067,7 +3112,10 @@ function searchFold(text) {
   // thousands comma or a date's / or . reads as the
   // plain number/date (1,000 is 1000, 2026/12/31 is
   // 2026-12-31).  Mirrors desktop.
-  let out = caseFoldExtra(String(text || "").normalize("NFC")
+  const raw = String(text || "");
+  if (SEARCH_FOLD_PLAIN_RE.test(raw))
+    return raw.toLowerCase();
+  let out = caseFoldExtra(raw.normalize("NFC")
     .replace(/[！-～]/g,
       (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0))
     .replace(/　/g, " ")
@@ -3503,6 +3551,13 @@ const OFFLINE_SHELL = ["./", "index.html", "style.css", "app.js",
 // for an update check when the app comes back to the front
 // or back online — throttled, and never while offline.
 const UPDATE_CHECK_MS = 60 * 60 * 1000;
+// v3.10.575: the foreground timer used to tick exactly
+// UPDATE_CHECK_MS after start, but lastCheck is stamped
+// when registration finishes, a moment later — so the
+// tick always landed just short of due and the check
+// slipped a whole extra hour.  Poll every five minutes;
+// updateCheckDue still throttles the real check hourly.
+const UPDATE_POLL_MS = 5 * 60 * 1000;
 // v3.10.497: a failed registration / update check used to
 // wait the whole hour (or, for registration, forever — the
 // retry listeners were only attached after it succeeded).
@@ -3605,7 +3660,7 @@ function hintFor(card, lang = "zh", reverse = false) {
   }
   if (compact) {
     parts.push(lang === "zh" ? `共 ${chars.length} 字`
-                             : `${chars.length} characters`);
+                             : `${chars.length} character${chars.length === 1 ? "" : "s"}`);
   }
   const words = text.split(" ").filter(Boolean);
   if (words.length >= 3) {
@@ -7039,7 +7094,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.572",
+    app_version: "3.10.578",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -7662,9 +7717,18 @@ function planBackupDeckMerge(existingNames, incomingDecks,
   // v3.10.558: the same deck with cards or tags in another
   // order is the same deck; the order-sensitive signature
   // renamed it into a second copy on re-merge.
+  // v3.10.573: the same deck written by the other app is
+  // the same deck — desktop cards always carry
+  // cloze: false (phone cards may omit it) and a card may
+  // carry bookkeeping extras (id / created) the local
+  // copy lacks; stringifying the whole card renamed the
+  // identical deck into a second copy on restore merge.
+  // Only the card as it reads counts, like desktop.
   const signature = (d) => deckNameKey(d.name) + "\u0000" +
-    (d.cards || []).map((c) => JSON.stringify(
-      { ...c, tags: [...(c.tags || [])].sort() }))
+    (d.cards || []).map((c) => JSON.stringify({
+      q: c.q || "", a: c.a || "",
+      tags: [...(c.tags || [])].sort(),
+      hint: c.hint || "", cloze: !!c.cloze }))
       .sort().join("\u0001");
   const existing = cleanDecks(
     backupDecksList(existingDecks) || []);
@@ -7723,32 +7787,36 @@ function planBackupDeckMerge(existingNames, incomingDecks,
 // Counts shown on the restore confirm sheet, so overwrite is
 // never chosen blind (v3.9.1).
 function backupSummary(backup) {
+  // v3.10.573: counts read as what lands — junk decks /
+  // cards / stats / daily counted raw, a folders map
+  // counted as none and a covers list counted its index
+  // keys, although restore reads those shapes and drops
+  // the junk (desktop backup_summary mirrors this).
   const b = backup && typeof backup === "object" ? backup : {};
-  const decks = Array.isArray(b.decks) ? b.decks : [];
-  const settings = b.settings && typeof b.settings === "object"
-    ? b.settings : {};
+  const decks = cleanDecks(backupDecksList(b.decks) || []);
+  const settings = canonicalSettings(
+    b.settings && typeof b.settings === "object" &&
+    !Array.isArray(b.settings) ? b.settings : {});
   const dropped = b.dropped && typeof b.dropped === "object"
     ? b.dropped : {};
   return {
     decks: decks.length,
-    cards: decks.reduce((sum, d) => sum +
-      (d && Array.isArray(d.cards) ? d.cards.length : 0), 0),
-    stats: b.stats && typeof b.stats === "object"
-      ? Object.keys(b.stats).length : 0,
-    daily: b.daily && typeof b.daily === "object"
-      ? Object.keys(b.daily).length : 0,
-    folders: Array.isArray(settings.folders)
-      ? settings.folders.length : 0,
-    covers: settings.deck_covers &&
-      typeof settings.deck_covers === "object"
-      ? Object.keys(settings.deck_covers).length : 0,
+    cards: decks.reduce((sum, d) => sum + d.cards.length, 0),
+    stats: Object.keys(cleanStats(
+      backupStatsMap(b.stats) || {})).length,
+    daily: Object.keys(cleanDaily(
+      backupDailyMap(b.daily) || {})).length,
+    folders: cleanFolders(
+      foldersList(settings.folders)).length,
+    covers: Object.keys(cleanDeckCovers(
+      coversMap(settings.deck_covers))).length,
     // v3.10.13: entries cleaning dropped from a partial backup.
     dropped: ["decks", "cards", "stats", "daily", "folders",
               "covers"].reduce((sum, k) =>
       sum + (Number(dropped[k]) > 0 ? Number(dropped[k]) : 0), 0),
     // v3.10.399: decks: [] carries no decks — say so on the
     // confirm sheet instead of implying decks will restore.
-    hasDecks: Array.isArray(b.decks) && b.decks.length > 0,
+    hasDecks: decks.length > 0,
   };
 }
 // v3.10.13: point incoming folder membership / covers at the
@@ -10387,9 +10455,15 @@ function renderMarkdownLinks(html) {
       const label = html.slice(start + 1, bracket);
       const href = html.slice(bracket + 2, j);
       out += html.slice(pos, start);
-      out += /^(?:https?:\/\/|mailto:)/i.test(href)
-        ? `<a href="${href}" rel="noopener noreferrer" target="_blank">${label}</a>`
-        : label;
+      // v3.10.576: a card link opened a new tab with no
+      // warning (and a mailto link opened a blank tab too).
+      // Say so in the link name; mail stays in place.
+      out += /^https?:\/\//i.test(href)
+        ? `<a href="${href}" rel="noopener noreferrer" target="_blank">${label}` +
+          `<span class="sr-only">（在新分頁開啟 / opens in new tab）</span></a>`
+        : /^mailto:/i.test(href)
+          ? `<a href="${href}">${label}</a>`
+          : label;
       pos = j + 1;
     } else {
       out += html.slice(pos, bracket + 1); pos = bracket + 1;
@@ -10564,7 +10638,12 @@ function printLinkUrls(html) {
         .replace(/&#39;/g, "'").replace(/&lt;/g, "<")
         .replace(/&gt;/g, ">").replace(/&amp;/g, "&");
       const href = unesc(hrefEsc);
-      const label = unesc(labelHtml.replace(/<[^>]+>/g, ""))
+      // v3.10.576: the new-tab warning is sr-only link
+      // name, not label text — counting it made a label
+      // that already is the address print it twice.
+      const label = unesc(labelHtml
+        .replace(/<span class="sr-only">[\s\S]*?<\/span>/g, "")
+        .replace(/<[^>]+>/g, ""))
         .trim();
       const shown = /^mailto:/i.test(href) ? href.slice(7)
         : href;
@@ -11531,7 +11610,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   const cleanName = shareSingleLine(name);
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.572",
+    share_version: SHARE_VERSION, app_version: "3.10.578",
     name: [...cleanName].slice(0, 120).join("") ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -14320,6 +14399,40 @@ function mergePendingProgress(local, healed, base) {
     }
     return true;
   };
+  // v3.10.574: order is a change too — a pending restore
+  // that only reordered decks/cards/folders lost its order
+  // to the other tab's unrelated save, because the merged
+  // list always followed the healed sequence.  When this
+  // tab reordered the shared ids and the other tab did
+  // not, the pending order wins; additions the other tab
+  // made keep their relative place after the shared ids.
+  const reorderByLocal = (list, localIds, baseIds,
+                          healedIds, idOf) => {
+    const seq = (ids, keep) => ids.filter(
+      (id) => keep.has(id));
+    const baseSet = new Set(baseIds);
+    const localCommon = seq(localIds, baseSet);
+    const baseForLocal = seq(baseIds, new Set(localIds));
+    if (sameJson(localCommon, baseForLocal)) return list;
+    const healedCommon = seq(healedIds, baseSet);
+    const baseForHealed = seq(baseIds, new Set(healedIds));
+    if (!sameJson(healedCommon, baseForHealed)) return list;
+    const positions = new Map();
+    localIds.forEach((id, i) => {
+      if (!positions.has(id)) positions.set(id, []);
+      positions.get(id).push(i);
+    });
+    const seen = new Map();
+    return list.map((item, i) => {
+      const id = idOf(item);
+      const rank = seen.get(id) || 0;
+      seen.set(id, rank + 1);
+      const at = (positions.get(id) || [])[rank];
+      return { item, i,
+               key: at == null ? localIds.length + i : at };
+    }).sort((a, b) => a.key - b.key || a.i - b.i)
+      .map((entry) => entry.item);
+  };
   const stats = { ...(healed.stats || {}) };
   // Snapshot before the pre-loop writes local values into
   // stats: the delta merge must read the healed side, not
@@ -14689,7 +14802,13 @@ function mergePendingProgress(local, healed, base) {
         have--;
       }
     }
-    return [{ ...deck, cards,
+    return [{ ...deck,
+             cards: reorderByLocal(
+               cards,
+               (loc.cards || []).map((c) => cardId(c)),
+               (bas.cards || []).map((c) => cardId(c)),
+               (deck.cards || []).map((c) => cardId(c)),
+               (c) => cardId(c)),
              name: loc.name !== bas.name ? loc.name : deck.name,
              favorite: recordFavorite(loc) !==
                recordFavorite(bas)
@@ -14697,7 +14816,14 @@ function mergePendingProgress(local, healed, base) {
                : recordFavorite(deck) }];
   });
   const merged = { ...healed, stats, daily,
-    decks: [...mergedDecks, ...localOnly] };
+    decks: base ? reorderByLocal(
+      [...mergedDecks, ...localOnly],
+      localDeckList.map((d) => d && d.id).filter(Boolean),
+      [...baseDecks.keys()],
+      (healed.decks || []).map((d) => d && d.id)
+        .filter(Boolean),
+      (d) => d && d.id)
+      : [...mergedDecks, ...localOnly] };
   // v3.10.16: settings three-way merge against the
   // last-saved base.  Local == base: adopt remote.
   // Remote == base: keep the pending local change (a
@@ -14801,14 +14927,35 @@ function mergePendingProgress(local, healed, base) {
       if (b && sameJson(folder, b)) continue;  // remote delete
       folders.push(folder);
     }
-    merged.folders = folders;
+    merged.folders = reorderByLocal(
+      folders,
+      localFolderList.map((f) => f && f.id).filter(Boolean),
+      [...bF.keys()],
+      (healed.folders || []).map((f) => f && f.id)
+        .filter(Boolean),
+      (f) => f && f.id);
     const covers = { ...(healed.deckCovers || {}) };
     for (const [rawId, cover] of Object.entries(
         local.deckCovers || {})) {
       const id = remapDeckId(rawId);
       const b = (base.deckCovers || {})[id];
       const h = covers[id];
-      if (!b) { if (!h) setOwn(covers, id, cover); continue; }
+      if (!b) {
+        if (!h) { setOwn(covers, id, cover); continue; }
+        // v3.10.574: a cover made in both tabs kept only
+        // the other tab's half — this tab picked a colour
+        // (icon still the derived default) while the other
+        // picked an icon (colour still default), and the
+        // colour vanished.  A half that differs from the
+        // derived default is the half that tab chose.
+        const fallback = coverDefault(id);
+        setOwn(covers, id, {
+          color: cover.color !== fallback.color
+            ? cover.color : h.color,
+          icon: cover.icon !== fallback.icon
+            ? cover.icon : h.icon });
+        continue;
+      }
       if (sameJson(cover, b)) continue;
       if (!h) { setOwn(covers, id, cover); continue; }
       setOwn(covers, id, {
@@ -14827,8 +14974,24 @@ function mergePendingProgress(local, healed, base) {
     if (!sameJson(lP, bP)) {
       if (!lP) {
         if (sameJson(hP, bP)) merged.studyPlan = null;
-      } else if (!hP || !bP) {
+      } else if (!hP) {
         merged.studyPlan = lP;
+      } else if (!bP) {
+        // v3.10.574: a plan made in both tabs landed
+        // whole from this tab — the other tab's quota or
+        // reminder-off vanished.  A field still at its
+        // default is the field this tab did not choose,
+        // so the other tab's value fills it (like the
+        // cover halves above).
+        merged.studyPlan = { ...hP,
+          target_date: lP.target_date || hP.target_date,
+          daily_new: lP.daily_new !== PLAN_DEFAULT_NEW
+            ? lP.daily_new : hP.daily_new,
+          daily_review:
+            lP.daily_review !== PLAN_DEFAULT_REVIEW
+              ? lP.daily_review : hP.daily_review,
+          reminder: lP.reminder === false
+            ? false : hP.reminder };
       } else {
         merged.studyPlan = { ...hP };
         for (const f of ["target_date", "daily_new",
@@ -14849,14 +15012,61 @@ function mergePendingProgress(local, healed, base) {
         merged.activeDeck, merged.decks.length);
     }
   }
-  for (const key of Object.keys(local)) {
-    if (key === "sprintBest" || key === "blocksBest") {
-      merged[key] = Math.max(safeNum(local[key]),
-                             safeNum(healed[key]));
-    } else if (key.startsWith("matchBest")
-               && safeNum(local[key]) > 0) {
-      merged[key] = safeNum(healed[key]) > 0
-        ? Math.min(local[key], healed[key]) : local[key];
+  // v3.10.574: bests merge three-way like everything
+  // else — max/min against the healed copy resurrected a
+  // best this tab had just reset (or a restore had
+  // removed) whenever the other tab saved anything,
+  // even with its best untouched since base.  Only when
+  // both tabs changed the best does the better one win.
+  // Unknown extra settings ride the same rule (the
+  // desktop merge already kept them three-way; here a
+  // pending change to one silently reverted).
+  const knownKeys = new Set(["decks", "cards", "stats",
+    "daily", "folders", "deckCovers", "studyPlan",
+    "activeDeck", "lang", "theme", "themeLight",
+    "themeDark", "mode", "shuffle", "haptics",
+    "dailyGoal", "schedulerAlgorithm", "fsrsRetention",
+    "fsrsScale", "planNotify", "planRemindedDate"]);
+  const bestKeys = new Set();
+  for (const src of [local, healed, base || {}]) {
+    for (const key of Object.keys(src)) {
+      if (key === "sprintBest" || key === "blocksBest" ||
+          key.startsWith("matchBest")) bestKeys.add(key);
+    }
+  }
+  for (const key of bestKeys) {
+    const localValue = safeNum(local[key]);
+    const healedValue = safeNum(healed[key]);
+    const baseValue = base ? safeNum(base[key]) : null;
+    let value;
+    if (base && localValue === baseValue) {
+      value = healedValue;
+    } else if (base && healedValue === baseValue) {
+      value = localValue;
+    } else if (key.startsWith("matchBest")) {
+      value = localValue > 0 && healedValue > 0
+        ? Math.min(localValue, healedValue)
+        : Math.max(localValue, healedValue);
+    } else {
+      value = Math.max(localValue, healedValue);
+    }
+    if (key.startsWith("matchBest") && !(value > 0)) {
+      delete merged[key];
+    } else {
+      merged[key] = value;
+    }
+  }
+  if (base) {
+    for (const key of new Set([...Object.keys(local),
+                               ...Object.keys(base)])) {
+      if (knownKeys.has(key) || bestKeys.has(key)) continue;
+      if (sameJson(local[key], base[key]) &&
+          (key in local) === (key in base)) continue;
+      const healedChanged = !sameJson(healed[key], base[key]) ||
+        (key in healed) !== (key in base);
+      if (healedChanged && !(key in local)) continue;
+      if (key in local) setOwn(merged, key, local[key]);
+      else delete merged[key];
     }
   }
   // v3.10.25: merged.decks is a new array (per-deck merges /
@@ -15139,7 +15349,7 @@ if (typeof module !== "undefined" && module.exports) {
                      occlusionHtml, occlusionSyntax, cropOcclusionSyntax,
                      extractCardImages,
                      fsrsOptimize, cleanFsrsScale, textToCards, splitPreviewState, SPLIT_MAX_CARDS,
-                     searchCards, searchTokens, searchText,
+                     searchCards, searchTokens, searchText, searchFold,
                      searchQueryBlank,
                      filterCards, formatDeck, streakDays, hintFor,
                      visibleTags, tagLeaksAnswer, contentBands, localPhotoCards, ocrTextCards, parseGeminiCards, geminiErrorKind, THEMES,
@@ -15153,7 +15363,7 @@ if (typeof module !== "undefined" && module.exports) {
                      swipeDragOffset, gestureVelocity,
                      primaryGesturePointer, gesturePointerHeld,
                      cardTextTier, numberTier, isLeech, cleanDailyGoal, dailyGoalSettingOk, goalInputProblem, goalSheetMerge,
-                     dailyGoalProgress, heatmapData, statsSummary, statsChartState, updateCheckDue, UPDATE_CHECK_MS, UPDATE_RETRY_MS,
+                     dailyGoalProgress, heatmapData, statsSummary, statsChartState, updateCheckDue, UPDATE_CHECK_MS, UPDATE_RETRY_MS, UPDATE_POLL_MS,
                      updateRetryAt, updateTellPlan, dueForecast, normalizeQuestion,
                      duplicateQuestions, removeCardOccurrences,
                      cardAccuracy, sortCards,
@@ -16857,6 +17067,60 @@ if (typeof document !== "undefined") {
     if (saveRetryDue(saveFailed, document.hidden)) save();
   });
   let toastTimer = null;
+  // v3.10.576: an action toast (Undo / Update now) used to
+  // vanish on its timer even while keyboard focus was on
+  // its button or the pointer was over it — focus fell to
+  // the page and the action was gone before it could be
+  // used.  Pause the countdown while focus or pointer is
+  // inside; resume with the time that was left.
+  let toastFocusWithin = false;
+  let toastHovering = false;
+  let toastHoldRemaining = 0;
+  let toastDeadline = 0;
+  function expireToast() {
+    $("toast").classList.remove("show");
+    toastHasAction = false;
+    toastKind = null;
+    toastCurrentAction = null;
+    showPendingToast();
+  }
+  function armToastTimer(ms) {
+    clearTimeout(toastTimer);
+    toastHoldRemaining = ms;
+    if (toastFocusWithin || toastHovering) return;
+    toastDeadline = Date.now() + ms;
+    toastTimer = setTimeout(expireToast, ms);
+  }
+  function pauseToastTimer() {
+    if (toastDeadline) {
+      toastHoldRemaining = Math.max(0,
+        toastDeadline - Date.now());
+      toastDeadline = 0;
+    }
+    clearTimeout(toastTimer);
+  }
+  function resumeToastTimer() {
+    if (toastFocusWithin || toastHovering) return;
+    if (!$("toast").classList.contains("show")) return;
+    armToastTimer(Math.max(toastHoldRemaining, 1200));
+  }
+  (() => {
+    const el = $("toast");
+    if (!el || typeof el.addEventListener !== "function") return;
+    el.addEventListener("focusin", () => {
+      toastFocusWithin = true; pauseToastTimer();
+    });
+    el.addEventListener("focusout", (e) => {
+      if (e.relatedTarget && el.contains(e.relatedTarget)) return;
+      toastFocusWithin = false; resumeToastTimer();
+    });
+    el.addEventListener("pointerenter", () => {
+      toastHovering = true; pauseToastTimer();
+    });
+    el.addEventListener("pointerleave", () => {
+      toastHovering = false; resumeToastTimer();
+    });
+  })();
   let toastHasAction = false;
   let toastPending = null;
   // v3.10.497: kind/current/pending-action so the update
@@ -16967,14 +17231,12 @@ if (typeof document !== "undefined") {
              easing: "cubic-bezier(.32,.72,0,1)" });
       }
     }
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => {
-      $("toast").classList.remove("show");
-      toastHasAction = false;
-      toastKind = null;
-      toastCurrentAction = null;
-      showPendingToast();
-    }, toastHoldMs(msg, holdMs));
+    // A replacement toast drops the old button (and its
+    // focus with it); only a pointer still over the pill
+    // keeps the new countdown paused.
+    toastFocusWithin = el.contains(document.activeElement) &&
+      document.activeElement !== el;
+    armToastTimer(toastHoldMs(msg, holdMs));
   }
   // Screen-reader-only announcements for results that have
   // no visual toast (grading, search counts).  Clearing first
@@ -19692,11 +19954,14 @@ if (typeof document !== "undefined") {
       col.setAttribute("role", "img");
       col.setAttribute("aria-label", col.title);
       const pct = Math.round(100 * day.reviewed / peak);
-      col.innerHTML = `<span class="week-count">${day.reviewed}</span>` +
-        `<div class="week-bar-track"><div class="week-bar" ` +
+      // v3.10.576: role="img" named the column as one
+      // fact, but the count/weekday children were still
+      // exposed and read again as loose fragments.
+      col.innerHTML = `<span class="week-count" aria-hidden="true">${day.reviewed}</span>` +
+        `<div class="week-bar-track" aria-hidden="true"><div class="week-bar" ` +
         `style="--bar-scale:${Math.max(day.reviewed ? 8 : 3, pct) / 100};` +
         `--bar-delay:${weekIndex++ * 30}ms"></div></div>` +
-        `<span class="week-day">${esc(day.isToday
+        `<span class="week-day" aria-hidden="true">${esc(day.isToday
           ? t("statsToday") : weekdays[day.weekday] || "")}</span>`;
       weekFrag.appendChild(col);
     }
@@ -19716,11 +19981,11 @@ if (typeof document !== "undefined") {
         col.setAttribute("role", "img");
         col.setAttribute("aria-label", col.title);
         const pct = Math.round(100 * day.due / fcPeak);
-        col.innerHTML = `<span class="week-count">${day.due}</span>` +
-          `<div class="week-bar-track"><div class="week-bar forecast-bar" ` +
+        col.innerHTML = `<span class="week-count" aria-hidden="true">${day.due}</span>` +
+          `<div class="week-bar-track" aria-hidden="true"><div class="week-bar forecast-bar" ` +
           `style="--bar-scale:${Math.max(day.due ? 8 : 3, pct) / 100};` +
           `--bar-delay:${fcIndex++ * 25}ms"></div></div>` +
-          `<span class="week-day">${esc(day.isToday
+          `<span class="week-day" aria-hidden="true">${esc(day.isToday
             ? t("statsToday") : weekdays[day.weekday] || "")}</span>`;
         fcFrag.appendChild(col);
       }
@@ -27793,7 +28058,16 @@ if (typeof document !== "undefined") {
                           navigator.onLine)) return;
       lastCheck = Date.now();
       if (!swReg) { tryRegister(); return; }
-      swReg.update().catch(retryLater);
+      // v3.10.575: an update that finished installing in
+      // another tab leaves this registration waiting with
+      // no updatefound here — say so after the check
+      // instead of staying silent until the next resume.
+      swReg.update().then(() => {
+        if (swReg.waiting &&
+            navigator.serviceWorker.controller) {
+          tellUpdate();
+        }
+      }).catch(retryLater);
     };
     const tryRegister = () => {
       if (swReg || swRegistering) return;
@@ -27814,10 +28088,16 @@ if (typeof document !== "undefined") {
         if (reg.waiting && navigator.serviceWorker.controller) {
           tellUpdate();
         }
-        reg.addEventListener("updatefound", () => {
-          const worker = reg.installing;
-          if (!worker) return;
-          worker.addEventListener("statechange", () => {
+        // v3.10.575: a worker another tab already set
+        // installing fires no updatefound on this
+        // registration, so its installed state was never
+        // announced here.  Watch reg.installing as found,
+        // and read its current state once in case it
+        // finished before the listener landed.
+        const watchWorker = (worker) => {
+          if (!worker || worker._cardmarkWatched) return;
+          worker._cardmarkWatched = true;
+          const onState = () => {
             if (worker.state === "installed" &&
                 navigator.serviceWorker.controller) {
               tellUpdate();
@@ -27834,7 +28114,13 @@ if (typeof document !== "undefined") {
               // the full hour in silence.
               retryLater();
             }
-          });
+          };
+          worker.addEventListener("statechange", onState);
+          onState();
+        };
+        watchWorker(reg.installing);
+        reg.addEventListener("updatefound", () => {
+          watchWorker(reg.installing);
         });
       }).catch(() => {
         swRegistering = false;
@@ -27870,7 +28156,7 @@ if (typeof document !== "undefined") {
       maybeCheck();
       if (updatePending) tellUpdate();
     });
-    setInterval(maybeCheck, UPDATE_CHECK_MS);
+    setInterval(maybeCheck, UPDATE_POLL_MS);
     maybeCheck();
   }
   try {

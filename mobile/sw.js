@@ -4,7 +4,7 @@
 // tests/test_v360.py + tests/test_mobile.mjs cross-check this
 // list against mobile/ on disk and OFFLINE_SHELL in app.js, so
 // a new asset can never silently miss the precache.
-const CACHE = "cardmark-v3.10.572";
+const CACHE = "cardmark-v3.10.578";
 const SHELL = ["./", "index.html", "style.css", "app.js",
                "manifest.json", "icon-180.png", "icon-192.png", "icon-512.png",
                "icon-maskable-512.png",
@@ -187,6 +187,20 @@ function trimRuntime(cache) {
   }).catch(() => {});
 }
 
+// v3.10.575: a response the server marked no-store or
+// private (or Vary: *) must not land in the runtime
+// cache — it would outlive the session that was allowed
+// to see it and be served offline later.
+function storable(res) {
+  if (!res.headers ||
+      typeof res.headers.get !== "function") return true;
+  const cc = (res.headers.get("cache-control") || "")
+    .toLowerCase();
+  if (/(^|,)\s*(no-store|private)\b/.test(cc)) return false;
+  const vary = (res.headers.get("vary") || "").trim();
+  return vary !== "*";
+}
+
 self.addEventListener("fetch", (e) => {
   if (e.request.method !== "GET") return;
   const url = new URL(e.request.url);
@@ -220,37 +234,52 @@ self.addEventListener("fetch", (e) => {
   const ranged = !!(e.request.headers &&
     typeof e.request.headers.get === "function" &&
     e.request.headers.get("range"));
-  const offline = () => (isShell
+  const cachedFallback = () => (isShell
       ? matchShell(e.request)
       : matchRuntime(e.request))
     .then((hit) => {
       if (hit) return serveCached(hit, e.request);
       if (e.request.mode === "navigate") {
         return matchShell("index.html").then((index) =>
-          index ? serveCached(index, e.request)
-                : Response.error());
+          index ? serveCached(index, e.request) : null);
       }
-      return Response.error();
+      return null;
     });
+  const offline = () => cachedFallback()
+    .then((hit) => hit || Response.error());
+  // v3.10.575: a server error is not an answer when a
+  // complete shell (or the exact runtime file) is already
+  // cached — a 500 during a deploy used to replace the
+  // app with the error page, and an evicted shell asset
+  // 404ed although the previous cache held it.  A plain
+  // 404 for a non-shell file still reads as gone.
+  const errorFallback = (res) => {
+    if (res.ok) return res;
+    if (!isShell && e.request.mode !== "navigate" &&
+        res.status < 500) return res;
+    return cachedFallback()
+      .then((hit) => hit || res)
+      .catch(() => res);
+  };
   if (isShell && !bypass && !ranged) {
     e.respondWith(matchShell(e.request)
       .then((hit) => hit
         ? serveCached(hit, e.request)
-        : fetch(e.request))
+        : fetch(e.request).then(errorFallback))
       .catch(offline));
     return;
   }
   e.respondWith(
     fetch(e.request).then((res) => {
       if (!isShell && !ranged && res.ok && res.status !== 206 &&
-          res.type === "basic") {
+          res.type === "basic" && storable(res)) {
         const copy = res.clone();
         caches.open(CACHE)
           .then((c) => c.put(e.request, copy)
             .then(() => trimRuntime(c)))
           .catch(() => {});
       }
-      return res;
+      return errorFallback(res);
     }).catch(offline));
 });
 
