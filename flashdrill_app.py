@@ -728,6 +728,10 @@ def clean_settings(data) -> dict:
     cleaned["reduce_motion"] = \
         flashdrill._reminder_switch_value(
             cleaned.get("reduce_motion"))
+    if "plan_notify" in cleaned:
+        cleaned["plan_notify"] = \
+            flashdrill._reminder_switch_value(
+                cleaned.get("plan_notify"))
     for key in ("recent_decks", "deck_history", "favorite_decks"):
         if key in cleaned:
             cleaned[key] = _clean_str_list(cleaned[key])
@@ -2676,6 +2680,7 @@ _COUNT_COPY_SINGULARS = (
     ("warnings", "warning"),
     ("selected cards? They leave", "selected card? It leaves"),
     ("more cards were", "more card was"),
+    ("were imported", "was imported"),
     ("more file(s) were", "more file was"),
     ("damaged entries that were", "damaged entry that was"),
     ("photo(s); they are", "photo; it is"),
@@ -6732,6 +6737,29 @@ def plain_key_event(event) -> bool:
         getattr(event, "state", 0) or 0)
 
 
+def close_key_event(event) -> bool:
+    """True when Escape is the plain close key (v3.10.595).
+
+    Shift+Escape still closes, like mobile; Ctrl/Alt/Meta+
+    Escape belong to the OS (Start menu, window switching)
+    and used to close the sheet behind it too, because a
+    bare <Escape> binding matches every chord.
+    """
+    mods = shortcut_modifiers(getattr(event, "state", 0) or 0)
+    return not (mods["ctrl"] or mods["alt"] or mods["meta"])
+
+
+def extend_key_event(event) -> bool:
+    """Shift alone extends a selection (v3.10.595).
+
+    Ctrl+Shift+Arrow is an OS/browser chord, not the
+    browser sheet's Shift+Arrow extend-selection.
+    """
+    mods = shortcut_modifiers(getattr(event, "state", 0) or 0)
+    return mods["shift"] and not (
+        mods["ctrl"] or mods["alt"] or mods["meta"])
+
+
 def desktop_shortcut_action(key: str, *, ctrl: bool = False,
                             meta: bool = False,
                             shift: bool = False,
@@ -8029,6 +8057,7 @@ class AnimatedButton(tk.Canvas if tk is not None else object):  # type: ignore[m
         # like the phone gesture chord rule — releasing the
         # left button after the menu used to still activate.
         self.bind("<ButtonPress-3>", self._on_chord_cancel)
+        self.bind("<ButtonPress-2>", self._on_chord_cancel)
         # v3.6.2 accessibility: Tab reaches every button, the
         # focus ring is drawn in _draw, Enter/Space activates.
         self.bind("<FocusIn>", self._on_focus)
@@ -8731,6 +8760,7 @@ class IOSSwitch(tk.Canvas if tk is not None else object):  # type: ignore[misc]
         self.bind("<B1-Motion>", self._on_drag)
         self.bind("<ButtonRelease-1>", self._on_release)
         self.bind("<ButtonPress-3>", self._on_chord_cancel)
+        self.bind("<ButtonPress-2>", self._on_chord_cancel)
         self.bind("<FocusIn>", lambda _e: self._set_focus(True))
         self.bind("<FocusOut>", lambda _e: self._set_focus(False))
         self.bind("<space>", self._on_toggle_key)
@@ -9328,13 +9358,7 @@ class RoundedPopover(tk.Canvas if tk is not None else object):  # type: ignore[m
         self.bind("<Motion>", self._on_motion)
         self.bind("<ButtonPress-1>", self._on_press)
         self.bind("<Escape>", lambda _e: self.close() or "break"
-                  if not (shortcut_modifiers(
-                      getattr(_e, "state", 0))["ctrl"]
-                      or shortcut_modifiers(
-                          getattr(_e, "state", 0))["alt"]
-                      or shortcut_modifiers(
-                          getattr(_e, "state", 0))["meta"])
-                  else None)
+                  if close_key_event(_e) else None)
         self.bind("<Up>", lambda _e: self._move(-1) or "break"
                   if plain_key_event(_e) else None)
         self.bind("<Down>", lambda _e: self._move(1) or "break"
@@ -12847,7 +12871,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             command=close, fill=COLORS["accent"],
             fg=COLORS["accent_fg"], bg=COLORS["panel"], height=46,
             bold=True, radius=RADIUS["pill"]).pack(fill="x")
-        window.bind("<Escape>", lambda _e: close())
+        window.bind("<Escape>", lambda _e: close() if close_key_event(_e) else None)
         window.protocol("WM_DELETE_WINDOW", close)
 
     def _write_export(self, title: str, path, text: str) -> bool:
@@ -12934,7 +12958,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             bg=COLORS["panel"], height=46,
             radius=RADIUS["pill"]).pack(
                 side="left", fill="x", expand=True)
-        window.bind("<Escape>", lambda _e: window.destroy())
+        window.bind("<Escape>", lambda _e: window.destroy() if close_key_event(_e) else None)
         window.protocol("WM_DELETE_WINDOW", window.destroy)
 
     def _open_image_queue(self, paths: Sequence[Path]) -> None:
@@ -13116,7 +13140,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self._photo_save_button = btn_save
         entries["photo_answer"].bind(
             "<Return>", lambda _e: self._save_photo_dialog())
-        window.bind("<Escape>", lambda _e: self._cancel_image_queue())
+        window.bind("<Escape>", lambda _e: self._cancel_image_queue() if close_key_event(_e) else None)
         window.protocol("WM_DELETE_WINDOW", self._cancel_image_queue)
         entries["photo_question"].focus_set()
         window.grab_set()
@@ -14753,7 +14777,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             radius=RADIUS["pill"], fill=COLORS["accent"],
             fg=COLORS["accent_fg"], bg=COLORS["panel"])
         close_btn.pack(fill="x", pady=(12, 0))
-        window.bind("<Escape>", lambda _e: self._close_shortcuts())
+        window.bind("<Escape>", lambda _e: self._close_shortcuts() if close_key_event(_e) else None)
         window.protocol("WM_DELETE_WINDOW", self._close_shortcuts)
         canvas.focus_set()
 
@@ -14975,7 +14999,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         close_btn.pack(fill="x", side="bottom", pady=(14, 0),
                        padx=(0, SCROLLBAR_W))
         self._more_close_btn = close_btn
-        window.bind("<Escape>", lambda _e: self._close_more())
+        window.bind("<Escape>", lambda _e: self._close_more() if close_key_event(_e) else None)
         window.protocol("WM_DELETE_WINDOW", self._close_more)
         window.update_idletasks()
         _layout()
@@ -15135,7 +15159,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                        padx=(0, SCROLLBAR_W))
         self._theme_close_btn = close_btn
         window.bind("<Escape>",
-                    lambda _e: self._close_theme_picker())
+                    lambda _e: self._close_theme_picker()
+                    if close_key_event(_e) else None)
         window.protocol("WM_DELETE_WINDOW",
                         self._close_theme_picker)
         window.update_idletasks()
@@ -16262,7 +16287,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             command=close, fill=COLORS["badge"], bg=COLORS["panel"],
             height=50, radius=RADIUS["pill"]).pack(
                 side="left", fill="x", expand=True)
-        window.bind("<Escape>", lambda _e: close())
+        window.bind("<Escape>", lambda _e: close() if close_key_event(_e) else None)
         window.protocol("WM_DELETE_WINDOW", close)
 
     def _start_test(self, count: int, kinds: list) -> bool:
@@ -16608,7 +16633,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             bg=COLORS["panel"], height=46,
             radius=RADIUS["pill"]).pack(side="left", fill="x",
                                          expand=True)
-        window.bind("<Escape>", lambda _e: self._close_blocks())
+        window.bind("<Escape>", lambda _e: self._close_blocks() if close_key_event(_e) else None)
         window.protocol("WM_DELETE_WINDOW", self._close_blocks)
         self._set_blocks_feedback(self._t("blocks_hint"), "muted")
         self._refresh_blocks_status()
@@ -16831,7 +16856,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             bg=COLORS["panel"], height=46,
             radius=RADIUS["pill"]).pack(side="left", fill="x",
                                          expand=True)
-        window.bind("<Escape>", lambda _e: self._close_match())
+        window.bind("<Escape>", lambda _e: self._close_match() if close_key_event(_e) else None)
         window.protocol("WM_DELETE_WINDOW", self._close_match)
         self._build_match_tiles()
         self._match_tick()
@@ -17116,7 +17141,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self._exam_start_btn = start
         self._exam_cancel_btn = cancel
         entries["exam_count"].focus_set()
-        window.bind("<Escape>", lambda _e: close())
+        window.bind("<Escape>", lambda _e: close() if close_key_event(_e) else None)
         window.protocol("WM_DELETE_WINDOW", close)
 
     def _start_exam(self, count: int = 20, minutes: float = 10) -> None:
@@ -17511,7 +17536,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                              mastery_text, 11)).pack(
                              anchor="w", pady=(4, 3))
                 self._mastery_bar(block, mastery).pack(fill="x")
-        window.bind("<Escape>", lambda _e: close())
+        window.bind("<Escape>", lambda _e: close() if close_key_event(_e) else None)
         window.protocol("WM_DELETE_WINDOW", close)
 
     def _backup_settings(self) -> dict:
@@ -18557,7 +18582,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             bold=True, radius=RADIUS["pill"]).pack(
                 side="left", fill="x", expand=True)
         paint()
-        window.bind("<Escape>", lambda _e: close())
+        window.bind("<Escape>", lambda _e: close() if close_key_event(_e) else None)
         window.protocol("WM_DELETE_WINDOW", close)
 
     def _toggle_favorite(self) -> None:
@@ -18699,7 +18724,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         # come from the top sheet, and _on_shortcut_key refuses
         # to close a second sheet for the same key press.
         window.bind("<Escape>",
-                    lambda _e: self._close_top_sheet() or "break")
+                    lambda _e: self._close_top_sheet() or "break"
+                    if close_key_event(_e) else None)
         try:
             window.grab_set()
         except Exception:
@@ -19078,16 +19104,29 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                     len(self._search_results) - 1,
                     self._search_rendered + SEARCH_RENDER_CHUNK - 1))
 
+        # v3.10.595: result navigation is the plain key
+        # only — Shift/Ctrl/Alt+Arrow/Page/Home/End belong
+        # to the query field (extend selection) or the OS,
+        # and a bare <Down> binding matches every chord.
+        # Ctrl+Home/End below stay the intentional jump.
         entry.bind("<KeyRelease>", schedule_refresh)
         entry.bind("<Return>", choose)  # + KP_Enter via RoundedEntry
-        entry.bind("<Down>", lambda _e: move(1))
-        entry.bind("<Up>", lambda _e: move(-1))
-        entry.bind("<Next>", lambda _e: move(10))
-        entry.bind("<Prior>", lambda _e: move(-10))
-        entry.bind("<KP_Down>", lambda _e: move(1))
-        entry.bind("<KP_Up>", lambda _e: move(-1))
-        entry.bind("<KP_Next>", lambda _e: move(10))
-        entry.bind("<KP_Prior>", lambda _e: move(-10))
+        entry.bind("<Down>", lambda _e: move(1)
+                   if plain_key_event(_e) else None)
+        entry.bind("<Up>", lambda _e: move(-1)
+                   if plain_key_event(_e) else None)
+        entry.bind("<Next>", lambda _e: move(10)
+                   if plain_key_event(_e) else None)
+        entry.bind("<Prior>", lambda _e: move(-10)
+                   if plain_key_event(_e) else None)
+        entry.bind("<KP_Down>", lambda _e: move(1)
+                   if plain_key_event(_e) else None)
+        entry.bind("<KP_Up>", lambda _e: move(-1)
+                   if plain_key_event(_e) else None)
+        entry.bind("<KP_Next>", lambda _e: move(10)
+                   if plain_key_event(_e) else None)
+        entry.bind("<KP_Prior>", lambda _e: move(-10)
+                   if plain_key_event(_e) else None)
         entry.bind("<Control-Home>",
                    lambda _e: move(-len(self._search_results)))
         entry.bind("<Control-End>",
@@ -19095,24 +19134,36 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         listbox.bind("<Double-Button-1>", choose)
         listbox.bind("<Return>", choose)
         listbox.bind("<KP_Enter>", choose)
-        listbox.bind("<Down>", lambda _e: move(1))
-        listbox.bind("<Up>", lambda _e: move(-1))
-        listbox.bind("<Next>", lambda _e: move(10))
-        listbox.bind("<Prior>", lambda _e: move(-10))
+        listbox.bind("<Down>", lambda _e: move(1)
+                     if plain_key_event(_e) else None)
+        listbox.bind("<Up>", lambda _e: move(-1)
+                     if plain_key_event(_e) else None)
+        listbox.bind("<Next>", lambda _e: move(10)
+                     if plain_key_event(_e) else None)
+        listbox.bind("<Prior>", lambda _e: move(-10)
+                     if plain_key_event(_e) else None)
         listbox.bind("<Home>",
-                     lambda _e: move(-len(self._search_results)))
+                     lambda _e: move(-len(self._search_results))
+                     if plain_key_event(_e) else None)
         listbox.bind("<End>",
-                     lambda _e: move(len(self._search_results)))
-        listbox.bind("<KP_Down>", lambda _e: move(1))
-        listbox.bind("<KP_Up>", lambda _e: move(-1))
-        listbox.bind("<KP_Next>", lambda _e: move(10))
-        listbox.bind("<KP_Prior>", lambda _e: move(-10))
+                     lambda _e: move(len(self._search_results))
+                     if plain_key_event(_e) else None)
+        listbox.bind("<KP_Down>", lambda _e: move(1)
+                     if plain_key_event(_e) else None)
+        listbox.bind("<KP_Up>", lambda _e: move(-1)
+                     if plain_key_event(_e) else None)
+        listbox.bind("<KP_Next>", lambda _e: move(10)
+                     if plain_key_event(_e) else None)
+        listbox.bind("<KP_Prior>", lambda _e: move(-10)
+                     if plain_key_event(_e) else None)
         listbox.bind("<KP_Home>",
-                     lambda _e: move(-len(self._search_results)))
+                     lambda _e: move(-len(self._search_results))
+                     if plain_key_event(_e) else None)
         listbox.bind("<KP_End>",
-                     lambda _e: move(len(self._search_results)))
+                     lambda _e: move(len(self._search_results))
+                     if plain_key_event(_e) else None)
         listbox.bind("<<ListboxSelect>>", on_select)
-        window.bind("<Escape>", lambda _e: close())
+        window.bind("<Escape>", lambda _e: close() if close_key_event(_e) else None)
         window.protocol("WM_DELETE_WINDOW", close)
         # Wheel/scrollbar scrolling extends the chunk too
         # (v3.8.5), not just keyboard/selection movement.
@@ -19182,8 +19233,9 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             bg=COLORS["panel"], icon=CONTROL_ICONS["new_card"])
         btn_save.pack(side="left", fill="x", expand=True)
         entries["new_card_answer"].bind(
-            "<Return>", lambda _e: self._save_new_card())
-        window.bind("<Escape>", lambda _e: self._close_new_card())
+            "<Return>", lambda _e: self._save_new_card()
+            if plain_key_event(_e) else None)
+        window.bind("<Escape>", lambda _e: self._close_new_card() if close_key_event(_e) else None)
         window.protocol("WM_DELETE_WINDOW", self._close_new_card)
         entries["new_card_question"].focus_set()
         window.grab_set()
@@ -19570,7 +19622,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             bg=COLORS["panel"],
             icon=CONTROL_ICONS["edit_card"]).pack(
                 side="left", fill="x", expand=True)
-        window.bind("<Escape>", lambda _e: close())
+        window.bind("<Escape>", lambda _e: close() if close_key_event(_e) else None)
         window.protocol("WM_DELETE_WINDOW", close)
         fields["new_card_question"].focus_set()
 
@@ -19988,25 +20040,41 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         tag_entry.bind("<Return>",
                        lambda _e: bulk_tag() or "break"
                        if plain_key_event(_e) else None)
-        entry.bind("<Down>", lambda _e: move(1))
-        entry.bind("<Up>", lambda _e: move(-1))
-        entry.bind("<Shift-Down>", lambda _e: move(1, extend=True))
-        entry.bind("<Shift-Up>", lambda _e: move(-1, extend=True))
-        entry.bind("<Next>", lambda _e: move(10))
-        entry.bind("<Prior>", lambda _e: move(-10))
-        entry.bind("<KP_Down>", lambda _e: move(1))
-        entry.bind("<KP_Up>", lambda _e: move(-1))
+        # v3.10.595: plain Arrow/Page moves, Shift alone
+        # extends; Ctrl/Alt chords belong to the field/OS.
+        entry.bind("<Down>", lambda _e: move(1)
+                   if plain_key_event(_e) else None)
+        entry.bind("<Up>", lambda _e: move(-1)
+                   if plain_key_event(_e) else None)
+        entry.bind("<Shift-Down>",
+                   lambda _e: move(1, extend=True)
+                   if extend_key_event(_e) else None)
+        entry.bind("<Shift-Up>",
+                   lambda _e: move(-1, extend=True)
+                   if extend_key_event(_e) else None)
+        entry.bind("<Next>", lambda _e: move(10)
+                   if plain_key_event(_e) else None)
+        entry.bind("<Prior>", lambda _e: move(-10)
+                   if plain_key_event(_e) else None)
+        entry.bind("<KP_Down>", lambda _e: move(1)
+                   if plain_key_event(_e) else None)
+        entry.bind("<KP_Up>", lambda _e: move(-1)
+                   if plain_key_event(_e) else None)
         entry.bind("<Shift-KP_Down>",
-                   lambda _e: move(1, extend=True))
+                   lambda _e: move(1, extend=True)
+                   if extend_key_event(_e) else None)
         entry.bind("<Shift-KP_Up>",
-                   lambda _e: move(-1, extend=True))
-        entry.bind("<KP_Next>", lambda _e: move(10))
-        entry.bind("<KP_Prior>", lambda _e: move(-10))
+                   lambda _e: move(-1, extend=True)
+                   if extend_key_event(_e) else None)
+        entry.bind("<KP_Next>", lambda _e: move(10)
+                   if plain_key_event(_e) else None)
+        entry.bind("<KP_Prior>", lambda _e: move(-10)
+                   if plain_key_event(_e) else None)
         listbox.bind("<Double-Button-1>", jump)
         listbox.bind("<Return>", jump)
         listbox.bind("<KP_Enter>", jump)
         listbox.bind("<<ListboxSelect>>", on_select)
-        window.bind("<Escape>", lambda _e: close())
+        window.bind("<Escape>", lambda _e: close() if close_key_event(_e) else None)
         window.protocol("WM_DELETE_WINDOW", close)
         attach_chunk_scroll(
             listbox, scrollbar,
@@ -20283,7 +20351,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 height=42, radius=RADIUS["pill"],
                 fill=COLORS["badge"], bg=COLORS["panel"]).pack(
                     side="left")
-        window.bind("<Escape>", lambda _e: close())
+        window.bind("<Escape>", lambda _e: close() if close_key_event(_e) else None)
         window.protocol("WM_DELETE_WINDOW", close)
         name_entry.focus_set()
 
@@ -20476,7 +20544,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             radius=RADIUS["pill"], fill=COLORS["accent"],
             fg=COLORS["accent_fg"], bg=COLORS["panel"]).pack(
                 side="left", fill="x", expand=True)
-        window.bind("<Escape>", lambda _e: close())
+        window.bind("<Escape>", lambda _e: close() if close_key_event(_e) else None)
         window.protocol("WM_DELETE_WINDOW", close)
         name_entry.focus_set()
 
@@ -20699,7 +20767,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         # paste lands so preview/confirm never lag (v3.8.1).
         text_box.bind("<<Paste>>",
                       lambda _e: window.after_idle(refresh))
-        window.bind("<Escape>", lambda _e: close())
+        window.bind("<Escape>", lambda _e: close() if close_key_event(_e) else None)
         window.protocol("WM_DELETE_WINDOW", close)
         refresh()
         text_box.focus_set()
@@ -21021,7 +21089,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             radius=RADIUS["pill"], fill=COLORS["accent"],
             fg=COLORS["accent_fg"], bg=COLORS["panel"]).pack(
                 side="left", fill="x", expand=True)
-        window.bind("<Escape>", lambda _e: close())
+        window.bind("<Escape>", lambda _e: close() if close_key_event(_e) else None)
         window.protocol("WM_DELETE_WINDOW", close)
         entries["plan_target"].focus_set()
 
@@ -21212,7 +21280,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             radius=RADIUS["pill"], fill=COLORS["accent"],
             fg=COLORS["accent_fg"], bg=COLORS["panel"]).pack(
                 side="left", fill="x", expand=True)
-        window.bind("<Escape>", lambda _e: close())
+        window.bind("<Escape>", lambda _e: close() if close_key_event(_e) else None)
         window.protocol("WM_DELETE_WINDOW", close)
 
     def _open_share_preview(self, parsed: dict) -> None:
@@ -21285,7 +21353,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             command=window.destroy, height=48,
             radius=RADIUS["pill"], fill=COLORS["badge"],
             bg=COLORS["panel"]).pack(fill="x")
-        window.bind("<Escape>", lambda _e: window.destroy())
+        window.bind("<Escape>", lambda _e: window.destroy() if close_key_event(_e) else None)
 
     def _open_sprint(self) -> None:
         if self._assessment_blocked():
@@ -21373,7 +21441,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             bg=COLORS["panel"], height=46,
             radius=RADIUS["pill"]).pack(side="left", fill="x",
                                          expand=True)
-        window.bind("<Escape>", lambda _e: self._close_sprint())
+        window.bind("<Escape>", lambda _e: self._close_sprint() if close_key_event(_e) else None)
         window.protocol("WM_DELETE_WINDOW", self._close_sprint)
         self._refresh_sprint()
         self._sprint_entry.focus_set()
@@ -21706,7 +21774,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         # v3.10.417: Enter in the retention field saves too.
         retention_entry.bind("<Return>", lambda _e: save()
                        if plain_key_event(_e) else None)
-        window.bind("<Escape>", lambda _e: window.destroy())
+        window.bind("<Escape>", lambda _e: window.destroy() if close_key_event(_e) else None)
         entry.focus_set()
 
     def _fill_stats(self) -> int:
@@ -21810,7 +21878,7 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                     lambda _e: canvas.yview_scroll(3, "units"))
         window.bind("<Home>", lambda _e: canvas.yview_moveto(0))
         window.bind("<End>", lambda _e: canvas.yview_moveto(1))
-        window.bind("<Escape>", lambda _e: window.destroy())
+        window.bind("<Escape>", lambda _e: window.destroy() if close_key_event(_e) else None)
         canvas.focus_set()
 
         def _closed(_event=None):

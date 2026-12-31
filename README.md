@@ -100,7 +100,8 @@ no cloud, your decks stay plain files you own.
 
 ## Study Modes
 
-Four focused modes in the app: Learn, Multiple choice, Timed exam, Match.
+Four focused modes in the app — Learn, Multiple choice, Timed exam,
+Match — plus normal flashcard practice on the home screen.
 Photo cards come in two plainly labelled ways: **Gemini auto cards
 (online, needs your key)** — the question and meaning are filled in for
 you, no typing, start quizzing immediately — or **make it on this
@@ -638,7 +639,8 @@ both via the official Google Fonts repository, plus **jf open
 
 ### 學習模式總覽
 
-App 裡只有四個專注模式：學習 Learn、選擇題、計時考試、配對 Match。
+App 裡只有四個專注模式：學習 Learn、選擇題、計時考試、配對 Match，
+外加首頁的一般字卡練習。
 照片字卡兩條路講清楚：**Gemini 自動做卡（線上、需 Key）**題目與意思
 自動填好、不用打字、馬上開始測驗；**本機做卡（不用 Key、不用網路）**
 直接在本機做成字卡、題目和答案先填好（可改），馬上開始測驗，
