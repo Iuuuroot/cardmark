@@ -123,7 +123,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import unquote as _url_unquote
 
-__version__ = "3.10.618"
+__version__ = "3.10.637"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 
@@ -1873,6 +1873,38 @@ def _alnum_fold(text) -> str:
                    if ch.isalnum())
 
 
+def _hint_leaks(text, expected) -> bool:
+    """True when a hint/tag spells the expected answer.
+
+    v3.10.632: the alnum fold alone missed symbol answers
+    — a hint "It is !=" for the not-equal sign, "pi" for
+    pi or "->" for the arrow printed verbatim before
+    reveal, because the symbol folded to nothing.  Typed
+    and symbol spellings now fold to the same words (the
+    v627/v630 tables, resolved at call time) and the
+    expected words must sit in the hint as whole tokens,
+    so pine/info do not block a pi/infinity hint.
+    Mobile tagLeaksAnswer mirrors this."""
+    folded_answer = _alnum_fold(strip_images(
+        _scalar_text(expected)))
+    if folded_answer and folded_answer in _alnum_fold(text):
+        return True
+    def tokens(value):
+        value = _QUESTION_ARROW_RE.sub(
+            lambda m: _MC_ARROW_WORDS[m.group(0)],
+            _scalar_text(value))
+        value = _QUESTION_SYMBOL_RE.sub(
+            lambda m: _QUESTION_SYMBOLS[
+                m.group(0).casefold()], value)
+        return re.findall(r"[^\W_]+", value.casefold())
+    want = tokens(strip_images(_scalar_text(expected)))
+    if not want:
+        return False
+    got = tokens(text)
+    return any(got[i:i + len(want)] == want
+               for i in range(len(got) - len(want) + 1))
+
+
 def hint_for(card: Card, language: str = "zh",
              reverse: bool = False) -> str:
     """Hint text for a card: the deck's ``Hint:`` if present, else an
@@ -1898,9 +1930,7 @@ def hint_for(card: Card, language: str = "zh",
         # button is live in MC/exam, so "It is Paris!" gave
         # away "Paris." (v3.10.25).  Fall through to the auto
         # hint, which never carries the full answer.
-        folded_answer = _alnum_fold(strip_images(card.answer))
-        if not (folded_answer
-                and folded_answer in _alnum_fold(card.hint)):
+        if not _hint_leaks(card.hint, card.answer):
             return card.hint
     expected = card.question if reverse else card.answer
     # Strip markdown images / code fences so the hint describes the
@@ -1927,9 +1957,8 @@ def hint_for(card: Card, language: str = "zh",
     # A tag that is (or contains) the expected text would print
     # the full answer in the hint (v3.8.6): "#Paris" under
     # "capital of France?" gave it away before Show answer.
-    folded = _alnum_fold(compact)
     clean_tags = [t for t in clean_tags if t
-                  and not (folded and folded in _alnum_fold(t))]
+                  and not _hint_leaks(t, compact)]
     if clean_tags:
         parts.append(" ".join("#" + t for t in clean_tags))
     if not parts:
@@ -2048,6 +2077,59 @@ _MD_MARK_RE = re.compile(r"[*_`~#>]+")
 _MD_MARK_CHARS = frozenset("*_`~#>")
 
 
+# v3.10.623: a typed arrow and the arrow symbol are the
+# same question for duplicate detection (apple -> 蘋果
+# duplicates apple → 蘋果), like paste split (v621) and
+# search (v622) already read both spellings.  Mobile
+# mirrors in normalizeQuestion.
+_QUESTION_ARROW_RE = re.compile(
+    r"!<->|!<=>|!->|!<-|!=>|<->|<=>|->|<-|=>"
+    r"|[↔⇔→←⇒↮⇎↛↚]")
+_QUESTION_ARROWS = {
+    "<->": " <-> ", "↔": " <-> ", "<=>": " <=> ",
+    "⇔": " <=> ", "->": " -> ", "→": " -> ",
+    "<-": " <- ", "←": " <- ", "=>": " => ",
+    "⇒": " => ", "!<->": " negarrowlr ",
+    "↮": " negarrowlr ", "!<=>": " negdblarrowlr ",
+    "⇎": " negdblarrowlr ", "!->": " negarrowr ",
+    "↛": " negarrowr ", "!<-": " negarrowl ",
+    "↚": " negarrowl "}
+
+# v3.10.627: a typed comparison / root / pi /
+# infinity and its symbol are the same question for
+# duplicate detection (a != b duplicates a ≠ b,
+# sqrt9 duplicates √9), like typed-answer grading
+# (v624/v625) and search already read both
+# spellings; only arrows (v623) folded here before,
+# so the same card could be added twice.  Word
+# boundaries keep pine/info and a bare sqrt
+# unchanged; a negated comparison stays distinct
+# from the plain one.  Mobile mirrors in
+# normalizeQuestion.
+_QUESTION_SYMBOL_RE = re.compile(
+    r"!<=|!>=|!=|!<|!>|<=|>=|\+-|~="
+    r"|[≠≰≱≮≯≤≥±≈π∞√]"
+    r"|(?<![A-Za-z])(?:infinity|inf|pi)(?![A-Za-z])"
+    r"|(?<![A-Za-z])sqrt"
+    r"(?=\s*\(|\s+[0-9A-Za-z(]|[0-9A-Za-z])",
+    re.IGNORECASE)
+_QUESTION_SYMBOLS = {
+    "!=": " notequal ", "≠": " notequal ",
+    "!<=": " notlessequal ", "≰": " notlessequal ",
+    "!>=": " notgreaterequal ",
+    "≱": " notgreaterequal ",
+    "!<": " notless ", "≮": " notless ",
+    "!>": " notgreater ", "≯": " notgreater ",
+    "<=": " lessequal ", "≤": " lessequal ",
+    ">=": " greaterequal ", "≥": " greaterequal ",
+    "+-": " plusminus ", "±": " plusminus ",
+    "~=": " approx ", "≈": " approx ",
+    "π": " pi ", "pi": " pi ",
+    "∞": " infinity ", "inf": " infinity ",
+    "infinity": " infinity ",
+    "√": " sqrt ", "sqrt": " sqrt "}
+
+
 def normalize_question(text: str) -> str:
     """Canonical question key for duplicate detection.
 
@@ -2055,6 +2137,18 @@ def normalize_question(text: str) -> str:
     differences do not make two questions different cards.
     """
     text = strip_occlusions(strip_images(text))
+    if "-" in text or "=" in text or any(
+            arrow in text for arrow in "↔⇔→←⇒↮⇎↛↚"):
+        text = _QUESTION_ARROW_RE.sub(
+            lambda m: _QUESTION_ARROWS[m.group(0)], text)
+    # v3.10.627: typed/symbol comparisons, root, pi
+    # and infinity share one question key (above).
+    # Runs before the Markdown-mark pass so ~= keeps
+    # its tilde.  Mobile mirrors.
+    if _QUESTION_SYMBOL_RE.search(text):
+        text = _QUESTION_SYMBOL_RE.sub(
+            lambda m: _QUESTION_SYMBOLS[
+                m.group(0).casefold()], text)
     # v3.7.2 perf: compiled patterns + skip markdown passes on
     # plain questions (duplicate check over 5000 cards).
     if "{{" in text:
@@ -5498,6 +5592,16 @@ _SEARCH_FOLD_EXTRA.update({
     0x03C9: "omega",
     0xB1: "+-", 0x2213: "-+", 0xB0: "deg",
     0x2103: "degc", 0x2109: "degf"})
+# v3.10.622: an arrow reads as the keys typed for it
+# (apple -> 蘋果 finds the apple → 蘋果 card, a => b
+# the a ⇒ b card), like paste split already reads both
+# spellings; the typed hyphen arrows are protected in
+# _search_fold so the joining-hyphen drop cannot eat
+# them (a->b folded to a>b and found nothing).
+# Mobile mirrors.
+_SEARCH_FOLD_EXTRA.update({
+    0x2192: "->", 0x2190: "<-", 0x2194: "<->",
+    0x21D2: "=>", 0x21D4: "<=>"})
 # v3.10.581: a typed star / middle dot between plain
 # letters or digits is the multiplication sign too
 # (3*4, 3·4, a*b); a dot between CJK names is not.
@@ -5555,6 +5659,16 @@ _SEARCH_NEGATION_RE = re.compile(
 # ~260ms in its forty-odd replaces).  Anything else
 # takes the full fold, with identical results.  Mobile
 # searchFold mirrors this fast path.
+# v3.10.626: inf and sqrt(9) typed the plain way find
+# the symbol card (inf is \u221e, sqrt(9) / sqrt 9 is
+# \u221a9), like typed-answer grading already reads
+# them; info and a bare sqrt are unchanged.  The plain
+# fast path must not skip these spellings.
+# Mobile mirrors.
+_SEARCH_INF_RE = re.compile(
+    r"(?<![a-z])inf(?![a-z])")
+_SEARCH_SQRT_RE = re.compile(
+    r"(?<![a-z])sqrt(?:\s*\(\s*|\s+)(?=[0-9a-z(])")
 _SEARCH_FOLD_PLAIN_RE = re.compile(
     r"\A[\x00-\x26\x28-\x29\x2b\x30-\x5e\x61-\x7f"
     r"\u3001\u3002\u3008-\u3011\u3014-\u301f"
@@ -5611,14 +5725,30 @@ def _search_fold(text: str) -> str:
     v3.10.612: a negated symbol keeps its negation
     (≠ is !=, ≮ is !<, ∉ is !∈) instead of folding
     to the plain symbol it negates.
+
+    v3.10.622: an arrow reads as typed (-> is →,
+    => is ⇒, <-> is ↔), so a plain keyboard finds
+    the arrow card and the other way round.
+
+    v3.10.626: inf is infinity and sqrt(9) / sqrt 9
+    is sqrt9, so the plain spelling finds the
+    symbol card and the other way round.
     """
-    if _SEARCH_FOLD_PLAIN_RE.match(text):
+    if _SEARCH_FOLD_PLAIN_RE.match(text) and not (
+            _SEARCH_INF_RE.search(text.casefold())
+            or _SEARCH_SQRT_RE.search(text.casefold())):
         return text.casefold()
     text = unicodedata.normalize("NFC", text) \
         .translate(_FULLWIDTH).casefold()
     # v3.10.596: typed +- is the plus-minus sign, not a
     # joining hyphen to drop (+-5 finds the ±5 card).
     text = text.replace("+-", "±").replace("-+", "∓")
+    # v3.10.622: typed hyphen arrows are arrows, not a
+    # joining hyphen to drop (a->b is a→b, not a>b);
+    # _SEARCH_FOLD_EXTRA folds the symbol back to the
+    # typed spelling, so both read the same.
+    text = (text.replace("<->", "↔")
+            .replace("->", "→").replace("<-", "←"))
     text = text.translate(_SEARCH_NEGATED)
     text = unicodedata.normalize("NFD", text)
     text = _SEARCH_NEGATION_RE.sub(r"!\1", text)
@@ -5627,6 +5757,10 @@ def _search_fold(text: str) -> str:
         "NFC",
         unicodedata.normalize("NFC", text)
         .translate(_SEARCH_FOLD_EXTRA))
+    # v3.10.626: inf / sqrt(9) read as the symbol's
+    # typed form (infinity / sqrt9).  Mobile mirrors.
+    text = _SEARCH_SQRT_RE.sub(
+        "sqrt", _SEARCH_INF_RE.sub("infinity", text))
     text = _SEARCH_THOUSANDS_RE.sub("", text)
     text = _SEARCH_DATE_YMD_RE.sub(r"\1\2\3", text)
     text = _SEARCH_DATE_DMY_RE.sub(r"\1\2\3", text)
@@ -5658,7 +5792,18 @@ def _search_tokens(query: str) -> list[str]:
     """
     tokens = []
     for raw in re.sub(r"[，、；]", " ", query).split():
-        token = _search_fold(raw).strip(_SEARCH_TOKEN_TRIM)
+        folded = _search_fold(raw)
+        # v3.10.622: an arrow alone is a keyword, not
+        # edge punctuation to trim away (-> / =>).
+        # v3.10.629: a comparison / plus-minus / approx
+        # alone is a keyword too — trimming != / <= / ~=
+        # to "=" (and +- to "+") matched every card with
+        # an equals sign, and !< / !> trimmed to nothing.
+        token = folded if folded in (
+            "->", "<-", "<->", "=>", "<=>",
+            "!=", "<=", ">=", "+-", "~=",
+            "!<", "!>") else \
+            folded.strip(_SEARCH_TOKEN_TRIM)
         if token:
             tokens.append(token)
     return tokens
@@ -7945,8 +8090,100 @@ def speech_text(text: str) -> str:
     text = _SPEECH_FENCE_RE.sub(" ", text)
     text = text.replace("```", " ").replace("{{", "").replace("}}", "")
     text = _sub_md_links(text)
+    # v3.10.633: ">" is Markdown quote markup only at a
+    # quote position; in a typed arrow/comparison it is
+    # the answer itself.  Stripping every ">" turned
+    # "->" into "-", "=>" into "=", "a >= b" into
+    # "a = b" and a lone ">" into nothing, so multiple
+    # choice / Match showed a different (or no) option
+    # than the card holds.  Shield math ">" through the
+    # markup pass; a leading "> quote" still strips.
+    # Mobile speechText mirrors this.
+    # v3.10.635: the "~" of a typed approx (~=) is the
+    # answer itself, not strikethrough markup; stripping
+    # it turned "~=" into "=" and "a ~= b" into "a = b"
+    # in multiple choice / Match, like ">" above.
+    # "~~struck~~" still strips.  Mobile mirrors.
+    if "~=" in text:
+        text = text.replace("~=", "\ue108=")
+    if ">" in text:
+        chars = list(text)
+        for i, ch in enumerate(chars):
+            if ch != ">":
+                continue
+            prev = text[i - 1] if i else ""
+            nxt = text[i + 1] if i + 1 < len(text) else ""
+            prev_ns = text[:i].rstrip()
+            prev_ns = prev_ns[-1] if prev_ns else ""
+            rest = text[i + 1:].lstrip()
+            next_ns = rest[0] if rest else ""
+            if ((prev and prev in "-=<!") or nxt == "="
+                    or (prev_ns.isalnum() and next_ns.isalnum())
+                    or (not prev_ns and nxt.isdigit())
+                    or text.strip() == ">"):
+                chars[i] = "\ue107"
+        text = "".join(chars)
+    # v3.10.636: "*", "#", "_" and "|" inside a real
+    # answer are not Markdown either: "2*3" showed as
+    # "2 3", "C#" as "C", "a_b" as "a b" and "|x|" as
+    # "x" in multiple choice / Match, so the option on
+    # screen was a different answer than the card
+    # holds (and "C#" collided with plain "C").
+    # Shield them when they sit inside / beside word
+    # characters or stand alone; "**bold**", "_ital_",
+    # "# heading" and table pipes still strip.
+    # Mobile speechText mirrors this.
+    # v3.10.637: a single "~" meaning about / a range is
+    # the answer itself too: "~5" showed as "5", "3~5"
+    # as "3 5" and a lone "~" vanished in multiple
+    # choice / Match.  Shield it in about/range
+    # positions; "~~struck~~" and "~x~" still strip.
+    # Mobile speechText mirrors this.
+    if any(c in text for c in "*#_|~"):
+        shield = {"*": "\ue109", "#": "\ue10a",
+                  "_": "\ue10b", "|": "\ue10c",
+                  "~": "\ue108"}
+        chars = list(text)
+        lone = text.strip()
+        for i, ch in enumerate(chars):
+            if ch not in shield:
+                continue
+            prev = text[i - 1] if i else ""
+            nxt = text[i + 1] if i + 1 < len(text) else ""
+            before = text[:i].rstrip()
+            prev_ns = before[-1] if before else ""
+            rest = text[i + 1:].lstrip()
+            next_ns = rest[0] if rest else ""
+            keep = lone == ch
+            if ch == "*":
+                keep = keep or (prev_ns.isalnum()
+                                and next_ns.isalnum()
+                                and prev != "*" and nxt != "*")
+            elif ch == "#":
+                keep = keep or prev.isalnum() or (
+                    not prev_ns and nxt.isdigit())
+            elif ch == "_":
+                keep = keep or (prev.isalnum()
+                                and nxt.isalnum())
+            elif ch == "|":
+                keep = keep or (prev.isalnum()
+                                or nxt.isalnum()) and (
+                    prev != "|" and nxt != "|")
+            elif ch == "~":
+                keep = keep or (
+                    prev != "~" and nxt != "~" and (
+                        (prev_ns.isalnum()
+                         and next_ns.isalnum())
+                        or (not prev_ns and next_ns.isdigit())
+                        or (prev.isdigit() and not next_ns)))
+            if keep:
+                chars[i] = shield[ch]
+        text = "".join(chars)
     text = _SPEECH_MARK_RE.sub(" ", text)
-    return " ".join(text.split())
+    return " ".join(text.split()).replace(
+        "\ue107", ">").replace("\ue108", "~").replace(
+        "\ue109", "*").replace("\ue10a", "#").replace(
+        "\ue10b", "_").replace("\ue10c", "|")
 
 
 # v3.10.478: script -> BCP-47 for read-aloud.  Only Han /
@@ -8232,6 +8469,36 @@ _MC_VULGAR_RE = re.compile(
     r"^([+-]?)(\d*)\s*([" + "".join(_MC_VULGAR) + r"])(%?)$")
 
 
+
+# v3.10.630: a symbol typed the plain way is the same
+# multiple-choice option as the symbol itself (!= next
+# to the not-equal sign made two options correct, like
+# "2.0" next to "2" before v3.10.426).  Arrow words keep
+# direction apart (right is not left); the rest folds
+# through normalize_question, which already reads both
+# spellings (v3.10.623/v3.10.627).  Mobile mirrors in
+# mcEquivKey.
+_MC_ARROW_WORDS = {
+    "<->": " arrowlr ", "↔": " arrowlr ",
+    "<=>": " dblarrowlr ", "⇔": " dblarrowlr ",
+    "->": " arrowr ", "→": " arrowr ",
+    "<-": " arrowl ", "←": " arrowl ",
+    "=>": " dblarrowr ", "⇒": " dblarrowr ",
+    "!<->": " negarrowlr ", "↮": " negarrowlr ",
+    "!<=>": " negdblarrowlr ", "⇎": " negdblarrowlr ",
+    "!->": " negarrowr ", "↛": " negarrowr ",
+    "!<-": " negarrowl ", "↚": " negarrowl "}
+
+
+def _mc_symbol_key(raw: str) -> str | None:
+    if not (_QUESTION_ARROW_RE.search(raw)
+            or _QUESTION_SYMBOL_RE.search(raw)):
+        return None
+    folded = _QUESTION_ARROW_RE.sub(
+        lambda m: _MC_ARROW_WORDS[m.group(0)], raw)
+    key = normalize_question(folded)
+    return f"sym:{key}" if key else None
+
 def mc_equiv_key(text) -> str | None:
     """Canonical key for plain numeric options (v3.10.427).
 
@@ -8324,7 +8591,9 @@ def mc_equiv_key(text) -> str | None:
             f":{match.group(3)}"
     match = _MC_NUM_RE.match(clean)
     if not match:
-        return None
+        # v3.10.630: not numeric — a typed/symbol option
+        # still keys as its symbol (above).
+        return _mc_symbol_key(raw)
     sign, digits, pct = match.groups()
     digits = digits.replace(",", "")
     if "." in digits:
@@ -9463,10 +9732,16 @@ def _match_tile_key(text: str) -> str:
     everything else by normalised text.  Mirrors mobile
     matchTileKey.
     """
-    if text and (text[0].isnumeric() or text[0] in "+-."):
-        equiv = mc_equiv_key(text)
-        if equiv:
-            return equiv
+    # v3.10.631: the numeric first-character gate kept
+    # symbol tiles out — a not-equal or infinity tile
+    # normalised to nothing and sat out, a root tile
+    # keyed as its radicand, and pi / typed spellings
+    # shared a board as two different tiles.  Every tile
+    # keys through mc_equiv_key first (plain words return
+    # None there and fall through unchanged).
+    equiv = mc_equiv_key(text) if text else None
+    if equiv:
+        return equiv
     return normalize_answer(text)
 
 
@@ -9784,7 +10059,7 @@ _TYPED_PLAIN_RE = re.compile(r"[A-Za-z0-9\s]*")
 # such text once NFKC stability is proven.
 _TYPED_PLAIN_UNI_RE = re.compile(r"(?:[^\W_]|\s)*")
 _TYPED_SYMBOL_SPACE_RE = re.compile(
-    r"\s*([+/%^=<>*#~|$€£¥°≤≥≠±√∞&@\[\]′.:!-])\s*")
+    r"\s*([+/%^=<>*#~|$€£¥°≤≥≠±√∞&@\[\]′.:!\ue110-\ue121-])\s*")
 _TYPED_LEADING_DOT_RE = re.compile(r"(^|[^0-9])\.(\d)")
 # Placeholders shielding math uses of Markdown characters from
 # speech_text (which strips # > * ~ | as markup): C#, a>b, 2*3.
@@ -9793,6 +10068,49 @@ _TYPED_SHIELD = {"#": "\ue100", ">": "\ue101", "*": "\ue102",
                  "]": "\ue106"}
 _TYPED_UNSHIELD = str.maketrans(
     {v: k for k, v in _TYPED_SHIELD.items()})
+# v3.10.634: negated comparisons too (!< is \u226e,
+# !<= is \u2270); before, !< graded as plain < and
+# the symbol answer folded to nothing.
+# v3.10.625: a symbol typed the plain way is the symbol
+# for typed-answer grading (-> is \u2192, != is \u2260,
+# +- is \u00b1), like paste split, search and duplicate
+# check already read both spellings.  Each pair shares a
+# placeholder through source stripping and the scanner,
+# then restores as the symbol.  Mobile mirrors in
+# normalizeTypedAnswer.
+_TYPED_SYMBOL_PAIRS = (
+    ("!<->", "\u21ae"), ("!<=>", "\u21ce"),
+    ("!->", "\u219b"), ("!<-", "\u219a"),
+    ("<->", "\u2194"), ("<=>", "\u21d4"),
+    ("->", "\u2192"), ("<-", "\u2190"),
+    ("=>", "\u21d2"), ("!=", "\u2260"),
+    ("<=", "\u2264"), (">=", "\u2265"),
+    ("+-", "\u00b1"), ("~=", "\u2248"),
+    ("!<=", "\u2270"), ("!>=", "\u2271"),
+    ("!<", "\u226e"), ("!>", "\u226f"))
+_TYPED_SYMBOL_MAP = {}
+_TYPED_SYMBOL_RESTORE = {}
+for _i, (_typed, _symbol) in enumerate(_TYPED_SYMBOL_PAIRS):
+    _ph = chr(0xE110 + _i)
+    _TYPED_SYMBOL_MAP[_typed] = _ph
+    _TYPED_SYMBOL_MAP[_symbol] = _ph
+    _TYPED_SYMBOL_RESTORE[_ph] = _symbol
+_TYPED_SYMBOL_RE = re.compile(
+    "|".join(re.escape(k) for k in sorted(
+        _TYPED_SYMBOL_MAP, key=len, reverse=True)))
+# v3.10.625: approx/root/pi/infinity typed the plain
+# way (~=, sqrt9, pi, inf) share the symbol's form,
+# like search already reads sqrt9 and pi.  Word
+# boundaries keep pine/info/bare sqrt unchanged.
+# Mobile mirrors in normalizeTypedAnswer.
+_TYPED_SQRT_RE = re.compile(
+    r"(?<![A-Za-z])sqrt\s*\(?\s*(?=[0-9A-Za-z(])",
+    re.IGNORECASE)
+_TYPED_PI_RE = re.compile(
+    r"(?<![A-Za-z])pi(?![A-Za-z])", re.IGNORECASE)
+_TYPED_INF_RE = re.compile(
+    r"(?<![A-Za-z])(?:infinity|inf)(?![A-Za-z])",
+    re.IGNORECASE)
 _INTERVAL_BRACKET_RE = re.compile(
     r"\[[\d\s,.+\-/%^=<>]{1,64}\]")
 _TYPED_MARKUP_RE = re.compile(r"[#>*~|\[\]]")
@@ -9879,6 +10197,9 @@ def normalize_typed_answer(text: str) -> str:
     ``Paris.`` == ``paris``, ``3,952`` == ``3952``.
     """
     text = strip_bom(_scalar_text(text))
+    text = _TYPED_SQRT_RE.sub("\u221a", text)
+    text = _TYPED_INF_RE.sub("\u221e", text)
+    text = _TYPED_PI_RE.sub("\u03c0", text)
     if _TYPED_PLAIN_RE.fullmatch(text):
         # Plain ASCII words/numbers (the overwhelming majority
         # in eligibility sweeps): no markdown, symbols or NFKC
@@ -9912,6 +10233,9 @@ def normalize_typed_answer(text: str) -> str:
         text = (text.replace("\u2212", "-").replace("×", "*")
                 .replace("÷", "/").replace("⁄", "/")
                 .replace("∕", "/"))
+    if _TYPED_SYMBOL_RE.search(text):
+        text = _TYPED_SYMBOL_RE.sub(
+            lambda m: _TYPED_SYMBOL_MAP[m.group(0)], text)
     text = _typed_source_text(text).casefold()
     if "'" in text or "\u2019" in text:
         text = text.replace("'", "").replace("\u2019", "")
@@ -9936,7 +10260,8 @@ def normalize_typed_answer(text: str) -> str:
     for i, ch in enumerate(text):
         if ch.isalnum():
             out.append(ch)
-        elif ch in _TYPED_KEEP_SYMBOLS:
+        elif ch in _TYPED_KEEP_SYMBOLS or \
+                ch in _TYPED_SYMBOL_RESTORE:
             out.append(ch)
         elif ch in "-–—":
             prev, nxt = neighbour(i, -1), neighbour(i, 1)
@@ -10010,6 +10335,9 @@ def normalize_typed_answer(text: str) -> str:
     # Spacing around kept symbols is not meaning: a + b == a+b,
     # C ++ == c++, 1 / 2 == 1/2, $ 5 == $5, 10 % == 10%.
     result = _TYPED_SYMBOL_SPACE_RE.sub(r"\1", result)
+    if any(ph in result for ph in _TYPED_SYMBOL_RESTORE):
+        result = result.translate(
+            str.maketrans(_TYPED_SYMBOL_RESTORE))
     # .5 and 0.5 are the same number typed two ways.
     result = _TYPED_LEADING_DOT_RE.sub(r"\g<1>0.\2", result)
     return result
@@ -10082,8 +10410,14 @@ def _typed_variants(expected: str) -> list[str]:
             variants.append(key)
 
     add(display)
+    # v3.10.625: the raw spelling too — source text eats
+    # the > of a typed arrow (a -> b reads a - b), so an
+    # answer written -> must still accept the symbol.
+    add(expected)
     add(_strip_parentheticals(display))
     for part in re.split(r"[;；]", display):
+        add(part)
+    for part in re.split(r"[;；]", _scalar_text(expected)):
         add(part)
         add(_strip_parentheticals(part))
         for alt in _slash_alternatives(part) or []:
@@ -13077,8 +13411,36 @@ def share_text(pack: dict, language: str = "zh",
             code = ""  # too large for a code: file instead
     if len(code) > 8000:
         code = ""
-    dropped = max(0, _safe_int(_f("dropped_cards")))
-    shortened = max(0, _safe_int(_f("truncated_cards")))
+    # v3.10.619: the message counts what the importer
+    # keeps, so it must also say what the importer will
+    # drop or shorten in this very pack — a hand-made
+    # pack with a blank card or an over-long card and no
+    # truncated flag printed a clean message, then the
+    # import preview reported the loss.  Actual loss
+    # here plus the maker's recorded loss, exactly as
+    # parse_share_pack reports it.
+    actual_dropped = actual_shortened = kept = 0
+    if raw_cards is not None:
+        for entry in raw_cards:
+            if not isinstance(entry, dict):
+                actual_dropped += 1
+                continue
+            if kept >= SHARE_MAX_CARDS:
+                actual_dropped += 1
+                continue
+            fields, was_truncated = \
+                _share_card_fields_checked(entry)
+            if not fields["question"].strip() \
+                    or not fields["answer"].strip():
+                actual_dropped += 1
+                continue
+            kept += 1
+            if was_truncated:
+                actual_shortened += 1
+    dropped = actual_dropped + max(
+        0, _safe_int(_f("dropped_cards")))
+    shortened = actual_shortened + max(
+        0, _safe_int(_f("truncated_cards")))
     truncated = _share_on(_f("truncated")) \
         or dropped > 0 or shortened > 0
     if _clean_language(language) == "en":
@@ -15410,25 +15772,47 @@ def backup_summary(backup) -> dict:
     # cards counted raw and decks in the map / bare shapes
     # restore reads counted as none (mobile backupSummary
     # mirrors this).
-    decks = _clean_backup_decks(
-        _backup_decks_list(b.get("decks")))
+    raw_decks = _backup_decks_list(b.get("decks")) or []
+    decks = _clean_backup_decks(raw_decks)
     settings = canonical_settings(b.get("settings"))
     dropped = b.get("dropped") \
         if isinstance(b.get("dropped"), dict) else {}
+    raw_stats = _backup_stats_map(b.get("stats")) or {}
+    raw_daily = _backup_daily_map(b.get("daily")) or {}
+    raw_folders = _folders_list(settings.get("folders"))
+    raw_covers = _covers_map(settings.get("deck_covers"))
+    cards = sum(len(deck["cards"]) for deck in decks)
+    stats = len(_clean_stats(raw_stats))
+    daily = len(_clean_daily(raw_daily))
+    folders = len(clean_folders(raw_folders))
+    covers = len(clean_deck_covers(raw_covers))
+    # v3.10.620: the dropped warning counts the loss in
+    # this very backup, not only the recorded tally — a
+    # hand-made backup with junk cards/stats and no
+    # dropped field summarised clean, then parse reported
+    # entries left out.  Max, not sum: a parsed backup
+    # carries the recorded tally beside still-raw stats,
+    # so adding would count the same loss twice.
+    actual = (
+        max(0, len(raw_decks) - len(decks))
+        + max(0, sum(len(_deck_cards(deck) or [])
+                     for deck in raw_decks) - cards)
+        + max(0, len(raw_stats) - stats)
+        + max(0, len(raw_daily) - daily)
+        + max(0, len(raw_folders) - folders)
+        + max(0, len(raw_covers) - covers))
+    recorded = sum(
+        max(0, _safe_int(dropped.get(key, 0)))
+        for key in ("decks", "cards", "stats",
+                    "daily", "folders", "covers"))
     return {
         "decks": len(decks),
-        "cards": sum(len(deck["cards"]) for deck in decks),
-        "stats": len(_clean_stats(
-            _backup_stats_map(b.get("stats")) or {})),
-        "daily": len(_clean_daily(
-            _backup_daily_map(b.get("daily")) or {})),
-        "folders": len(clean_folders(
-            _folders_list(settings.get("folders")))),
-        "covers": len(clean_deck_covers(
-            _covers_map(settings.get("deck_covers")))),
-        "dropped": sum(max(0, _safe_int(dropped.get(key, 0)))
-                       for key in ("decks", "cards", "stats",
-                                   "daily", "folders", "covers")),
+        "cards": cards,
+        "stats": stats,
+        "daily": daily,
+        "folders": folders,
+        "covers": covers,
+        "dropped": max(actual, recorded),
         "has_decks": bool(decks),
     }
 
@@ -18903,7 +19287,11 @@ def progress_bar(done: int, total: int, width: int = 20) -> str:
 _SPLIT_SEPARATORS = ("\t", " — ", " – ", " - ", "：", ": ", "＝", " = ",
                      # v3.10.523: look-alike separators copied
                      # from notes / IME full-width mode.
-                     " － ", " − ", " → ", "→", " ⇒ ", "⇒")
+                     " － ", " − ", " → ", "→", " ⇒ ", "⇒",
+                     # v3.10.621: the same arrows typed in
+                     # plain ASCII, and a pipe between term
+                     # and meaning, are the same separator.
+                     " => ", "=>", " -> ", "->", " | ", "|", " ｜ ", "｜")
 # v3.10.492: full-width ＊＊bold＊＊ pasted with the IME in
 # full-width mode is the same cloze bold.
 _SPLIT_BOLD_RE = re.compile(
@@ -19145,10 +19533,9 @@ def run_drill(cards: list[Card], stats: dict[str, dict], *,
                 # v3.10.25: tags print before reveal, so a tag
                 # containing the expected answer (punctuation
                 # ignored, "#paris" vs "Paris.") stays hidden.
-                folded = _alnum_fold(expected)
                 shown_tags = [
                     t for t in card.tags
-                    if not (folded and folded in _alnum_fold(t))]
+                    if not _hint_leaks(t, expected)]
                 if shown_tags:
                     print_fn(palette.dim(
                         "Tags: / 標籤："
