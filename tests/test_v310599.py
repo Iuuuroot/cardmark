@@ -170,9 +170,8 @@ console.log(JSON.stringify({
         self.assertIn("Gemini photo cards", changelog)
         for wf in ("build-apk.yml", "build-exe.yml"):
             notes = read(".github", "workflows", wf)
-            self.assertIn("v3.10.599 — Print re-checked",
-                          notes)
-            self.assertNotIn("v3.10.595 —", notes)
+            self.assertIn(f"v{f.__version__} —", notes)
+            self.assertNotIn("v3.10.599 —", notes)
 
 
 if __name__ == "__main__":

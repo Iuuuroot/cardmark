@@ -77,6 +77,13 @@ function makeWorld(seed, failAdd) {
         store.set(keyOf(req), res);
         return Promise.resolve();
       },
+      // v3.10.604: the real Cache API always has
+      // keys/delete; migration lists runtime entries.
+      keys: () => Promise.resolve(
+        [...store.keys()].map((k) => ({
+          url: "https://x.test/app/" + k }))),
+      delete: (key) => Promise.resolve(
+        store.delete(keyOf(key))),
     };
   };
   const sandbox = {

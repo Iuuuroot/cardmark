@@ -1,7 +1,17 @@
 // Node tests for mobile/app.js pure logic: node tests/test_mobile.mjs
 import { createRequire } from "node:module";
 import assert from "node:assert";
-import { readFileSync as _rfs } from "node:fs";
+import fsDefault, { readFileSync as _rfsRaw } from "node:fs";
+// v3.10.606: a Windows checkout (core.autocrlf) gives every
+// text file CRLF endings, so source slices read here carry
+// \r\n where the assertions below spell \n (the v601 EXE
+// run failed exactly there). Normalise on read: assertions
+// are about the code, not the checkout's line endings.
+const _lf = (r) =>
+  typeof r === "string" ? r.replace(/\r\n/g, "\n") : r;
+const _rfs = (...a) => _lf(_rfsRaw(...a));
+const _origRfs = fsDefault.readFileSync;
+fsDefault.readFileSync = (...a) => _lf(_origRfs(...a));
 const VERSION = JSON.parse(_rfs(new URL("../package.json", import.meta.url), "utf8")).version;
 const require = createRequire(import.meta.url);
 const m = require("../mobile/app.js");
@@ -2195,6 +2205,11 @@ console.log("mobile v3.7.6 core-mirror tests OK");
         },
         match: async (url) => store.get(url),
         put: async (url, res) => store.set(url, res),
+        // v3.10.604: real Cache API keys/delete, used
+        // by runtime migration on activate.
+        keys: async () => [...store.keys()].map(
+          (url) => ({ url })),
+        delete: async (key) => store.delete(key.url),
       };
     };
     const self = {
@@ -10223,3 +10238,132 @@ console.log("mobile v3.10.600 share tests OK");
   assert.ok(!("plan_reminded_date" in junk601.settings));
 }
 console.log("mobile v3.10.601 backup tests OK");
+// v3.10.602: restore — q/a progress re-keys, daily
+// counts read as written, recent one-name/map heals.
+{
+  const card602 = { q: "apple", a: "蘋果", tags: [] };
+  const merged602 = m.mergeBackupData(
+    { stats: {}, daily: {} },
+    m.parseBackup({ kind: "cardmark-backup",
+      backup_version: 1, decks: [],
+      stats: { x: { "題目": ["apple"],
+                    "答案": { text: "蘋果" }, right: 2 } },
+      daily: { "2026-12-31": { "複習": 5, "答對": 4 } },
+      settings: { "最近使用": ["食物"],
+                  deck_history: { "動物": true } } }),
+    "merge");
+  assert.equal(merged602.stats[m.cardId(card602)].right, 2);
+  assert.equal(merged602.stats[m.cardId(card602)].question,
+               "apple");
+  assert.deepEqual(merged602.daily["2026-12-31"],
+                   { reviewed: 5, correct: 4 });
+  assert.deepEqual(m.canonicalSettings(
+    { recent_decks: { "食物": true } }).recent_decks,
+    ["食物"]);
+  assert.deepEqual(m.canonicalSettings(
+    { "最近牌組": ["動物"] }).recent_decks, ["動物"]);
+}
+console.log("mobile v3.10.602 restore tests OK");
+// v3.10.603: cross-tab — unstar/unpause stays removed,
+// deck extra field, folder order, nested setting merge.
+{
+  const deck603 = (id, name) => ({ id, name,
+    favorite: false,
+    cards: [{ q: name, a: name, tags: [], hint: "" }] });
+  const base603 = () => ({ decks: [deck603("deck-1", "A"),
+      deck603("deck-2", "B")], activeDeck: 0, cards: [],
+    stats: { c1: { right: 1, wrong: 0, favorite: true } },
+    daily: {}, folders: [{ id: "folder-1", name: "F",
+      decks: ["deck-1", "deck-2"] }],
+    deckCovers: {}, studyPlan: null, lang: "zh",
+    theme: "light", themeLight: "light",
+    themeDark: "dark", mode: "learn", shuffle: false,
+    haptics: true, dailyGoal: 20,
+    schedulerAlgorithm: "sm2", fsrsRetention: 0.9,
+    fsrsScale: 1, planNotify: true,
+    planRemindedDate: "" });
+  const clone603 = (o) => JSON.parse(JSON.stringify(o));
+  let b603 = base603(), l603 = clone603(b603),
+      h603 = clone603(b603);
+  l603.stats.c1.right = 2; delete h603.stats.c1.favorite;
+  assert.ok(!m.mergePendingProgress(l603, h603, b603)
+    .stats.c1.favorite);
+  b603 = base603(); l603 = clone603(b603);
+  h603 = clone603(b603);
+  l603.decks[0].description = "local note";
+  h603.decks[0].cards[0].hint = "remote hint";
+  const r603 = m.mergePendingProgress(l603, h603, b603);
+  assert.equal(r603.decks[0].description, "local note");
+  assert.equal(r603.decks[0].cards[0].hint, "remote hint");
+  b603 = base603(); b603.myExtra = { x: { p: 1, q: 1 } };
+  l603 = clone603(b603); h603 = clone603(b603);
+  l603.myExtra.x.p = 2; h603.myExtra.x.q = 2;
+  l603.folders[0].decks = ["deck-2", "deck-1"];
+  h603.folders[0].name = "F2";
+  const r603b = m.mergePendingProgress(l603, h603, b603);
+  assert.deepEqual(r603b.myExtra, { x: { p: 2, q: 2 } });
+  assert.deepEqual(r603b.folders[0].decks,
+                   ["deck-2", "deck-1"]);
+  assert.equal(r603b.folders[0].name, "F2");
+}
+console.log("mobile v3.10.603 sync tests OK");
+
+// v3.10.604 PWA update: migration failure, private out.
+{
+  const fs = require("node:fs");
+  const sw = fs.readFileSync(
+    new URL("../mobile/sw.js", import.meta.url), "utf8");
+  assert.ok(sw.includes('SHELL.filter((url) => url !== "./")'));
+  assert.ok(sw.includes("failed !== null"));
+  assert.ok(sw.includes('res.headers.get("set-cookie")'));
+  assert.ok(sw.includes('e.request.headers.get("authorization")'));
+  assert.ok(sw.includes("!authorized &&"));
+}
+console.log("mobile v3.10.604 PWA update tests OK");
+
+// v3.10.605: accessibility — finished sessions hand focus
+// to Again, theme/language names say what you see, Blocks
+// says lives left, browser rows read in plain words, and
+// search boxes name the list they control.
+{
+  const src605 = _rfs(new URL("../mobile/app.js",
+    import.meta.url), "utf8");
+  const html605 = _rfs(new URL("../mobile/index.html",
+    import.meta.url), "utf8");
+  assert.ok(src605.includes("function focusDoneIfDropped()"));
+  assert.ok(src605.includes(
+    "document.activeElement === document.body"));
+  assert.ok((src605.match(/focusDoneIfDropped\(\);/g) || [])
+    .length >= 4);
+  assert.equal((src605.match(
+    /t\("ariaTheme"\) \+ "\\uFF1A" \+/g) || []).length, 2);
+  assert.ok(src605.includes('setAttr($("lang"), "lang",'));
+  assert.ok(src605.includes('t("blocksLivesLeft"'));
+  assert.ok(src605.includes('["lives left", "life left"]'));
+  assert.ok(!src605.includes('rec.due || "new"'));
+  assert.ok(src605.includes('box.setAttribute("aria-label", ['));
+  assert.ok(html605.includes('aria-controls="results"'));
+  assert.ok(html605.includes('aria-controls="browser-list"'));
+  // The singular helper reads one life as one.
+  assert.equal(m.singularizeCountCopy("{n} lives left",
+    { n: 1 }), "{n} life left");
+  assert.equal(m.singularizeCountCopy("{n} lives left",
+    { n: 2 }), "{n} lives left");
+}
+console.log("mobile v3.10.605 accessibility tests OK");
+
+// v3.10.606: Windows CRLF checkout — the multi-line source
+// assertions above (e.g. the sheet-card padding split over
+// two lines) read the same whether the checkout is LF or
+// CRLF, because reads normalise line endings.
+{
+  const css606 = _rfs(new URL("../mobile/style.css",
+    import.meta.url), "utf8");
+  assert.ok(!css606.includes("\r\n"));
+  const polish606 = css606.slice(
+    css606.indexOf("Motion + contrast polish"));
+  assert.ok(polish606.includes(
+    "padding-bottom:calc(var(--space-6) +\n" +
+    "    env(safe-area-inset-bottom))"));
+}
+console.log("mobile v3.10.606 windows crlf tests OK");
