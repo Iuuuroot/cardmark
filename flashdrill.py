@@ -123,7 +123,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import unquote as _url_unquote
 
-__version__ = "3.10.606"
+__version__ = "3.10.611"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 
@@ -3095,6 +3095,12 @@ def _is_suspended(rec) -> bool:
         return False
     if _clean_bool(rec.get("suspended")):
         return True
+    # v3.10.607 perf: a record carrying only canonical
+    # fields has no look-alike flag to find; the subset
+    # test is one C-level pass instead of a Python scan
+    # of every key on every whole-deck sweep.
+    if rec.keys() <= _RECORD_KEY_SET:
+        return False
     # v3.10.517: suspended under a look-alike key
     # (Suspended / full-width) is the same flag — cleaning
     # canonicalises it (OR), but raw sweeps read only the
@@ -5136,6 +5142,8 @@ MISTAKE_GRADUATE_STREAK = 2  # consecutive correct answers to leave
 def _recent_results(rec) -> list[int]:
     rec = _as_rec(rec)
     best = _recent_entries(rec.get("recent_results"))
+    if rec.keys() <= _RECORD_KEY_SET:
+        return best
     # v3.10.517: the window under a look-alike key
     # (recentResults / full-width) is the same window —
     # cleaning canonicalises it, but raw sweeps (mistake
@@ -5143,10 +5151,12 @@ def _recent_results(rec) -> list[int]:
     # the exact key and the card sat out the book.  The
     # longest parsed window wins, like canonicalise.
     for key, value in rec.items():
-        if key == "recent_results" or type(key) is not str:
-            continue
-        head = key.strip()[:1]
-        if head in ("r", "R", "ｒ", "Ｒ") and \
+        # v3.10.607 perf: canonical fields (right/reps
+        # above all) cannot alias to the window; folding
+        # them on every mistake/today sweep was the cost
+        # counters and days already skip (v562/v592).
+        if key not in _RECORD_KEY_SET and \
+                _alias_key_maybe(key, "r") and \
                 _canonical_record_key(key) == "recent_results":
             parsed = _recent_entries(value)
             if len(parsed) > len(best):
@@ -5164,18 +5174,22 @@ def _last_wrong_text(rec) -> str:
     look-alike.  Mobile lastWrongKey mirrors this."""
     rec = _as_rec(rec)
     raw = rec.get("last_wrong")
-    text = raw if type(raw) is str else _scalar_text(raw)
-    if _parse_day(text) is not None:
+    text = raw if type(raw) is str else \
+        "" if raw is None else _scalar_text(raw)
+    if text and _parse_day(text) is not None:
+        return text
+    if rec.keys() <= _RECORD_KEY_SET:
         return text
     for key, value in rec.items():
-        if key == "last_wrong" or type(key) is not str:
-            continue
-        head = key.strip()[:1]
-        if head in ("l", "L", "ｌ", "Ｌ") and \
+        # v3.10.607 perf: see _recent_results -- canonical
+        # fields (last_reviewed/last above all) cannot
+        # alias to last_wrong.
+        if key not in _RECORD_KEY_SET and \
+                _alias_key_maybe(key, "l") and \
                 _canonical_record_key(key) == "last_wrong":
             cand = value if type(value) is str \
                 else _scalar_text(value)
-            if _parse_day(cand) is not None:
+            if cand and _parse_day(cand) is not None:
                 return cand
     return text
 
@@ -5201,7 +5215,21 @@ def mistake_score(rec: dict | None) -> float:
     # spellings all score identically below).
     if type(raw_recent) is list \
             and len(raw_recent) <= RECENT_RESULTS_MAX \
-            and set(raw_recent) <= {0, 1}:
+            and all(item in (0, 1) for item in raw_recent) \
+            and (rec.keys() <= _RECORD_KEY_SET or not any(
+                key not in _RECORD_KEY_SET
+                and _alias_key_maybe(key, "r")
+                and _canonical_record_key(key)
+                == "recent_results"
+                for key in rec)):
+        # v3.10.607: the set() membership crashed on an
+        # unhashable junk entry ([[0]]) instead of reading
+        # the window, and the fast path ignored a longer
+        # look-alike window _recent_results (and the
+        # phone) plainly read -- a just-missed card scored
+        # 0 beside its recentResults misses.  The alias
+        # scan skips canonical fields, so a normal record
+        # still reads in place.
         recent = raw_recent
     else:
         recent = _recent_results(rec)
@@ -6562,7 +6590,13 @@ def _is_due(rec: dict | None, today: date, today_iso: str) -> bool:
     if not raw_due:
         # v3.10.513: Due / full-width due is the same day.
         for key, value in rec.items():
-            if key != "due" and value and \
+            # v3.10.607 perf: a missing due folded every
+            # field name on every dashboard/forecast
+            # sweep; canonical fields cannot alias to due
+            # and only a d-initial look-alike can be Due
+            # (mobile dueDayKey, v592).
+            if key not in _RECORD_KEY_SET and value and \
+                    _alias_key_maybe(key, "d") and \
                     _canonical_record_key(key) == "due":
                 raw_due = value
                 break

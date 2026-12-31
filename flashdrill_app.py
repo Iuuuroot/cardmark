@@ -2380,7 +2380,7 @@ STRINGS: dict[str, dict[str, str]] = {
                                 "are kept, so re-adding "
                                 "the same card restores its "
                                 "schedule. Export a backup first "
-                                "if you may want the cards back.",
+                                "to keep a copy.",
         "card_saved": "✓ Card updated",
         "card_deleted": "✓ Card deleted",
         "cards_deleted": "✓ {count} cards deleted",
@@ -2688,6 +2688,13 @@ _COUNT_COPY_SINGULARS = (
     ("warning(s)", "warning"),
     ("warnings", "warning"),
     ("selected cards? They leave", "selected card? It leaves"),
+    ("selected cards? You can tap Undo right after to get them all back",
+     "selected card? You can tap Undo right after to get it back"),
+    ("more cards were over the limit or damaged and are not",
+     "more card was over the limit or damaged and is not"),
+    ("cards left in today's plan, no need to finish them all at once",
+     "card left in today's plan, no need to finish it all at once"),
+    ("more (retry covers them all)", "more (retry covers it too)"),
     ("more cards were", "more card was"),
     ("were imported", "was imported"),
     ("more file(s) were", "more file was"),
@@ -6758,6 +6765,27 @@ def close_key_event(event) -> bool:
     return not (mods["ctrl"] or mods["alt"] or mods["meta"])
 
 
+def pointer_chord_blocked(state: int) -> bool:
+    """True when a pointer press carries an OS chord.
+
+    v3.10.610: Ctrl/Alt/Meta+click belongs to the OS/browser
+    (Ctrl+click menu, Alt+click, Cmd/Win+click) — the phone
+    drag rule (v3.10.580) and click rule refuse it, but the
+    desktop custom controls still activated: a chorded click
+    graded, toggled a switch, picked a segment/menu row or
+    opened a dropdown behind the menu.  Shift+click stays a
+    plain click, like the phone; Caps/Num/Scroll Lock and
+    the button bits in the state mask are not chords.
+    """
+    mods = shortcut_modifiers(state)
+    return mods["ctrl"] or mods["alt"] or mods["meta"]
+
+
+def pointer_chord_event(event) -> bool:
+    return pointer_chord_blocked(
+        getattr(event, "state", 0) or 0)
+
+
 def extend_key_event(event) -> bool:
     """Shift alone extends a selection (v3.10.595).
 
@@ -8340,9 +8368,10 @@ class AnimatedButton(tk.Canvas if tk is not None else object):  # type: ignore[m
             self.animator.animate(self._key, self._scale, 1.0,
                                   PRESS_OUT_MS, IOS_EASE, self._set_scale)
 
-    def _on_press(self, _event) -> None:
+    def _on_press(self, event) -> None:
         self._hide_tooltip()
-        if self._state != "normal":
+        if self._state != "normal" \
+                or pointer_chord_event(event):
             return
         self._pressed = True
         self.animator.animate(self._key, self._scale, 0.965,
@@ -8354,7 +8383,10 @@ class AnimatedButton(tk.Canvas if tk is not None else object):  # type: ignore[m
                               PRESS_OUT_MS, IOS_EASE, self._set_scale)
         inside = (0 <= event.x <= self.winfo_width()
                   and 0 <= event.y <= self.winfo_height())
+        # Pressing Ctrl/Alt/Meta before release chords the
+        # press away, like a second button landing (v3.10.610).
         if was_pressed and inside and self._state == "normal" \
+                and not pointer_chord_event(event) \
                 and self.command is not None:
             self.command()
 
@@ -8638,6 +8670,8 @@ class SegmentedControl(tk.Canvas if tk is not None else object):  # type: ignore
             self._draw()
 
     def _on_press(self, event) -> None:
+        if pointer_chord_event(event):
+            return
         rects = segment_rects(self.winfo_width(), len(self.options))
         for index, (x, w) in enumerate(rects):
             if x <= event.x <= x + w:
@@ -8920,6 +8954,8 @@ class IOSSwitch(tk.Canvas if tk is not None else object):  # type: ignore[misc]
         return self.winfo_width() - self.TRACK_W
 
     def _on_press(self, event) -> None:
+        if pointer_chord_event(event):
+            return
         self._press_x = event.x
         # Value before the drag moves _t (get() reads _t when no
         # variable is bound), so release can tell a no-op drag.
@@ -8930,6 +8966,10 @@ class IOSSwitch(tk.Canvas if tk is not None else object):  # type: ignore[misc]
                               160, EASE_OUT, self._set_stretch)
 
     def _on_drag(self, event) -> None:
+        if pointer_chord_event(event):
+            # Chord mid-drag cancels home, never toggles.
+            self._on_chord_cancel(event)
+            return
         if self._press_x is None or abs(event.x - self._press_x) < 4:
             return
         self._dragged = True
@@ -8944,7 +8984,8 @@ class IOSSwitch(tk.Canvas if tk is not None else object):  # type: ignore[misc]
                               PRESS_OUT_MS, IOS_EASE, self._set_stretch)
         inside = (0 <= event.x <= self.winfo_width()
                   and 0 <= event.y <= self.winfo_height())
-        if not was_pressed or not inside:
+        if not was_pressed or not inside \
+                or pointer_chord_event(event):
             # Released outside: cancel, thumb returns to the
             # variable's value, command never fires.
             self.set(getattr(self, "_press_value", self.get()))
@@ -9682,6 +9723,8 @@ class RoundedPopover(tk.Canvas if tk is not None else object):  # type: ignore[m
             self.set_hover(index)
 
     def _on_press(self, event) -> None:
+        if pointer_chord_event(event):
+            return
         index = self._index_at(event)
         if index >= 0:
             self._choose(index)
@@ -9773,7 +9816,9 @@ class RoundedDropdown(tk.Canvas if tk is not None else object):  # type: ignore[
         # (v3.8.3); _set_hover stays the animator callback.
         self.bind("<Enter>", lambda _e: self._animate_hover(1.0))
         self.bind("<Leave>", lambda _e: self._animate_hover(0.0))
-        self.bind("<ButtonPress-1>", lambda _e: self._open())
+        self.bind("<ButtonPress-1>",
+                  lambda _e: None if pointer_chord_event(_e)
+                  else self._open())
         self.bind("<FocusIn>", lambda _e: self._set_focus(True))
         self.bind("<FocusOut>", lambda _e: self._set_focus(False))
         attach_repeat_guard(self, ("<space>", "<Return>",
@@ -11298,8 +11343,10 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self._toast = tk.Canvas(
             self, height=scaled_px(42), bg=COLORS["bg"],
             highlightthickness=0, bd=0, takefocus=0)
-        self._toast.bind("<ButtonPress-1>",
-                         lambda _e: self._dismiss_toast())
+        self._toast.bind(
+            "<ButtonPress-1>",
+            lambda _e: None if pointer_chord_event(_e)
+            else self._dismiss_toast())
         # Keyboard shortcuts (v3.6.2: one core mapping, ? sheet;
         # plain keys pause while typing — see _on_shortcut_key).
         self.bind_all("<KeyPress>", self._on_shortcut_key)
@@ -15145,6 +15192,9 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                     pass
 
             def pick(_event=None, theme_id=swatch["id"]):
+                if _event is not None \
+                        and pointer_chord_event(_event):
+                    return None
                 if _event is not None and getattr(
                         _event, "keysym", "") in (
                         "Return", "KP_Enter", "space") \
@@ -18354,6 +18404,8 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             pass
 
     def _on_dashboard_click(self, event) -> None:
+        if pointer_chord_event(event):
+            return
         self._run_dashboard_region(
             self._dashboard_hit(event.x, event.y))
 
@@ -19087,6 +19139,9 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             return "break"
 
         def choose(_event=None):
+            if _event is not None \
+                    and pointer_chord_event(_event):
+                return None
             if _event is not None and getattr(
                     _event, "keysym", "") in ("Return", "KP_Enter") \
                     and not plain_key_event(_event):
@@ -19931,6 +19986,9 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             window.destroy()
 
         def jump(_event=None):
+            if _event is not None \
+                    and pointer_chord_event(_event):
+                return None
             if _event is not None and getattr(
                     _event, "keysym", "") in ("Return", "KP_Enter") \
                     and not plain_key_event(_event):
