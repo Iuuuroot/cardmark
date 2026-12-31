@@ -156,9 +156,14 @@ cardmark sample_deck.md
 ## Download Windows EXE
 
 Every [GitHub Release](https://github.com/Iuuuroot/cardmark/releases)
-includes **`cardmark.exe`** — download it and double-click to start.
+includes **`cardmark-setup-v<version>.exe`** (recommended: pick the
+install folder, desktop / Start-menu shortcuts, a real uninstaller;
+upgrading in place keeps your data) and the portable
+**`cardmark.exe`** — download either and double-click to start.
 No Python installation is required, and the sample deck plus the
 `examples/` decks are embedded, so you can drill immediately.
+Uninstalling removes the program and shortcuts only; your data in
+`%APPDATA%\cardmark\` stays.
 
 Progress and settings are stored per user in
 `%APPDATA%\cardmark\` (`stats.json`, `settings.json`), and your most
@@ -686,8 +691,11 @@ cardmark sample_deck.md
 ### 下載 Windows EXE
 
 每個 [GitHub Release](https://github.com/Iuuuroot/cardmark/releases)
-都附有 **`cardmark.exe`** — 下載後雙擊即可開始，不需安裝 Python，
+都附有 **`cardmark-setup-v<version>.exe`**（建議：可選安裝資料夾、
+桌面／開始捷徑、真正的解除安裝；原地升級保留資料）和免安裝的
+**`cardmark.exe`** — 下載任一個雙擊即可開始，不需安裝 Python，
 而且範例牌組與 `examples/` 已內建，打開就能直接練習。
+解除安裝只移除程式和捷徑，`%APPDATA%\cardmark\` 裡的資料會保留。
 
 進度與設定會依使用者存放在 `%APPDATA%\cardmark\`
 （`stats.json`、`settings.json`），最近開啟的牌組會在啟動時自動重新載入。

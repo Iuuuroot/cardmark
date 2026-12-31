@@ -123,7 +123,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import unquote as _url_unquote
 
-__version__ = "3.10.611"
+__version__ = "3.10.616"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 
@@ -5518,6 +5518,34 @@ _SEARCH_DIACRITIC_RE = re.compile(
     "\u0730-\u074a]")
 
 
+# v3.10.612: a negated math symbol keeps its negation.
+# The slash in \u2260 / \u226e / \u2209 is a combining mark
+# (U+0338) once decomposed, so the accent strip below used
+# to eat it: a \u2260 b folded to "a = b" (searching a=b
+# found the not-equal card) and a!=b found nothing, the
+# exact opposite of the v3.10.581 typed form.  Each negated
+# symbol now reads as ! plus its plain symbol before the
+# strip, and a decomposed base + slash reads the same;
+# \u00f8 still folds to o (its slash is part of the letter,
+# and o is not a negation base).  Mobile mirrors.
+_SEARCH_NEGATED = {
+    0x219A: "!←", 0x219B: "!→", 0x21AE: "!↔", 0x21CD: "!⇐",
+    0x21CE: "!⇔", 0x21CF: "!⇒", 0x2204: "!∃", 0x2209: "!∈",
+    0x220C: "!∋", 0x2224: "!∣", 0x2226: "!∥", 0x2241: "!∼",
+    0x2244: "!≃", 0x2247: "!≅", 0x2249: "!≈", 0x2260: "!=",
+    0x2262: "!≡", 0x226D: "!≍", 0x226E: "!<", 0x226F: "!>",
+    0x2270: "!≤", 0x2271: "!≥", 0x2274: "!≲", 0x2275: "!≳",
+    0x2278: "!≶", 0x2279: "!≷", 0x2280: "!≺", 0x2281: "!≻",
+    0x2284: "!⊂", 0x2285: "!⊃", 0x2288: "!⊆", 0x2289: "!⊇",
+    0x22AC: "!⊢", 0x22AD: "!⊨", 0x22AE: "!⊩", 0x22AF: "!⊫",
+    0x22E0: "!≼", 0x22E1: "!≽", 0x22E2: "!⊑", 0x22E3: "!⊒",
+    0x22EA: "!⊲", 0x22EB: "!⊳", 0x22EC: "!⊴", 0x22ED: "!⊵",
+    0x2ADC: "!⫝",
+}
+_SEARCH_NEGATION_RE = re.compile(
+    "([←→↔⇐⇔⇒∃∈∋∣∥∼≃≅≈=≡≍<>≤≥≲≳≶≷≺≻⊂⊃⊆⊇⊢⊨⊩⊫≼≽⊑⊒⊲⊳⊴⊵⫝])\u0338")
+
+
 # v3.10.577: plain text (ASCII without the joining /
 # number punctuation, CJK, hiragana, Hangul) folds by
 # case alone — none of the script rules below can touch
@@ -5579,6 +5607,10 @@ def _search_fold(text: str) -> str:
     v3.10.596: Greek letters read as their typed
     names (alpha, theta, omega), ± as +-, and °
     as deg (25 deg C finds the 25°C card).
+
+    v3.10.612: a negated symbol keeps its negation
+    (≠ is !=, ≮ is !<, ∉ is !∈) instead of folding
+    to the plain symbol it negates.
     """
     if _SEARCH_FOLD_PLAIN_RE.match(text):
         return text.casefold()
@@ -5587,7 +5619,9 @@ def _search_fold(text: str) -> str:
     # v3.10.596: typed +- is the plus-minus sign, not a
     # joining hyphen to drop (+-5 finds the ±5 card).
     text = text.replace("+-", "±").replace("-+", "∓")
+    text = text.translate(_SEARCH_NEGATED)
     text = unicodedata.normalize("NFD", text)
+    text = _SEARCH_NEGATION_RE.sub(r"!\1", text)
     text = _SEARCH_DIACRITIC_RE.sub("", text)
     text = unicodedata.normalize(
         "NFC",
@@ -15858,6 +15892,17 @@ _IMPORT_HEADERS = {
     "modified": "ignore", "due": "ignore",
     "interval": "ignore", "ease": "ignore",
     "reviews": "ignore", "lapses": "ignore",
+    # v3.10.613: the other columns a vocabulary sheet
+    # plainly labels -- pronunciation, part of speech,
+    # chapter/page/unit -- are card context, kept as the
+    # hint like any extra column, and naming one beside
+    # question/answer is header evidence (below).
+    "pronunciation": "hint", "phonetic": "hint",
+    "音標": "hint", "發音": "hint",
+    "part of speech": "hint", "pos": "hint", "詞性": "hint",
+    "chapter": "hint", "章節": "hint", "page": "hint",
+    "頁碼": "hint", "unit": "hint", "單元": "hint",
+    "lesson": "hint", "level": "hint",
 }
 
 
@@ -16616,6 +16661,7 @@ def parse_import_text(text: str, fmt: str | None = None,
     separator = None
     columns: list[str] | None = None
     columns_explicit = False   # #columns directive or header row
+    directive_seen = False     # an Anki #directive was read
     special_columns: dict[int, str] = {}
     html_fields = True
     global_tags: list[str] = []
@@ -16731,6 +16777,7 @@ def parse_import_text(text: str, fmt: str | None = None,
             columns = _fill_custom_columns(
                 [_import_header_column(n) for n in names])
             columns_explicit = True
+        directive_seen = True
         body_start += 1
     body_lines = all_lines[body_start:]
     # v3.10.504: a format typed full-width (ＣＳＶ, ．ｃｓｖ)
@@ -16767,17 +16814,41 @@ def parse_import_text(text: str, fmt: str | None = None,
     finally:
         csv.field_size_limit(old_limit)
     warnings: list[str] = []
+    # v3.10.614: a file that opened with Anki directives
+    # (#separator / #html / #tags column ...) normally has
+    # no header row -- the directives are the header, and
+    # the first row is a note.  Header detection still ate
+    # it when the note read header-ish: our own Anki export
+    # of a q / a card tagged a/b (or source, hint, tags)
+    # mapped to q/a/a (the slash alternative) or
+    # q/a/ignore and vanished on re-import, tags of the
+    # next card too.  With directives, only a full-name
+    # header with distinct roles (Front/Back/Tags) still
+    # counts; a q/a row is a card.
     if rows and columns is None:
         header = [_import_header_column(c) for c in rows[0]]
+        if directive_seen:
+            mapped = [h for h in header if h]
+            if len(set(mapped)) != len(mapped) or any(
+                    _import_header_key(c) in ("q", "a")
+                    for c in rows[0]):
+                header = []
         # v3.10.16: a 2-column question,answer first row is
         # indistinguishable from a vocabulary card — treat it
         # as data.  Headers need >=3 columns (our export has 5).
         # v3.10.20: require >=3 mapped header cells — a first
         # card literally q/a (Anki rows are always 3 cells)
         # was silently eaten as a header.
+        # v3.10.613: a named metadata column (source/id/
+        # guid/deck...) beside question/answer is header
+        # evidence too -- it was not counted, so a
+        # question,answer,source sheet imported its header
+        # as a fake card and turned every source value
+        # into a tag.
         if "q" in header and "a" in header and \
                 sum(1 for h in header
-                    if h in ("q", "a", "tags", "hint")) >= 3:
+                    if h in ("q", "a", "tags", "hint",
+                             "ignore")) >= 3:
             columns = header
             columns_explicit = True
             rows = rows[1:]
