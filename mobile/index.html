@@ -225,10 +225,10 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
   <button class="mode scope" data-mode="mistakes" aria-pressed="false" data-i18n="mistakes">錯題本</button>
   <button id="shuffle" class="mode" role="switch" aria-checked="false" data-i18n="shuffle">洗牌</button>
 </nav>
-<p class="folder-hint" data-i18n="modesScopeHint">目前範圍會套用到所有模式；選「收藏」就只練收藏卡。</p>
+<p class="folder-hint" data-i18n="modesScopeHint">目前範圍會套用到所有模式；選「收藏」就只練收藏卡。「洗牌」開了，每次練習順序都打亂；關了就照牌組順序。</p>
     <p id="mode-summary" class="mode-summary"></p>
     <div class="mode-grid">
-      <button id="learn-mode" class="mode-tile" aria-pressed="false"><span class="mode-tile-title" data-i18n="learnMode">學習模式</span><span class="mode-tile-sub" data-i18n="learnModeSub">翻卡自評，答對升級</span></button>
+      <button id="learn-mode" class="mode-tile" aria-pressed="false"><span class="mode-tile-title" data-i18n="learnMode">學習模式</span><span class="mode-tile-sub" data-i18n="learnModeSub">翻卡自己評：不會／有點難／記得／很熟</span></button>
       <button id="mc-mode" class="mode-tile" aria-pressed="false"><span class="mode-tile-title" data-i18n="mcMode">選擇題</span><span class="mode-tile-sub" data-i18n="mcModeSub">四選一，立即判分</span></button>
       <button id="exam-mode" class="mode-tile" aria-pressed="false"><span class="mode-tile-title" data-i18n="examMode">計時考試</span><span class="mode-tile-sub" data-i18n="examModeSub">限時作答，結束出成績</span></button>
       <button id="match-mode" class="mode-tile" aria-pressed="false"><span class="mode-tile-title" data-i18n="matchMode">配對遊戲</span><span class="mode-tile-sub" data-i18n="matchModeSub">題目答案配成對</span></button>
@@ -385,9 +385,9 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
     <p class="more-group-title" data-i18n="moreGroupOther">設定與外觀</p>
     <div class="more-group" style="--i:3">
       <button id="haptics-toggle" class="more-row" data-icon="vibrate" role="switch" aria-checked="true">觸感回饋 <svg class="svg-icon btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 12.5l5 5L20 6.5"/></svg></button>
-      <p class="folder-hint" data-i18n="hapticsHint">答對／答錯時手機輕震一下；不支援震動的手機開了也沒效果。</p>
+      <p class="folder-hint" data-i18n="hapticsHint">答對／答錯時手機輕震一下；不支援震動的手機（例如 iPhone 瀏覽器）開了也沒效果。</p>
       <button id="theme-open" class="more-row" data-icon="theme" aria-haspopup="dialog" aria-expanded="false"><span data-i18n="themeMore">更多主題</span><span id="theme-current" class="theme-current"></span></button>
-      <label class="gemini-key-row" for="gemini-key" data-i18n="geminiKey">Gemini API Key（拍照自動做卡，只存這台裝置）</label><input id="gemini-key" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-i18n-aria="geminiKey">
+      <label class="gemini-key-row" for="gemini-key" data-i18n="geminiKey">Gemini 的鑰匙（API Key，拍照自動做卡，只存這台裝置）</label><input id="gemini-key" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-i18n-aria="geminiKey">
       <button id="palette-open" class="more-row" data-icon="palette" data-i18n="paletteTitle">快速搜尋</button>
       <button id="sample" class="more-row" data-icon="bulb" data-i18n="sample">範例</button>
       <button id="recovery-open" class="more-row" data-icon="recovery" data-i18n="recoveryOpen" hidden>損壞資料救援</button>
@@ -416,17 +416,17 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
       <button type="button" id="photo-auto" class="pill black" data-i18n="autoCard">Gemini 自動做卡（需 Key）</button>
       <p class="folder-hint" data-i18n="geminiCardHint">照片會上傳給 Gemini（需要網路和 Key），自動填好題目與意思；不想上傳就用本機做卡。</p>
       <button type="button" id="photo-local" class="pill ghost" data-i18n="localCard">本機做卡（不用 Key、不用網路）</button>
-      <p class="folder-hint" data-i18n="localCardHint">照片不會傳出去。自己遮擋、繪製、裁切、標註；意思可以自己補，也可以先留空。</p>
+      <p class="folder-hint" data-i18n="localCardHint">照片不會傳出去。按下去直接在本機做成字卡、題目和答案先填好（可改），馬上開始測驗，不用自己打。</p>
     </div>
-    <div class="photo-tools" role="group">
+    <div class="photo-tools" role="group" data-i18n-aria="ariaPhotoTools">
       <button type="button" class="pill ghost on" data-photo-mode="occ" aria-pressed="true" data-i18n="toolOcc">遮擋</button>
       <button type="button" class="pill ghost" data-photo-mode="draw" aria-pressed="false" data-i18n="toolDraw">繪製</button>
       <button type="button" class="pill ghost" data-photo-mode="crop" aria-pressed="false" data-i18n="toolCrop">裁切</button>
       <button type="button" id="photo-side" class="pill ghost" data-i18n="photoFront">照片放題目面</button>
     </div>
     <p class="folder-hint" id="photo-side-hint" data-i18n="photoSideHintFront">測驗時會先看到這張照片，再想答案。</p>
-    <div id="photo-stage"><img id="photo-preview" alt=""><canvas id="photo-canvas"></canvas></div>
-    <div class="photo-tools" id="draw-tools" hidden>
+    <div id="photo-stage"><img id="photo-preview" alt="" data-i18n-aria="ariaPhotoPreview"><canvas id="photo-canvas" role="img" data-i18n-aria="ariaPhotoPreview"></canvas></div>
+    <div class="photo-tools" id="draw-tools" role="group" data-i18n-aria="ariaDrawTools" hidden>
       <button type="button" class="draw-color on" data-color="#e03131" style="--c:#e03131" aria-pressed="true" data-i18n-aria="drawColorRed"></button>
       <button type="button" class="draw-color" data-color="#1c1c1e" style="--c:#1c1c1e" aria-pressed="false" data-i18n-aria="drawColorBlack"></button>
       <button type="button" class="draw-color" data-color="#1971c2" style="--c:#1971c2" aria-pressed="false" data-i18n-aria="drawColorBlue"></button>
@@ -456,9 +456,9 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
     <div class="sheet-grabber" aria-hidden="true"></div>
     <h2 id="exam-title"></h2>
     <label id="exam-count-label" for="exam-count"></label>
-    <input id="exam-count" type="number" min="1" step="1" value="20" enterkeyhint="go">
+    <input id="exam-count" type="number" min="1" step="1" value="20" enterkeyhint="go" aria-describedby="exam-hint">
     <label id="exam-minutes-label" for="exam-minutes"></label>
-    <input id="exam-minutes" type="number" min="1" max="180" step="any" value="10" enterkeyhint="go">
+    <input id="exam-minutes" type="number" min="1" max="180" step="any" value="10" enterkeyhint="go" aria-describedby="exam-hint">
     <p id="exam-hint" class="folder-hint exam-hint"></p>
     <div class="sheet-actions">
       <button id="exam-cancel" class="pill ghost" data-i18n="cancel">取消</button>
@@ -800,7 +800,7 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
 <div id="share-sheet" hidden>
   <div class="sheet-card share-card-sheet" role="dialog" aria-modal="true" data-i18n-aria="shareTitle">
     <div class="sheet-grabber" aria-hidden="true"></div>
-    <h2 data-i18n="shareTitle">分享包（.cardmark.json）</h2>
+    <h2 data-i18n="shareTitle">分享包</h2>
     <p class="folder-hint" data-i18n="shareHint"></p>
     <p id="share-current" class="share-current"></p>
     <button id="share-export" class="pill black share-action" data-i18n="shareExportFile">匯出分享包檔案</button>

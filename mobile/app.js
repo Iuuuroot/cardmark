@@ -405,10 +405,21 @@ function cardFormAnswer(question, answer) {
       .map((o) => o.label).filter(Boolean).join("; ");
 }
 const CARD_FIELD_MAX = 100000;
+// v3.10.550: count characters like desktop (Python len),
+// not UTF-16 units — a field of astral-plane characters
+// (rare CJK, emoji) counted double on the phone only, so
+// the same card saved on desktop and was refused here, and
+// sat out of dictation/write/spell/blocks.  Code points
+// never exceed UTF-16 units, so the fast path is exact.
+function fitsChars(text, limit) {
+  const value = String(text || "");
+  return value.length <= limit ||
+    [...value].length <= limit;
+}
 function cardFormTooLong(question, answer, hint) {
   for (const [name, value] of [["question", question],
       ["answer", answer], ["hint", hint]]) {
-    if (String(value || "").length > CARD_FIELD_MAX) return name;
+    if (!fitsChars(value, CARD_FIELD_MAX)) return name;
   }
   return null;
 }
@@ -1966,6 +1977,76 @@ function cleanLanguage(v) {
   }
   return null;
 }
+// v3.10.549: English count copy reads the count it shows —
+// "1 cards / 1 decks / 1 days" used to sit beside the one
+// card/deck/day it plainly meant.  Only the template is
+// singularised, before values are substituted, so a deck
+// named "1 cards" keeps its own name.
+const COUNT_COPY_SINGULARS = [
+  ["selected cards? They leave", "selected card? It leaves"],
+  ["more cards were", "more card was"],
+  ["more file(s) were", "more file was"],
+  ["damaged entries that were", "damaged entry that was"],
+  ["photo(s); they are", "photo; it is"],
+  ["cover(s); they are", "cover; it is"],
+  ["daily entries", "daily entry"],
+  ["progress records", "progress record"],
+  ["image reference(s)", "image reference"],
+  ["image cards", "image card"],
+  ["deck cards", "deck card"],
+  ["cards are", "card is"],
+  ["cards were", "card was"],
+  ["decks just stop", "deck just stops"],
+  ["file(s) were", "file was"],
+  ["folder(s) were", "folder was"],
+  ["card(s) were", "card was"],
+  ["more decks", "more deck"],
+  ["entries", "entry"],
+  ["duplicates", "duplicate"],
+  ["characters", "character"],
+  ["questions", "question"],
+  ["minutes", "minute"],
+  ["seconds", "second"],
+  ["mistakes", "mistake"],
+  ["reviews", "review"],
+  ["records", "record"],
+  ["folders", "folder"],
+  ["covers", "cover"],
+  ["points", "point"],
+  ["pairs", "pair"],
+  ["decks", "deck"],
+  ["cards", "card"],
+  ["days", "day"],
+  ["rows", "row"],
+  ["card(s)", "card"],
+  ["file(s)", "file"],
+  ["folder(s)", "folder"],
+  ["line(s)", "line"],
+  ["photo(s)", "photo"],
+  ["cover(s)", "cover"],
+  ["pair(s)", "pair"],
+];
+function singularizeCountCopy(template, vars) {
+  if (typeof template !== "string" || !vars) return template;
+  let out = template;
+  for (const [name, value] of Object.entries(vars)) {
+    const one = value === 1 ||
+      (typeof value === "string" && value.trim() === "1");
+    if (!one) continue;
+    const esc = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    out = out.replace(new RegExp(
+      "\\b1-\\{" + esc + "\\}\\s+questions\\b", "g"),
+      "1 question");
+    for (const [plural, singular] of COUNT_COPY_SINGULARS) {
+      const phrase = plural.replace(/[.*+?^${}()|[\]\\]/g,
+        "\\$&");
+      out = out.replace(new RegExp(
+        "(\\{" + esc + "\\}\\s+)" + phrase + "(?![A-Za-z])", "g"),
+        "$1" + singular);
+    }
+  }
+  return out;
+}
 function themeInfo(id) { return THEMES.find((x) => x.id === id) || THEMES[0]; }
 // v3.10.414: the main button only flips light/night, but it
 // used to throw away the colour theme picked in More —
@@ -2832,7 +2913,61 @@ function caseFoldExtra(text) {
     .replace(/ϰ/g, "κ").replace(/ϱ/g, "ρ")
     .replace(/ϵ/g, "ε").replace(/ŉ/g, "ʼn")
     .replace(/ǰ/g, "ǰ").replace(/ΐ/g, "ΐ")
-    .replace(/ΰ/g, "ΰ").replace(/և/g, "եւ");
+    .replace(/ΰ/g, "ΰ").replace(/և/g, "եւ")
+    // v3.10.552: the expansions desktop casefold also
+    // performs that toLowerCase lacks — Greek subscript
+    // iota reads as the iota typed after it (ᾳ is αι, so
+    // typing αι finds the ᾳ card like desktop), Armenian
+    // ligatures read as their letters (ﬓ is մն), old
+    // Cyrillic small letters as the ordinary letter
+    // (ᲀ is в), ẚ/ẛ as aʾ/ṡ.
+    .replace(/[ᾀ-ᾏᾲ-ᾴᾷᾼ]/g, "αι")
+    .replace(/[ᾐ-ᾟῂ-ῄῇῌ]/g, "ηι")
+    .replace(/[ᾠ-ᾯῲ-ῴῷῼ]/g, "ωι")
+    .replace(/[ιͅ]/g, "ι")
+    .replace(/ﬓ/g, "մն").replace(/ﬔ/g, "մե")
+    .replace(/ﬕ/g, "մի").replace(/ﬖ/g, "վն")
+    .replace(/ﬗ/g, "մխ")
+    .replace(/ᲀ/g, "в").replace(/ᲁ/g, "д")
+    .replace(/ᲂ/g, "о").replace(/ᲃ/g, "с")
+    .replace(/[ᲄᲅ]/g, "т").replace(/ᲆ/g, "ъ")
+    .replace(/ᲇ/g, "ѣ").replace(/ᲈ/g, "ꙋ")
+    .replace(/ẚ/g, "aʾ").replace(/ẛ/g, "ṡ");
+}
+// v3.10.552: a digit is the same digit in any script
+// (١٢٣ / १२३ / ๑๒๓ read as 123) and raised or lowered
+// (x², H₂O read as x2, H2O); circled ① and ㎡ still do
+// not read as 1 / m2.  Zero points mirror desktop.
+const SEARCH_DIGIT_ZEROS = [
+  0x0660, 0x06F0, 0x07C0, 0x0966, 0x09E6, 0x0A66, 0x0AE6,
+  0x0B66, 0x0BE6, 0x0C66, 0x0CE6, 0x0D66, 0x0DE6, 0x0E50,
+  0x0ED0, 0x0F20, 0x1040, 0x1090, 0x17E0, 0x1810, 0x1946,
+  0x19D0, 0x1A80, 0x1A90, 0x1B50, 0x1BB0, 0x1C40, 0x1C50,
+  0xA620, 0xA8D0, 0xA900, 0xA9D0, 0xA9F0, 0xAA50, 0xABF0,
+  0x104A0, 0x10D30, 0x11066, 0x110F0, 0x11136, 0x111D0,
+  0x112F0, 0x11450, 0x114D0, 0x11650, 0x116C0, 0x11730,
+  0x118E0, 0x11950, 0x11C50, 0x11D50, 0x11DA0, 0x11F50,
+  0x16A60, 0x16AC0, 0x16B50, 0x1D7CE, 0x1D7D8, 0x1D7E2,
+  0x1D7EC, 0x1D7F6, 0x1E140, 0x1E2F0];
+function searchDigitFold(text) {
+  return text
+    .replace(/\p{Nd}/gu, (ch) => {
+      const cp = ch.codePointAt(0);
+      for (const zero of SEARCH_DIGIT_ZEROS)
+        if (cp >= zero && cp < zero + 10)
+          return String(cp - zero);
+      return ch;
+    })
+    .replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹₀-₉]/g, (ch) => String(
+      "⁰¹²³⁴⁵⁶⁷⁸⁹₀₁₂₃₄₅₆₇₈₉".indexOf(ch) % 10));
+}
+// v3.10.552: separators desktop str.split() also splits
+// on (NEL, file/group/record/unit separators) split a
+// phone query too, and a query of only separators is a
+// blank query (browse), not a no-result query.
+const SEARCH_SPACE_RE = /[\s\u0085\u001c-\u001f]+/g;
+function searchQueryBlank(query) {
+  return !String(query || "").replace(SEARCH_SPACE_RE, "");
 }
 function searchFold(text) {
   // v3.10.460: accents drop (cafe finds café), katakana
@@ -2847,6 +2982,13 @@ function searchFold(text) {
   // (שָׁלוֹם found by שלום), a Hebrew final letter is its
   // ordinary letter, and look-alike apostrophes, hyphens,
   // a small ＃ and the Arabic tatweel read the same.
+  // v3.10.552: invisible format marks, variation
+  // selectors and emoji skin tones drop (❤️ is ❤, 👋🏽
+  // is 👋), a digit reads the same in any script or
+  // raised/lowered (١٢٣ is 123, H₂O is H2O), and a
+  // thousands comma or a date's / or . reads as the
+  // plain number/date (1,000 is 1000, 2026/12/31 is
+  // 2026-12-31).  Mirrors desktop.
   let out = caseFoldExtra(String(text || "").normalize("NFC")
     .replace(/[！-～]/g,
       (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0))
@@ -2855,7 +2997,7 @@ function searchFold(text) {
   out = out.normalize("NFD")
     .replace(/[\u0300-\u036f\u0591-\u05bd\u05bf\u05c1-\u05c2\u05c4-\u05c7\u064b-\u065f\u0670\u06d6-\u06dc\u06df-\u06e4\u06e7-\u06e8\u06ea-\u06ed\u0730-\u074a]/g,
       "").normalize("NFC");
-  return out
+  out = out
     .replace(/æ/g, "ae").replace(/œ/g, "oe")
     .replace(/ø/g, "o").replace(/đ/g, "d")
     .replace(/ł/g, "l").replace(/þ/g, "th")
@@ -2870,7 +3012,13 @@ function searchFold(text) {
     .replace(/ヷ/g, "わ").replace(/ヸ/g, "ゐ")
     .replace(/ヹ/g, "ゑ").replace(/ヺ/g, "を")
     .replace(/['‘’ʼ`´′ʻʹˈ\-‐‑‒–—―−﹘﹣⁃_\u00ad\u0640\u200b-\u200d\ufeff]/g, "")
-    .normalize("NFC");
+    .replace(/[\u061c\u180e\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufe00-\ufe0f\ufff9-\ufffb\u20e3\u02be\u1fbd\u1fbf\u1fcd\u1fce\u1fdd\u1fde\u1fed\u1fee\u1ffd\u{1f3fb}-\u{1f3ff}\u{e0100}-\u{e01ef}]/gu, "");
+  return searchDigitFold(out.normalize("NFC"))
+    .replace(/(?<=\d),(?=\d{3}(?:,\d{3})*(?:\D|$))/g, "")
+    .replace(/(?<!\d)(\d{4})[/.](\d{1,2})[/.](\d{1,2})(?!\d)/g,
+      "$1$2$3")
+    .replace(/(?<!\d)(\d{1,2})[/.](\d{1,2})[/.](\d{4})(?!\d)/g,
+      "$1$2$3");
 }
 // v3.10.428: punctuation people wrap a word in when copying
 // it from a sentence ("apple,", "「蘋果」", "#body,") is
@@ -2885,7 +3033,7 @@ function searchTokens(query) {
   // (apple，banana, 蘋果、香蕉) are separate keywords;
   // an ASCII comma stays literal (10,20 is one token).
   return searchFold(String(query || "")
-      .replace(/[，、；]/g, " ")).split(/\s+/)
+      .replace(/[，、；]/g, " ")).split(SEARCH_SPACE_RE)
     .map((t) => t.replace(SEARCH_TOKEN_TRIM_RE, ""))
     .filter(Boolean);
 }
@@ -2955,7 +3103,7 @@ function searchText(text) {
 function searchMatcher(query) {
   const tokens = searchTokens(query);
   if (!tokens.length)
-    return String(query || "").trim() ? () => false : null;
+    return searchQueryBlank(query) ? null : () => false;
   return (c) => {
     const tags = c.tags || [];
     const tagsKey = tags.length ? tags.join("\0") : "";
@@ -2972,7 +3120,7 @@ function searchMatcher(query) {
       // "well known"); #tag matches that exact tag only
       // (#body no longer matches #bodybuilding), a lone
       // # matches cards that have any tag.  Mirrors desktop.
-      hay += " " + hay.replace(/\s+/g, "");
+      hay += " " + hay.replace(SEARCH_SPACE_RE, "");
       const tagSet = new Set();
       for (const t of tags) {
         const folded = searchFold(String(t ?? ""))
@@ -3927,6 +4075,24 @@ function cardSpeech(card) {
           { value, enumerable: true });
         return value;
       } },
+    // v3.10.548 perf: the numeric/date equiv key of each
+    // speech side, lazy like qKey/aKey — MC re-keyed every
+    // sampled candidate on every question (a dozen regexes
+    // plus BigInt) although the speech text was cached.
+    qEquiv: { enumerable: true, configurable: true,
+      get() {
+        const value = mcEquivKey(entry.qSpeech);
+        Object.defineProperty(entry, "qEquiv",
+          { value, enumerable: true });
+        return value;
+      } },
+    aEquiv: { enumerable: true, configurable: true,
+      get() {
+        const value = mcEquivKey(entry.aSpeech);
+        Object.defineProperty(entry, "aEquiv",
+          { value, enumerable: true });
+        return value;
+      } },
   });
   if (card && typeof card === "object") {
     _cardSpeechCache.set(card, entry);
@@ -4077,6 +4243,24 @@ function mcContainsAnswer(correctNorm, candidateNorm) {
   }
   return false;
 }
+// v3.10.548 perf: sparse partial Fisher-Yates — sampling a
+// batch from a 20,000-card pool used to allocate a
+// 20,000-entry index array (plus a Set copy) on every MC
+// question, although only a few dozen picks are ever used.
+// A swap map gives the identical picks for the identical
+// rng draws in O(batch) time and memory.
+function sampleBatch(entries, batchSize, rng) {
+  const swapped = new Map(), picked = new Set(), batch = [];
+  for (let i = 0; i < batchSize; i++) {
+    const j = i + Math.min(entries.length - 1 - i,
+      Math.floor(rng() * (entries.length - i)));
+    const atI = swapped.has(i) ? swapped.get(i) : i;
+    const atJ = swapped.has(j) ? swapped.get(j) : j;
+    swapped.set(i, atJ); swapped.set(j, atI);
+    picked.add(atJ); batch.push(entries[atJ]);
+  }
+  return { batch, picked };
+}
 function makeMultipleChoice(card, pool, rng = Math.random,
                             reverse = false, options = 4) {
   // reverse: prompt is the answer, options are questions (Learn
@@ -4109,7 +4293,8 @@ function makeMultipleChoice(card, pool, rng = Math.random,
   const correctNorm = reverse ? correctSpeech.qKey
                               : correctSpeech.aKey;
   const seen = new Set([correctNorm]);
-  const correctEquiv = mcEquivKey(correct);
+  const correctEquiv = reverse ? correctSpeech.qEquiv
+                               : correctSpeech.aEquiv;
   if (correctEquiv) seen.add(correctEquiv);
   const cardTags = new Set(card.tags || []);
   const selfId = cardId(card);
@@ -4149,10 +4334,13 @@ function makeMultipleChoice(card, pool, rng = Math.random,
       const key = reverse ? speech.qKey : speech.aKey;
       // No plain text: raw markup is never an option.
       if (!clean || !key || seen.has(key)) continue;
-      const equiv = mcEquivKey(clean);
+      const equiv = reverse ? speech.qEquiv : speech.aEquiv;
       if (equiv && seen.has(equiv)) continue;
-      if (mcContainsAnswer(correctNorm,
-                           normalizeChoice(clean))) {
+      // v3.10.548: key already is normalizeChoice(clean) —
+      // normalizeChoice speech-cleans first and speechText
+      // is idempotent — so re-normalising per candidate
+      // was pure repeat work.
+      if (mcContainsAnswer(correctNorm, key)) {
         continue;
       }
       seen.add(key);
@@ -4183,18 +4371,12 @@ function makeMultipleChoice(card, pool, rng = Math.random,
   const batchSize = Math.min(entries.length,
                              Math.max(64, need * 16));
   if (batchSize < entries.length) {
-    // Partial Fisher-Yates over indices (a constant rng in
-    // tests still yields distinct picks, unlike rejection
-    // sampling which would spin forever).
-    const order = Array.from({ length: entries.length },
-                             (_, i) => i);
-    for (let i = 0; i < batchSize; i++) {
-      const j = i + Math.min(entries.length - 1 - i,
-        Math.floor(rng() * (entries.length - i)));
-      [order[i], order[j]] = [order[j], order[i]];
-    }
-    const picked = new Set(order.slice(0, batchSize));
-    collect([...picked].map((i) => entries[i]));
+    // Sparse partial Fisher-Yates (v3.10.548; a constant
+    // rng in tests still yields distinct picks, unlike
+    // rejection sampling which would spin forever).
+    const { batch, picked } =
+      sampleBatch(entries, batchSize, rng);
+    collect(batch);
     if (sameTag.length + other.length < Math.max(need, 1)) {
       collect(entries.filter((_, i) => !picked.has(i)));
     }
@@ -4417,15 +4599,22 @@ function parseExamConfig(countText, minutesText, available) {
     "|\\." + digitPart + ")([eE][+-]?" + digitPart + ")?$")
     .test(minutesFolded) ||
     /^[+-]?(inf(inity)?|nan)$/i.test(minutesFolded);
-  if (!countOk || !minutesOk)
-    return { count: 0, minutes: 0, error: true };
-  const count = Number(countFolded.replace(/_/g, ""));
-  const minutes = Number(minutesFolded.replace(/_/g, ""));
-  if (!Number.isInteger(count) || count < 1 || count > avail ||
-      !Number.isFinite(minutes) || minutes < 1 ||
-      minutes > EXAM_MAX_MINUTES)
-    return { count: 0, minutes: 0, error: true };
-  return { count, minutes, error: false };
+  const count = countOk
+    ? Number(countFolded.replace(/_/g, "")) : NaN;
+  const minutes = minutesOk
+    ? Number(minutesFolded.replace(/_/g, "")) : NaN;
+  // v3.10.547: say WHICH field is wrong — the sheet used
+  // to focus the count box even when only the minutes
+  // were invalid, and neither box carried aria-invalid.
+  const countBad = !countOk || !Number.isInteger(count) ||
+    count < 1 || count > avail;
+  const minutesBad = !minutesOk ||
+    !Number.isFinite(minutes) || minutes < 1 ||
+    minutes > EXAM_MAX_MINUTES;
+  if (countBad || minutesBad)
+    return { count: 0, minutes: 0, error: true,
+             errorField: countBad ? "count" : "minutes" };
+  return { count, minutes, error: false, errorField: null };
 }
 function examAvailableCount(cards, pool) {
   // v3.10.515: questions the exam can actually ask —
@@ -4849,30 +5038,56 @@ function matchPairsCount(pairs) {
 }
 function matchBoard(cards, pairs = MATCH_PAIRS, rng = Math.random) {
   const want = matchPairsCount(pairs);
-  const seenIds = new Set(), eligible = [];
-  for (const card of cards || []) {
-    const id = cardId(card);
-    if (seenIds.has(id)) continue;
-    seenIds.add(id);
-    const question = matchTileText(card && card.q, false);
-    const answer = matchTileText(card && card.a, true);
-    if (!question || !answer) continue;
-    if (!matchTextFits(question) ||
-        !matchTextFits(answer)) continue;
-    const qKey = matchTileKey(question);
-    const aKey = matchTileKey(answer);
-    if (!qKey || !aKey || qKey === aKey) continue;
-    // v3.10.480: keep every eligible card; matchSelect picks
-    // a clean combination (no shared tile text, cross
-    // ambiguity included) instead of the first card per text
-    // in deck order blocking a better board.
-    eligible.push({ card, question, answer, qKey, aKey });
+  const collect = (source) => {
+    const seenIds = new Set(), eligible = [];
+    for (const card of source) {
+      const id = cardId(card);
+      if (seenIds.has(id)) continue;
+      seenIds.add(id);
+      const question = matchTileText(card && card.q, false);
+      const answer = matchTileText(card && card.a, true);
+      if (!question || !answer) continue;
+      if (!matchTextFits(question) ||
+          !matchTextFits(answer)) continue;
+      const qKey = matchTileKey(question);
+      const aKey = matchTileKey(answer);
+      if (!qKey || !aKey || qKey === aKey) continue;
+      // v3.10.480: keep every eligible card; matchSelect
+      // picks a clean combination (no shared tile text,
+      // cross ambiguity included) instead of the first card
+      // per text in deck order blocking a better board.
+      eligible.push({ card, question, answer, qKey, aKey });
+    }
+    return eligible;
+  };
+  // v3.10.548 perf: sample-first at scale, like desktop
+  // (v3.8.5) and MC here (v3.10.438) — the phone missed it
+  // and tile-texted, keyed and shuffled all 20,000 cards
+  // to deal 6 pairs (~130ms at 10,000 cards in Node, more
+  // on a phone), freezing the tap that enters Match.  A
+  // batch many times the pairs fills the board from an
+  // unambiguous candidate set; only when it cannot fill it
+  // (small decks, mostly long/duplicate text) does the
+  // exact full scan run, so small-deck and short-board
+  // behaviour stay exact.
+  const entries = cards || [];
+  const batchSize = Math.min(entries.length,
+                             Math.max(128, want * 16));
+  let chosen = null;
+  if (want && batchSize < entries.length) {
+    const batchChosen = matchSelect(
+      collect(sampleBatch(entries, batchSize, rng).batch),
+      want);
+    if (batchChosen.length >= want) chosen = batchChosen;
   }
-  for (let i = eligible.length - 1; i > 0; i--) {
-    const j = Math.floor(rng() * (i + 1));
-    [eligible[i], eligible[j]] = [eligible[j], eligible[i]];
+  if (!chosen) {
+    const eligible = collect(entries);
+    for (let i = eligible.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [eligible[i], eligible[j]] = [eligible[j], eligible[i]];
+    }
+    chosen = matchSelect(eligible, want);
   }
-  const chosen = matchSelect(eligible, want);
   const tiles = [];
   for (const { card, question, answer } of chosen) {
     const id = cardId(card);
@@ -5022,19 +5237,19 @@ function dictationPlan(card) {
     }
     spoken = speechText(blanks === parts.length ? spoken : spoken.replaceAll("[...]", " "));
     if (blanks === parts.length && spoken &&
-        answer.length <= DICTATION_MAX_TEXT &&
+        fitsChars(answer, DICTATION_MAX_TEXT) &&
         /[\p{L}\p{N}]/u.test(answer)) {
       return { kind: "cloze", speakText: spoken, expected: answer,
                prompt: card.q,
                language: detectSpeechLanguage(spoken) };
     }
   }
-  if (answer.length <= DICTATION_MAX_TEXT &&
+  if (fitsChars(answer, DICTATION_MAX_TEXT) &&
       /[\p{L}\p{N}]/u.test(answer)) {
     return { kind: "answer", speakText: answer, expected: answer,
              prompt: card.q, language: detectSpeechLanguage(answer) };
   }
-  if (question.length <= DICTATION_MAX_TEXT &&
+  if (fitsChars(question, DICTATION_MAX_TEXT) &&
       /[\p{L}\p{N}]/u.test(question)) {
     return { kind: "question", speakText: question,
              expected: question, prompt: card.a,
@@ -5466,7 +5681,7 @@ function typedEligible(card, mode) {
   const typed = cardTypedKeys(card);
   if (typed.typedQ === typed.typedA) return false;
   const limit = mode === "spell" ? SPELL_MAX_ANSWER : WRITE_MAX_ANSWER;
-  if (answer.length > limit) return false;
+  if (!fitsChars(answer, limit)) return false;
   return /[\p{L}\p{N}]/u.test(answer);
 }
 function typedQueue(cards, stats, mode = "write", limit = null,
@@ -5682,6 +5897,7 @@ const KEYBOARD_SHORTCUTS = [
 ];
 function shortcutAction(key, opts = {}) {
   const { ctrl = false, meta = false, shift = false, alt = false,
+          superKey = false,
           typing = false, optionsVisible = false,
           composing = false, repeat = false } = opts;
   // v3.8.2 keyboard parity: an IME composition owns every key
@@ -5690,7 +5906,11 @@ function shortcutAction(key, opts = {}) {
   // never grades/skips/toggles repeatedly, exactly like one
   // swipe grades once and one tap clicks once.
   if (composing || repeat) return null;
-  if (alt) return null;
+  // v3.10.551: Win/Super is not Cmd and it is not "no
+  // modifier" either.  The dispatch used to pass meta:false
+  // for it, so a delivered Win+N read as plain N and skipped
+  // a card behind the OS surface; Super combos are the OS's.
+  if (alt || superKey) return null;
   // Fullwidth keys (１-４, ａ-ｄ, ／, fullwidth space) from a
   // Chinese IME/keyboard resolve like their ASCII twins.
   let raw = String(key || "").replace(/[\u3000\uff01-\uff5e]/g,
@@ -5776,7 +5996,7 @@ function paletteFilter(items, query) {
   const list = Array.isArray(items) ? items : [];
   const tokens = searchTokens(String(query || ""));
   if (!tokens.length)
-    return String(query || "").trim() ? [] : list.slice();
+    return searchQueryBlank(query) ? list.slice() : [];
   const scored = [];
   list.forEach((item, at) => {
     const label = searchFold(item && item.label || "");
@@ -5785,7 +6005,8 @@ function paletteFilter(items, query) {
       String(item && item.keywords || ""));
     // v3.10.460: space-free copy too, like card search, so
     // multiple-choice finds the multiple choice row.
-    const hay = folded + " " + folded.replace(/\s+/g, "");
+    const hay = folded + " " +
+      folded.replace(SEARCH_SPACE_RE, "");
     if (!tokens.every((tok) => hay.includes(tok))) return;
     const rank = tokens.every((tok) => label.startsWith(tok))
       ? 0 : tokens.some((tok) => label.includes(tok)) ? 1 : 2;
@@ -6306,8 +6527,8 @@ function blocksEligible(card) {
   const question = speech.qSpeech;
   const answer = speech.aSpeech;
   if (!question || !answer) return false;
-  if (question.length > BLOCKS_MAX_QUESTION ||
-      answer.length > BLOCKS_MAX_ANSWER) return false;
+  if (!fitsChars(question, BLOCKS_MAX_QUESTION) ||
+      !fitsChars(answer, BLOCKS_MAX_ANSWER)) return false;
   const typed = cardTypedKeys(card);
   if (typed.typedQ === typed.typedA) return false;
   return /[\p{L}\p{N}]/u.test(answer);
@@ -6617,7 +6838,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.546",
+    app_version: "3.10.552",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -9384,7 +9605,7 @@ function textToCards(text) {
   let skipped = 0;
   const add = (q, a, extra = {}) => {
     q = String(q || "").trim(); a = String(a || "").trim();
-    if (!q || !a || q.length > 500) return false;
+    if (!q || !a || !fitsChars(q, 500)) return false;
     const key = normalizeQuestion(q);
     if (!key || seen.has(key)) return false;
     seen.add(key);
@@ -10693,10 +10914,13 @@ function shareCardFieldsChecked(card) {
     return text.length > SHARE_MAX_FIELD &&
       [...text].length > SHARE_MAX_FIELD;
   }) ||
-    (() => { const t = aliasField(src, ["tags"],
-        Array.isArray)[1];
-      return Array.isArray(t) && (t.length > 32 ||
-        t.some((x) => [...String(x)].length > 64)); })();
+    // v3.10.550: tags under 標籤/tag/labels or as one
+    // string/map are the same tags (cardTagList), so they
+    // truncate the same way — detection used to look only
+    // at a canonical tags array and called the pack whole.
+    (() => { const t = cardTagList(src, 32);
+      return t.length > 32 ||
+        t.some((x) => [...x].length > 64); })();
   return [fields, truncated];
 }
 function shareScalar(v) {
@@ -10775,7 +10999,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   const cleanName = shareSingleLine(name);
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.546",
+    share_version: SHARE_VERSION, app_version: "3.10.552",
     name: [...cleanName].slice(0, 120).join("") ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -11136,21 +11360,27 @@ function shareText(pack, language = "zh", includeCode = true) {
     catch (e) { code = ""; }  // too large: file instead
     if (code.length > 8000) code = "";
   }
-  const lines = language === "en" ? [
-    `📚 CardMark deck: ${name} (${count} cards)`,
-    "Import: open CardMark → Share pack → Import, then pick " +
-      "the .cardmark.json file" +
-      (code ? " or paste the share code below." : "."),
+  const en = cleanLanguage(language) === "en";
+  const cardWord = count === 1 ? "card" : "cards";
+  const lines = en ? [
+    `📚 CardMark deck: ${name} (${count} ${cardWord})`,
+    "Import: open CardMark, tap More (on desktop, the " +
+      "Share pack button), then Share pack → Import pack " +
+      "file and pick the .cardmark.json file" +
+      (code ? ", or paste the share code below and tap " +
+        "Import from code." : "."),
   ] : [
     `📚 CardMark 牌組：${name}（${count} 張卡）`,
-    "匯入方式：開啟 CardMark → 分享包 → 匯入，選擇 " +
+    "匯入方式：開啟 CardMark，點「更多」（桌面版點「分享包」" +
+      "按鈕）→「分享包」→「匯入分享包檔案」，選擇 " +
       ".cardmark.json 檔案" +
-      (code ? "，或貼上下方的分享碼。" : "。"),
+      (code ? "；或貼上下方的分享碼，再點「用分享碼匯入」。" : "。"),
   ];
   if (imageCount) {
-    lines.push(language === "en"
-      ? `Note: ${imageCount} image reference(s) are listed in ` +
-        "the pack; image files are not embedded."
+    lines.push(en
+      ? `Note: ${imageCount} image ` +
+        `${imageCount === 1 ? "reference is" : "references are"} ` +
+        "listed in the pack; image files are not embedded."
       : `注意：分享包內列出 ${imageCount} 個圖片引用；` +
         "圖片檔案本身未內嵌。");
   }
@@ -11164,24 +11394,24 @@ function shareText(pack, language = "zh", includeCode = true) {
     // Say which limit bit: "0 cards left out" when only a
     // long card was shortened reads as a contradiction.
     const detail = dropped > 0 && shortened > 0
-      ? (language === "en"
-        ? `${dropped} card(s) left out, ${shortened} shortened`
+      ? (en
+        ? `${dropped} ${dropped === 1 ? "card" : "cards"} left out, ${shortened} shortened`
         : `${dropped} 張卡未包含，${shortened} 張被截短`)
       : dropped > 0
-        ? (language === "en" ? `${dropped} card(s) left out`
+        ? (en ? `${dropped} ${dropped === 1 ? "card" : "cards"} left out`
                              : `${dropped} 張卡未包含`)
         : shortened > 0
-          ? (language === "en"
-            ? `${shortened} long card(s) shortened`
+          ? (en
+            ? `${shortened} long ${shortened === 1 ? "card" : "cards"} shortened`
             : `${shortened} 張太長的卡被截短`)
-          : (language === "en" ? "some content was cut"
+          : (en ? "some content was cut"
                                : "部分內容被截短");
-    lines.push(language === "en"
+    lines.push(en
       ? `Note: this pack was truncated at the share limits (${detail}).`
       : `注意：此分享包已達上限截斷（${detail}）。`);
   }
   if (code) {
-    lines.push(language === "en" ? "Share code:" : "分享碼：");
+    lines.push(en ? "Share code:" : "分享碼：");
     lines.push(code);
   }
   return lines.join("\n");
@@ -12348,11 +12578,21 @@ function sheetDragIntent(input) {
   const dx = Number(o.dx), dy = Number(o.dy);
   if (!Number.isFinite(dx) || !Number.isFinite(dy)) return null;
   if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return null;
-  if (dy > 6 && dy > Math.abs(dx) * 1.2 &&
-      (o.fromHandle || !(Number(o.scrollTop) > 0))) {
-    return "drag";
+  if (dy > 6 && dy > Math.abs(dx) * 1.2) {
+    return (o.fromHandle || !(Number(o.scrollTop) > 0))
+      ? "drag" : "scroll";
   }
-  return "scroll";
+  // v3.10.551: an ambiguous first move is not a verdict.
+  // A 7px sideways jitter (or a small upward start on the
+  // grabber) used to classify "scroll" and cancel the whole
+  // touch, so turning downward afterwards could never drag
+  // the sheet.  Only a clear horizontal/upward travel owns
+  // the gesture; anything in between keeps waiting.
+  if (Math.abs(dx) >= 18 &&
+      Math.abs(dx) > Math.abs(dy) * 1.2) return "scroll";
+  if (dy <= -18 && Math.abs(dy) > Math.abs(dx) * 1.2)
+    return "scroll";
+  return null;
 }
 // One spring integration step (semi-implicit Euler, substeps
 // capped at ~120Hz so 60Hz and 120Hz displays trace the
@@ -12952,7 +13192,7 @@ function emptyKindForScope(mode, cardCount) {
 function browserEmptyKind(totalCards, query, mastery, searchHits) {
   if (!totalCards) return "deck";
   if (mastery && searchHits > 0) return "browserFilter";
-  if (mastery && !String(query || "").trim())
+  if (mastery && searchQueryBlank(query))
     return "browserFilter";
   return "browser";
 }
@@ -14062,19 +14302,20 @@ if (typeof module !== "undefined" && module.exports) {
                      parseOcclusions,
                      stripOcclusions, extractOcclusions, withOcclusions,
                      clozeAnswerWord, clozeFormAnswer, cardFormAnswer,
-                     cardFormTooLong, CARD_FIELD_MAX,
+                     cardFormTooLong, CARD_FIELD_MAX, fitsChars, capImport, IMPORT_MAX_CARDS,
                      occlusionHtml, occlusionSyntax, cropOcclusionSyntax,
                      extractCardImages,
                      fsrsOptimize, cleanFsrsScale, textToCards, splitPreviewState, SPLIT_MAX_CARDS,
                      searchCards, searchTokens, searchText,
+                     searchQueryBlank,
                      filterCards, formatDeck, streakDays, hintFor,
                      visibleTags, tagLeaksAnswer, contentBands, localPhotoCards, parseGeminiCards, geminiErrorKind, THEMES,
-                     speechText, resultRowText, heatmapSummary, detectSpeechLanguage, makeMultipleChoice,
+                     speechText, resultRowText, heatmapSummary, detectSpeechLanguage, makeMultipleChoice, sampleBatch,
                      mcEquivKey, mcContainsAnswer, normalizeChoice,
                      mcBuildableCards,
                      examReport, examElapsedLabel, examTimeUp, parseExamConfig,
                      examAvailableCount, EXAM_MAX_MINUTES, makeBackup, parseBackup, mergeBackupData, cleanRestoreMode, backupFold, aliasField, canonicalSettings,
-                     cleanLanguage, suspendedCards, THEME_IDS, cleanTheme, themeIdOrNull, cleanThemeSide, cleanThemeMemory, toggleThemeChoice, formatClockTenths, clozeSpans,
+                     cleanLanguage, singularizeCountCopy, suspendedCards, THEME_IDS, cleanTheme, themeIdOrNull, cleanThemeSide, cleanThemeMemory, toggleThemeChoice, formatClockTenths, clozeSpans,
                      deckSummary, deckMetaKind, classifyCardGesture, swipeThreshold,
                      swipeDragOffset, gestureVelocity,
                      primaryGesturePointer, gesturePointerHeld,
@@ -14246,6 +14487,7 @@ if (typeof document !== "undefined") {
       tagsPh: "標籤（可留空，空格或逗號分隔；之後搜 #標籤 找卡）", added: "✓ 已加入卡片",
       imported: "✓ 已匯入 {n} 張卡",
       importedDeck: "✓ 已匯入 {n} 張卡到「{name}」",
+      importTruncated: "「{name}」太多了，只匯入前面 {n} 張；想全部留下就把檔案分幾次匯入。",
       importNoCards: "⚠ 「{name}」沒有解析到卡片。最簡單的寫法：一行「Q: 題目」下一行「A: 答案」。也支援題目：/答案：、## 題目＋內容、--- 分隔正反面、- 條列問答；如果是表格，請改用「匯入 CSV／Anki」。",
       importFailed: "⚠ 「{name}」匯入失敗：{e}",
       photoBad: "⚠ 圖片讀取失敗，請換一張試試",
@@ -14372,7 +14614,7 @@ if (typeof document !== "undefined") {
       backupTitle: "進度備份 / 還原",
       backupChoose: "備份來自 {when}，含 {decks} 副牌組、{cards} 張卡、{stats} 筆進度、{daily} 天紀錄、{folders} 個資料夾、{covers} 個封面。合併不會刪掉你現在的牌組與進度，只把較新的進度併進來，同名牌組自動改名保留；覆蓋會完全取代目前進度與牌組。不確定就選合併。",
       backupDropped: "⚠ 這份備份有 {n} 筆損壞資料已被略過，內容不完整；覆蓋會讓遺失變成永久的。",
-      backupNoDecks: "這份備份沒有牌組（桌面版備份）：覆蓋只取代進度，目前牌組與資料夾保留。",
+      backupNoDecks: "這份備份沒有牌組：不管選合併或覆蓋，目前牌組、資料夾與封面都保留；備份裡的進度與設定會照你選的方式還原。",
       backupRenamed: "同名牌組已改名保留：{names}",
       backupSkipped: "完全相同的牌組已跳過：{names}",
       gameLocked: "練習或測驗進行中，先結束目前這一輪再玩配對",
@@ -14391,7 +14633,7 @@ if (typeof document !== "undefined") {
       retentionBad: "「想記住多少」還沒填好 — 請填 80 到 97 的整數（90 是一般建議），原本的設定沒有改。",
       schedulerSaved: "✓ 排程已設為 {algorithm}",
       fsrsOptimize: "依我的紀錄調整複習間隔",
-      occHint: "在照片上拖曳框住答案，測驗時會先蓋住，翻面才看得到。", drawCard: "繪製字卡", autoCard: "Gemini 自動做卡（需 Key）", geminiKey: "Gemini 的鑰匙（API Key，拍照自動做卡，只存這台裝置）", geminiKeyPh: "貼上你的 Gemini API Key", geminiEditCard: "這張卡已經做好了，Gemini 自動做卡是給新照片用的 — 這張直接改題目與意思就好；想自動做新卡，先取消編輯，再拍照新增", geminiNeedKey: "還沒貼 Gemini Key — 貼上才能自動做卡；不想用 Key 就回上一頁按「本機做卡」", geminiWorking: "Gemini 辨識中…", geminiKeySaveFail: "⚠ Key 沒存下來 — 這台裝置空間不足。先匯出備份、刪掉不用的牌組或照片卡清出空間，再貼一次 Key；不想清也可以改用「本機做卡」", geminiQuota: "Gemini 額度用完了，已停止，不會自動付費。換一支 Key，或改用下方「本機做卡」", geminiFail: "Gemini 沒做成卡，照片還在。可以再試一次，或改用下方「本機做卡」自己做", geminiBusy: "Gemini 現在忙不過來（不是你的照片或 Key 的問題），照片還在。等一下再試，或改用下方「本機做卡」", geminiTimeout: "等 Gemini 等太久了，照片還在。可以再試一次，或改用下方「本機做卡」自己做", geminiOffline: "現在沒有網路，Gemini 用不了。改用本機做卡（不用網路），或連上網路再試。", geminiAuth: "Gemini Key 不能用（打錯或沒權限），已停止。檢查 Key，或改用下方「本機做卡」", autoDone: "✓ 已自動做成 {n} 張卡，開始測驗", autoNone: "這張照片找不到可以切成卡的內容。換一張清楚一點的，或改用「本機做卡」自己遮", photoCardTitle: "照片卡", photoFront: "照片放題目面", photoBack: "照片放答案面", photoSideHintFront: "測驗時會先看到這張照片，再想答案。", photoSideHintBack: "測驗時先看題目，翻面才會看到這張照片。", localCard: "本機做卡（不用 Key、不用網路）", localCardHint: "照片不會傳出去。按下去直接在本機做成字卡、題目和答案先填好（可改），馬上開始測驗，不用自己打。", geminiCardHint: "照片會上傳給 Gemini（需要網路和 Key），自動填好題目與意思；不想上傳就用本機做卡。", toolOcc: "遮擋", toolDraw: "繪製", toolCrop: "裁切", cropApply: "套用裁切", undoDraw: "復原一筆", clearDraw: "清除繪製", drawHint: "在照片上直接畫（圈重點、寫字都可以），儲存後會跟照片一起存。", cropHint: "拖曳框出要保留的部分，再按「套用裁切」；框外會被切掉。", cropNone: "還沒框選範圍 — 先在照片上拖曳框出要保留的部分，再按套用裁切", drawNone: "還沒畫任何東西", drawColorRed: "紅色筆", drawColorBlack: "黑色筆", drawColorBlue: "藍色筆",
+      occHint: "在照片上拖曳框住答案，測驗時會先蓋住，翻面才看得到。", drawCard: "繪製字卡", autoCard: "Gemini 自動做卡（需 Key）", geminiKey: "Gemini 的鑰匙（API Key，拍照自動做卡，只存這台裝置）", geminiKeyPh: "貼上你的 Gemini API Key", geminiEditCard: "這張卡已經做好了，Gemini 自動做卡是給新照片用的 — 這張直接改題目與意思就好；想自動做新卡，先取消編輯，再拍照新增", geminiNeedKey: "還沒貼 Gemini Key — 貼上才能自動做卡；不想用 Key 就回上一頁按「本機做卡」", geminiWorking: "Gemini 辨識中…", geminiKeySaveFail: "⚠ Key 沒存下來 — 這台裝置空間不足。先匯出備份、刪掉不用的牌組或照片卡清出空間，再貼一次 Key；不想清也可以改用「本機做卡」", geminiQuota: "Gemini 額度用完了，已停止，不會自動付費。換一支 Key，或改用下方「本機做卡」", geminiFail: "Gemini 沒做成卡，照片還在。可以再試一次，或改用下方「本機做卡」自己做", geminiBusy: "Gemini 現在忙不過來（不是你的照片或 Key 的問題），照片還在。等一下再試，或改用下方「本機做卡」", geminiTimeout: "等 Gemini 等太久了，照片還在。可以再試一次，或改用下方「本機做卡」自己做", geminiOffline: "現在沒有網路，Gemini 用不了。改用本機做卡（不用網路），或連上網路再試。", geminiAuth: "Gemini Key 不能用（打錯或沒權限），已停止。檢查 Key，或改用下方「本機做卡」", autoDone: "✓ 已自動做成 {n} 張卡，開始測驗", autoNone: "這張照片找不到可以切成卡的內容。換一張清楚一點的，或改用「本機做卡」自己遮", photoCardTitle: "照片卡", photoFront: "照片放題目面", photoBack: "照片放答案面", photoSideHintFront: "測驗時會先看到這張照片，再想答案。", photoSideHintBack: "測驗時先看題目，翻面才會看到這張照片。", localCard: "本機做卡（不用 Key、不用網路）", localCardHint: "照片不會傳出去。按下去直接在本機做成字卡、題目和答案先填好（可改），馬上開始測驗，不用自己打。", geminiCardHint: "照片會上傳給 Gemini（需要網路和 Key），自動填好題目與意思；不想上傳就用本機做卡。", toolOcc: "遮擋", toolDraw: "繪製", toolCrop: "裁切", ariaPhotoTools: "照片工具", ariaDrawTools: "畫筆工具", ariaPhotoPreview: "你選的照片", cropApply: "套用裁切", undoDraw: "復原一筆", clearDraw: "清除繪製", drawHint: "在照片上直接畫（圈重點、寫字都可以），儲存後會跟照片一起存。", cropHint: "拖曳框出要保留的部分，再按「套用裁切」；框外會被切掉。", cropNone: "還沒框選範圍 — 先在照片上拖曳框出要保留的部分，再按套用裁切", drawNone: "還沒畫任何東西", drawColorRed: "紅色筆", drawColorBlack: "黑色筆", drawColorBlue: "藍色筆",
       occAdded: "✓ 已加入遮蓋，儲存後生效", occClear: "清除遮蓋", occNone: "還沒有遮蓋 — 在照片上拖曳框住答案", occCleared: "✓ 遮蓋已清除，儲存後生效", occCount: "已有 {n} 個遮蓋，測驗時會先蓋住、翻面才看得到", occTooSmall: "框太小了 — 在照片上拖大一點，框住要蓋住的答案", cropTooSmall: "框太小了 — 在照片上拖大一點，框出要保留的部分",
       fsrsOptimizeNeed: "需要至少 50 筆複習紀錄（目前 {samples} 筆），先複習一陣子再來。",
       fsrsOptimizeDone: "✓ 已依 {samples} 筆紀錄調整：之後複習間隔會{dir}一點，不用再設定。",
@@ -14763,6 +15005,7 @@ if (typeof document !== "undefined") {
       tagsPh: "Tags (optional, space- or comma-separated; search #tag later)", added: "✓ Card added",
       imported: "✓ Imported {n} cards",
       importedDeck: "✓ Imported {n} cards into \u201c{name}\u201d",
+      importTruncated: "\u201c{name}\u201d has more cards than one import holds, so only the first {n} were imported; import the file in parts to keep them all.",
       importNoCards: "⚠ No cards parsed from \u201c{name}\u201d. Simplest form: one line \u201cQ: question\u201d, next line \u201cA: answer\u201d. Also supported: Question:/Answer:, ## heading + content, --- front/back, - bullet Q&A. For a table, use Import CSV / Anki instead.",
       importFailed: "⚠ Import failed for \u201c{name}\u201d: {e}",
       photoBad: "⚠ Could not read that image — try another one",
@@ -14897,7 +15140,7 @@ if (typeof document !== "undefined") {
       backupTitle: "Progress backup / restore",
       backupChoose: "Backup from {when}: {decks} decks, {cards} cards, {stats} progress records, {daily} daily entries, {folders} folders, {covers} covers. Merge never deletes your current decks or progress — it folds in newer progress and renames same-named decks; overwrite replaces progress and decks. If unsure, choose merge.",
       backupDropped: "⚠ This backup had {n} damaged entries that were dropped — it is incomplete; overwriting makes the loss permanent.",
-      backupNoDecks: "This backup has no decks (desktop backup): overwrite replaces progress only; your decks and folders stay.",
+      backupNoDecks: "This backup has no decks: your current decks, folders and covers stay either way; its progress and settings restore the way you choose.",
       backupRenamed: "Same-named decks kept as: {names}",
       backupSkipped: "Identical decks skipped: {names}",
       gameLocked: "A practice or assessment round is running — finish it before Match",
@@ -14916,7 +15159,7 @@ if (typeof document !== "undefined") {
       retentionBad: "How much to remember is not saved — enter a whole number from 80 to 97 (90 is a good default). Your current setting is unchanged.",
       schedulerSaved: "✓ Scheduler set to {algorithm}",
       fsrsOptimize: "Tune review spacing from my history",
-      occHint: "Drag on the photo to box the answer; it stays covered until you flip the card.", drawCard: "Draw a card", autoCard: "Gemini auto-make cards (key needed)", geminiKey: "Gemini API Key (photo auto-cards, this device only)", geminiKeyPh: "Paste your Gemini API Key", geminiEditCard: "This card is already made — Gemini auto-make is for a new photo. Edit the question and meaning here, or cancel and add a new photo card to auto-make more", geminiNeedKey: "No Gemini key yet — paste one for auto cards, or go back and tap Make on this device", geminiWorking: "Gemini is reading the photo…", geminiKeySaveFail: "⚠ The key was not saved — this device is out of storage. Export a backup and remove unused decks or photo cards to free space, then paste the key again; or use Make on this device instead", geminiQuota: "Gemini quota is used up — stopped, no auto payment. Use another key, or make the card on this device below", geminiFail: "Gemini made no cards; your photo is still here. Retry, or make it on this device below", geminiBusy: "Gemini is busy right now (not your photo or key); your photo is still here. Wait and retry, or make it on this device below", geminiTimeout: "Gemini took too long; your photo is still here. Retry, or make it on this device below", geminiOffline: "No network right now, so Gemini cannot run. Make the card on this device instead, or reconnect and retry.", geminiAuth: "That Gemini key does not work (typo or no permission) — stopped. Check the key, or make the card on this device below", autoDone: "✓ Made {n} cards — quiz starts now", autoNone: "Nothing in this photo could be split into cards. Try a clearer photo, or cover it yourself on this device", photoCardTitle: "Photo card", photoFront: "Photo on question side", photoBack: "Photo on answer side", photoSideHintFront: "You see this photo first, then recall the answer.", photoSideHintBack: "You see the question first; the photo appears on reveal.", localCard: "Make on this device (no key, no network)", localCardHint: "The photo never leaves this device. Tap to make ready cards on this device — question and answer prefilled (editable), quiz starts at once, no typing.", geminiCardHint: "The photo is uploaded to Gemini (network and key needed); it fills in question and meaning. Use on-device making if you do not want to upload.", toolOcc: "Cover", toolDraw: "Draw", toolCrop: "Crop", cropApply: "Apply crop", undoDraw: "Undo stroke", clearDraw: "Clear drawing", drawHint: "Draw right on the photo (circle, underline, write); it saves with the photo.", cropHint: "Drag to box the part to keep, then tap Apply crop; the rest is cut away.", cropNone: "Nothing boxed yet — drag on the photo to box the part to keep, then Apply crop", drawNone: "Nothing drawn yet", drawColorRed: "Red pen", drawColorBlack: "Black pen", drawColorBlue: "Blue pen",
+      occHint: "Drag on the photo to box the answer; it stays covered until you flip the card.", drawCard: "Draw a card", autoCard: "Gemini auto-make cards (key needed)", geminiKey: "Gemini API Key (photo auto-cards, this device only)", geminiKeyPh: "Paste your Gemini API Key", geminiEditCard: "This card is already made — Gemini auto-make is for a new photo. Edit the question and meaning here, or cancel and add a new photo card to auto-make more", geminiNeedKey: "No Gemini key yet — paste one for auto cards, or go back and tap Make on this device", geminiWorking: "Gemini is reading the photo…", geminiKeySaveFail: "⚠ The key was not saved — this device is out of storage. Export a backup and remove unused decks or photo cards to free space, then paste the key again; or use Make on this device instead", geminiQuota: "Gemini quota is used up — stopped, no auto payment. Use another key, or make the card on this device below", geminiFail: "Gemini made no cards; your photo is still here. Retry, or make it on this device below", geminiBusy: "Gemini is busy right now (not your photo or key); your photo is still here. Wait and retry, or make it on this device below", geminiTimeout: "Gemini took too long; your photo is still here. Retry, or make it on this device below", geminiOffline: "No network right now, so Gemini cannot run. Make the card on this device instead, or reconnect and retry.", geminiAuth: "That Gemini key does not work (typo or no permission) — stopped. Check the key, or make the card on this device below", autoDone: "✓ Made {n} cards — quiz starts now", autoNone: "Nothing in this photo could be split into cards. Try a clearer photo, or cover it yourself on this device", photoCardTitle: "Photo card", photoFront: "Photo on question side", photoBack: "Photo on answer side", photoSideHintFront: "You see this photo first, then recall the answer.", photoSideHintBack: "You see the question first; the photo appears on reveal.", localCard: "Make on this device (no key, no network)", localCardHint: "The photo never leaves this device. Tap to make ready cards on this device — question and answer prefilled (editable), quiz starts at once, no typing.", geminiCardHint: "The photo is uploaded to Gemini (network and key needed); it fills in question and meaning. Use on-device making if you do not want to upload.", toolOcc: "Cover", toolDraw: "Draw", toolCrop: "Crop", ariaPhotoTools: "Photo tools", ariaDrawTools: "Pen tools", ariaPhotoPreview: "The photo you picked", cropApply: "Apply crop", undoDraw: "Undo stroke", clearDraw: "Clear drawing", drawHint: "Draw right on the photo (circle, underline, write); it saves with the photo.", cropHint: "Drag to box the part to keep, then tap Apply crop; the rest is cut away.", cropNone: "Nothing boxed yet — drag on the photo to box the part to keep, then Apply crop", drawNone: "Nothing drawn yet", drawColorRed: "Red pen", drawColorBlack: "Black pen", drawColorBlue: "Blue pen",
       occAdded: "✓ Cover added; applies after saving", occClear: "Clear covers", occNone: "No covers yet — drag on the photo to box the answer", occCleared: "✓ Covers cleared; applies after saving", occCount: "You have {n} cover(s); hidden until you flip the card", occTooSmall: "That box is too small — drag a bigger box over the answer", cropTooSmall: "That box is too small — drag a bigger box over the part to keep",
       fsrsOptimizeNeed: "Needs at least 50 review records first (have {samples}); review for a while, then come back.",
       fsrsOptimizeDone: "✓ Adjusted from {samples} reviews: gaps between reviews will get a bit {dir}. Nothing else to set.",
@@ -15436,9 +15679,13 @@ if (typeof document !== "undefined") {
     const s = (STR[state.lang] || STR.zh)[k] || k;
     if (typeof s !== "string") return s;  // e.g. grades array
     if (!s.includes("{")) return s;  // most labels: no vars
+    // v3.10.549: "1 cards" reads as the one card it is;
+    // singularise the template before values land in it.
+    const text = state.lang === "en"
+      ? singularizeCountCopy(s, vars) : s;
     // v3.7.2 QA (L1): replacer function, single pass — a value
     // containing "$&" / "$'" / "{other}" stays literal.
-    return s.replace(/\{(\w+)\}/g, (match, name) =>
+    return text.replace(/\{(\w+)\}/g, (match, name) =>
       vars && Object.prototype.hasOwnProperty.call(vars, name)
         ? String(vars[name] ?? "") : match);
   };
@@ -15504,11 +15751,18 @@ if (typeof document !== "undefined") {
     const prevDigits = (el.dataset.nfValue || "")
       .replace(/[^0-9]/g, "");
     el.dataset.nfValue = value;
-    el.setAttribute("aria-label", value);
+    // v3.10.547: aria-label on a generic <strong>/<span>
+    // is ignored and every visual child below is
+    // aria-hidden, so dashboard/stats numbers were
+    // silent.  Carry the value as sr-only text instead.
+    el.removeAttribute("aria-label");
     if (reduceMotion() || !/[0-9]/.test(value)) {
       el.textContent = value; return;
     }
     el.textContent = "";
+    const sr = document.createElement("span");
+    sr.className = "sr-only"; sr.textContent = value;
+    el.appendChild(sr);
     const frag = document.createDocumentFragment();
     // v3.10.74: group each non-digit run into one nf-char
     // span — dashboard/stats strong is flex with gap:4px,
@@ -21210,13 +21464,17 @@ if (typeof document !== "undefined") {
       b.dataset.theme = th.id;
       b.className = "theme-swatch" + (state.theme === th.id ? " on" : "");
       b.setAttribute("aria-pressed", String(state.theme === th.id));
+      // v3.10.547: the preview's "Aa 字卡 / 開始" sample
+      // text rode into the accessible name; the name is
+      // the theme's own name, the preview is decoration.
+      b.setAttribute("aria-label", th[en ? "en" : "zh"]);
       const fg = th.dark ? "#f5f5f7" : "#23211f";
       // v3.10.436: preview button text uses the theme's
       // real accent-fg (dark themes used bg, close but not
       // the colour the button actually renders).
       const accFg = th.accFg;
       b.innerHTML =
-        '<span class="theme-preview" style="background:' + th.bg + '">' +
+        '<span class="theme-preview" aria-hidden="true" style="background:' + th.bg + '">' +
         '<span class="tp-card" style="background:' + th.panel +
         ';color:' + fg + '">' + (en ? "Aa Card" : "Aa 字卡") + '</span>' +
         '<span class="tp-btn" style="background:' + th.accent +
@@ -21475,6 +21733,14 @@ if (typeof document !== "undefined") {
     // would not actually run.
     const parsed = parseExamConfig($("exam-count").value,
       $("exam-minutes").value, available);
+    // v3.10.547: mark the field that is actually wrong;
+    // the hint is its description (aria-describedby).
+    for (const [id, field] of [["exam-count", "count"],
+                               ["exam-minutes", "minutes"]]) {
+      if (parsed.error && parsed.errorField === field)
+        $(id).setAttribute("aria-invalid", "true");
+      else $(id).removeAttribute("aria-invalid");
+    }
     if (parsed.error) {
       setText($("exam-hint"),
         t("examInvalid", { available }));
@@ -21485,6 +21751,13 @@ if (typeof document !== "undefined") {
       minutes: Math.round(parsed.minutes * 10) / 10,
       seconds: Math.round(parsed.minutes * 60 /
         parsed.count) }));
+  }
+  // v3.10.547: typing again clears the invalid mark.
+  for (const id of ["goal-input", "scheduler-retention",
+                    "plan-target", "plan-daily-new",
+                    "plan-daily-review"]) {
+    $(id).addEventListener("input", () =>
+      $(id).removeAttribute("aria-invalid"));
   }
   $("exam-count").addEventListener("input", refreshExamHint);
   $("exam-minutes").addEventListener("input", refreshExamHint);
@@ -21532,7 +21805,8 @@ if (typeof document !== "undefined") {
       $("exam-minutes").value, examAvailable);
     if (parsed.error) {
       refreshExamHint();
-      $("exam-count").focus();
+      $(parsed.errorField === "minutes"
+        ? "exam-minutes" : "exam-count").focus();
       return;
     }
     hideSheet("exam-sheet");
@@ -22020,8 +22294,13 @@ if (typeof document !== "undefined") {
     const target = $("plan-target").value.trim();
     if (target && !isIsoDay(target)) {
       toast(t("planBadDate"));
+      // v3.10.547: focus the bad field like the quota
+      // boxes below already did, and mark it invalid.
+      $("plan-target").setAttribute("aria-invalid", "true");
+      $("plan-target").focus();
       return;
     }
+    $("plan-target").removeAttribute("aria-invalid");
     // v3.10.432: an empty quota box healed back to the
     // 10/50 defaults and over-cap values clamped, closing
     // as if saved as typed; keep the sheet open instead.
@@ -22030,9 +22309,11 @@ if (typeof document !== "undefined") {
                               PLAN_MAX_REVIEW]]) {
       if (planQuotaInputProblem($(id).value, cap)) {
         toast(t("planQuotaBad"));
+        $(id).setAttribute("aria-invalid", "true");
         $(id).focus();
         return;
       }
+      $(id).removeAttribute("aria-invalid");
     }
     // v3.10.17: only fields the user changed are applied;
     // untouched fields keep the other tab's newer values,
@@ -22424,10 +22705,16 @@ if (typeof document !== "undefined") {
   let swipeResetTimer = null;
   const cardEl = $("card");
   function swipeGradeable() {
+    // v3.10.551: a sheet/page opening (or the assessment
+    // lock landing) while the finger is down owns the
+    // release — the swipe used to grade behind it, and the
+    // committed path skips the lock re-check the button and
+    // keyboard grades get at commit time.
     return revealed && !!current() &&
       !(mcCurrent && practiceKind !== "normal") &&
       !TYPED_MODES.includes(practiceKind) &&
-      practiceKind !== "test";
+      practiceKind !== "test" &&
+      !anySheetOpen() && !assessmentBlocked();
   }
   function clearSwipeVisual(rebound) {
     cardEl.classList.remove("is-swiping", "is-armed");
@@ -22493,8 +22780,8 @@ if (typeof document !== "undefined") {
       clearSwipeVisual(true);
       return;
     }
-    if (!gesturePointerHeld(e)) {
-      press = null;  // chord / missed release: never grade
+    if (!gesturePointerHeld(e) || !swipeGradeable()) {
+      press = null;  // chord / sheet / lock: never grade
       clearSwipeVisual(true);
       return;
     }
@@ -22565,10 +22852,7 @@ if (typeof document !== "undefined") {
     // anything short of a grade springs back to centre.
     clearSwipeVisual(!(gesture && swipeGradeable()));
     if (!gesture) return;               // tap/scroll/drag: inert
-    if (mcCurrent && practiceKind !== "normal") return;
-    if (TYPED_MODES.includes(practiceKind) ||
-        practiceKind === "test") return;
-    if (!revealed) return;              // swipe never reveals
+    if (!swipeGradeable()) return;      // sheet/lock/mode owns it
     grade(gesture === "swipe-right" ? 3 : 1, { committed: true });
   };
   cardEl.addEventListener("pointerup", (e) => endPress(e, false));
@@ -22628,7 +22912,7 @@ if (typeof document !== "undefined") {
     }
     const query = $("search").value;
     box.innerHTML = "";
-    if (!query.trim()) {
+    if (searchQueryBlank(query)) {
       searchShown = [];
       box.hidden = true;
       return;
@@ -22678,7 +22962,7 @@ if (typeof document !== "undefined") {
       showExamLockResults();
       return;
     }
-    if (!$("search").value.trim()) {
+    if (searchQueryBlank($("search").value)) {
       debouncedSearch.cancel();
       runSearch();  // clearing is instant, never debounced
       return;
@@ -22735,7 +23019,7 @@ if (typeof document !== "undefined") {
     const files = [...e.target.files];
     e.target.value = "";
     if (!files.length || assessmentBlocked()) return;
-    const parsed = [], failures = [];
+    const parsed = [], failures = [], truncated = [];
     for (let i = 0; i < files.length; i++) {
       const file = files[i];
       // Progress first: a big multi-file import never looks
@@ -22756,7 +23040,13 @@ if (typeof document !== "undefined") {
       try {
         const text = await readImportFileText(file);
         encodingWarningToast();
-        let cards = capImport(parseDeck(text), []).cards;
+        // v3.10.550: the 10,000-card cap used to cut a big
+        // desktop deck silently here — its warning was
+        // thrown away and the toast counted only what
+        // landed, so the import looked complete.
+        const capped = capImport(parseDeck(text), []);
+        let cards = capped.cards;
+        if (capped.warnings.length) truncated.push(file.name);
         if (!cards.length && /[\t,;|]|#separator:/i.test(text)) {
           // Anki TSV / comma .txt dropped/picked here: md
           // grammar finds nothing, the import grammar does
@@ -22802,7 +23092,13 @@ if (typeof document !== "undefined") {
         (failures.length
           ? "；" + t("importSummaryFailed",
               { failed: failures.length }) +
-            "：" + failures[0] : ""));
+            "：" + failures[0] : "") +
+        (truncated.length
+          ? "；" + truncated.map((name) =>
+              t("importTruncated",
+                { name, n: IMPORT_MAX_CARDS }))
+              .join("；")
+          : ""));
     } else {
       toast(failures.join("；") ||
         t("importNoCards", { name: files[0].name }));
@@ -24389,9 +24685,11 @@ if (typeof document !== "undefined") {
     // 20 (or clamp) and close; keep the sheet open instead.
     if (goalInputProblem($("goal-input").value)) {
       toast(t("dailyGoalBad"));
+      $("goal-input").setAttribute("aria-invalid", "true");
       $("goal-input").focus();
       return;
     }
+    $("goal-input").removeAttribute("aria-invalid");
     // v3.10.432: same for "how much to remember" — an
     // empty box healed to 90 and 10/999 clamped silently.
     // Only checked with FSRS picked (disabled under SM-2).
@@ -24399,9 +24697,12 @@ if (typeof document !== "undefined") {
         retentionInputProblem(
           $("scheduler-retention").value)) {
       toast(t("retentionBad"));
+      $("scheduler-retention").setAttribute(
+        "aria-invalid", "true");
       $("scheduler-retention").focus();
       return;
     }
+    $("scheduler-retention").removeAttribute("aria-invalid");
     // v3.10.464: field-level merge like the plan sheet —
     // only fields changed in this sheet apply, so another
     // tab's newer goal/scheduler/retention survives an
@@ -24609,7 +24910,7 @@ if (typeof document !== "undefined") {
     // the no-op stages pass the list through; a real query
     // or mastery filter behaves exactly as before.
     const browserQuery = $("browser-search").value;
-    const searched = browserQuery.trim()
+    const searched = !searchQueryBlank(browserQuery)
       ? searchCards(state.cards, browserQuery)
       : state.cards;
     const filtered = browserMastery
@@ -25957,12 +26258,14 @@ if (typeof document !== "undefined") {
     const typing = !!el && (el.tagName === "INPUT" ||
       el.tagName === "TEXTAREA" || el.tagName === "SELECT" ||
       el.isContentEditable);
+    const cmdKey = e.metaKey && cmdKeyPlatform(
+      (navigator.userAgentData &&
+       navigator.userAgentData.platform) ||
+      navigator.platform || navigator.userAgent);
     const action = shortcutAction(e.key, {
       ctrl: e.ctrlKey,
-      meta: e.metaKey && cmdKeyPlatform(
-        (navigator.userAgentData &&
-         navigator.userAgentData.platform) ||
-        navigator.platform || navigator.userAgent),
+      meta: cmdKey,
+      superKey: e.metaKey && !cmdKey,
       shift: e.shiftKey,
       alt: e.altKey, typing,
       optionsVisible: !$("mc-options").hidden && !!mcCurrent });
