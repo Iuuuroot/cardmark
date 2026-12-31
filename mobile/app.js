@@ -331,7 +331,13 @@ function escapeDeckLine(line) {
   return line;
 }
 function deckFieldLines(marker, text, escapeHash) {
-  const lines = String(text || "").split("\n");
+  // v3.10.554: NEL / LS / PS (and VT / FF / FS / GS /
+  // RS) copied from a web page are line breaks like
+  // desktop splitlines; leaving them in the field made
+  // the exported deck re-import glued / split wrong.
+  const lines = String(text || "")
+    .replace(/\r\n?|[\v\f\u001c-\u001e\u0085\u2028\u2029]/g,
+             "\n").split("\n");
   let first = lines[0] || "";
   if (escapeHash) {
     // v3.10.384: Unicode lookahead — [^\W_] is ASCII-only
@@ -1568,7 +1574,9 @@ function cleanRecord(rec) {
     if (field in out) {
       if (typeof out[field] === "string" ||
           typeof out[field] === "number") {
-        out[field] = String(out[field]);
+        // v3.10.557: backup separators break lines /
+        // unsafe marks heal (desktop _backup_record_out).
+        out[field] = shareFieldText(String(out[field]));
       } else delete out[field];
     }
   }
@@ -1721,14 +1729,17 @@ function cleanCard(raw) {
   // card (aliasField only scans when the canonical
   // spelling carries nothing usable, so the hot path
   // is unchanged).
-  const q = displaySafe(cardQuestion(raw));
-  const a = displaySafe(cardAnswer(raw));
+  // v3.10.557: web-copy separators break lines instead
+  // of healing to � / gluing (desktop backup decks).
+  const q = shareFieldText(cardQuestion(raw));
+  const a = shareFieldText(cardAnswer(raw));
   if (!q && !a) return null;
   // v3.10.520: any tag spelling/shape heals to the
   // canonical deduped tags on load (cardTagList).
   const tags = cardTagList(raw);
   const card = { ...raw, q, a, tags,
-                 hint: cleanTextField(cardHint(raw)) };
+                 hint: shareFieldText(
+                   cleanTextField(cardHint(raw))) };
   delete card.question;
   delete card.answer;
   const clozeFound = Object.keys(raw).some((key) =>
@@ -1830,6 +1841,16 @@ function cleanDecks(raw, force) {
 function clampActiveDeck(value, deckCount) {
   const count = safeNum(deckCount);
   if (!count || typeof value === "boolean") return 0;
+  // v3.10.557: "1" / 第2副 is the deck it plainly names,
+  // not deck 0 (desktop _backup_active_deck).
+  if (typeof value === "string") {
+    const digits = value.replace(/\p{Nd}/gu,
+      (ch) => ch.normalize("NFKC")).trim();
+    const plain = digits.match(/^第\s*(\d+)\s*[副個張]?$/);
+    if (plain) value = Number(plain[1]) - 1;
+    else if (/^[+-]?\d+$/.test(digits)) value = Number(digits);
+    else return 0;
+  }
   const n = Number(value);
   if (!Number.isFinite(n)) return 0;
   return Math.min(count - 1, Math.max(0, Math.floor(n)));
@@ -3555,16 +3576,20 @@ function exportCardRows(cards) {
     rows.push({
       q: cardQuestion(c), a: cardAnswer(c), tags: rawTags,
       hint: cardHint(c), source: cleanTextField(source),
-      cloze: cleanBool(aliasField(c, ["cloze"])[1]) });
+      cloze: shareCloze(c) });
   }
   return rows;
 }
-function formatDeck(cards) {
+function formatDeck(cards, title = "") {
   // v3.10.384: field lines escape like the desktop writer,
   // so multiline answers with blank/marker lines round-trip.
   // v3.10.540: blank/junk cards sit out like desktop
   // cards_to_deck_text; alias shapes export as read.
-  return exportCardRows(cards)
+  const deckTitle = sideText(title, DECK_NAME_KEYS)
+      .replace(/\s+/g, " ").trim() ||
+    (cards && typeof cards === "object" &&
+     !Array.isArray(cards) ? deckName(cards) : "");
+  const body = exportCardRows(cards)
     .filter((c) => c.q.trim() && c.a.trim()).map((c) => {
     // Flag only (v3.10.384): a literal [...] in a plain
     // question must not be rewritten as cloze on export.
@@ -3584,6 +3609,12 @@ function formatDeck(cards) {
     }
     return lines.join("\n") + "\n";
   }).join("\n");
+  // v3.10.554: the Markdown deck carries its name like
+  // desktop cards_to_deck_text; the phone export kept
+  // it only in the filename, so the deck re-imported
+  // nameless beside its own plain name.
+  return deckTitle ? "# " + deckTitle + "\n\n" + body
+                   : body;
 }
 
 function longestStreakDays(daily, today) {
@@ -6773,8 +6804,11 @@ function normalizeBackupData(data) {
       !!Object.keys(backupSettingsMap(v)).length,
     app_version: (v) => !!cleanTextField(v).trim(),
     exported_at: (v) => !!cleanTextField(v).trim(),
-    active_deck: (v) => typeof v === "number" &&
-      Number.isFinite(v),
+    active_deck: (v) => (typeof v === "number" &&
+      Number.isFinite(v)) || (typeof v === "string" &&
+      /^(?:第\s*\d+\s*[副個張]?|[+-]?\d+)$/.test(
+        v.replace(/\p{Nd}/gu,
+          (ch) => ch.normalize("NFKC")).trim())),
     app: (v) => !!cleanTextField(v).trim(),
   };
   const out = { ...data };
@@ -6801,13 +6835,27 @@ function normalizeBackupData(data) {
 // export (mirrors desktop _strip_backup_secret_settings).
 const BACKUP_SECRET_KEYS = new Set(
   ["geminiapikey", "geminikey", "apikey"]);
-function stripBackupSecrets(settings) {
-  for (const key of Object.keys(settings)) {
-    if (BACKUP_SECRET_KEYS.has(backupFold(key))) {
-      delete settings[key];
+function stripBackupSecretsDeep(value, depth = 0) {
+  // v3.10.557: deep like share packs (v3.10.556) — a key
+  // nested in a stats record, card extra or settings
+  // sub-object rode through parse/make although the top
+  // level was clean (desktop _strip_backup_secrets_deep).
+  if (depth > 64) return Array.isArray(value) ? [] : {};
+  if (Array.isArray(value)) {
+    return value.map((v) =>
+      stripBackupSecretsDeep(v, depth + 1));
+  }
+  if (!value || typeof value !== "object") return value;
+  const out = {};
+  for (const [key, v] of Object.entries(value)) {
+    if (!BACKUP_SECRET_KEYS.has(backupFold(key))) {
+      setOwn(out, key, stripBackupSecretsDeep(v, depth + 1));
     }
   }
-  return settings;
+  return out;
+}
+function stripBackupSecrets(settings) {
+  return stripBackupSecretsDeep(settings);
 }
 function makeBackup(state, exportedAt) {
   // Export always copies: the backup must not alias live
@@ -6834,11 +6882,12 @@ function makeBackup(state, exportedAt) {
       entry.question = card.q;
       entry.answer = card.a;
     }
-    if (canonKey) keepStronger(stats, canonKey, entry);
+    if (canonKey) keepStronger(stats, canonKey,
+      stripBackupSecretsDeep(entry));
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.552",
+    app_version: "3.10.559",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -6866,7 +6915,7 @@ function makeBackup(state, exportedAt) {
                       && Number.isFinite(v) && v > 0)) },
     decks: decks.map((d) => ({
       id: d.id || null, name: d.name, favorite: recordFavorite(d),
-      cards: d.cards })),
+      cards: stripBackupSecretsDeep(d.cards) })),
     // v3.7.2 QA: always an in-range integer, never 1.5 / -1.
     active_deck: clampActiveDeck(state.activeDeck, decks.length),
   };
@@ -7059,10 +7108,14 @@ function parseBackup(data) {
     }
   }
   if ("folders" in settings) {
-    if (Array.isArray(settings.folders)) {
-      const rawFolders = settings.folders.length;
-      settings.folders = cleanFolders(settings.folders);
-      dropped.folders = rawFolders - settings.folders.length;
+    // v3.10.557: a map / bare folder counts here too,
+    // not only in merge (v3.10.544); it used to drop.
+    if (Array.isArray(settings.folders) ||
+        plain(settings.folders)) {
+      const rawList = foldersList(settings.folders);
+      settings.folders = cleanFolders(rawList);
+      dropped.folders = rawList.length -
+        settings.folders.length;
     } else delete settings.folders;
   }
   if ("study_plan" in settings &&
@@ -7073,9 +7126,12 @@ function parseBackup(data) {
     settings.study_plan = cleanStudyPlan(settings.study_plan);
   }
   if ("deck_covers" in settings) {
-    if (plain(settings.deck_covers)) {
-      const rawCovers = Object.keys(settings.deck_covers).length;
-      settings.deck_covers = cleanDeckCovers(settings.deck_covers);
+    // v3.10.557: a list of covers counts here too.
+    if (plain(settings.deck_covers) ||
+        Array.isArray(settings.deck_covers)) {
+      const rawMap = coversMap(settings.deck_covers);
+      const rawCovers = Object.keys(rawMap).length;
+      settings.deck_covers = cleanDeckCovers(rawMap);
       dropped.covers = rawCovers -
         Object.keys(settings.deck_covers).length;
     } else delete settings.deck_covers;
@@ -7115,15 +7171,14 @@ function parseBackup(data) {
   // v3.10.462: the Gemini key is device-local only — a
   // hand-edited backup smuggling one in settings must not
   // carry it through restore (desktop strips it too).
-  stripBackupSecrets(settings);
-  return { stats: cleanedStats,
+  return { stats: stripBackupSecretsDeep(cleanedStats),
            daily: cleanedDaily,
            // v3.10.16: absent is not empty — overwrite keeps
            // local progress for fields the backup lacks.
            hasStats: "stats" in data && plain(data.stats),
            hasDaily: "daily" in data && plain(data.daily),
-           settings,
-           decks,
+           settings: stripBackupSecrets(settings),
+           decks: decks ? stripBackupSecretsDeep(decks) : decks,
            dropped,
            active_deck: clampActiveDeck(data.active_deck,
                                         decks ? decks.length : 0),
@@ -7256,13 +7311,19 @@ function cleanRestoreMode(mode) {
   }
   const folded = backupFold(
     typeof mode === "string" ? mode : "");
-  if (["merge", "mergerestore", "restorebymerging",
-       "合併", "合併還原", "還原合併"].includes(folded)) {
+  // v3.10.558: plain-word choices count too (desktop
+  // clean_restore_mode mirrors this).
+  if (["merge", "mergerestore", "restoremerge",
+       "restorebymerging", "merge(合併)", "合併(merge)",
+       "keepboth", "合併", "合併還原", "還原合併",
+       "保留兩邊", "兩邊都保留"].includes(folded)) {
     return "merge";
   }
   if (["overwrite", "overwriterestore",
-       "restorebyoverwriting", "覆蓋", "覆蓋還原",
-       "還原覆蓋"].includes(folded)) {
+       "restoreoverwrite", "restorebyoverwriting",
+       "overwrite(覆蓋)", "覆蓋(overwrite)", "replace",
+       "replacerestore", "覆蓋", "覆蓋還原", "還原覆蓋",
+       "取代", "全部取代"].includes(folded)) {
     return "overwrite";
   }
   return null;
@@ -7314,6 +7375,21 @@ function coversMap(raw) {
   }
   return {};
 }
+function rekeyStatsByFace(stats) {
+  // v3.10.558: current records re-key from question/answer
+  // like incoming ones; a legacy key beside the same card
+  // merged as two records for one card (desktop
+  // _rekey_stats_by_face mirrors this).
+  const out = {};
+  for (const [key, entry] of Object.entries(stats || {})) {
+    const id = (entry.question && entry.answer)
+      ? cardId({ q: String(entry.question),
+                 a: String(entry.answer) })
+      : key;
+    if (id) keepStronger(out, id, entry);
+  }
+  return out;
+}
 function mergeBackupData(current, backup, mode = "merge") {
   // v3.10.544: the mode written the way the buttons read
   // (合併 / 覆蓋 / Merge) is the same choice, and a backup
@@ -7345,7 +7421,8 @@ function mergeBackupData(current, backup, mode = "merge") {
       : canonicalStatsKey(key);
     // v3.7.6: two incoming records re-keying to the same card
     // keep the stronger one, never just the later one.
-    if (id) keepStronger(incoming, id, entry);
+    if (id) keepStronger(incoming, id,
+      stripBackupSecretsDeep(entry));
   }
   let stats, daily;
   if (mode === "overwrite") {
@@ -7363,8 +7440,9 @@ function mergeBackupData(current, backup, mode = "merge") {
     // decks-only backup used to erase all progress here.
     stats = backup.hasStats === false &&
         !Object.keys(incoming).length
-      ? cleanStats(JSON.parse(JSON.stringify(
-          backupStatsMap(current.stats) || {})))
+      ? rekeyStatsByFace(cleanStats(JSON.parse(
+          JSON.stringify(
+            backupStatsMap(current.stats) || {}))))
       : incoming;
     daily = backup.hasDaily === false &&
         !Object.keys(cleanDaily(backup.daily)).length
@@ -7373,9 +7451,9 @@ function mergeBackupData(current, backup, mode = "merge") {
             backupDailyMap(current.daily) || {}))))
       : clampDaily(cleanDaily(backup.daily));
   } else {
-    stats = cleanStats(
+    stats = rekeyStatsByFace(cleanStats(
       JSON.parse(JSON.stringify(
-        backupStatsMap(current.stats) || {})));
+        backupStatsMap(current.stats) || {}))));
     for (const [id, entry] of Object.entries(incoming)) {
       keepStronger(stats, id, entry);
     }
@@ -7395,9 +7473,9 @@ function mergeBackupData(current, backup, mode = "merge") {
     daily = clampDaily(daily);
   }
   const decks = Array.isArray(backup.decks)
-    ? cleanDecks(backup.decks) : null;
-  const cleanSettings = canonicalSettings(backup.settings);
-  stripBackupSecrets(cleanSettings);
+    ? stripBackupSecretsDeep(cleanDecks(backup.decks)) : null;
+  const cleanSettings = stripBackupSecrets(
+    canonicalSettings(backup.settings));
   // v3.10.544: folders as a map / bare folder and covers
   // as a list ride along in the shapes the restore union
   // reads, not dropped beside them.
@@ -7423,13 +7501,19 @@ function mergeBackupData(current, backup, mode = "merge") {
 function planBackupDeckMerge(existingNames, incomingDecks,
                              existingDecks) {
   const taken = [...(existingNames || [])];
-  const decks = [], renamed = [], skipped = [];
+  const decks = [], renamed = [], skipped = [],
+        favorites = [];
   // v3.9.4: an exact duplicate (same name, same cards) is
   // skipped instead of renamed into a second copy — merging
   // the same backup twice no longer doubles every deck.
   // Same name with different cards still renames and keeps.
+  // v3.10.558: the same deck with cards or tags in another
+  // order is the same deck; the order-sensitive signature
+  // renamed it into a second copy on re-merge.
   const signature = (d) => deckNameKey(d.name) + "\u0000" +
-    JSON.stringify(d.cards || []);
+    (d.cards || []).map((c) => JSON.stringify(
+      { ...c, tags: [...(c.tags || [])].sort() }))
+      .sort().join("\u0001");
   const existing = cleanDecks(
     backupDecksList(existingDecks) || []);
   const seen = new Map(existing.map((d) => [signature(d), d]));
@@ -7454,6 +7538,12 @@ function planBackupDeckMerge(existingNames, incomingDecks,
     const duplicate = seen.get(deckSig);
     if (duplicate) {
       skipped.push(deck.name);
+      // v3.10.558: a skipped duplicate's favourite star
+      // lands on the deck that stays, not dropped with it.
+      if (deck.favorite && duplicate.id &&
+          !favorites.includes(duplicate.id)) {
+        favorites.push(duplicate.id);
+      }
       if (deck.id && !(deck.id in idMap)) {
         idMap[deck.id] = duplicate.id;
       }
@@ -7476,7 +7566,7 @@ function planBackupDeckMerge(existingNames, incomingDecks,
              appended);
     decks.push(appended);
   }
-  return { decks, renamed, skipped, idMap };
+  return { decks, renamed, skipped, idMap, favorites };
 }
 // Counts shown on the restore confirm sheet, so overwrite is
 // never chosen blind (v3.9.1).
@@ -8452,6 +8542,21 @@ function decodeSeparator(value, kind) {
   if (["tab", "comma", "newline"].includes(folded)) {
     return { tab: "\t", comma: ",", newline: "\n" }[folded];
   }
+  // v3.10.553: plain-word separator names (tab鍵 / 逗號 /
+  // 換行, "tab key" / "line break"), desktop mirror.
+  const plain = {
+    "tab key": "\t", "tab鍵": "\t", "定位鍵": "\t",
+    "製表符": "\t", "制表符": "\t",
+    "逗號": ",", semicolon: ";", "分號": ";",
+    pipe: "|", "直線": "|", "豎線": "|",
+    colon: ":", "冒號": ":", space: " ",
+    "空格": " ", "空白": " ",
+    "line break": "\n", "換行": "\n", "分行": "\n",
+    "新行": "\n",
+  };
+  if (Object.prototype.hasOwnProperty.call(plain, folded)) {
+    return plain[folded];
+  }
   const custom = /^(\\[tnr\\])+$/.test(folded) ? folded : text;
   return custom.replace(/\\\\/g, "\u0000")
     .replace(/\\t/g, "\t").replace(/\\n/g, "\n")
@@ -8495,7 +8600,8 @@ function parseQuizletText(text, termSep = "tab", cardSep = "newline",
   // Quizlet-style export: term/definition pairs.  Only the first
   // term separator splits a card, so definitions may contain
   // commas/tabs.  Duplicates/blanks skipped with warnings.
-  const raw = stripBom(text || "").replace(/\r\n?/g, "\n");
+  const raw = stripBom(text || "").replace(/\r\n?/g, "\n")
+    .replace(/[\u0085\u2028\u2029]/g, "\n");
   const term = decodeSeparator(termSep, "term");
   const card = decodeSeparator(cardSep, "card");
   if (!term || !card) {
@@ -8583,7 +8689,8 @@ function quizletPreview(text, termSep, cardSep, existing, limit = 5) {
            total: cards.length, warnings };
 }
 function detectQuizletSeparators(text) {
-  const raw = stripBom(text || "").replace(/\r\n?/g, "\n");
+  const raw = stripBom(text || "").replace(/\r\n?/g, "\n")
+    .replace(/[\u0085\u2028\u2029]/g, "\n");
   const lines = raw.split("\n").filter((l) => l.trim());
   if (lines.length === 1 && lines[0].includes(";")) {
     // Quizlet semicolon export is one line; detect before
@@ -9049,8 +9156,74 @@ function importFold(text) {
     .replace(/ß/g, "ss").replace(/ς/g, "σ");
 }
 function importHeaderKey(cell) {
-  return importFold(cell).split(/\s+/).filter(Boolean).join(" ");
+  // v3.10.553: 1. Question: / question_text /
+  // Question (front) is the same header (desktop mirror).
+  return importFold(cell).replace(/[_-]/g, " ")
+    .split(/\s+/).filter(Boolean).join(" ")
+    .replace(/^[ :：.。]+|[ :：.。]+$/g, "")
+    .replace(/^(?:\(\d+\)|\d+[.)、])\s*/, "")
+    .replace(/^[ :：.。]+|[ :：.。]+$/g, "");
 }
+function importHeaderColumn(cell) {
+  // Q / 題目 and Question (front) name the same column
+  // twice over (desktop _import_header_column mirror).
+  const key = importHeaderKey(cell);
+  const candidates = [key,
+    key.replace(/\([^)]*\)/g, " ")
+      .split(/\s+/).filter(Boolean).join(" ")];
+  for (const part of key.matchAll(/\(([^)]*)\)/g))
+    candidates.push(importHeaderKey(part[1]));
+  for (const part of [...candidates])
+    for (const piece of part.split("/"))
+      candidates.push(importHeaderKey(piece));
+  for (const candidate of candidates)
+    if (Object.prototype.hasOwnProperty.call(
+        IMPORT_HEADERS, candidate))
+      return IMPORT_HEADERS[candidate];
+  return "";
+}
+// v3.10.553: format named as a MIME type / plain words
+// (text/csv, comma-separated, 試算表) is the same format;
+// sniffing picked a tab inside an answer over it.
+const IMPORT_FORMATS = {
+  csv: "csv", "text/csv": "csv", "application/csv": "csv",
+  "application/vnd.ms-excel": "csv",
+  "comma separated": "csv", "comma-separated": "csv",
+  "comma separated values": "csv",
+  "comma-separated values": "csv",
+  "逗號分隔": "csv", "試算表": "csv",
+  tsv: "tsv", "text/tab-separated-values": "tsv",
+  "tab separated": "tsv", "tab-separated": "tsv",
+  "tab separated values": "tsv",
+  "tab-separated values": "tsv",
+  "定位鍵分隔": "tsv", "tab 分隔": "tsv",
+  anki: "anki", "anki text": "anki",
+  "anki plain text": "anki", txt: "txt",
+  text: "txt", "plain text": "txt", "純文字": "txt",
+};
+function importFormatKind(fmt) {
+  let text = importFold(fmt).trim().split(";", 1)[0].trim()
+    .replace(/^\.+|\.+$/g, "").trim();
+  if (text.endsWith(" file")) text = text.slice(0, -5).trim();
+  return Object.prototype.hasOwnProperty.call(
+    IMPORT_FORMATS, text) ? IMPORT_FORMATS[text] : "";
+}
+const IMPORT_SEPARATOR_VALUES = {
+  tab: "\t", "tab key": "\t", "\\t": "\t",
+  "tab鍵": "\t", "定位鍵": "\t", "製表符": "\t",
+  "制表符": "\t",
+  comma: ",", ",": ",", "逗號": ",",
+  semicolon: ";", ";": ";", "分號": ";",
+  pipe: "|", "|": "|", "直線": "|", "豎線": "|",
+  space: " ", "空格": " ", "空白": " ",
+  colon: ":", ":": ":", "冒號": ":",
+};
+const IMPORT_HTML_VALUES = {
+  true: true, yes: true, on: true, 1: true,
+  "開啟": true, "是": true,
+  false: false, no: false, off: false, 0: false,
+  "關閉": false, "否": false,
+};
 const IMPORT_HEADERS = { question: "q", front: "q", q: "q", text: "q", "back extra": "a", "題目": "q",
   "問題": "q", word: "q", term: "q", vocabulary: "q", "單字": "q", "詞彙": "q",
   "正面": "q", "英文": "q", english: "q", "單詞": "q", "生字": "q",
@@ -9059,7 +9232,15 @@ const IMPORT_HEADERS = { question: "q", front: "q", q: "q", text: "q", "back ext
   "翻譯": "a", "定義": "a", "解答": "a", "背面": "a",
   "中文": "a", chinese: "a", "釋義": "a",
   tags: "tags", tag: "tags", "標籤": "tags", hint: "hint", "提示": "hint",
-  example: "hint", sentence: "hint", "例句": "hint" };
+  example: "hint", sentence: "hint", "例句": "hint",
+  prompt: "q", cue: "q", "front side": "q",
+  "card front": "q", "question text": "q",
+  response: "a", target: "a", "back side": "a",
+  "card back": "a", "answer text": "a",
+  labels: "tags", label: "tags", "tag list": "tags",
+  keywords: "tags", "關鍵字": "tags",
+  hints: "hint", note: "hint", notes: "hint",
+  "備註": "hint", "說明": "hint", "提示欄": "hint" };
 function fillCustomColumns(columns) {
   // Mirrors desktop _fill_custom_columns (v3.10.384): custom
   // Anki field names in note order ask/answer/hint.
@@ -9205,7 +9386,11 @@ function exportTags(tags) {
 // a leading quote entity-escaped so re-import keeps it, and
 // a formula-leading apostrophe entity-escaped likewise.
 function ankiField(text) {
-  let out = String(text ?? "").replace(/\r\n?/g, "\n")
+  // v3.10.554: every line separator import splits on
+  // becomes <br> below, so one card stays one Anki row.
+  let out = String(text ?? "")
+    .replace(/\r\n?|[\v\f\u001c-\u001e\u0085\u2028\u2029]/g,
+             "\n")
     .replace(/\t/g, " ");
   const lead = out.replace(/^ +/, "");
   // Desktop escapes & < > " but leaves apostrophes literal
@@ -9416,7 +9601,8 @@ function parseImportText(text, fmt, existing) {
   let htmlFields = true, globalTags = [];
   const body = [];
   let headerBlock = true;  // v3.10.14: # headers only up top
-  for (const line of stripBom(text).replace(/\r\n?/g, "\n").split("\n")) {
+  for (const line of stripBom(text).replace(/\r\n?/g, "\n")
+      .replace(/[\u0085\u2028\u2029]/g, "\n").split("\n")) {
     const stripped = line.trim();
     // v3.10.504: directives match on the folded spelling
     // (＃separator：ｔａｂ is the same header; desktop mirror).
@@ -9431,11 +9617,9 @@ function parseImportText(text, fmt, existing) {
       const sepMatch = low.match(/^#\s*separator\s*:(.*)$/);
       const sepValue = sepMatch ? sepMatch[1].trim() : null;
       if (sepValue !== null &&
-          ["tab", "comma", "semicolon", "pipe", "space", "colon"]
-            .includes(sepValue)) {
-        separator = { tab: "\t", comma: ",", semicolon: ";",
-          pipe: "|", space: " ", colon: ":" }
-          [sepValue] || separator;
+          Object.prototype.hasOwnProperty.call(
+            IMPORT_SEPARATOR_VALUES, sepValue)) {
+        separator = IMPORT_SEPARATOR_VALUES[sepValue];
         continue;
       }
       const colMatch = low.match(
@@ -9445,9 +9629,10 @@ function parseImportText(text, fmt, existing) {
           colMatch[1] === "tags" ? "tags" : "";
         continue;
       }
-      const htmlMatch = low.match(/^#\s*html\s*:\s*(true|false)$/);
-      if (htmlMatch) {
-        htmlFields = htmlMatch[1] === "true";
+      const htmlMatch = low.match(/^#\s*html\s*:(.*)$/);
+      if (htmlMatch && Object.prototype.hasOwnProperty.call(
+          IMPORT_HTML_VALUES, htmlMatch[1].trim())) {
+        htmlFields = IMPORT_HTML_VALUES[htmlMatch[1].trim()];
         continue;
       }
       const tagsMatch = low.match(/^#\s*tags\s*:(.*)$/);
@@ -9464,8 +9649,8 @@ function parseImportText(text, fmt, existing) {
       const columnsMatch = low.match(/^#\s*columns\s*:(.*)$/);
       if (columnsMatch) {
         const mapped = fillCustomColumns(
-          columnsMatch[1].split(/[\t,;]/)
-            .map((n) => IMPORT_HEADERS[importHeaderKey(n)] || ""));
+          columnsMatch[1].split(/[\t,;|]/)
+            .map((n) => importHeaderColumn(n)));
         // Unknown column names (Deck/GUID/source in real Anki
         // exports) map to "" and are skipped, mirroring
         // desktop; requiring every name known turned the
@@ -9487,7 +9672,7 @@ function parseImportText(text, fmt, existing) {
     body.push(line);
   }
   // v3.10.504: ＣＳＶ / ．ｃｓｖ / csv. is the same format.
-  fmt = importFold(fmt).trim().replace(/^\.+|\.+$/g, "").trim();
+  fmt = importFormatKind(fmt);
   if (!separator) {
     if (["tsv", "anki", "txt"].includes(fmt)) separator = "\t";
     else if (fmt === "csv") separator = ",";
@@ -9498,7 +9683,7 @@ function parseImportText(text, fmt, existing) {
   let rows = parseCsvRows(body.join("\n"), separator);
   if (rows.length && !columns) {
     const header = rows[0].map(
-      (c) => IMPORT_HEADERS[importHeaderKey(c)] || "");
+      (c) => importHeaderColumn(c));
     // v3.10.16: 2-column question,answer is a card, not header
     if (header.includes("q") && header.includes("a")
         && header.filter(Boolean).length >= 3) {
@@ -9986,8 +10171,26 @@ function renderMarkdownLinks(html) {
   }
   return out + html.slice(pos);
 }
+function stripOcclusionsProse(text) {
+  // v3.10.555: mirror of desktop — a card teaching the
+  // cover syntax in code printed empty backticks / an
+  // empty cell; only prose covers are syntax.
+  let inFence = false;
+  return String(text || "").split("\n").map((line) => {
+    const stripped = line.replace(/^\s+/, "");
+    if (/^(```|~~~)/.test(stripped) &&
+        !stripped.slice(3).includes(stripped.slice(0, 3))) {
+      inFence = !inFence;
+      return line;
+    }
+    if (inFence) return line;
+    return line.split(/(`[^`]+`)/)
+      .map((part, i) => i % 2 ? part
+        : part.replace(OCCLUSION_RE, "")).join("");
+  }).join("\n").trim();
+}
 function markdownToHtml(text) {
-  const lines = stripOcclusions(text).split("\n");
+  const lines = stripOcclusionsProse(text).split("\n");
   const out = [];
   let inFence = false, inList = false;
   const inline = (raw) => {
@@ -10055,7 +10258,11 @@ function printText(text) {
   // prints what it hid.  v3.10.471: syntax inside a code
   // span or fenced block is the lesson itself, so code
   // stays literal — only prose becomes words.
-  const raw = String(text ?? "");
+  // v3.10.555: web-copy line separators are breaks on
+  // the sheet too, not � / glued lines (desktop mirror).
+  const raw = String(text ?? "")
+    .replace(/\r\n?|[\v\f\u001c-\u001e\u0085\u2028\u2029]/g,
+             "\n");
   if (!raw.includes("{{")) return raw;
   const words = (chunk) => {
     chunk = chunk.replace(OCCLUSION_RE, (m, x, y, w, h, label) => {
@@ -10104,7 +10311,9 @@ function printProse(text) {
   // the sheet, so it must not count as a linked image.
   let inFence = false;
   const out = [];
-  for (const line of String(text ?? "").split("\n")) {
+  for (const line of String(text ?? "")
+      .replace(/\r\n?|[\v\f\u001c-\u001e\u0085\u2028\u2029]/g,
+               "\n").split("\n")) {
     const stripped = line.replace(/^\s+/, "");
     if (/^(```|~~~)/.test(stripped) &&
         !stripped.slice(3).includes(stripped.slice(0, 3))) {
@@ -10133,7 +10342,19 @@ function printLinkUrls(html) {
         .trim();
       const shown = /^mailto:/i.test(href) ? href.slice(7)
         : href;
-      if (label === href || label === shown) return whole;
+      // v3.10.555: label already is the address spelled
+      // plainly (desktop mirror) — no repeated address.
+      const fold = (v) => {
+        let s = v.trim();
+        try { s = decodeURIComponent(s); } catch { /* raw */ }
+        s = s.trim();
+        return (s === "/" ? s : s.replace(/\/+$/, ""))
+          .toLowerCase();
+      };
+      const plain = /^[a-z][a-z0-9+.-]*:/i.test(label)
+        ? shown : shown.replace(/^https?:\/\//i, "");
+      if ([href, shown, plain].some(
+          (v) => fold(label) === fold(v))) return whole;
       return whole + ' <span class="link-url">(' +
         escapeHtml(shown) + ")</span>";
     });
@@ -10239,11 +10460,18 @@ function printableHtml(cards, title = "CardMark", lang = "zh") {
     }
     // A row taller than a page cannot honour
     // break-inside:avoid; long rows may break.
+    // v3.10.555: hint lines / pictures count too
+    // (desktop mirror).
+    const breaks = (t) => (String(t ?? "")
+      .match(/\r\n?|[\n\v\f\u001c-\u001e\u0085\u2028\u2029]/g)
+      || []).length;
+    const images = [c.q, c.a, c.hint].reduce(
+      (n, t) => n + imageSpans(printProse(t)).length, 0);
     const longRow = String(c.q ?? "").length +
         String(c.a ?? "").length +
         String(c.hint ?? "").length > 1200 ||
-      (String(c.q ?? "").match(/\n/g) || []).length +
-        (String(c.a ?? "").match(/\n/g) || []).length > 24;
+      breaks(c.q) + breaks(c.a) + breaks(c.hint) > 24 ||
+      images >= 4;
     return `<tr${longRow ? ' class="long"' : ""}>` +
       `<th scope="row" class="num" ` +
       `aria-label="第 ${i + 1} 張 / Card ${i + 1}">${i + 1}</th>` +
@@ -10259,7 +10487,8 @@ function printableHtml(cards, title = "CardMark", lang = "zh") {
   const linkedNote = linked
     ? `<p class="linked">有 ${linked} 張圖片連到原檔案或網路，` +
       `沒有包在這個檔案裡 — 把列印檔搬走、或沒網路時，` +
-      `那些圖片可能看不到。 / ${linked} image(s) link to ` +
+      `那些圖片可能看不到。 / ${linked} ` +
+      `${linked === 1 ? "image links" : "images link"} to ` +
       `the original file or the web and are not inside ` +
       `this file — they may not show if the file is moved ` +
       `or there is no network.</p>` : "";
@@ -10306,7 +10535,8 @@ function printableHtml(cards, title = "CardMark", lang = "zh") {
     `tr{break-inside:avoid}tr.long{break-inside:auto}}` +
     `</style></head><body><main><h1>CARDMARK · ${escapeHtml(cleanTitle)}</h1>` +
     `<p>字卡列印版 / Printable flashcards · ${list.length} ` +
-    `張 / cards</p>${linkedNote}<table><caption class="sr-only">字卡清單：題目與答案 / ` +
+    `張 / ${list.length === 1 ? "card" : "cards"}</p>` +
+    `${linkedNote}<table><caption class="sr-only">字卡清單：題目與答案 / ` +
     `Flashcard list: questions and answers</caption>` +
     `<colgroup><col class="num"><col><col></colgroup>` +
     `<thead><tr><th scope="col" aria-label="編號 / Number">#</th>` +
@@ -10869,7 +11099,12 @@ const SHARE_IMAGE_SIDES = {
   front: "question", "題目": "question",
   "問題": "question", "正面": "question",
   answer: "answer", a: "answer", back: "answer",
-  "答案": "answer", "背面": "answer" };
+  "答案": "answer", "背面": "answer",
+  // v3.10.556: 答案面 / 題目面 / 提示面, hint side.
+  "題目面": "question", "問題面": "question",
+  "正面面": "question", "答案面": "answer",
+  "背面面": "answer", hint: "hint",
+  "提示": "hint", "提示面": "hint" };
 function shareImagesList(value) {
   if (Array.isArray(value)) return value;
   if (typeof value === "string") {
@@ -10888,9 +11123,37 @@ function shareImagesList(value) {
   return [];
 }
 function shareImageCount(pack) {
+  // v3.10.556: only notes the importer keeps count.
   const [found, value] = aliasField(
     pack || {}, ["images", "圖片"]);
-  return found ? shareImagesList(value).length : 0;
+  if (!found) return 0;
+  let count = 0;
+  for (const entry of shareImagesList(value)) {
+    if (typeof entry === "string") {
+      if (entry.trim()) count++;
+    } else if (entry && typeof entry === "object" &&
+        sideText(aliasField(
+          entry, SHARE_IMAGE_REF_KEYS)[1],
+          SHARE_IMAGE_REF_KEYS).trim()) count++;
+  }
+  return count;
+}
+function shareFieldText(value) {
+  // v3.10.556: web-copy separators break lines instead
+  // of healing to � (desktop _share_field_text).
+  return displaySafe(String(value ?? "").replace(
+    /\r\n?|[\v\f\u001c-\u001e\u0085\u2028\u2029]/g,
+    "\n"));
+}
+function shareCardIndex(value) {
+  // v3.10.556: 第2張 is the second card (index 1).
+  if (typeof value === "string") {
+    const digits = value.replace(/\p{Nd}/gu,
+      (ch) => ch.normalize("NFKC")).trim();
+    const match = digits.match(/^第\s*(\d+)\s*張?$/);
+    if (match) return Math.max(0, Number(match[1]) - 1);
+  }
+  return safeNum(value);
 }
 function shareSingleLine(v) {
   return displaySafe(
@@ -10946,11 +11209,11 @@ function shareCardFields(card) {
     // v3.10.12: share packs are untrusted input — clean
     // bidi/control like every other import path.
     question: shareSliceField(
-      displaySafe(shareScalar(question))),
+      shareFieldText(shareScalar(question))),
     answer: shareSliceField(
-      displaySafe(shareScalar(answer))),
+      shareFieldText(shareScalar(answer))),
     tags: tags.slice(0, 32),
-    hint: shareSliceField(displaySafe(shareScalar(cardHint(src)))),
+    hint: shareSliceField(shareFieldText(shareScalar(cardHint(src)))),
     cloze: shareCloze(src),
   };
 }
@@ -10987,7 +11250,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
     if (entries.length >= SHARE_MAX_CARDS) continue;
     const index = entries.length;
     entries.push(fields);
-    for (const side of ["question", "answer"]) {
+    for (const side of ["question", "answer", "hint"]) {
       for (const img of extractImageRefs(fields[side])) {
         if (/^data:/i.test(img.reference)) continue;
         images.push({ card_index: index, side,
@@ -10999,7 +11262,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   const cleanName = shareSingleLine(name);
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.552",
+    share_version: SHARE_VERSION, app_version: "3.10.559",
     name: [...cleanName].slice(0, 120).join("") ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -11141,7 +11404,7 @@ function parseSharePack(data) {
     if (ref) {
       if (ref.length > 2000) imagesTruncated = true;
       images.push({
-        card_index: safeNum(aliasField(
+        card_index: shareCardIndex(aliasField(
           entry, ["card_index", "index", "編號"])[1]),
         side: SHARE_IMAGE_SIDES[backupFold(
           aliasField(entry, ["side", "面", "位置"])[1])] ||
@@ -11156,7 +11419,8 @@ function parseSharePack(data) {
   if (!images.length) {
     cards.forEach((card, index) => {
       for (const [side, text] of
-           [["question", card.q], ["answer", card.a]]) {
+           [["question", card.q], ["answer", card.a],
+            ["hint", card.hint]]) {
         for (const img of extractImageRefs(text)) {
           // Embedded photo cards travel inside the card text;
           // counting them as missing files made the preview
@@ -11249,10 +11513,20 @@ function sharePackTextFloor(pack) {
   return floor;
 }
 function sharePackOut(pack) {
-  // v3.10.506: a Gemini key under any spelling at the top
-  // level never rides in a share code (backup rule).
+  // v3.10.506: a Gemini key under any spelling never
+  // rides in a share code (backup rule).  v3.10.556:
+  // deep — a key nested in a card/image note rode along.
+  if (Array.isArray(pack)) {
+    return pack.map((v) => sharePackOut(v));
+  }
   if (!pack || typeof pack !== "object") return pack;
-  return stripBackupSecrets({ ...pack });
+  const out = {};
+  for (const [key, value] of Object.entries(pack)) {
+    if (!BACKUP_SECRET_KEYS.has(backupFold(key))) {
+      out[key] = sharePackOut(value);
+    }
+  }
+  return out;
 }
 function encodeShareCode(pack) {
   // v3.10.458: symmetric with decode like desktop — this
@@ -11350,8 +11624,13 @@ function shareText(pack, language = "zh", includeCode = true) {
   // The actual card list outranks a hand-written card_count
   // (desktop parity): a lying count printed "999 cards".
   const rawCards = deckCards(pack || {});
+  // v3.10.556: only cards the importer keeps count.
   const count = rawCards !== null
-    ? rawCards.length
+    ? Math.min(SHARE_MAX_CARDS, rawCards.filter(
+        (entry) => entry &&
+          typeof entry === "object" &&
+          cardQuestion(entry).trim() &&
+          cardAnswer(entry).trim()).length)
     : Math.max(0, safeNum(field("card_count")));
   const imageCount = shareImageCount(pack || {});
   let code = "";
@@ -13903,7 +14182,43 @@ function mergePendingProgress(local, healed, base) {
     .map((d) => d && d.id).filter(Boolean));
   const baseDecks = new Map(((base && base.decks) || [])
     .filter((d) => d && d.id).map((d) => [d.id, d]));
-  const localOnly = (local.decks || []).filter((d) => {
+  // v3.10.559: a new deck's id is the next free deck-N, so
+  // two tabs creating a deck inside the same window mint
+  // the SAME id for two different decks — the pending one
+  // used to vanish into the other tab's.  A different name
+  // is a different deck: the pending copy keeps its cards
+  // under a fresh id (folder/cover/active references to it
+  // follow below).  The same name is the same deck created
+  // twice and merges in the per-deck pass.
+  const deckIdRemap = new Map();
+  if (base) {
+    const usedDeckIds = new Set([...healedIds,
+      ...baseDecks.keys(),
+      ...(local.decks || []).map((d) => d && d.id)
+        .filter(Boolean)]);
+    const localById0 = new Map((local.decks || [])
+      .filter((d) => d && d.id).map((d) => [d.id, d]));
+    for (const deck of healed.decks || []) {
+      if (!deck || !deck.id || baseDecks.has(deck.id)) {
+        continue;
+      }
+      const loc = localById0.get(deck.id);
+      if (!loc || sameJson(loc, deck) ||
+          deckNameKey(loc.name) === deckNameKey(deck.name)) {
+        continue;
+      }
+      let n = 1;
+      while (usedDeckIds.has("deck-" + n)) n++;
+      const fresh = "deck-" + n;
+      usedDeckIds.add(fresh);
+      deckIdRemap.set(deck.id, fresh);
+    }
+  }
+  const remapDeckId = (id) => deckIdRemap.get(id) || id;
+  const localDeckList = (local.decks || []).map((d) =>
+    d && deckIdRemap.has(d.id)
+      ? { ...d, id: deckIdRemap.get(d.id) } : d);
+  const localOnly = localDeckList.filter((d) => {
     if (!d || !d.id || healedIds.has(d.id)) return false;
     // v3.10.16: deleted in the other tab and untouched
     // here since base — deletion wins, no resurrection.
@@ -13917,7 +14232,7 @@ function mergePendingProgress(local, healed, base) {
   // merges cards by id (local add/edit wins its card,
   // remote-only cards stay, deletions by either side of a
   // card the other side never touched stand).
-  const localDecks = new Map((local.decks || [])
+  const localDecks = new Map(localDeckList
     .filter((d) => d && d.id).map((d) => [d.id, d]));
   const mergedDecks = (healed.decks || []).flatMap((deck) => {
     const loc = deck && localDecks.get(deck.id);
@@ -13925,18 +14240,83 @@ function mergePendingProgress(local, healed, base) {
     // v3.10.25: deleted locally, untouched remotely — the
     // deletion stands (edited remotely keeps the deck).
     if (!loc && bas && sameJson(deck, bas)) return [];
+    // v3.10.559: the same-named deck created in both tabs
+    // (same minted id, no base) is one deck: cards union
+    // (shared copies count once, extra identical copies
+    // stay, a same-question twin folds like below), the
+    // star from either side stays.
+    if (loc && !bas && !sameJson(loc, deck) &&
+        deckNameKey(loc.name) === deckNameKey(deck.name)) {
+      const cards = [...(deck.cards || [])];
+      const exactLeft = new Map();
+      for (const c of cards) {
+        const key = JSON.stringify(c);
+        exactLeft.set(key, (exactLeft.get(key) || 0) + 1);
+      }
+      for (const card of loc.cards || []) {
+        const key = JSON.stringify(card);
+        if (exactLeft.get(key) > 0) {
+          exactLeft.set(key, exactLeft.get(key) - 1);
+          continue;
+        }
+        const twin = cards.findIndex((c) => c.q === card.q);
+        if (twin >= 0 && cardId(cards[twin]) !== cardId(card)) {
+          const remote = cards[twin];
+          cards[twin] = { ...card,
+            hint: card.hint || remote.hint || "",
+            tags: (card.tags && card.tags.length)
+              ? card.tags : (remote.tags || []) };
+          continue;
+        }
+        cards.push(card);
+      }
+      return [{ ...loc, ...deck, cards,
+        favorite: recordFavorite(loc) ||
+          recordFavorite(deck) }];
+    }
     if (!loc || !bas || sameJson(loc, bas)) return [deck];
     if (sameJson(deck, bas)) return [loc];
     const baseCards = new Map((bas.cards || [])
       .map((c) => [cardId(c), c]));
     const localCards = new Map((loc.cards || [])
       .map((c) => [cardId(c), c]));
+    const countById = (list) => {
+      const counts = new Map();
+      for (const c of list || []) {
+        const id = cardId(c);
+        counts.set(id, (counts.get(id) || 0) + 1);
+      }
+      return counts;
+    };
+    const baseCounts = countById(bas.cards);
+    const localCounts = countById(loc.cards);
+    const remoteCounts = countById(deck.cards);
     const cards = [];
     for (const card of deck.cards || []) {
       const id = cardId(card);
       const l = localCards.get(id), b = baseCards.get(id);
       if (l && b && !sameJson(l, b) && sameJson(card, b)) {
         cards.push(l);
+      } else if (l && b && !sameJson(l, b) &&
+                 !sameJson(card, b) &&
+                 baseCounts.get(id) === 1 &&
+                 localCounts.get(id) === 1 &&
+                 remoteCounts.get(id) === 1) {
+        // v3.10.559: both tabs edited the same card's
+        // different fields (hint here, tags there) — the
+        // remote copy used to win whole and the pending
+        // field vanished.  Per field three-way, like
+        // settings: a field only this tab changed wins,
+        // the rest of the remote edit stays.
+        const mergedCard = { ...card };
+        for (const key of new Set([...Object.keys(b),
+                                   ...Object.keys(l),
+                                   ...Object.keys(card)])) {
+          if (sameJson(l[key], b[key])) continue;
+          if (key in l) mergedCard[key] = l[key];
+          else delete mergedCard[key];
+        }
+        cards.push(mergedCard);
       } else if (!l && b && sameJson(card, b)) {
         continue;  // deleted locally, untouched remotely
       } else cards.push(card);
@@ -13969,6 +14349,36 @@ function mergePendingProgress(local, healed, base) {
         continue;
       }
       cards.push(card);
+    }
+    // v3.10.559: identical copies are counted, not keyed —
+    // deleting one of two identical cards here while the
+    // other tab edited a different card resurrected the
+    // copy, and adding a second identical card vanished.
+    // When every copy of an id is the exact same card on
+    // all three sides, the count merges by delta against
+    // base, like the answer counts.
+    for (const [id, baseCount] of baseCounts) {
+      const copies = (list) => (list || []).filter(
+        (c) => cardId(c) === id);
+      const baseCopies = copies(bas.cards);
+      const allExact = [baseCopies, copies(loc.cards),
+                        copies(deck.cards)].every((list) =>
+        list.every((c) => sameJson(c, baseCopies[0])));
+      if (!allExact) continue;
+      const target = Math.max(0, (remoteCounts.get(id) || 0) +
+        (localCounts.get(id) || 0) - baseCount);
+      let have = cards.filter((c) => cardId(c) === id).length;
+      while (have < target) {
+        cards.push({ ...baseCopies[0] });
+        have++;
+      }
+      while (have > target) {
+        const at = cards.map((c) => cardId(c))
+          .lastIndexOf(id);
+        if (at < 0) break;
+        cards.splice(at, 1);
+        have--;
+      }
     }
     return [{ ...deck, cards,
              name: loc.name !== bas.name ? loc.name : deck.name,
@@ -14008,13 +14418,57 @@ function mergePendingProgress(local, healed, base) {
     const byId = (list) => new Map((Array.isArray(list)
       ? list : []).filter((f) => f && f.id)
       .map((f) => [f.id, f]));
-    const bF = byId(base.folders), lF = byId(local.folders);
+    const bF = byId(base.folders);
+    // v3.10.559: folder ids are minted the same way as
+    // deck ids (next free folder-N), so two tabs creating
+    // a folder mint the same id for different folders and
+    // the pending one vanished.  A different name keeps
+    // both under a fresh id; the same name is one folder
+    // created twice and unions below.  Memberships naming
+    // a remapped deck follow that deck.
+    const folderIdRemap = new Map();
+    {
+      const usedFolderIds = new Set([
+        ...(healed.folders || []).map((f) => f && f.id),
+        ...(local.folders || []).map((f) => f && f.id),
+        ...bF.keys()].filter(Boolean));
+      const localFolderById = byId(local.folders);
+      for (const folder of healed.folders || []) {
+        if (!folder || !folder.id || bF.has(folder.id)) {
+          continue;
+        }
+        const loc = localFolderById.get(folder.id);
+        if (!loc || sameJson(loc, folder) ||
+            deckNameKey(loc.name) ===
+              deckNameKey(folder.name)) continue;
+        let n = 1;
+        while (usedFolderIds.has("folder-" + n)) n++;
+        const fresh = "folder-" + n;
+        usedFolderIds.add(fresh);
+        folderIdRemap.set(folder.id, fresh);
+      }
+    }
+    const localFolderList = (local.folders || []).map((f) =>
+      f ? { ...f,
+            id: folderIdRemap.get(f.id) || f.id,
+            decks: (f.decks || []).map(remapDeckId) } : f);
+    const lF = byId(localFolderList);
     const folders = [];
     for (const folder of healed.folders || []) {
       const l = lF.get(folder.id), b = bF.get(folder.id);
       // v3.10.20: deleted locally, untouched remotely —
       // the deletion stands instead of resurrecting.
       if (!l && b && sameJson(folder, b)) continue;
+      if (l && !b && !sameJson(l, folder) &&
+          deckNameKey(l.name) === deckNameKey(folder.name)) {
+        const decks = [...(folder.decks || [])];
+        for (const id of l.decks || []) {
+          if (!decks.includes(id)) decks.push(id);
+        }
+        folders.push({ ...folder,
+          decks: decks.slice(0, MAX_FOLDER_DECKS) });
+        continue;
+      }
       if (!l || !b) { folders.push(folder); continue; }
       if (sameJson(l, b)) { folders.push(folder); continue; }
       const baseSet = new Set(b.decks || []);
@@ -14030,7 +14484,7 @@ function mergePendingProgress(local, healed, base) {
         name: threeWay(l.name, b.name, folder.name),
         decks: decks.slice(0, MAX_FOLDER_DECKS) });
     }
-    for (const folder of local.folders || []) {
+    for (const folder of localFolderList) {
       if (!folder || folders.some((f) => f.id === folder.id)) {
         continue;
       }
@@ -14040,8 +14494,9 @@ function mergePendingProgress(local, healed, base) {
     }
     merged.folders = folders;
     const covers = { ...(healed.deckCovers || {}) };
-    for (const [id, cover] of Object.entries(
+    for (const [rawId, cover] of Object.entries(
         local.deckCovers || {})) {
+      const id = remapDeckId(rawId);
       const b = (base.deckCovers || {})[id];
       const h = covers[id];
       if (!b) { if (!h) setOwn(covers, id, cover); continue; }
@@ -14077,7 +14532,7 @@ function mergePendingProgress(local, healed, base) {
     if (!sameJson(local.activeDeck, base.activeDeck)) {
       const want = (local.decks || [])[local.activeDeck];
       const at = want ? merged.decks.findIndex(
-        (d) => d && d.id === want.id) : -1;
+        (d) => d && d.id === remapDeckId(want.id)) : -1;
       if (at >= 0) merged.activeDeck = at;
     }
     if (merged.activeDeck != null) {
@@ -23191,6 +23646,10 @@ if (typeof document !== "undefined") {
             state.decks.map((d) => d.name), clean, state.decks);
           backupIdMap = plan.idMap;
           for (const deck of plan.decks) state.decks.push(deck);
+          for (const id of plan.favorites || []) {
+            const kept = state.decks.find((d) => d.id === id);
+            if (kept) kept.favorite = true;
+          }
           // v3.10.5: skipped identical decks are reported
           // too, not silently dropped; one combined toast
           // after backupDone so neither overwrites the other.
@@ -23364,7 +23823,8 @@ if (typeof document !== "undefined") {
     if (!state.cards.length) {
       toast(t("exportEmptyDeck")); return;
     }
-    const blob = new Blob([formatDeck(state.cards)],
+    const blob = new Blob([formatDeck(
+        state.cards, deckNameForExport())],
       { type: "text/markdown;charset=utf-8" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
@@ -26328,6 +26788,11 @@ if (typeof document !== "undefined") {
       if (e.newValue === "done") {
         firstRunDismissed = true;
         renderFirstRun();
+      } else if (e.newValue == null) {
+        // v3.10.559: the guide was reset in the other tab
+        // — this tab kept it dismissed until a reload.
+        firstRunDismissed = false;
+        renderFirstRun();
       }
       return;
     }
@@ -26345,6 +26810,18 @@ if (typeof document !== "undefined") {
         chromeSaveTimer = null;
       }
       folderPractice = null;
+      if (e.key == null) {
+        // v3.10.559: a clear() took the side keys too —
+        // the open More sheet kept showing (and could
+        // re-save) the cleared Gemini key, and the
+        // first-run guide stayed dismissed.
+        const keyInput = $("gemini-key");
+        if (keyInput &&
+            document.activeElement !== keyInput) {
+          keyInput.value = "";
+        }
+        firstRunDismissed = false;
+      }
       state = healState({ decks: [{ name: "範例牌組",
           favorite: false, cards: parseDeck(SAMPLE_DECK) }],
         stats: {}, daily: {}, lang: state.lang,
