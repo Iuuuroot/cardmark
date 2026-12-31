@@ -7355,7 +7355,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.616",
+    app_version: "3.10.618",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -12169,7 +12169,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   const cleanName = shareSingleLine(name);
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.616",
+    share_version: SHARE_VERSION, app_version: "3.10.618",
     name: [...cleanName].slice(0, 120).join("") ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -15916,7 +15916,27 @@ function geminiCleanText(v, cap) {
     .replace(/[ \t]+/g, " ").trim();
   return [...text].slice(0, cap).join("");
 }
-function parseGeminiCards(text) {
+const GEMINI_PROMPT =
+  "先完整 OCR 讀出照片裡所有文字，再拆成字卡。只回 JSON 陣列，最多 20 張，每張 {q,a,cloze,example,pronunciation,distractors,hint,tags,occ}。q 是問題，a 是答案與意思（全部填好，使用者不用打字，之後可修改）。cloze 是挖空句：把要考的詞用 {{詞}} 包起來，沒有就 null。example 是一句例句，pronunciation 是發音（IPA 或注音，沒有就 null），distractors 是 3 個容易混淆但錯誤的選項（不能等於答案），hint 簡短提示（不要寫出答案），tags 陣列（主題標籤）。occ 是要遮住的區域百分比 {x,y,w,h}（0-100），不遮就 null。同一張照片裡不要重複出同一題；產出的是一般文字卡，q 不要寫照片或圖片。語言跟照片內容一致，意思用繁體中文說明。";
+function geminiField(row, names) {
+  for (const name of names) {
+    if (row[name] !== undefined && row[name] !== null &&
+        row[name] !== "") return row[name];
+  }
+  return null;
+}
+function geminiDedupeKey(question, answer) {
+  const fold = (v) => searchFold(String(v || ""))
+    .replace(/\s+/g, "");
+  return fold(question) + "\n" + fold(answer);
+}
+// v3.10.618: cloze / example / pronunciation /
+// distractors fold into the normal card fields (cloze
+// becomes the question with native {{word}} masking;
+// pronunciation, a non-leaking example and the wrong
+// options join the hint), and cards already in the deck
+// or repeated in the batch are dropped.  Desktop parity.
+function parseGeminiCards(text, existing) {
   let data = null;
   try { data = JSON.parse(String(text || "")); } catch (e) {
     const m = String(text || "").match(/\[[\s\S]*\]/);
@@ -15924,31 +15944,53 @@ function parseGeminiCards(text) {
   }
   const rows = Array.isArray(data) ? data
     : (data && Array.isArray(data.cards) ? data.cards : []);
-  const out = [], seen = new Set();
+  const clean = (v, cap, keepCloze) => {
+    let t = geminiScalar(v)
+      .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
+      .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1");
+    if (!keepCloze) t = t.replace(/\{\{[^}]*\}\}/g, " ");
+    t = t.replace(/https?:\/\/\S+/g, " ")
+      .replace(/[ \t]+/g, " ").trim();
+    return [...t].slice(0, cap).join("");
+  };
+  const blankAnswer = (t, answer) =>
+    (answer && ([...answer].length >= 2 ||
+      answer.codePointAt(0) > 127))
+      ? t.split(answer).join("____") : t;
+  const seen = new Set();
+  for (const card of existing || []) {
+    if (!card || typeof card !== "object") continue;
+    const eq = cardQuestion(card), ea = cardAnswer(card);
+    if (eq || ea) seen.add(geminiDedupeKey(eq, ea));
+  }
+  const out = [];
   for (const r of rows.slice(0, 20)) {
     if (!r || typeof r !== "object") continue;
-    const q = geminiCleanText(cardQuestion(r), 500);
-    const a = geminiCleanText(
-      cardAnswer(r) || r.meaning, 1000);
+    const baseQ = clean(cardQuestion(r), 500);
+    let q = baseQ;
+    const a = clean(cardAnswer(r) || r.meaning, 1000);
+    const cloze = clean(geminiField(r,
+      ["cloze", "cloze_sentence", "挖空", "挖空句"]),
+      500, true);
+    if (cloze && (cloze.includes("{{") ||
+        cloze.includes("____"))) {
+      q = cloze.includes("{{") ? cloze
+        : blankAnswer(cloze, a);
+    }
     if (!a) continue;
-    const dedupe = q + "\n" + a;
-    if (seen.has(dedupe)) continue;
-    seen.add(dedupe);
+    const keys = [geminiDedupeKey(q, a),
+                  geminiDedupeKey(baseQ, a)];
+    if (keys.some((k) => seen.has(k))) continue;
+    keys.forEach((k) => seen.add(k));
     let occ = null;
     const o = r.occ || r.occlusion;
     if (o && typeof o === "object") {
       let x = Number(o.x), y = Number(o.y);
       let w = Number(o.w), h = Number(o.h);
       if ([x, y, w, h].every(Number.isFinite)) {
-        // v3.10.435: Gemini sometimes answers in 0-1
-        // fractions despite the percent prompt; those boxes
-        // used to shrink under the 2% floor and vanish.
         if (Math.max(x, y, w, h) <= 1) {
           x *= 100; y *= 100; w *= 100; h *= 100;
         }
-        // v3.10.467: intersect with the photo — a box
-        // entirely outside used to be shifted back in
-        // (x=-50,w=10 became a cover at 0..10).
         const left = Math.max(0, x), top = Math.max(0, y);
         w = Math.min(100, x + w) - left;
         h = Math.min(100, y + h) - top;
@@ -15956,9 +15998,39 @@ function parseGeminiCards(text) {
         if (w >= 2 && h >= 2) occ = { x, y, w, h };
       }
     }
+    const parts = [];
+    const baseHint = blankAnswer(
+      clean(cardHint(r), 200), a);
+    if (baseHint) parts.push(baseHint);
+    const pronunciation = clean(geminiField(r,
+      ["pronunciation", "phonetic", "ipa", "發音", "音標"]),
+      80);
+    if (pronunciation) parts.push("發音 " + pronunciation);
+    const example = blankAnswer(clean(geminiField(r,
+      ["example", "example_sentence", "例句"]), 300), a);
+    if (example) {
+      // cardHint also reads example as a hint alias;
+      // do not say the same sentence twice.
+      if (parts.length && parts[0] === example) parts.shift();
+      parts.push("例句：" + example);
+    }
+    let rawWrong = geminiField(r,
+      ["distractors", "options", "choices",
+       "干擾選項", "選項"]);
+    if (typeof rawWrong === "string")
+      rawWrong = rawWrong.split(/[、,，;；|/]/);
+    const wrong = [];
+    if (Array.isArray(rawWrong)) {
+      for (const item of rawWrong) {
+        const option = clean(item, 60);
+        if (option && option !== a &&
+            !wrong.includes(option)) wrong.push(option);
+      }
+    }
+    if (wrong.length)
+      parts.push("容易混淆：" + wrong.slice(0, 3).join("、"));
     out.push({ q, a,
-      hint: geminiCleanText(cardHint(r), 200),
-      // v3.10.520: any tag spelling/shape, deduped.
+      hint: [...parts.join("；")].slice(0, 400).join(""),
       tags: [...new Set(cardTagList(r)
         .map((x) => geminiScalar(x).replace(/^#+/, "")
           .toLowerCase().replace(/[^\p{L}\p{N}_-]+/gu, "-")
@@ -15968,6 +16040,26 @@ function parseGeminiCards(text) {
       occ });
   }
   return out;
+}
+
+// v3.10.617: linking your own Gemini without typing an
+// API key by hand.  One tap opens Google AI Studio's key
+// page; back here, "paste and link" reads the clipboard
+// (or whatever was pasted into the field) and pulls the
+// key out of any surrounding text.  The key itself is
+// stored encrypted on this device (WebCrypto, below),
+// never as plaintext, and never in state/backup/share.
+const GEMINI_LINK_URL =
+  "https://aistudio.google.com/apikey";
+function extractGeminiKey(text) {
+  const s = String(text || "");
+  const m = s.match(/AIza[0-9A-Za-z_-]{20,}/);
+  if (m) return m[0];
+  const bare = s.trim();
+  return /^[0-9A-Za-z_-]{20,}$/.test(bare) ? bare : "";
+}
+function geminiKeyLooksValid(text) {
+  return !!extractGeminiKey(text);
 }
 function geminiErrorKind(status, bodyText) {
   const body = String(bodyText || "");
@@ -16005,7 +16097,8 @@ if (typeof module !== "undefined" && module.exports) {
                      searchCards, searchTokens, searchText, searchFold,
                      searchQueryBlank,
                      filterCards, formatDeck, streakDays, hintFor,
-                     visibleTags, tagLeaksAnswer, contentBands, localPhotoCards, ocrTextCards, parseGeminiCards, geminiErrorKind, THEMES,
+                     visibleTags, tagLeaksAnswer, contentBands, localPhotoCards, ocrTextCards, parseGeminiCards, geminiErrorKind,
+                     extractGeminiKey, geminiKeyLooksValid, GEMINI_LINK_URL, GEMINI_PROMPT, THEMES,
                      speechText, resultRowText, heatmapSummary, detectSpeechLanguage, makeMultipleChoice, sampleBatch,
                      mcEquivKey, mcContainsAnswer, normalizeChoice,
                      mcBuildableCards,
@@ -16335,7 +16428,7 @@ if (typeof document !== "undefined") {
       retentionBad: "「想記住多少」還沒填好 — 請填 80 到 97 的整數（90 是一般建議），原本的設定沒有改。",
       schedulerSaved: "✓ 排程已設為 {algorithm}",
       fsrsOptimize: "依我的紀錄調整複習間隔",
-      occHint: "在照片上拖曳框住答案，測驗時會先蓋住，翻面才看得到。", drawCard: "繪製字卡", autoCard: "Gemini 自動做卡（需 Key）", geminiKey: "Gemini 的鑰匙（API Key，拍照自動做卡，只存這台裝置）", geminiKeyPh: "貼上你的 Gemini API Key", geminiEditCard: "這張卡已經做好了，Gemini 自動做卡是給新照片用的 — 這張直接改題目與意思就好；想自動做新卡，先取消編輯，再拍照新增", geminiNeedKey: "還沒貼 Gemini Key — 貼上才能自動做卡；不想用 Key 就回上一頁按「本機做卡」", geminiWorking: "Gemini 辨識中…", geminiKeySaveFail: "⚠ Key 沒存下來 — 這台裝置空間不足。先匯出備份、刪掉不用的牌組或照片卡清出空間，再貼一次 Key；不想清也可以改用「本機做卡」", geminiQuota: "Gemini 額度用完了，已停止，不會自動付費。換一支 Key，或改用下方「本機做卡」", geminiFail: "Gemini 沒做成卡，照片還在。可以再試一次，或改用下方「本機做卡」自己做", geminiBusy: "Gemini 現在忙不過來（不是你的照片或 Key 的問題），照片還在。等一下再試，或改用下方「本機做卡」", geminiTimeout: "等 Gemini 等太久了，照片還在。可以再試一次，或改用下方「本機做卡」自己做", geminiOffline: "現在沒有網路，Gemini 用不了。改用本機做卡（不用網路），或連上網路再試。", geminiAuth: "Gemini Key 不能用（打錯或沒權限），已停止。檢查 Key，或改用下方「本機做卡」", autoDone: "✓ 已自動做成 {n} 張卡，開始測驗", autoNone: "這張照片找不到可以切成卡的內容。換一張清楚一點的，或改用「本機做卡」自己遮", photoCardTitle: "照片卡", photoFront: "照片放題目面", photoBack: "照片放答案面", photoSideHintFront: "測驗時會先看到這張照片，再想答案。", photoSideHintBack: "測驗時先看題目，翻面才會看到這張照片。", localCard: "本機做卡（不用 Key、不用網路）", localCardHint: "照片不會傳出去。按下去直接在本機讀出照片裡的文字、做成跟一般卡片一樣的文字卡（題目和答案先填好、可改），馬上開始測驗，不用自己打。", localNoText: "這台裝置讀不到這張照片裡的文字，所以沒有做卡，也不會拿圖片條冒充。換一張清楚一點的照片、改用 Gemini 自動做卡，或自己在照片上框住答案再儲存。", geminiCardHint: "照片會上傳給 Gemini（需要網路和 Key），自動填好題目與意思；不想上傳就用本機做卡。", toolOcc: "遮擋", toolDraw: "繪製", toolCrop: "裁切", ariaPhotoTools: "照片工具", ariaDrawTools: "畫筆工具", ariaPhotoPreview: "你選的照片", cropApply: "套用裁切", undoDraw: "復原一筆", clearDraw: "清除繪製", drawHint: "在照片上直接畫（圈重點、寫字都可以），儲存後會跟照片一起存。", cropHint: "拖曳框出要保留的部分，再按「套用裁切」；框外會被切掉。", cropNone: "還沒框選範圍 — 先在照片上拖曳框出要保留的部分，再按套用裁切", drawNone: "還沒畫任何東西", drawColorRed: "紅色筆", drawColorBlack: "黑色筆", drawColorBlue: "藍色筆",
+      occHint: "在照片上拖曳框住答案，測驗時會先蓋住，翻面才看得到。", drawCard: "繪製字卡", autoCard: "Gemini 自動做卡（需 Key）", geminiKey: "Gemini 連結（拍照自動做卡；鑰匙加密存在這台裝置，不用打字）", geminiKeyPh: "已連結就不用再貼", geminiLink: "一鍵連結自己的 Gemini", geminiPaste: "貼上並連結", geminiLinkHint: "按「一鍵連結」會打開 Google 的頁面建立鑰匙並複製，回來按「貼上並連結」就好，不用自己打。鑰匙加密存在這台裝置，不會明文保存，也不會進備份或分享。沒連結也能用下方「本機做卡」。", geminiLinked: "✓ Gemini 已連結，拍照就能自動做卡", geminiPasteFail: "剪貼簿裡找不到 Gemini 鑰匙 — 先按「一鍵連結」在 Google 頁面複製鑰匙，再回來貼上；或直接用本機做卡", geminiKeyMemoryOnly: "⚠ 這台裝置不支援加密保存，鑰匙只記在這次開啟期間，關掉 App 要重新連結；不想重連就用本機做卡", geminiFallbackLocal: "Gemini 這次沒做成，已改用本機讀字做卡", geminiEditCard: "這張卡已經做好了，Gemini 自動做卡是給新照片用的 — 這張直接改題目與意思就好；想自動做新卡，先取消編輯，再拍照新增", geminiNeedKey: "還沒貼 Gemini Key — 貼上才能自動做卡；不想用 Key 就回上一頁按「本機做卡」", geminiWorking: "Gemini 辨識中…", geminiKeySaveFail: "⚠ Key 沒存下來 — 這台裝置空間不足。先匯出備份、刪掉不用的牌組或照片卡清出空間，再貼一次 Key；不想清也可以改用「本機做卡」", geminiQuota: "Gemini 額度用完了，已停止，不會自動付費。換一支 Key，或改用下方「本機做卡」", geminiFail: "Gemini 沒做成卡，照片還在。可以再試一次，或改用下方「本機做卡」自己做", geminiBusy: "Gemini 現在忙不過來（不是你的照片或 Key 的問題），照片還在。等一下再試，或改用下方「本機做卡」", geminiTimeout: "等 Gemini 等太久了，照片還在。可以再試一次，或改用下方「本機做卡」自己做", geminiOffline: "現在沒有網路，Gemini 用不了。改用本機做卡（不用網路），或連上網路再試。", geminiAuth: "Gemini Key 不能用（打錯或沒權限），已停止。檢查 Key，或改用下方「本機做卡」", autoDone: "✓ 已自動做成 {n} 張卡，開始測驗", autoNone: "這張照片找不到可以切成卡的內容。換一張清楚一點的，或改用「本機做卡」自己遮", photoCardTitle: "照片卡", photoFront: "照片放題目面", photoBack: "照片放答案面", photoSideHintFront: "測驗時會先看到這張照片，再想答案。", photoSideHintBack: "測驗時先看題目，翻面才會看到這張照片。", localCard: "本機做卡（不用 Key、不用網路）", localCardHint: "照片不會傳出去。按下去直接在本機讀出照片裡的文字、做成跟一般卡片一樣的文字卡（題目和答案先填好、可改），馬上開始測驗，不用自己打。", localNoText: "這台裝置讀不到這張照片裡的文字，所以沒有做卡，也不會拿圖片條冒充。換一張清楚一點的照片、改用 Gemini 自動做卡，或自己在照片上框住答案再儲存。", geminiCardHint: "照片會上傳給 Gemini（需要網路和 Key），自動填好題目與意思；不想上傳就用本機做卡。", toolOcc: "遮擋", toolDraw: "繪製", toolCrop: "裁切", ariaPhotoTools: "照片工具", ariaDrawTools: "畫筆工具", ariaPhotoPreview: "你選的照片", cropApply: "套用裁切", undoDraw: "復原一筆", clearDraw: "清除繪製", drawHint: "在照片上直接畫（圈重點、寫字都可以），儲存後會跟照片一起存。", cropHint: "拖曳框出要保留的部分，再按「套用裁切」；框外會被切掉。", cropNone: "還沒框選範圍 — 先在照片上拖曳框出要保留的部分，再按套用裁切", drawNone: "還沒畫任何東西", drawColorRed: "紅色筆", drawColorBlack: "黑色筆", drawColorBlue: "藍色筆",
       occAdded: "✓ 已加入遮蓋，儲存後生效", occClear: "清除遮蓋", occNone: "還沒有遮蓋 — 在照片上拖曳框住答案", occCleared: "✓ 遮蓋已清除，儲存後生效", occCount: "已有 {n} 個遮蓋，測驗時會先蓋住、翻面才看得到", occTooSmall: "框太小了 — 在照片上拖大一點，框住要蓋住的答案", cropTooSmall: "框太小了 — 在照片上拖大一點，框出要保留的部分",
       fsrsOptimizeNeed: "需要至少 50 筆複習紀錄（目前 {samples} 筆），先複習一陣子再來。",
       fsrsOptimizeDone: "✓ 已依 {samples} 筆紀錄調整：之後複習間隔會{dir}一點，不用再設定。",
@@ -16865,7 +16958,7 @@ if (typeof document !== "undefined") {
       retentionBad: "How much to remember is not saved — enter a whole number from 80 to 97 (90 is a good default). Your current setting is unchanged.",
       schedulerSaved: "✓ Scheduler set to {algorithm}",
       fsrsOptimize: "Tune review spacing from my history",
-      occHint: "Drag on the photo to box the answer; it stays covered until you flip the card.", drawCard: "Draw a card", autoCard: "Gemini auto-make cards (key needed)", geminiKey: "Gemini API Key (photo auto-cards, this device only)", geminiKeyPh: "Paste your Gemini API Key", geminiEditCard: "This card is already made — Gemini auto-make is for a new photo. Edit the question and meaning here, or cancel and add a new photo card to auto-make more", geminiNeedKey: "No Gemini key yet — paste one for auto cards, or go back and tap Make on this device", geminiWorking: "Gemini is reading the photo…", geminiKeySaveFail: "⚠ The key was not saved — this device is out of storage. Export a backup and remove unused decks or photo cards to free space, then paste the key again; or use Make on this device instead", geminiQuota: "Gemini quota is used up — stopped, no auto payment. Use another key, or make the card on this device below", geminiFail: "Gemini made no cards; your photo is still here. Retry, or make it on this device below", geminiBusy: "Gemini is busy right now (not your photo or key); your photo is still here. Wait and retry, or make it on this device below", geminiTimeout: "Gemini took too long; your photo is still here. Retry, or make it on this device below", geminiOffline: "No network right now, so Gemini cannot run. Make the card on this device instead, or reconnect and retry.", geminiAuth: "That Gemini key does not work (typo or no permission) — stopped. Check the key, or make the card on this device below", autoDone: "✓ Made {n} cards — quiz starts now", autoNone: "Nothing in this photo could be split into cards. Try a clearer photo, or cover it yourself on this device", photoCardTitle: "Photo card", photoFront: "Photo on question side", photoBack: "Photo on answer side", photoSideHintFront: "You see this photo first, then recall the answer.", photoSideHintBack: "You see the question first; the photo appears on reveal.", localCard: "Make on this device (no key, no network)", localCardHint: "The photo never leaves this device. Tap to read the words in the photo on this device and make normal text cards — question and answer prefilled (editable), quiz starts at once, no typing.", localNoText: "This device could not read words in this photo, so no card was made — no image strip pretending to be one. Try a clearer photo, use Gemini auto-make, or box the answer on the photo yourself and save.", geminiCardHint: "The photo is uploaded to Gemini (network and key needed); it fills in question and meaning. Use on-device making if you do not want to upload.", toolOcc: "Cover", toolDraw: "Draw", toolCrop: "Crop", ariaPhotoTools: "Photo tools", ariaDrawTools: "Pen tools", ariaPhotoPreview: "The photo you picked", cropApply: "Apply crop", undoDraw: "Undo stroke", clearDraw: "Clear drawing", drawHint: "Draw right on the photo (circle, underline, write); it saves with the photo.", cropHint: "Drag to box the part to keep, then tap Apply crop; the rest is cut away.", cropNone: "Nothing boxed yet — drag on the photo to box the part to keep, then Apply crop", drawNone: "Nothing drawn yet", drawColorRed: "Red pen", drawColorBlack: "Black pen", drawColorBlue: "Blue pen",
+      occHint: "Drag on the photo to box the answer; it stays covered until you flip the card.", drawCard: "Draw a card", autoCard: "Gemini auto-make cards (key needed)", geminiKey: "Gemini link (photo auto-cards; the key is stored encrypted on this device, no typing)", geminiKeyPh: "Already linked — nothing to paste", geminiLink: "Link your own Gemini in one tap", geminiPaste: "Paste and link", geminiLinkHint: "Tap Link to open Google\u2019s page, create and copy a key, then come back and tap Paste and link — no typing. The key is stored encrypted on this device, never in plain text, never in backups or shares. Without linking, Make on this device below still works.", geminiLinked: "\u2713 Gemini linked — photo auto-cards are ready", geminiPasteFail: "No Gemini key found on the clipboard — tap Link, copy the key on Google\u2019s page, then paste it here; or make the card on this device", geminiKeyMemoryOnly: "\u26a0 This device cannot store the key encrypted, so it is kept only until the app closes; relink next time, or make cards on this device", geminiFallbackLocal: "Gemini did not make cards this time, so the words were read on this device instead", geminiEditCard: "This card is already made — Gemini auto-make is for a new photo. Edit the question and meaning here, or cancel and add a new photo card to auto-make more", geminiNeedKey: "No Gemini key yet — paste one for auto cards, or go back and tap Make on this device", geminiWorking: "Gemini is reading the photo…", geminiKeySaveFail: "⚠ The key was not saved — this device is out of storage. Export a backup and remove unused decks or photo cards to free space, then paste the key again; or use Make on this device instead", geminiQuota: "Gemini quota is used up — stopped, no auto payment. Use another key, or make the card on this device below", geminiFail: "Gemini made no cards; your photo is still here. Retry, or make it on this device below", geminiBusy: "Gemini is busy right now (not your photo or key); your photo is still here. Wait and retry, or make it on this device below", geminiTimeout: "Gemini took too long; your photo is still here. Retry, or make it on this device below", geminiOffline: "No network right now, so Gemini cannot run. Make the card on this device instead, or reconnect and retry.", geminiAuth: "That Gemini key does not work (typo or no permission) — stopped. Check the key, or make the card on this device below", autoDone: "✓ Made {n} cards — quiz starts now", autoNone: "Nothing in this photo could be split into cards. Try a clearer photo, or cover it yourself on this device", photoCardTitle: "Photo card", photoFront: "Photo on question side", photoBack: "Photo on answer side", photoSideHintFront: "You see this photo first, then recall the answer.", photoSideHintBack: "You see the question first; the photo appears on reveal.", localCard: "Make on this device (no key, no network)", localCardHint: "The photo never leaves this device. Tap to read the words in the photo on this device and make normal text cards — question and answer prefilled (editable), quiz starts at once, no typing.", localNoText: "This device could not read words in this photo, so no card was made — no image strip pretending to be one. Try a clearer photo, use Gemini auto-make, or box the answer on the photo yourself and save.", geminiCardHint: "The photo is uploaded to Gemini (network and key needed); it fills in question and meaning. Use on-device making if you do not want to upload.", toolOcc: "Cover", toolDraw: "Draw", toolCrop: "Crop", ariaPhotoTools: "Photo tools", ariaDrawTools: "Pen tools", ariaPhotoPreview: "The photo you picked", cropApply: "Apply crop", undoDraw: "Undo stroke", clearDraw: "Clear drawing", drawHint: "Draw right on the photo (circle, underline, write); it saves with the photo.", cropHint: "Drag to box the part to keep, then tap Apply crop; the rest is cut away.", cropNone: "Nothing boxed yet — drag on the photo to box the part to keep, then Apply crop", drawNone: "Nothing drawn yet", drawColorRed: "Red pen", drawColorBlack: "Black pen", drawColorBlue: "Blue pen",
       occAdded: "✓ Cover added; applies after saving", occClear: "Clear covers", occNone: "No covers yet — drag on the photo to box the answer", occCleared: "✓ Covers cleared; applies after saving", occCount: "You have {n} cover(s); hidden until you flip the card", occTooSmall: "That box is too small — drag a bigger box over the answer", cropTooSmall: "That box is too small — drag a bigger box over the part to keep",
       fsrsOptimizeNeed: "Needs at least 50 review records first (have {samples}); review for a while, then come back.",
       fsrsOptimizeDone: "✓ Adjusted from {samples} reviews: gaps between reviews will get a bit {dir}. Nothing else to set.",
@@ -19135,6 +19228,106 @@ if (typeof document !== "undefined") {
   let moreSheetOpen = false;
   let resumePhotoAfterKey = false;
   let imageSheetOpen = false;
+  // v3.10.617: the Gemini key is stored encrypted, never
+  // plaintext.  A non-extractable AES-GCM key and the
+  // ciphertext live in IndexedDB; a legacy plaintext
+  // localStorage key is migrated on first load and then
+  // removed.  Without WebCrypto/IndexedDB the key is kept
+  // in memory only for this session (and the user is told)
+  // rather than written in plain text.
+  let geminiKeyCache = null;  // null = not loaded yet
+  function geminiIdb() {
+    return new Promise((resolve, reject) => {
+      try {
+        const req = indexedDB.open("cardmark-secure", 1);
+        req.onupgradeneeded = () => {
+          req.result.createObjectStore("keys");
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      } catch (e) { reject(e); }
+    });
+  }
+  function idbGet(db, name) {
+    return new Promise((resolve, reject) => {
+      const r = db.transaction("keys", "readonly")
+        .objectStore("keys").get(name);
+      r.onsuccess = () => resolve(r.result);
+      r.onerror = () => reject(r.error);
+    });
+  }
+  function idbPut(db, name, value) {
+    return new Promise((resolve, reject) => {
+      const r = db.transaction("keys", "readwrite")
+        .objectStore("keys").put(value, name);
+      r.onsuccess = () => resolve();
+      r.onerror = () => reject(r.error);
+    });
+  }
+  async function loadGeminiKeySecure() {
+    if (geminiKeyCache !== null) return geminiKeyCache;
+    geminiKeyCache = "";
+    try {
+      const db = await geminiIdb();
+      const rec = await idbGet(db, "gemini");
+      if (rec && rec.key && rec.iv && rec.ct) {
+        const plain = await crypto.subtle.decrypt(
+          { name: "AES-GCM", iv: rec.iv }, rec.key, rec.ct);
+        geminiKeyCache =
+          new TextDecoder().decode(plain).trim();
+      }
+    } catch (e) {}
+    if (!geminiKeyCache) {
+      // Migrate a legacy plaintext key, then erase it.
+      let legacy = "";
+      try {
+        legacy = (localStorage.getItem(
+          "cardmark.gemini.key.v1") || "").trim();
+      } catch (e) {}
+      if (legacy) {
+        geminiKeyCache = legacy;
+        await saveGeminiKeySecure(legacy);
+      }
+    } else {
+      try {
+        localStorage.removeItem("cardmark.gemini.key.v1");
+      } catch (e) {}
+    }
+    return geminiKeyCache;
+  }
+  async function saveGeminiKeySecure(value) {
+    const key = extractGeminiKey(value) ||
+      String(value || "").trim();
+    geminiKeyCache = key;
+    try {
+      localStorage.removeItem("cardmark.gemini.key.v1");
+    } catch (e) {}
+    if (!key) {
+      try {
+        const db = await geminiIdb();
+        await idbPut(db, "gemini", null);
+      } catch (e) {}
+      return true;
+    }
+    try {
+      const db = await geminiIdb();
+      let rec = await idbGet(db, "gemini");
+      let wrap = rec && rec.key;
+      if (!wrap) {
+        wrap = await crypto.subtle.generateKey(
+          { name: "AES-GCM", length: 256 }, false,
+          ["encrypt", "decrypt"]);
+      }
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const ct = await crypto.subtle.encrypt(
+        { name: "AES-GCM", iv }, wrap,
+        new TextEncoder().encode(key));
+      await idbPut(db, "gemini", { key: wrap, iv, ct });
+      return true;
+    } catch (e) {
+      return false;  // memory-only this session
+    }
+  }
   function openMoreSheet() {
     moreSheetOpen = true;
     syncRecoveryEntry();
@@ -19142,32 +19335,50 @@ if (typeof document !== "undefined") {
     syncThemeCurrent();
     const keyInput = $("gemini-key");
     if (keyInput) keyInput.placeholder = t("geminiKeyPh");
-    if (keyInput && document.activeElement !== keyInput) {
-      try { keyInput.value =
-        localStorage.getItem("cardmark.gemini.key.v1") || "";
-      } catch (e) {}
-    }
+    // Show only that a key is linked, never the key itself.
+    loadGeminiKeySecure().then((linked) => {
+      if (keyInput && document.activeElement !== keyInput) {
+        keyInput.value = linked ? "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022" : "";
+      }
+    });
     if (keyInput && !keyInput._wired) {
       keyInput._wired = true;
-      try {
-        keyInput.value =
-          localStorage.getItem("cardmark.gemini.key.v1") || "";
-      } catch (e) {}
-      keyInput.addEventListener("input", () => {
-        try {
-          localStorage.setItem("cardmark.gemini.key.v1",
-                               keyInput.value.trim());
-          keyInput._saveWarned = false;
-        } catch (e) {
-          // v3.10.422: a silently unsaved key looked saved
-          // until auto-cards asked for it again.  Say so
-          // once per failure episode, in plain words.
-          if (!keyInput._saveWarned) {
-            keyInput._saveWarned = true;
-            toast(t("geminiKeySaveFail"));
-          }
+      keyInput.addEventListener("focus", () => {
+        if (/^\u2022+$/.test(keyInput.value)) {
+          keyInput.value = "";
         }
       });
+      keyInput.addEventListener("change", async () => {
+        const raw = keyInput.value.trim();
+        if (!raw || /^\u2022+$/.test(raw)) return;
+        const ok = await saveGeminiKeySecure(raw);
+        keyInput.value =
+          "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022";
+        toast(t(ok ? "geminiLinked"
+                   : "geminiKeyMemoryOnly"));
+      });
+      const linkBtn = $("gemini-link");
+      if (linkBtn) linkBtn.addEventListener("click", () => {
+        window.open(GEMINI_LINK_URL, "_blank",
+                    "noopener");
+      });
+      const pasteBtn = $("gemini-paste");
+      if (pasteBtn) pasteBtn.addEventListener(
+        "click", async () => {
+          let text = keyInput.value || "";
+          if (!extractGeminiKey(text)) {
+            try {
+              text = await navigator.clipboard.readText();
+            } catch (e) { text = ""; }
+          }
+          const found = extractGeminiKey(text);
+          if (!found) { toast(t("geminiPasteFail")); return; }
+          const ok = await saveGeminiKeySecure(found);
+          keyInput.value =
+            "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022";
+          toast(t(ok ? "geminiLinked"
+                     : "geminiKeyMemoryOnly"));
+        });
     }
     showSheet("more-sheet");
     $("more-open").setAttribute("aria-expanded", "true");
@@ -25887,12 +26098,7 @@ if (typeof document !== "undefined") {
         0, 0, c.width, c.height);
       return c.toDataURL("image/jpeg", 0.85);
     };
-    const geminiKey = (() => {
-      try {
-        return (localStorage.getItem("cardmark.gemini.key.v1") || "")
-          .trim();
-      } catch (e) { return ""; }
-    })();
+    const geminiKey = await loadGeminiKeySecure();
     if (!geminiKey) {
       toast(t("geminiNeedKey"));
       resumePhotoAfterKey = true;
@@ -25902,9 +26108,17 @@ if (typeof document !== "undefined") {
       if (keyInput) keyInput.focus({ preventScroll: true });
       return;
     }
+    // v3.10.617: Gemini failing (quota, busy, offline,
+    // bad key) falls back to on-device OCR normal cards
+    // instead of leaving the user with nothing.
+    const fallbackLocal = () => {
+      toast(t("geminiFallbackLocal"));
+      const localBtn = $("photo-local");
+      if (localBtn) localBtn.click();
+    };
     if (typeof navigator !== "undefined" &&
         navigator.onLine === false) {
-      toast(t("geminiOffline")); return;
+      fallbackLocal(); return;
     }
     const autoBtn = $("photo-auto");
     autoBtn.disabled = true;
@@ -25922,13 +26136,7 @@ if (typeof document !== "undefined") {
                      "x-goog-api-key": geminiKey },
           body: JSON.stringify({
             contents: [{ parts: [
-              { text: "把這張照片做成字卡。只回 JSON 陣列，" +
-                "最多 20 張，每張 {q,a,hint,tags,occ}。" +
-                "q 是問題或挖空題，a 是答案與意思（全部填好，" +
-                "使用者不用打字，之後可修改），hint 簡短提示，" +
-                "tags 陣列。occ 是要遮住的區域百分比 " +
-                "{x,y,w,h}（0-100），不遮就 null。" +
-                "語言跟照片內容一致，意思用繁體中文說明。" },
+              { text: GEMINI_PROMPT },
               { inline_data: { mime_type: "image/jpeg",
                   data: photo.split(",")[1] || "" } },
             ] }],
@@ -25937,10 +26145,7 @@ if (typeof document !== "undefined") {
           }) });
       const bodyText = await resp.text();
       if (!resp.ok) {
-        const kind = geminiErrorKind(resp.status, bodyText);
-        toast(t(kind === "quota" ? "geminiQuota" :
-                kind === "auth" ? "geminiAuth" :
-                kind === "busy" ? "geminiBusy" : "geminiFail"));
+        fallbackLocal();
         return;
       }
       let parsed = null;
@@ -25953,9 +26158,12 @@ if (typeof document !== "undefined") {
       // "nothing in this photo could be split into cards"
       // (that message is only for a real empty list).
       if (!String(text || "").trim()) {
-        toast(t("geminiFail")); return;
+        fallbackLocal(); return;
       }
-      for (const c of parseGeminiCards(text)) {
+      const existingDeck = state.decks.find(
+        (d) => d.id === autoDeckId);
+      for (const c of parseGeminiCards(text,
+          existingDeck ? existingDeck.cards : [])) {
         cards.push({
           q: (c.occ
             ? `![photo](${photo}) ` +
@@ -25966,15 +26174,13 @@ if (typeof document !== "undefined") {
           tags: [...new Set(c.tags.filter((t) => String(t).replace(/^#+/, "").toLowerCase() !== "auto"))] });
       }
     } catch (e) {
-      toast(t(e && (e.name === "TimeoutError" ||
-                     e.name === "AbortError")
-        ? "geminiTimeout" : "geminiOffline"));
+      fallbackLocal();
       return;
     } finally {
       autoBtn.disabled = false;
       autoBtn.textContent = autoLabel;
     }
-    if (!cards.length) { toast(t("autoNone")); return; }
+    if (!cards.length) { fallbackLocal(); return; }
     if (pendingPhoto !== autoPhoto || assessmentBlocked() ||
         folderPractice) { toast(t("geminiFail")); return; }
     const deck = state.decks.find((d) => d.id === autoDeckId);

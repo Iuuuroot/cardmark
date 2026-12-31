@@ -387,7 +387,10 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
       <button id="haptics-toggle" class="more-row" data-icon="vibrate" role="switch" aria-checked="true">觸感回饋 <svg class="svg-icon btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 12.5l5 5L20 6.5"/></svg></button>
       <p class="folder-hint" data-i18n="hapticsHint">答對／答錯時手機輕震一下；不支援震動的手機（例如 iPhone 瀏覽器）開了也沒效果。</p>
       <button id="theme-open" class="more-row" data-icon="theme" aria-haspopup="dialog" aria-expanded="false"><span data-i18n="themeMore">更多主題</span><span id="theme-current" class="theme-current"></span></button>
-      <label class="gemini-key-row" for="gemini-key" data-i18n="geminiKey">Gemini 的鑰匙（API Key，拍照自動做卡，只存這台裝置）</label><input id="gemini-key" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-i18n-aria="geminiKey">
+      <label class="gemini-key-row" for="gemini-key" data-i18n="geminiKey">Gemini 連結（拍照自動做卡；鑰匙加密存在這台裝置，不用打字）</label><input id="gemini-key" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-i18n-aria="geminiKey">
+      <button id="gemini-link" class="more-row" data-icon="geminilink" data-i18n="geminiLink">一鍵連結自己的 Gemini</button>
+      <button id="gemini-paste" class="more-row" data-icon="geminipaste" data-i18n="geminiPaste">貼上並連結</button>
+      <p class="folder-hint" data-i18n="geminiLinkHint">按「一鍵連結」會打開 Google 的頁面建立鑰匙並複製，回來按「貼上並連結」就好，不用自己打。鑰匙加密存在這台裝置，不會明文保存，也不會進備份或分享。沒連結也能用本機做卡。</p>
       <button id="palette-open" class="more-row" data-icon="palette" data-i18n="paletteTitle">快速搜尋</button>
       <button id="sample" class="more-row" data-icon="bulb" data-i18n="sample">範例</button>
       <button id="recovery-open" class="more-row" data-icon="recovery" data-i18n="recoveryOpen" hidden>損壞資料救援</button>
