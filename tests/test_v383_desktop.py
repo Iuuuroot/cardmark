@@ -77,7 +77,10 @@ class KeyboardRulebookTests(unittest.TestCase):
         self.assertEqual(act("*", shift=True), "starred")
         # Caps Lock reports shift=False with an uppercase char.
         self.assertEqual(act("N"), "next")
-        self.assertEqual(act(" ", shift=True), "reveal")
+        # v3.10.525: Shift+Space is scroll-up, not the plain
+        # Space reveal (named-key twin of this rule).
+        self.assertIsNone(act(" ", shift=True))
+        self.assertEqual(act(" "), "reveal")
 
     def test_ctrl_shift_and_meta_rules(self):
         act = app.desktop_shortcut_action
