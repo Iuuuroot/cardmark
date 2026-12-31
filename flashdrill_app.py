@@ -4245,6 +4245,10 @@ class AppState:
 
     def apply_backup(self, backup: dict, mode: str = "merge") -> dict:
         """Restore a parsed backup into stats/daily; returns settings."""
+        # v3.10.544: alias fields / map decks restore as
+        # the same backup here too, not only in parse.
+        if isinstance(backup, dict):
+            backup = flashdrill._normalize_backup_data(backup)
         stats, daily, settings = flashdrill.merge_backup(
             self.stats, self.daily, backup, mode=mode, cards=self.cards)
         # In place: live session references stay valid.
@@ -17283,6 +17287,9 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                  wraplength=460).pack(anchor="w", pady=(20, 22))
 
         def apply(mode: str):
+            # v3.10.544: 合併 / Merge is the same choice in
+            # the settings union below, not only in merge.
+            mode = flashdrill.clean_restore_mode(mode) or mode
             try:
                 raw_settings = self.state.apply_backup(
                     backup, mode)

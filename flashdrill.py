@@ -123,7 +123,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import unquote as _url_unquote
 
-__version__ = "3.10.539"
+__version__ = "3.10.546"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 
@@ -4058,8 +4058,11 @@ def merge_stats_external(local_stats, local_daily,
                          base_stats, base_daily):
     """Three-way stats merge vs an externally changed file
     (v3.10.17): untouched locally -> file wins; untouched
-    in file -> local wins; both changed -> more answers /
-    larger reviewed wins, favourite is OR-ed.  Returns
+    in file -> local wins; both changed -> the schedule
+    follows more answers but right/wrong, recent results
+    and daily counts merge by delta against base, like
+    the phone (v3.10.495/v3.10.545 — more-answers-wins
+    here silently dropped one side's grades).  Returns
     (stats, daily) cleaned copies."""
     def answers(rec):
         if not isinstance(rec, dict):
@@ -4088,6 +4091,11 @@ def merge_stats_external(local_stats, local_daily,
         current = stats.get(card_id)
         if rec == base:
             continue
+        # v3.10.545: both sides changed since base (a record
+        # created independently on both sides counts too) —
+        # counts merge by delta below, schedule by answers.
+        both_changed = current is not None \
+            and current != base
         if current is None or current == base:
             winner = rec
         elif answers(rec) > answers(current):
@@ -4099,6 +4107,33 @@ def merge_stats_external(local_stats, local_daily,
         # won on answers (a star added in the file used to vanish
         # when local had one more review, and vice versa).
         merged = dict(winner)
+        if both_changed:
+            def count(rec_, key):
+                value = (rec_ or {}).get(key)
+                return value if isinstance(value, (int, float)) \
+                    and not isinstance(value, bool) else 0
+            for key in ("right", "wrong"):
+                merged[key] = max(0, count(current, key)
+                                  + count(rec, key)
+                                  - count(base, key))
+            base_recent = (base or {}).get("recent_results")
+            base_recent = base_recent \
+                if isinstance(base_recent, list) else []
+            def extends(rec_):
+                recent = (rec_ or {}).get("recent_results")
+                return recent if isinstance(recent, list) \
+                    and len(recent) >= len(base_recent) \
+                    and recent[:len(base_recent)] == base_recent \
+                    else None
+            local_recent = extends(rec)
+            file_recent = extends(current)
+            if local_recent is not None \
+                    and file_recent is not None:
+                merged["recent_results"] = (
+                    base_recent
+                    + file_recent[len(base_recent):]
+                    + local_recent[len(base_recent):]
+                )[-RECENT_RESULTS_MAX:]
         _pop_favorite_keys(merged)
         for flag in ("favorite", "suspended"):
             def flag_value(rec):
@@ -4145,18 +4180,50 @@ def merge_stats_external(local_stats, local_daily,
     file_daily = _clean_daily(file_daily or {})
     base_daily = _clean_daily(base_daily or {})
     daily = dict(file_daily)
-    for day, base_entry in base_daily.items():
-        if day not in local_daily \
-                and file_daily.get(day) == base_entry:
+    healed_daily = dict(daily)
+
+    def merge_daily_delta(day, entry):
+        # v3.10.545: like the phone — both sides practised
+        # the same day, larger-reviewed-wins dropped one
+        # side's grades; a local undo subtracts only base.
+        current = healed_daily.get(day) or {}
+        base_entry = base_daily.get(day) or {}
+        reviewed = max(0, current.get("reviewed", 0)
+                       + (entry or {}).get("reviewed", 0)
+                       - base_entry.get("reviewed", 0))
+        if not reviewed:
             daily.pop(day, None)
-    for day, entry in local_daily.items():
-        if entry == base_daily.get(day):
+            return
+        daily[day] = {
+            "reviewed": reviewed,
+            "correct": min(reviewed, max(
+                0, current.get("correct", 0)
+                + (entry or {}).get("correct", 0)
+                - base_entry.get("correct", 0)))}
+
+    for day, base_entry in base_daily.items():
+        local_entry = local_daily.get(day)
+        if local_entry == base_entry:
             continue
-        current = daily.get(day)
-        if current is None or current == base_daily.get(day) \
-                or (entry.get("reviewed", 0)
-                    > current.get("reviewed", 0)):
+        if healed_daily.get(day) == base_entry:
+            if local_entry:
+                daily[day] = local_entry
+            else:
+                daily.pop(day, None)
+        elif not local_entry and healed_daily.get(day):
+            merge_daily_delta(day, None)
+    for day, entry in local_daily.items():
+        base_entry = base_daily.get(day)
+        if base_entry and entry == base_entry:
+            continue
+        if base_entry and healed_daily.get(day) \
+                and healed_daily[day] == base_entry:
             daily[day] = entry
+            continue
+        if healed_daily.get(day):
+            merge_daily_delta(day, entry)
+            continue
+        daily[day] = entry
     return stats, daily
 
 
@@ -6363,6 +6430,18 @@ def _export_tags(tags) -> list[str]:
     dropped, and duplicates/empties are removed, so the exported
     form re-imports as exactly itself (v3.7.8).
     """
+    # v3.10.540: tags stored the way restore reads them —
+    # one string ("food bar"), a {food: true} map, member
+    # objects or nested lists (v3.10.520) — exported as
+    # one glued tag or no tags at all beside the tags
+    # restore plainly reads.  A stored list keeps its
+    # first-spelling export shape below.
+    if isinstance(tags, (str, dict)) or (
+            isinstance(tags, (list, tuple, set, frozenset))
+            and any(isinstance(tag, (dict, list, tuple,
+                                     set, frozenset))
+                    for tag in tags)):
+        tags = _tag_list(tags)
     clean: list[str] = []
     seen: set[str] = set()
     for tag in _tag_items(tags):
@@ -6473,6 +6552,61 @@ def safe_export_filename(name, fallback: str = "cardmark") -> str:
     return cleaned or fallback or "cardmark"
 
 
+def _export_card_list(cards) -> list[Card]:
+    """Cards as export rows, any stored shape (v3.10.540).
+
+    Restore already reads a card written 題目/答案, with a
+    side stored as lines or {text: ...}, tags as one string
+    or a {food: true} map, and a hint as lines (v3.10.520 /
+    522 / 537) — but export filtered to Card objects only,
+    so the same card exported as a header-only CSV, an
+    empty Anki file, a share pack with card_count 0 and a
+    print sheet with no rows, silently.  Dict cards read
+    exactly like restore reads them now; junk items still
+    sit out, and a real Card whose fields were mutated
+    into those shapes heals the same way.
+    """
+    # v3.10.541: the deck itself prints/exports too —
+    # a deck object (牌組名稱 / 卡片, title / items),
+    # a {key: card} map or one bare card, the shapes
+    # restore reads (v3.10.538), used to export as an
+    # empty sheet beside the cards it plainly holds.
+    if isinstance(cards, dict):
+        inner = _deck_cards(cards)
+        cards = inner if inner is not None \
+            else _deck_cards_list(cards)
+    rows: list[Card] = []
+    for card in _as_cards(cards):
+        if isinstance(card, Card):
+            if all(type(getattr(card, name)) is str
+                   for name in ("question", "answer",
+                                "source", "hint")):
+                rows.append(card)
+            else:
+                rows.append(Card(
+                    _side_text(card.question, _QUESTION_KEYS),
+                    _side_text(card.answer, _ANSWER_KEYS),
+                    card.tags if isinstance(card.tags, list)
+                    and all(not isinstance(
+                        tag, (dict, list, tuple, set,
+                              frozenset))
+                        for tag in card.tags)
+                    else _tag_list(card.tags),
+                    _scalar_text(card.source),
+                    card.line, _clean_bool(card.cloze),
+                    _hint_text(card.hint)))
+        elif isinstance(card, dict):
+            _found, source = _backup_field(
+                card, ("source", "來源", "出處"),
+                lambda v: bool(_scalar_text(v).strip()))
+            rows.append(Card(
+                _card_question(card), _card_answer(card),
+                _card_tags(card), _scalar_text(source), 0,
+                _share_cloze(card),
+                _card_hint(card)))
+    return rows
+
+
 def export_cards(cards: list[Card], fmt: str) -> str:
     """Export ``cards`` as CSV, Anki TSV, printable HTML or a
     share pack.
@@ -6502,7 +6636,7 @@ def export_cards(cards: list[Card], fmt: str) -> str:
       ``&amp;`` does not come back byte-identical (the Anki
       export of the same card does).
     """
-    cards = _only_cards(cards)
+    cards = _export_card_list(cards)
     # v3.10.503: a format typed full-width (ＣＳＶ, ．ｃｓｖ)
     # or with a trailing dot (csv.) is the same format.
     fmt = "".join(
@@ -6510,6 +6644,23 @@ def export_cards(cards: list[Card], fmt: str) -> str:
         else ch for ch in _scalar_text(fmt)
         if ch not in "\u200b\u200c\u200d\ufeff")
     fmt = fmt.strip().lower().strip(".").strip()
+    # v3.10.540: the format named the way the buttons and
+    # files read is the same format — 匯出 Anki saves a
+    # .txt/.tsv, 列印 saves .html, 分享包 is .json, and
+    # 匯出 .md is a Markdown deck; every one of those
+    # names used to raise "unknown export format" beside
+    # the button that plainly says it.
+    fmt = {
+        "tsv": "anki", "txt": "anki", "anki txt": "anki",
+        "anki tsv": "anki", "text": "anki",
+        "html": "print", "printable": "print",
+        "列印": "print", "列印 html": "print",
+        "json": "share", "share pack": "share",
+        "分享包": "share", "分享": "share",
+        "md": "md", "markdown": "md", "牌組": "md",
+        "試算表": "csv", "excel": "csv",
+        "spreadsheet": "csv", "text/csv": "csv",
+    }.get(fmt, fmt)
     if fmt == "csv":
         buf = io.StringIO()
         writer = csv.writer(buf)
@@ -6529,6 +6680,8 @@ def export_cards(cards: list[Card], fmt: str) -> str:
         # the export as UTF-8 instead of ANSI/Big5 mojibake;
         # our own import strips it (stripBom/utf-8-sig).
         return "\ufeff" + buf.getvalue()
+    if fmt == "md":
+        return cards_to_deck_text(cards)
     if fmt == "print":
         return printable_html(cards)
     if fmt == "share":
@@ -11079,6 +11232,80 @@ SHARE_IMAGE_NOTE = (
     "放到牌組旁邊之前會顯示預留位置。")
 
 
+# v3.10.542: the share pack written the way it reads is
+# the same pack.  Only the exact kind/share_version keys
+# and value, a list-of-dicts images field, and the exact
+# cloze spelling were read, so a hand-edited pack (or
+# another app's export) carrying 類型: 分享包 / 版本: v1,
+# images as one note or a map, an image under src / 圖片
+# on the 答案 side, or 填空: 開啟 was rejected as not a
+# pack / damaged, lost its image notes, or un-clozed the
+# card beside the words that plainly say otherwise; the
+# maker and the share message likewise read a deck
+# object / {key: card} map / bare card and a lines or
+# {text: ...} name as an empty pack called "CardMark
+# deck", and a code re-encoded as standard base64 (+/ and
+# padding) or copied as CM1：… reported damaged.  Any
+# spelling counts now, phone and desktop; junk still
+# counts as junk and a good canonical pack still wins.
+# Mobile shareOn / shareImagesList mirror this.
+_SHARE_ON_WORDS = frozenset((
+    "enabled", "enable", "開啟", "開", "啟用", "是",
+    "✓", "✔", "☑", "填空", "cloze"))
+
+
+def _share_on(value) -> bool:
+    return _clean_bool(value) or (
+        isinstance(value, str)
+        and _backup_fold(value) in _SHARE_ON_WORDS)
+
+
+def _share_cloze(card) -> bool:
+    if not isinstance(card, dict):
+        return _share_on(getattr(card, "cloze", False))
+    for key, value in card.items():
+        if type(key) is str and _backup_fold(key) in (
+                "cloze", "iscloze", "clozecard", "填空",
+                "填空卡") and _share_on(value):
+            return True
+    return False
+
+
+_SHARE_IMAGE_REF_KEYS = (
+    "reference", "src", "url", "path", "file",
+    "圖片", "路徑", "檔案", "連結")
+_SHARE_IMAGE_SIDES = {
+    "question": "question", "q": "question",
+    "front": "question", "題目": "question",
+    "問題": "question", "正面": "question",
+    "answer": "answer", "a": "answer",
+    "back": "answer", "答案": "answer",
+    "背面": "answer"}
+
+
+def _share_images_list(value) -> list:
+    """Stored image notes as a list, any shape."""
+    if isinstance(value, (list, tuple)):
+        return list(value)
+    if isinstance(value, str):
+        return [value] if value.strip() else []
+    if isinstance(value, dict):
+        _found, ref = _backup_field(
+            value, _SHARE_IMAGE_REF_KEYS,
+            lambda v: bool(_side_text(
+                v, _SHARE_IMAGE_REF_KEYS).strip()))
+        if _found:
+            return [value]
+        return [item for item in value.values()
+                if isinstance(item, (dict, str))]
+    return []
+
+
+def _share_image_count(pack) -> int:
+    _found, value = _backup_field(pack, ("images", "圖片"))
+    return len(_share_images_list(value)) if _found else 0
+
+
 def _share_card_fields(card) -> dict:
     return _share_card_fields_checked(card)[0]
 
@@ -11098,13 +11325,13 @@ def _share_card_fields_checked(card) -> tuple[dict, bool]:
         # are the same tags (see _card_tags).
         tags = _card_tags(card, 33)
         hint = _card_hint(card)
-        cloze = _clean_bool(_backup_field(card, ("cloze",))[1])
+        cloze = _share_cloze(card)
     else:
         question = getattr(card, "question", "")
         answer = getattr(card, "answer", "")
         tags = _tag_list(getattr(card, "tags", []), 33)
         hint = getattr(card, "hint", "") or ""
-        cloze = _clean_bool(getattr(card, "cloze", False))
+        cloze = _share_cloze(card)
     # Scalar guard: a deeply nested / container field heals to
     # empty instead of RecursionError in str() (v3.7.2 QA).
     question = _scalar_text(question)
@@ -11155,6 +11382,15 @@ def make_share_pack(cards, name: str = "",
     ``images`` with the note above — the pack never pretends
     the photo files travelled with it.
     """
+    # v3.10.542: a deck object / {key: card} map / bare
+    # card makes the same pack (v3.10.541 print/export
+    # rule), keeping the deck's own name when none given.
+    if isinstance(cards, dict):
+        if not _side_text(name, _DECK_NAME_KEYS).strip():
+            name = _deck_name(cards)
+        inner = _deck_cards(cards)
+        cards = inner if inner is not None \
+            else _deck_cards_list(cards)
     entries = []
     images = []
     dropped_cards = 0
@@ -11198,7 +11434,8 @@ def make_share_pack(cards, name: str = "",
     # One display-safe line (v3.8.4): a name with newlines /
     # controls could inject fake instruction lines into the
     # share message built from this pack.
-    raw_name = _single_line(name)
+    raw_name = _single_line(
+        _side_text(name, _DECK_NAME_KEYS))
     clean_name = raw_name[:120] or "CardMark deck"
     return {
         "app": "cardmark", "kind": SHARE_KIND,
@@ -11257,7 +11494,18 @@ def parse_share_pack(data) -> dict:
             found, value = _backup_field(data, (canon,))
             if found:
                 data[canon] = value
-    if _backup_fold(data.get("kind")) != _backup_fold(SHARE_KIND):
+    # v3.10.542: 類型 / type and 版本 / version are the
+    # same fields, and a junk canonical kind/version no
+    # longer blocks a good twin beside it.
+    _kind_ok = lambda v: _backup_fold(v) in (  # noqa: E731
+        _backup_fold(SHARE_KIND), "share", "分享包",
+        "cardmark分享包")
+    if not _kind_ok(data.get("kind")):
+        _found, _value = _backup_field(
+            data, ("kind", "type", "類型", "種類"), _kind_ok)
+        if _found:
+            data["kind"] = _value
+    if not _kind_ok(data.get("kind")):
         raise ValueError(_bilingual(
             "not a CardMark share pack file",
             "這不是 CardMark 分享包檔案，請確認選對檔案"))
@@ -11266,23 +11514,34 @@ def parse_share_pack(data) -> dict:
     # True / -5 / absent used to pass here while the phone
     # called the same pack damaged, and "1_0" read as a
     # newer version here and damaged there.
-    raw_version = data.get("share_version")
-    version = None
-    if isinstance(raw_version, bool):
-        version = None
-    elif isinstance(raw_version, int):
-        version = raw_version
-    elif isinstance(raw_version, float) \
-            and raw_version.is_integer():
-        version = int(raw_version)
-    elif isinstance(raw_version, str):
-        digits = "".join(
-            str(unicodedata.digit(ch))
-            if unicodedata.category(ch) == "Nd" else ch
-            for ch in raw_version
-            if ch not in "\u200b\u200c\u200d\ufeff").strip()
-        if re.fullmatch(r"[+-]?[0-9]+", digits):
-            version = int(digits, 10)
+    def _share_version_of(value):
+        if isinstance(value, bool):
+            return None
+        if isinstance(value, int):
+            return value
+        if isinstance(value, float) and value.is_integer():
+            return int(value)
+        if isinstance(value, str):
+            digits = "".join(
+                str(unicodedata.digit(ch))
+                if unicodedata.category(ch) == "Nd" else ch
+                for ch in value
+                if ch not in "\u200b\u200c\u200d\ufeff").strip()
+            # v3.10.542: "v1" / "1.0" / 第1版 read as 1.
+            match = re.fullmatch(
+                r"(?:[vV]|第)?([+-]?[0-9]+)(?:\.0+)?版?",
+                digits)
+            if match:
+                return int(match.group(1), 10)
+        return None
+
+    version = _share_version_of(data.get("share_version"))
+    if version is None:
+        _found, _value = _backup_field(
+            data, ("share_version", "version", "版本"),
+            lambda v: _share_version_of(v) is not None)
+        if _found:
+            version = _share_version_of(_value)
     if version is None or version < 1:
         raise ValueError(_bilingual(
             "share pack is damaged (bad version)",
@@ -11328,26 +11587,41 @@ def parse_share_pack(data) -> dict:
             "分享包裡沒有可用的卡片"))
     images = []
     images_truncated = False
-    raw_images = data.get("images")
-    for entry in raw_images if isinstance(raw_images, list) else []:
+    # v3.10.542: one note, a {key: note} map or a bare
+    # reference string are the same images; a junk
+    # canonical field falls through to a 圖片 twin.
+    _found, raw_images = _backup_field(
+        data, ("images", "圖片"),
+        lambda v: bool(_share_images_list(v)))
+    for entry in _share_images_list(raw_images) \
+            if _found else []:
         # v3.10.506: Reference/Side/Alt/CardIndex spellings
-        # are the same image note.
-        _ref = _backup_field(entry, ("reference",))[1] \
-            if isinstance(entry, dict) else None
-        if isinstance(entry, dict) and _scalar_text(_ref):
+        # are the same image note; v3.10.542 adds src /
+        # 圖片, the 答案 side and lines/{text} alt text.
+        if isinstance(entry, str):
+            entry = {"reference": entry}
+        _ref = _side_text(_backup_field(
+            entry, _SHARE_IMAGE_REF_KEYS)[1],
+            _SHARE_IMAGE_REF_KEYS) \
+            if isinstance(entry, dict) else ""
+        if isinstance(entry, dict) and _ref.strip():
             if len(images) >= 2 * SHARE_MAX_CARDS:
                 images_truncated = True
                 break
-            reference = _scalar_text(_ref)
+            reference = _ref.strip()
             images_truncated = images_truncated \
                 or len(reference) > 2000
+            _side = _backup_fold(_backup_field(
+                entry, ("side", "面", "位置"))[1])
             images.append({
                 "card_index": _safe_int(_backup_field(
-                    entry, ("card_index",))[1]),
-                "side": _scalar_text(_backup_field(
-                    entry, ("side",))[1]) or "question",
-                "alt": _scalar_text(_backup_field(
-                    entry, ("alt",))[1]),
+                    entry, ("card_index", "index",
+                            "編號"))[1]),
+                "side": _SHARE_IMAGE_SIDES.get(
+                    _side, "question"),
+                "alt": _side_text(_backup_field(
+                    entry, ("alt", "說明", "替代文字"))[1],
+                    ("alt", "說明", "替代文字")),
                 "reference": reference[:2000],
             })
     if not images:  # older/hand-made packs: derive from card text
@@ -11365,17 +11639,21 @@ def parse_share_pack(data) -> dict:
         "name": (raw_name or "CardMark deck")[:120],
         "cards": cards, "images": images,
         "card_count": len(cards),
-        # v3.10.4: backup metadata cleans like card text.
-        "exported_at": _display_safe(
-            _scalar_text(data.get("exported_at"))),
-        "app_version": _display_safe(
-            _scalar_text(data.get("app_version"))),
-        "image_note": _scalar_text(data.get("image_note"))
+        # v3.10.4: backup metadata cleans like card text;
+        # v3.10.542: lines/{text: ...} metadata too.
+        "exported_at": _display_safe(_side_text(
+            data.get("exported_at"), ("exported_at",))),
+        "app_version": _display_safe(_side_text(
+            data.get("app_version"), ("app_version",))),
+        "image_note": _side_text(
+            data.get("image_note"), ("image_note",))
         or SHARE_IMAGE_NOTE,
         "truncated": bool(overflow_cards or truncated_cards
                           or images_truncated
                           or len(raw_name) > 120
-                          or _clean_bool(data.get("truncated"))),
+                          or _safe_int(data.get(
+                              "truncated_cards")) > 0
+                          or _share_on(data.get("truncated"))),
         "dropped_cards": dropped_cards
         + max(0, _safe_int(data.get("dropped_cards", 0))),
         "truncated_cards": truncated_cards
@@ -11479,10 +11757,15 @@ def _share_token_fold(token: str) -> str:
 
 _SHARE_TOKEN_CHARS = (
     r"A-Za-z0-9_\-\uff21-\uff3a\uff41-\uff5a"
-    r"\uff10-\uff19\uff3f\uff0d")
+    r"\uff10-\uff19\uff3f\uff0d"
+    # v3.10.542: a code re-encoded as standard base64
+    # (+/ and = padding, full-width spellings too) is
+    # the same code.
+    r"+/=\uff0b\uff0f\uff1d")
 _SHARE_PREFIX_RE = re.compile(
     r"[Cc\uff23\uff43][Mm\uff2d\uff4d][1\uff11]"
-    r"[.\uff0e\u3002]([" + _SHARE_TOKEN_CHARS + r"]+)")
+    r"[.\uff0e\u3002:\uff1a\-]\s*([" + _SHARE_TOKEN_CHARS
+    + r"]+)")
 
 
 def _try_share_token(token: str) -> dict:
@@ -11490,6 +11773,7 @@ def _try_share_token(token: str) -> dict:
         raise ValueError(_bilingual(
             "share code is too large",
             "分享碼太大了，請改用 .cardmark.json 檔案匯入"))
+    token = token.rstrip("=")
     padded = token + "=" * (-len(token) % 4)
     try:
         payload = base64.urlsafe_b64decode(
@@ -11567,7 +11851,7 @@ def decode_share_code(text: str) -> dict:
                 break
             seg = _share_token_fold(cont.group(1))
             after = text[pos + cont.end():pos + cont.end() + 1]
-            if seg.upper() == "CM1" and after in ".\uff0e\u3002":
+            if seg.upper() == "CM1" and after in ".\uff0e\u3002:\uff1a-":
                 break  # the next code, not a continuation
             segments.append(seg)
             total += len(seg)
@@ -11602,18 +11886,19 @@ def share_text(pack: dict, language: str = "zh",
     # v3.10.506: Name/Cards/Images spellings are the same
     # pack in the share message too.
     _f = lambda name: _backup_field(pack, (name,))[1]  # noqa: E731
-    parsed_name = _single_line(_f("name")) or "CardMark deck"
-    raw_cards = _f("cards")
+    # v3.10.542: 牌組名稱 / title, a lines/{text: ...}
+    # name, 卡片 / a {key: card} map / one bare card and
+    # one image note read the same in the message too.
+    parsed_name = _deck_name(pack) or "CardMark deck"
+    raw_cards = _deck_cards(pack)
     # The actual card list outranks a hand-written card_count
     # (v3.8.4): a lying/negative count used to print "-5 cards"
     # or promise cards the pack does not carry.
-    if isinstance(raw_cards, (list, tuple)):
+    if raw_cards is not None:
         count = len(raw_cards)
     else:
         count = max(0, _safe_int(_f("card_count")))
-    raw_images = _f("images")
-    image_count = len(raw_images) \
-        if isinstance(raw_images, (list, tuple)) else 0
+    image_count = _share_image_count(pack)
     code = ""
     if include_code:
         try:
@@ -11624,7 +11909,7 @@ def share_text(pack: dict, language: str = "zh",
         code = ""
     dropped = max(0, _safe_int(_f("dropped_cards")))
     shortened = max(0, _safe_int(_f("truncated_cards")))
-    truncated = _clean_bool(_f("truncated")) \
+    truncated = _share_on(_f("truncated")) \
         or dropped > 0 or shortened > 0
     if _clean_language(language) == "en":
         lines = [
@@ -13215,8 +13500,7 @@ def _clean_backup_decks(raw, *, complete: bool = False) -> list[dict]:
                 tags = _card_tags(
                     entry, None if complete else 32)
                 hint = _card_hint(entry)
-                cloze = _clean_bool(_backup_field(
-                    entry, ("cloze",))[1])
+                cloze = _share_cloze(entry)
             else:
                 continue
             if not complete:
@@ -13277,13 +13561,199 @@ def _strip_backup_secret_settings(settings) -> dict:
     path passed them through untouched, so a hand-edited
     backup (or settings dict) could carry a key into the
     next export.  Strip at every backup boundary."""
-    healed = _heal_json_value(settings) \
-        if isinstance(settings, dict) else {}
+    # v3.10.543: settings as a list of entries is the
+    # same settings (see _backup_settings_map).
+    healed = _heal_json_value(
+        _backup_settings_map(settings))
     if not isinstance(healed, dict):
         return {}
     return {k: v for k, v in healed.items()
             if _backup_fold(k)
             not in _BACKUP_SECRET_SETTING_KEYS}
+
+
+# v3.10.543: the backup written the way it reads is the
+# same backup.  Only the exact top-level keys and kind
+# value, a list-of-decks decks field, and map-shaped
+# stats/daily/settings were read, so a hand-edited backup
+# (or another app's export) carrying 類型: 備份 / 版本: v1,
+# 牌組 / 學習進度 / 每日紀錄 / 設定, decks as a {key: deck}
+# map or one bare deck, stats/daily as a list of entries
+# or settings as a list was rejected as not a backup /
+# damaged or restored with its settings gone, beside the
+# words that plainly say otherwise; a junk canonical field
+# also blocked a good twin beside it.  Any spelling counts
+# now, phone and desktop; junk still counts as junk, a
+# share pack is still not a backup, and a good canonical
+# backup still wins.  Mobile backupFieldAliases /
+# backupDecksList / backupStatsMap / backupDailyMap /
+# backupSettingsMap mirror this.
+_BACKUP_FIELD_ALIASES = {
+    "kind": ("kind", "type", "類型", "種類"),
+    "backup_version": ("backup_version", "version",
+                       "版本", "備份版本"),
+    "app_version": ("app_version", "程式版本",
+                    "應用程式版本"),
+    "exported_at": ("exported_at", "exported",
+                    "created_at", "匯出時間", "備份時間",
+                    "建立時間"),
+    "stats": ("stats", "progress", "records",
+              "學習進度", "進度"),
+    "daily": ("daily", "daily_history", "每日紀錄",
+              "每日"),
+    "decks": ("decks", "deck_list", "牌組", "牌組清單"),
+    "settings": ("settings", "設定", "偏好"),
+    "active_deck": ("active_deck", "current_deck",
+                    "目前牌組"),
+    "app": ("app", "應用程式", "程式"),
+}
+
+
+def _backup_kind_ok(value) -> bool:
+    return _backup_fold(value) in (
+        _backup_fold(BACKUP_KIND), "backup", "備份",
+        "cardmark備份")
+
+
+def _backup_version_of(value):
+    """A backup version spelling as a whole number/None."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    if isinstance(value, str):
+        digits = "".join(
+            str(unicodedata.digit(ch))
+            if unicodedata.category(ch) == "Nd" else ch
+            for ch in value
+            if ch not in "\u200b\u200c\u200d\ufeff").strip()
+        # "v1" / "1.0" / 第1版 read as 1 (v3.10.542 share
+        # rule); "1_0" still does not.
+        match = re.fullmatch(
+            r"(?:[vV]|第)?([+-]?[0-9]+)(?:\.0+)?版?",
+            digits)
+        if match:
+            return int(match.group(1), 10)
+    return None
+
+
+def _backup_decks_list(raw):
+    """Stored backup decks as a list, or None for junk."""
+    if isinstance(raw, (list, tuple)):
+        return list(raw)
+    if isinstance(raw, dict):
+        if _deck_cards(raw) is not None \
+                or _deck_name(raw).strip():
+            return [raw]
+        decks = []
+        for key, deck in raw.items():
+            if isinstance(deck, dict):
+                if not _deck_id(deck) \
+                        and _scalar_text(key).strip():
+                    deck = {**deck, "id": key}
+                decks.append(deck)
+        return decks
+    return None
+
+
+def _backup_stats_map(raw):
+    """Stored progress as a map, or None for junk."""
+    if isinstance(raw, dict):
+        return raw
+    if isinstance(raw, (list, tuple)):
+        out = {}
+        for rec in raw:
+            if not isinstance(rec, dict):
+                continue
+            _found, key = _backup_field(
+                rec, ("id", "card_id", "key", "編號",
+                      "卡片編號"),
+                lambda v: bool(_scalar_text(v).strip()))
+            if not _found:
+                key = _card_question(rec)
+            key = _scalar_text(key).strip()
+            if key:
+                out[key] = rec
+        return out or None
+    return None
+
+
+def _backup_daily_map(raw):
+    """Stored daily history as a map, or None for junk."""
+    if isinstance(raw, dict):
+        return raw
+    if isinstance(raw, (list, tuple)):
+        out = {}
+        for entry in raw:
+            if not isinstance(entry, dict):
+                continue
+            _found, day = _backup_field(
+                entry, ("date", "day", "日期", "日子"),
+                lambda v: bool(_scalar_text(v).strip()))
+            if _found:
+                out[_scalar_text(day).strip()] = entry
+        return out or None
+    return None
+
+
+def _backup_settings_map(raw):
+    """Stored settings as a map ({} for junk: recoverable)."""
+    if isinstance(raw, dict):
+        return raw
+    if isinstance(raw, (list, tuple)):
+        out = {}
+        for entry in raw:
+            if isinstance(entry, dict):
+                out.update(entry)
+        return out
+    return {}
+
+
+def _normalize_backup_data(data: dict) -> dict:
+    """Canonical top-level backup fields, any spelling.
+
+    A usable spelling wins in alias order (canonical
+    first); a junk/blank canonical field falls through to
+    a good twin, and when nothing usable exists the exact
+    canonical value stays so damage still rejects."""
+    usable = {
+        "kind": _backup_kind_ok,
+        "backup_version":
+            lambda v: _backup_version_of(v) is not None,
+        "stats": lambda v: bool(_backup_stats_map(v)),
+        "daily": lambda v: bool(_backup_daily_map(v)),
+        "decks": lambda v: bool(_backup_decks_list(v)),
+        "settings": lambda v: bool(_backup_settings_map(v)),
+        "app_version":
+            lambda v: bool(_scalar_text(v).strip()),
+        "exported_at":
+            lambda v: bool(_scalar_text(v).strip()),
+        "active_deck":
+            lambda v: isinstance(v, (int, float))
+            and not isinstance(v, bool),
+        "app": lambda v: bool(_scalar_text(v).strip()),
+    }
+    out = dict(data)
+    for canon, names in _BACKUP_FIELD_ALIASES.items():
+        found, value = _backup_field(
+            data, names, usable.get(canon))
+        if found:
+            out[canon] = value
+    decks = _backup_decks_list(out.get("decks"))
+    if decks is not None:
+        out["decks"] = decks
+    stats = _backup_stats_map(out.get("stats"))
+    if stats is not None:
+        out["stats"] = stats
+    daily = _backup_daily_map(out.get("daily"))
+    if daily is not None:
+        out["daily"] = daily
+    if "settings" in out:
+        out["settings"] = _backup_settings_map(
+            out.get("settings"))
+    return out
 
 
 def make_backup(stats: dict[str, dict], daily: dict | None = None,
@@ -13300,7 +13770,9 @@ def make_backup(stats: dict[str, dict], daily: dict | None = None,
     """
     by_id = {c.id: c for c in _only_cards(cards)}
     enriched = {}
-    raw_stats = stats if isinstance(stats, dict) else {}
+    # v3.10.543: progress/daily/decks in the shapes
+    # restore reads make the same backup, not an empty one.
+    raw_stats = _backup_stats_map(stats) or {}
     for key, rec in raw_stats.items():
         if not isinstance(rec, dict):
             continue
@@ -13325,10 +13797,11 @@ def make_backup(stats: dict[str, dict], daily: dict | None = None,
         "app_version": __version__,
         "exported_at": _scalar_text(exported_at),
         "stats": enriched,
-        "daily": _clean_daily(daily),
+        "daily": _clean_daily(_backup_daily_map(daily)),
         "settings": canonical_settings(
             _strip_backup_secret_settings(settings)),
-        "decks": _clean_backup_decks(decks, complete=True),
+        "decks": _clean_backup_decks(
+            _backup_decks_list(decks), complete=True),
     }
 
 
@@ -13353,15 +13826,12 @@ def parse_backup(data) -> dict:
     # and decks silently left behind, and a newer
     # backupVersion: 2 read as version 0.  The canonical
     # spelling wins over a look-alike twin.
-    data = dict(data)
-    for canon in ("kind", "backup_version", "app_version",
-                  "exported_at", "stats", "daily", "decks",
-                  "settings", "active_deck", "app"):
-        if canon not in data:
-            found, value = _backup_field(data, (canon,))
-            if found:
-                data[canon] = value
-    if _backup_fold(data.get("kind")) != _backup_fold(BACKUP_KIND):
+    # v3.10.543: 類型 / 牌組 / 學習進度 and the map/bare/
+    # list shapes are the same backup too (see
+    # _normalize_backup_data); a junk canonical field no
+    # longer blocks a good twin beside it.
+    data = _normalize_backup_data(data)
+    if not _backup_kind_ok(data.get("kind")):
         raise ValueError(_bilingual(
             "not a CardMark backup file",
             "這不是 CardMark 備份檔案，請確認選對檔案"))
@@ -13375,28 +13845,11 @@ def parse_backup(data) -> dict:
     # failed on the phone with a misleading reason.  Absent
     # still means 0 (oldest backups); an integer-valued
     # string stays legal.
-    raw_version = data.get("backup_version", 0)
-    version = None
-    if isinstance(raw_version, bool):
-        version = None
-    elif isinstance(raw_version, int):
-        version = raw_version
-    elif isinstance(raw_version, float) \
-            and raw_version.is_integer():
-        version = int(raw_version)
-    elif isinstance(raw_version, str):
-        # v3.10.505: full-width / other-script digits are
-        # the same number (the phone rejected "１" as
-        # damaged while desktop accepted it); int() also
-        # accepted "1_0", which the phone rejects — one
-        # spelling, one reading, both sides.
-        digits = "".join(
-            str(unicodedata.digit(ch))
-            if unicodedata.category(ch) == "Nd" else ch
-            for ch in raw_version
-            if ch not in "\u200b\u200c\u200d\ufeff").strip()
-        if re.fullmatch(r"[+-]?[0-9]+", digits):
-            version = int(digits, 10)
+    # v3.10.505: full-width / other-script digits are the
+    # same number; "1_0" still is not.  v3.10.543: "v1" /
+    # "1.0" / 第1版 read as 1 (see _backup_version_of).
+    version = _backup_version_of(
+        data.get("backup_version", 0))
     if version is None or version < 0:
         raise ValueError(_bilingual(
             "backup file is damaged (bad version)",
@@ -13446,10 +13899,10 @@ def parse_backup(data) -> dict:
             return 0
         total = 0
         for deck in raw_decks:
-            found, cards = _backup_field(
-                deck, ("cards",),
-                lambda v: isinstance(v, list))
-            if found:
+            # v3.10.543: cards as a map / bare card count
+            # too, so the dropped tally stays honest.
+            cards = _deck_cards(deck)
+            if cards is not None:
                 total += len(cards)
         return total
 
@@ -13632,6 +14085,88 @@ def _clamp_daily(daily: dict) -> dict:
             for day, entry in daily.items()}
 
 
+def clean_restore_mode(mode):
+    """Restore mode written the way the buttons read.
+
+    合併 / 覆蓋 are the words on the restore sheet, and
+    Merge / Overwrite with capitals, full-width letters or
+    stray spaces is the same choice; only the exact
+    ``merge`` / ``overwrite`` used to count, so the choice
+    written as it reads raised "unknown restore mode"
+    beside the button that plainly says it (v3.10.544).
+    Junk still returns None.  Mobile cleanRestoreMode
+    mirrors this."""
+    if isinstance(mode, dict):
+        _found, mode = _backup_field(
+            mode, ("mode", "restore_mode", "還原方式", "方式"))
+    elif isinstance(mode, (list, tuple)):
+        mode = mode[0] if mode else None
+    folded = _backup_fold(mode)
+    if folded in ("merge", "mergerestore", "restoreby"
+                  "merging", "合併", "合併還原", "還原合併"):
+        return "merge"
+    if folded in ("overwrite", "overwriterestore",
+                  "restorebyoverwriting", "覆蓋",
+                  "覆蓋還原", "還原覆蓋"):
+        return "overwrite"
+    return None
+
+
+def _folders_list(raw):
+    """Stored folders as a list, any shape restore reads.
+
+    A {key: folder} map or one bare folder used to merge
+    as no folders at all beside the folders it plainly
+    holds (v3.10.544)."""
+    if isinstance(raw, (list, tuple)):
+        return list(raw)
+    if isinstance(raw, dict):
+        _found, decks = _backup_field(
+            raw, ("decks", "members", "牌組", "成員"))
+        _found_name, name = _backup_field(
+            raw, ("name", "title", "名稱", "資料夾"))
+        if _found or (_found_name
+                      and _scalar_text(name).strip()):
+            return [raw]
+        folders = []
+        for key, folder in raw.items():
+            if isinstance(folder, dict):
+                if not _scalar_text(
+                        folder.get("id")).strip() \
+                        and _scalar_text(key).strip():
+                    folder = {**folder, "id": key}
+                folders.append(folder)
+        return folders
+    return []
+
+
+def _covers_map(raw):
+    """Stored deck covers as a map, any shape restore reads.
+
+    A list of {id, color, icon} entries (another app's
+    export) used to merge as no covers beside the covers
+    it plainly holds (v3.10.544)."""
+    if isinstance(raw, dict):
+        return raw
+    if isinstance(raw, (list, tuple)):
+        out = {}
+        for entry in raw:
+            if not isinstance(entry, dict):
+                continue
+            _found, key = _backup_field(
+                entry, ("id", "deck_id", "deck", "key",
+                        "編號", "牌組編號"),
+                lambda v: bool(_scalar_text(v).strip()))
+            if not _found:
+                continue
+            _found_cover, cover = _backup_field(
+                entry, ("cover", "封面"))
+            out[_scalar_text(key).strip()] = \
+                cover if _found_cover else entry
+        return out
+    return {}
+
+
 def merge_backup(current_stats: dict, current_daily: dict,
                  backup: dict, *, mode: str = "merge",
                  cards: list[Card] | None = None) -> tuple[dict, dict, dict]:
@@ -13646,11 +14181,23 @@ def merge_backup(current_stats: dict, current_daily: dict,
     just the later one), and daily ``correct`` is clamped to
     ``reviewed`` in both modes (v3.7.6).
     """
-    if mode not in ("merge", "overwrite"):
+    # v3.10.544: the mode written the way the buttons
+    # read (合併 / 覆蓋 / Merge) is the same choice, and
+    # a backup in the alias fields / list / map shapes
+    # parse_backup reads merges as the same backup —
+    # direct merge used to reject the mode and silently
+    # leave the progress, daily, settings and decks
+    # behind beside the words that plainly say them.
+    cleaned_mode = clean_restore_mode(mode)
+    if cleaned_mode is None:
         raise ValueError(_bilingual(
             f"unknown restore mode: {mode}",
             "不支援的還原方式，請選合併或覆蓋"))
-    backup = backup if isinstance(backup, dict) else {}
+    mode = cleaned_mode
+    backup = _normalize_backup_data(backup) \
+        if isinstance(backup, dict) else {}
+    current_stats = _backup_stats_map(current_stats) or {}
+    current_daily = _backup_daily_map(current_daily) or {}
     incoming: dict[str, dict] = {}
     raw_incoming = backup.get("stats")
     for key, rec in (raw_incoming.items()
@@ -13681,9 +14228,10 @@ def merge_backup(current_stats: dict, current_daily: dict,
         # from parse_backup's flags, or the raw keys for a
         # hand-built backup dict.
         stats_present = backup.get(
-            "stats_present", "stats" in backup)
+            "stats_present", "stats" in backup) or bool(incoming)
         daily_present = backup.get(
-            "daily_present", "daily" in backup)
+            "daily_present", "daily" in backup) or bool(
+                _clean_daily(backup.get("daily")))
         stats = incoming if stats_present \
             else _clean_stats(current_stats)
         daily = _clamp_daily(_clean_daily(backup.get("daily"))) \
@@ -13704,6 +14252,15 @@ def merge_backup(current_stats: dict, current_daily: dict,
     settings = canonical_settings(
         _strip_backup_secret_settings(
             backup.get("settings")))
+    # v3.10.544: folders as a map / bare folder and
+    # covers as a list ride along in the shapes the
+    # restore union reads, not dropped beside them.
+    if "folders" in settings:
+        settings["folders"] = clean_folders(
+            _folders_list(settings.get("folders")))
+    if "deck_covers" in settings:
+        settings["deck_covers"] = clean_deck_covers(
+            _covers_map(settings.get("deck_covers")))
     return stats, daily, settings
 
 
@@ -14709,7 +15266,9 @@ def cards_to_deck_text(cards: list[Card], title: str = "Imported") -> str:
     # import-target writer; every other export keeps them as a
     # row the importer then skips with a warning.
     blocks = []
-    for c in _as_cards(cards):
+    # v3.10.540: dict-shaped cards export like restore
+    # reads them (see _export_card_list), not as nothing.
+    for c in _export_card_list(cards):
         if not (_scalar_text(getattr(c, "question", "")).strip()
                 and _scalar_text(getattr(c, "answer", "")).strip()):
             continue
@@ -16007,7 +16566,9 @@ def _print_linked_images(cards) -> int:
     can say so in plain words.
     """
     count = 0
-    for card in cards:
+    # v3.10.541: alias/container cards count their
+    # linked photos too, like the rows they print as.
+    for card in _export_card_list(cards):
         for text in (card.question, card.answer, card.hint):
             # v3.10.501: code is the lesson, not a picture.
             prose = _print_prose(text)
@@ -16051,15 +16612,30 @@ def printable_html(cards: list[Card], title: str = "CardMark",
     ring, and reduced-motion / forced-colors preferences are
     honoured even though the sheet itself is static.
     """
-    zh = _clean_language(language) == "zh"
+    # v3.10.541: the language/title written the way
+    # they read are the same language/title — a title
+    # stored as lines or {text: ...} printed as the
+    # bare "CardMark" (phone: "[object Object]"), a
+    # deck object printed without its own name, and
+    # 簡體中文 / cht read as English on the phone.
+    zh = _clean_language(_side_text(
+        language, ("language", "lang", "語言"))) == "zh"
     # Fixed bilingual pairs (v3.8.6): the language-dependent
     # label plus a fixed English suffix printed
     # "Question / Question" in English mode.
-    cards = _only_cards(cards)
+    # v3.10.540: dict-shaped cards print like restore
+    # reads them (see _export_card_list).
+    deck_title = _deck_name(cards) \
+        if isinstance(cards, dict) else ""
+    cards = _export_card_list(cards)
     # One display-safe line, capped: a deck title is a heading,
     # not a document, and must not inject controls/bidi marks
     # into the <title> a screen reader announces first.
-    title = _single_line(title)[:200] or "CardMark"
+    title = _single_line(_side_text(
+        title, _DECK_NAME_KEYS))[:200]
+    if (not title or title == "CardMark") and deck_title:
+        title = deck_title[:200]
+    title = title or "CardMark"
     rows = []
     for i, card in enumerate(cards, start=1):
         # v3.10.501: look-alike tags are one tag (v3.10.472)
@@ -16641,11 +17217,14 @@ def build_parser() -> argparse.ArgumentParser:
                              "duplicate questions are skipped"
                              "（匯入 CSV/TSV/Anki 檔，寫成 Markdown 牌組）")
     parser.add_argument("--export",
-                        choices=["csv", "anki", "print", "share"],
+                        choices=["csv", "anki", "print", "share",
+                                 "md"],
                         default=None,
                         help="Export cards as CSV, Anki TSV, printable "
-                             "HTML or a share pack and exit"
-                             "（匯出 CSV／Anki／列印 HTML／分享包）")
+                             "HTML, a share pack or a Markdown deck "
+                             "and exit"
+                             "（匯出 CSV／Anki／列印 HTML／分享包／"
+                             "Markdown 牌組）")
     parser.add_argument("--output", type=Path, default=None,
                         help="Write --export output to this file instead of stdout（輸出寫入檔案）")
     parser.add_argument("--split-text", type=Path, default=None,
