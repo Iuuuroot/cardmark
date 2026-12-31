@@ -1311,6 +1311,10 @@ function canonicalSettings(settings) {
        // canonical_settings).
        ["favouritedecks", "starreddecks", "收藏牌組"]
          .includes(folded) ? "favorite_decks" :
+       // v3.10.602: recent decks under 最近使用 /
+       // 最近牌組 (mirrors canonical_settings).
+       ["最近使用", "最近牌組", "recentdeckslist"]
+         .includes(folded) ? "recent_decks" :
        // v3.10.531: the goal under 每日目標 /
        // daily_target / goal / target (mirrors
        // canonical_settings).
@@ -1423,6 +1427,16 @@ function canonicalSettings(settings) {
     out.favorite_decks = Object.keys(favs).filter(
       (key) => key.trim() && cleanBool(favs[key]));
   }
+  // v3.10.602: recent/history as a
+  // {deck: true} map heal to the list (mirrors desktop).
+  for (const key of ["recent_decks", "deck_history"]) {
+    const value = out[key];
+    if (value && typeof value === "object" &&
+               !Array.isArray(value)) {
+      out[key] = Object.keys(value).filter(
+        (name) => name.trim() && cleanBool(value[name]));
+    }
+  }
   return out;
 }
 // v3.10.470: one recent_results entry as 1/0, or null for
@@ -1532,6 +1546,19 @@ const RECORD_KEYS = [
   "suspendedUntil"];
 const RECORD_KEY_BY_FOLD = new Map(
   RECORD_KEYS.map((name) => [backupFold(name), name]));
+// v3.10.602: a progress record naming its card q/a,
+// front/back or 題目/答案 is the same face (mirrors
+// desktop) — only question/answer re-keyed on restore.
+for (const alias of QUESTION_KEYS) {
+  if (!RECORD_KEY_BY_FOLD.has(backupFold(alias))) {
+    RECORD_KEY_BY_FOLD.set(backupFold(alias), "question");
+  }
+}
+for (const alias of ANSWER_KEYS) {
+  if (!RECORD_KEY_BY_FOLD.has(backupFold(alias))) {
+    RECORD_KEY_BY_FOLD.set(backupFold(alias), "answer");
+  }
+}
 // v3.10.563 perf: Set lookup, not a 19-entry linear scan
 // for every key of every record in whole-deck sweeps.
 const RECORD_KEY_SET = new Set(RECORD_KEYS);
@@ -1654,6 +1681,17 @@ function canonicalizeRecord(rec) {
         typeof v === "number" && v > 0 &&
         v <= 4102444800000);
       if (usable !== undefined) out[canon] = usable;
+    } else if (canon === "question" || canon === "answer") {
+      // v3.10.602: lines / {text: ...} sides read like
+      // a card side; junk canonical falls to a q/a twin.
+      const keys = canon === "question"
+        ? QUESTION_KEYS : ANSWER_KEYS;
+      let chosen = "";
+      for (const value of [...exact, ...aliases]) {
+        chosen = sideText(value, keys);
+        if (chosen.trim()) break;
+      }
+      out[canon] = chosen;
     } else {
       const usable = [...exact, ...aliases].find((v) =>
         (typeof v === "string" || typeof v === "number") &&
@@ -1784,30 +1822,18 @@ function cleanDaily(raw) {
   return out;
 }
 function dailyCount(entry, name) {
-  // v3.10.508 mirror of desktop _daily_count: a count
-  // under a look-alike spelling (Reviewed, the
-  // full-width key) is the same count; spellings of
-  // one count keep the stronger number.
+  // v3.10.508 mirror of desktop _daily_count; v3.10.602:
+  // total / 複習 and right / 答對 are the same counts.
+  const aliases = name === "reviewed"
+    ? ["reviewed", "reviews", "total", "複習", "總複習",
+       "複習數", "已複習", "複習張數"]
+    : ["correct", "right", "答對", "正確", "答對數",
+       "答對張數"];
+  const folded = new Set(aliases.map(backupFold));
   let best = 0;
   for (const key of Object.keys(entry)) {
-    if (key === name) {
-      best = Math.max(best, safeNum(entry[key]));
-      continue;
-    }
-    if (key && /^[A-Za-z]/.test(key) &&
-        key[0].toLowerCase() !== name[0]) continue;
-    // v3.10.563 perf: plain ASCII word folds by case only.
-    if (/^[A-Za-z]+$/.test(key)) {
-      if (key.toLowerCase() === name) {
-        best = Math.max(best, safeNum(entry[key]));
-      }
-      continue;
-    }
-    const text = key.trim()
-      .replace(/[\u200b\u200c\u200d\ufeff]/g, "")
-      .replace(/[\uff01-\uff5e]/g, (ch) =>
-        String.fromCharCode(ch.charCodeAt(0) - 0xFEE0));
-    if (text.toLowerCase() === name) {
+    if (aliases.includes(key) ||
+        folded.has(backupFold(key))) {
       best = Math.max(best, safeNum(entry[key]));
     }
   }
@@ -2156,6 +2182,7 @@ const COUNT_COPY_SINGULARS = [
   ["missed card(s)", "missed card"],
   ["pairable pair(s)", "pairable pair"],
   ["active days", "active day"],
+  ["lives left", "life left"],
   ["new cards are", "new card is"],
   ["damaged entries in saved data were", "damaged entry in saved data was"],
   ["cover(s) (hidden until you flip it); they are", "cover (hidden until you flip it); it is"],
@@ -7287,7 +7314,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.601",
+    app_version: "3.10.606",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -12019,7 +12046,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   const cleanName = shareSingleLine(name);
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.601",
+    share_version: SHARE_VERSION, app_version: "3.10.606",
     name: [...cleanName].slice(0, 120).join("") ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -14950,30 +14977,40 @@ function mergePendingProgress(local, healed, base) {
           ? recordFavorite(r) : cleanBool(r && r[flag]);
         const localFlag = flagValue(rec);
         const remoteFlag = flagValue(healedStats[id]);
-        if (baseRec && localFlag !== flagValue(baseRec) &&
-            remoteFlag === flagValue(baseRec)) {
+        // v3.10.603: the flag is three-way like the desktop
+        // — the side that changed it since base wins.  A
+        // star/pause the other tab just removed used to
+        // resurrect whenever this tab had only graded the
+        // card, because local-true/remote-false read as a
+        // pending star.  No base record (made on both
+        // sides): either side's flag stays.
+        const chosen = baseRec
+          ? (localFlag !== flagValue(baseRec)
+             ? localFlag : remoteFlag)
+          : (localFlag || remoteFlag);
+        if (chosen !== flagValue(winner) ||
+            (flag === "favorite" && chosen)) {
           if (flag === "favorite") popFavoriteKeys(ensure());
-          if (localFlag) ensure()[flag] = true;
+          if (chosen) ensure()[flag] = true;
           else delete ensure()[flag];
-          if (flag === "suspended" && !localFlag) {
+          if (flag === "suspended" && !chosen) {
             delete ensure().suspendedUntil;
           }
-        } else if (localFlag && !remoteFlag) {
-          if (flag === "favorite") popFavoriteKeys(ensure());
-          ensure()[flag] = true;
-        } else if (remoteFlag && !localFlag &&
-            (!baseRec || flagValue(baseRec) !== remoteFlag)) {
-          // The other tab starred/suspended a card this tab
-          // only graded: the flag survives the count merge.
-          if (flag === "favorite") popFavoriteKeys(ensure());
-          ensure()[flag] = true;
         }
       }
       if (merged && merged.suspended) {
-        merged.suspendedUntil = Math.max(
-          Number(merged.suspendedUntil) || 0,
-          Number(rec.suspendedUntil) || 0,
-          Number(healedStats[id].suspendedUntil) || 0);
+        // v3.10.603: the expiry is three-way too, like the
+        // desktop — max() resurrected the longer old expiry
+        // this tab had just shortened.
+        const until = (r) => Number(r && r.suspendedUntil) || 0;
+        const baseUntil = until(baseRec);
+        const chosenUntil = until(rec) !== baseUntil
+          ? until(rec)
+          : (until(healedStats[id]) !== baseUntil
+             ? until(healedStats[id]) : baseUntil);
+        if (chosenUntil > 0) {
+          merged.suspendedUntil = chosenUntil;
+        } else delete merged.suspendedUntil;
       }
       if (merged) stats[id] = merged;
     }
@@ -15231,7 +15268,23 @@ function mergePendingProgress(local, healed, base) {
         have--;
       }
     }
-    return [{ ...deck,
+    // v3.10.603: deck fields beyond name/star/cards (a
+    // description an import carried) merged whole from
+    // the other tab — this tab's change vanished whenever
+    // the other tab edited a card.  Per field three-way,
+    // like the cards above.
+    const mergedDeck = { ...deck };
+    for (const key of new Set([...Object.keys(bas),
+                               ...Object.keys(loc),
+                               ...Object.keys(deck)])) {
+      if (["cards", "name", "favorite", "id"]
+          .includes(key)) continue;
+      if (sameJson(loc[key], bas[key]) &&
+          (key in loc) === (key in bas)) continue;
+      if (key in loc) setOwn(mergedDeck, key, loc[key]);
+      else delete mergedDeck[key];
+    }
+    return [{ ...mergedDeck,
              cards: reorderByLocal(
                cards,
                (loc.cards || []).map((c) => cardId(c)),
@@ -15346,7 +15399,12 @@ function mergePendingProgress(local, healed, base) {
       }
       folders.push({ ...folder,
         name: threeWay(l.name, b.name, folder.name),
-        decks: decks.slice(0, MAX_FOLDER_DECKS) });
+        // v3.10.603: membership order is a change too —
+        // reordering a folder's decks here lost to the
+        // other tab merely renaming the folder.
+        decks: reorderByLocal(decks, l.decks || [],
+          b.decks || [], folder.decks || [],
+          (id) => id).slice(0, MAX_FOLDER_DECKS) });
     }
     for (const folder of localFolderList) {
       if (!folder || folders.some((f) => f.id === folder.id)) {
@@ -15518,20 +15576,32 @@ function mergePendingProgress(local, healed, base) {
         !Array.isArray(v);
       if (healedChanged && plain(local[key]) &&
           plain(healed[key])) {
-        const bas = plain(base[key]) ? base[key] : {};
-        const out = { ...healed[key] };
-        for (const field of new Set([
-            ...Object.keys(bas), ...Object.keys(local[key]),
-            ...Object.keys(healed[key])])) {
-          if (sameJson(local[key][field], bas[field]) &&
-              (field in local[key]) === (field in bas)) {
-            continue;
+        // v3.10.603: per field all the way down — a nested
+        // structured field both tabs changed landed whole
+        // from this tab, losing the other tab's subfield.
+        const mergeExtra = (loc, hea, bas, depth) => {
+          const out = { ...hea };
+          for (const field of new Set([
+              ...Object.keys(bas), ...Object.keys(loc),
+              ...Object.keys(hea)])) {
+            if (sameJson(loc[field], bas[field]) &&
+                (field in loc) === (field in bas)) {
+              continue;
+            }
+            if (!(field in loc)) { delete out[field]; continue; }
+            if (depth < 32 && plain(loc[field]) &&
+                plain(hea[field])) {
+              setOwn(out, field, mergeExtra(loc[field],
+                hea[field],
+                plain(bas[field]) ? bas[field] : {},
+                depth + 1));
+            } else setOwn(out, field, loc[field]);
           }
-          if (field in local[key]) {
-            setOwn(out, field, local[key][field]);
-          } else delete out[field];
-        }
-        setOwn(merged, key, out);
+          return out;
+        };
+        setOwn(merged, key, mergeExtra(local[key],
+          healed[key],
+          plain(base[key]) ? base[key] : {}, 0));
       } else if (key in local) setOwn(merged, key, local[key]);
       else delete merged[key];
     }
@@ -15983,6 +16053,8 @@ if (typeof document !== "undefined") {
       emptyMistakesHint: "先換「全部」練習，答錯的卡會自動收集到這裡；之後連續答對兩次，就會離開錯題本。配對配錯、考試沒作答不會進來。",
       searchMore: "還有 {n} 筆 — 輸入更精確的關鍵字縮小範圍",
       browserMore: "僅顯示前 {shown} 筆（共 {total} 筆）— 搜尋縮小範圍",
+      browserDue: "到期 {date}", browserNew: "還沒學過",
+      browserAccuracy: "答對率 {n}%",
       reveal: "顯示答案", grades: ["1 不會", "2 有點難", "3 記得", "4 很熟"],
       question: "題目", answer: "答案", progress: "第 {i} / {n} 張",
       import: "匯入 .md", export: "匯出 .md", add: "新增卡", photo: "拍照",
@@ -16100,6 +16172,7 @@ if (typeof document !== "undefined") {
       blocksNear: "差一點點！拼字接近了",
       blocksWrong: "✗ 不對，再想想",
       blocksLanded: "💥 方塊落地！正確答案：{a}",
+      blocksLivesLeft: "還剩 {n} 條命",
       blocksGameOver: "遊戲結束！分數 {score} · 消除 {cleared} · Lv.{level}",
       blocksHint: "方塊落地前打出答案消除它，速度會越來越快。",
       mcCorrect: "✓ 答對了", mcWrong: "✗ 正確答案：{a}",
@@ -16500,6 +16573,8 @@ if (typeof document !== "undefined") {
       emptyMistakesHint: "Practise under \u201cAll\u201d first — missed cards collect here automatically, and two correct in a row moves a card out. Match misses and unanswered exam cards do not enter.",
       searchMore: "{n} more \u2014 type a more specific keyword to narrow it down",
       browserMore: "Showing first {shown} of {total} \u2014 search to narrow it down",
+      browserDue: "Due {date}", browserNew: "Not studied yet",
+      browserAccuracy: "{n}% correct",
       noResult: "No cards match", reveal: "Show answer",
       grades: ["1 Forgot", "2 Shaky", "3 Got it", "4 Easy"],
       question: "Question", answer: "Answer", progress: "Card {i} / {n}",
@@ -16626,6 +16701,7 @@ if (typeof document !== "undefined") {
       blocksNear: "Almost! The spelling is close",
       blocksWrong: "✗ Not quite — think again",
       blocksLanded: "💥 It landed! Correct answer: {a}",
+      blocksLivesLeft: "{n} lives left",
       blocksGameOver: "Game over! Score {score} · cleared {cleared} · Lv.{level}",
       blocksHint: "Type the answer before the block lands — it keeps speeding up.",
       mcCorrect: "✓ Correct", mcWrong: "✗ Correct answer: {a}",
@@ -17783,6 +17859,18 @@ if (typeof document !== "undefined") {
       return true;
     }
     return false;
+  }
+  // v3.10.605: finishing MC/exam/Learn/typed hid or
+  // disabled the focused option/input, so focus fell to
+  // <body> beside the Again button (normal grading already
+  // handed focus over; these finishes never did).  Only
+  // rescue a dropped focus — a timer finish while the user
+  // is in a sheet must not steal it.
+  function focusDoneIfDropped() {
+    if (document.activeElement === document.body &&
+        !$("done").hidden) {
+      focusStudyFlow();
+    }
   }
   // v3.8.1 error-recovery UX: a dismissible banner (not just a
   // vanishing toast) explains what happened and the next step.
@@ -19891,6 +19979,10 @@ if (typeof document !== "undefined") {
     setAttr($("shuffle"), "aria-checked",
             String(!!state.shuffle));
     setText($("lang"), state.lang === "zh" ? "English" : "繁體中文");
+    // v3.10.605: the label is in the other language; say so,
+    // or a screen reader pronounces it with this UI's voice.
+    setAttr($("lang"), "lang",
+            state.lang === "zh" ? "en" : "zh-Hant");
     // v3.10.27: theme/star/next are inline SVG, not text
     // glyphs (☀/☾/★/☆/→ rendered inconsistently per font).
     // v3.10.55 theme morph (react-toggle-dark-mode
@@ -19909,6 +20001,11 @@ if (typeof document !== "undefined") {
       themeBtn._label = themeBtn.querySelector(".theme-label");
     }
     setText(themeBtn._label,
+      themeInfo(state.theme)[state.lang === "en" ? "en" : "zh"]);
+    // v3.10.605: the visible label is the theme's name, so
+    // the accessible name carries it too (voice control
+    // speaks what it sees); it was only "toggle theme".
+    setAttr(themeBtn, "aria-label", t("ariaTheme") + "\uFF1A" +
       themeInfo(state.theme)[state.lang === "en" ? "en" : "zh"]);
     setAttr(themeBtn, "aria-pressed",
             String(themeInfo(state.theme).dark));
@@ -20300,6 +20397,7 @@ if (typeof document !== "undefined") {
     mcCurrent = null; mcAnswered = false; mcAnsweredIndex = null; mcFeedback = "";
     if (exam && index >= queue.length) { finishExam(false); return; }
     render();
+    focusDoneIfDropped();
     animateNextCardIn();
   }
   function undoGrade() {
@@ -21556,6 +21654,7 @@ if (typeof document !== "undefined") {
       again: () => startLearn(),
     } : null;
     render();
+    focusDoneIfDropped();
   }
   function matchBestKey(pairs) { return "matchBest" + pairs; }
   function renderMatchStatus() {
@@ -21920,6 +22019,7 @@ if (typeof document !== "undefined") {
       again: () => startTyped(mode),
     } : null;
     render();
+    focusDoneIfDropped();
   }
   // ---- v3.5.7: Test generator ----
   function testSourceCards() {
@@ -22198,8 +22298,12 @@ if (typeof document !== "undefined") {
       $("blocks-input").value = "";
       haptic("wrong");
       if (event.result === "game_over") { finishBlocks(); return; }
+      // v3.10.605: lives were hearts in a silent status
+      // line; say how many are left in words.
       setBlocksFeedback(
-        t("blocksLanded", { a: event.expected }), "bad");
+        t("blocksLanded", { a: event.expected }) + " · " +
+        t("blocksLivesLeft", { n: Math.max(0, blocks.lives) }),
+        "bad");
       const block = $("blocks-block");
       block.classList.remove("pop");
       void block.offsetWidth;
@@ -23032,6 +23136,7 @@ if (typeof document !== "undefined") {
       },
     };
     render();
+    focusDoneIfDropped();
   }
   // controls
   // Scope chips only: practice-mode buttons must never reset the
@@ -23192,8 +23297,12 @@ if (typeof document !== "undefined") {
     const btn = $("theme");
     if (btn && btn._label) setText(btn._label,
       themeInfo(state.theme)[state.lang === "en" ? "en" : "zh"]);
-    if (btn) setAttr(btn, "aria-pressed",
-      String(themeInfo(state.theme).dark));
+    if (btn) {
+      setAttr(btn, "aria-label", t("ariaTheme") + "\uFF1A" +
+        themeInfo(state.theme)[state.lang === "en" ? "en" : "zh"]);
+      setAttr(btn, "aria-pressed",
+        String(themeInfo(state.theme).dark));
+    }
     save(true);
   }
   let themeSheetOpen = false;
@@ -26790,10 +26899,23 @@ if (typeof document !== "undefined") {
       const meta = document.createElement("span");
       meta.className = "browser-meta";
       meta.textContent =
-        `[${rec.due || "new"}${acc !== null
+        `[${rec.due || t("browserNew")}${acc !== null
           ? " · " + Math.round(acc * 100) + "%" : ""}]` +
         (card.tags.length
           ? " " + card.tags.map((x) => "#" + x).join(" ") : "");
+      // v3.10.605: the checkbox name was the row text —
+      // star/warning glyphs, bracketed meta and an English
+      // "new" in a Chinese UI.  Name it in plain words.
+      box.setAttribute("aria-label", [
+        recordFavorite(rec) ? t("fav") : "",
+        isLeech(rec) ? t("leeches") : "",
+        rowSpeech.qSpeech + " → " + rowSpeech.aSpeech,
+        rec.due ? t("browserDue", { date: rec.due })
+          : t("browserNew"),
+        acc !== null ? t("browserAccuracy",
+          { n: Math.round(acc * 100) }) : "",
+        card.tags.map((x) => "#" + x).join(" "),
+      ].filter(Boolean).join(" · "));
       text.appendChild(main);
       text.appendChild(meta);
       row.appendChild(box);

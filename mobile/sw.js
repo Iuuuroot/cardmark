@@ -4,7 +4,7 @@
 // tests/test_v360.py + tests/test_mobile.mjs cross-check this
 // list against mobile/ on disk and OFFLINE_SHELL in app.js, so
 // a new asset can never silently miss the precache.
-const CACHE = "cardmark-v3.10.601";
+const CACHE = "cardmark-v3.10.606";
 const SHELL = ["./", "index.html", "style.css", "app.js",
                "manifest.json", "icon-180.png", "icon-192.png", "icon-512.png",
                "icon-maskable-512.png",
@@ -114,7 +114,9 @@ function runtimeKey(key) {
 function migrateRuntime(cache) {
   const failed = new Set();
   if (typeof cache.keys !== "function") {
-    return Promise.resolve(failed);
+    // v3.10.604: cannot migrate = keep the sources
+    // (null below), never delete them unmigrated.
+    return Promise.resolve(null);
   }
   return caches.keys().then((keys) => {
     const sources = olderCaches(keys);
@@ -177,7 +179,13 @@ function migrateRuntime(cache) {
         .then(() => trimRuntime(cache))
         .then(() => failed);
     });
-  }).catch(() => failed);
+  // v3.10.604: a wholesale migration failure (listing
+  // caches/keys rejects) used to resolve with an empty
+  // failed set, so activate deleted every older cache
+  // and its unmigrated runtime files anyway.  Null
+  // means keep them all; per-source copy failures
+  // above still name just their source.
+  }).catch(() => null);
 }
 
 self.addEventListener("activate", (e) => {
@@ -189,7 +197,14 @@ self.addEventListener("activate", (e) => {
   e.waitUntil(
     caches.open(CACHE)
       .then((cache) => Promise.all(
-        SHELL.map((url) => cache.match(url)))
+        // v3.10.604: "./" is the same document as
+        // index.html, and a root navigation falls back
+        // to index.html offline — that one duplicate
+        // entry being evicted must not keep every older
+        // cache (and its unmigrated runtime files)
+        // forever beside a whole shell.
+        SHELL.filter((url) => url !== "./")
+          .map((url) => cache.match(url)))
         .then((hits) => ({ cache, hits })))
       .then(({ cache, hits }) => {
         if (hits.some((hit) => !hit)) return null;
@@ -198,6 +213,7 @@ self.addEventListener("activate", (e) => {
             keys.filter((k) => k.startsWith("cardmark-") &&
                                 k !== CACHE &&
                                 cacheCmp(k) !== 1 &&
+                                failed !== null &&
                                 !failed.has(k))
               .map((k) => caches.delete(k)))));
       })
@@ -275,6 +291,11 @@ function trimRuntime(cache) {
 function storable(res) {
   if (!res.headers ||
       typeof res.headers.get !== "function") return true;
+  // v3.10.604: a response that sets a cookie is a
+  // personal answer, like the no-store/private ones
+  // below — it must not outlive the session in the
+  // runtime cache and be served offline later.
+  if (res.headers.get("set-cookie")) return false;
   const cc = (res.headers.get("cache-control") || "")
     .toLowerCase();
   if (/(^|,)\s*(no-store|private)\b/.test(cc)) return false;
@@ -361,7 +382,13 @@ self.addEventListener("fetch", (e) => {
   }
   e.respondWith(
     fetch(e.request).then((res) => {
-      if (!isShell && !ranged && res.ok && res.status !== 206 &&
+      // v3.10.604: an authorized answer is personal
+      // even when the server forgets no-store/private.
+      const authorized = !!(e.request.headers &&
+        typeof e.request.headers.get === "function" &&
+        e.request.headers.get("authorization"));
+      if (!isShell && !ranged && !authorized &&
+          res.ok && res.status !== 206 &&
           res.type === "basic" && storable(res)) {
         const copy = res.clone();
         caches.open(CACHE)

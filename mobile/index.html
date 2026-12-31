@@ -269,7 +269,7 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
 <p id="test-bar" class="learn-bar test-bar" hidden></p>
 
 <div class="search-row">
-  <input id="search" type="search" autocomplete="off" enterkeyhint="search" data-i18n-aria="ariaSearch">
+  <input id="search" type="search" autocomplete="off" enterkeyhint="search" aria-controls="results" data-i18n-aria="ariaSearch">
   <button id="star" class="star" data-i18n-aria="ariaStar" aria-checked="false" role="switch"><svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3.6l2.6 5.4 5.9.8-4.3 4.1 1 5.8L12 17l-5.2 2.7 1-5.8L3.5 9.8l5.9-.8z"/></svg></button>
 </div>
 <div id="results" hidden></div>
@@ -482,7 +482,7 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
   <div class="sheet-card browser-card" role="dialog" aria-modal="true" aria-labelledby="browser-title">
     <div class="sheet-grabber" aria-hidden="true"></div>
     <h2 id="browser-title" data-i18n="browserTitle">卡片瀏覽器</h2>
-    <input id="browser-search" type="search" autocomplete="off" enterkeyhint="search" data-i18n-aria="ariaSearch">
+    <input id="browser-search" type="search" autocomplete="off" enterkeyhint="search" aria-controls="browser-list" data-i18n-aria="ariaSearch">
     <div class="browser-sort browser-mastery">
       <button class="pill ghost on" data-mastery="" aria-pressed="true" data-i18n="masteryAll">全部（不篩選）</button>
       <button class="pill ghost" data-mastery="unseen" aria-pressed="false" data-i18n="masteryUnseen">還沒學過</button>
