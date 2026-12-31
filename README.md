@@ -30,8 +30,9 @@ terminal, the desktop GUI, or the mobile app (PWA + Android APK). Every
 review is graded and scheduled with the SM-2 algorithm, so cards come
 back right before you would forget them. A full study suite sits on top
 of the same decks — four focused modes: Learn, multiple choice, a timed
-exam and Match — plus photo cards (Gemini online with your own key, or
-made on this device offline), folders, a mastery overview, starred-only practice,
+exam and Match — plus photo cards (Gemini online with your own key; local
+making hands the photo to Gemini first when linked, and reads
+on this device offline when not), folders, a mastery overview, starred-only practice,
 Quizlet-format import and full offline support. Tags, cloze deletions,
 code-block answers, typed answers, deck validation, statistics, and
 CSV/Anki export are all built in. Everything runs locally: no account,
@@ -65,7 +66,7 @@ no cloud, your decks stay plain files you own.
 | ↩️ Undo & summary | Undo the last grade (Ctrl+Z / U); end-of-round sheet with accuracy, time and grade distribution |
 | 🌙 24 soft themes | Light, night and 22 soft colour themes (sakura, matcha, lagoon, aurora…), desaturated so nothing shouts; the home screen only toggles light/night; More → **More themes** opens a roomy two-column picker with a real preview per theme, remembered on desktop and mobile |
 | 📱 Mobile PWA + Android APK | `mobile/` installs to the home screen (offline); every release also carries a sideloadable `cardmark-v<version>.apk` |
-| 📸 Photo cards, two ways | **Gemini auto cards (online, needs your key)** fill in the question and meaning for you — no typing; or **make it on this device (offline, no key, no network)**: ready cards are made on the device with question and answer prefilled (editable), and the quiz starts at once — no typing. Cover/draw/crop tools are still there if you want to adjust a card yourself. Photo goes on the question side (you see it first) or the answer side (it appears after you flip). Upload one image, many at once, or paste from the clipboard (Ctrl+V); images are copied to `assets/` beside the deck |
+| 📸 Photo cards, two ways | **Gemini auto cards (online, needs your key)** fill in the question and meaning for you — no typing; or **make it on this device (Gemini first when linked)**: when Gemini is linked the photo is handed to the same Gemini pipeline, so the result is exactly the Gemini result; with no link, no network, or a Gemini failure, ready cards are made on the device with question and answer prefilled (editable), and the quiz starts at once — no typing. Cover/draw/crop tools are still there if you want to adjust a card yourself. Photo goes on the question side (you see it first) or the answer side (it appears after you flip). Upload one image, many at once, or paste from the clipboard (Ctrl+V); images are copied to `assets/` beside the deck |
 | 🪶 Zero dependencies | CLI is Python 3.9+ standard library only; the GUI optionally uses Pillow for image decoding and clipboard paste (bundled in the exe) |
 | 🔊 Text-to-speech (v3.4) | **Read question / Read answer** buttons on desktop + mobile; language auto-detected （中文 zh-TW / English / 日本語 / 한국어). Desktop uses built-in OS voices only (Windows SAPI via PowerShell, macOS `say`, Linux `spd-say`/`espeak-ng`) — zero new dependencies, gentle hint when no voice exists; mobile uses the Web Speech API |
 | 🎯 Multiple choice (v3.4) | Distractors auto-built from other cards' answers (same-tag and similar-length first), shuffled; tap to answer — right grades **Good**, wrong grades **Again**. Small decks degrade gracefully to fewer options or normal mode |
@@ -105,8 +106,10 @@ Match — plus normal flashcard practice on the home screen.
 Photo cards come in two plainly labelled ways: **Gemini auto cards
 (online, needs your key)** — the question and meaning are filled in for
 you, no typing, start quizzing immediately — or **make it on this
-device (offline, no key, no network)** — ready cards are made on the
-device with question and answer prefilled (editable), and the quiz
+device (Gemini first when linked)** — linked, it hands the photo to
+the same Gemini pipeline for exactly the Gemini result; otherwise
+ready cards are made on the device with question and answer
+prefilled (editable), and the quiz
 starts at once, no typing. There is no suspend/pause-card feature; cards you
 have not learned simply come back in review.
 
@@ -134,7 +137,8 @@ folder; **Quizlet-format import** brings in exported term/definition
 lists with your choice of separators and a preview; and the mobile
 app is **fully offline** once installed (complete precached shell,
 offline banner, update toast) — only Gemini photo cards need the
-network and your key; on-device photo cards work offline. Photo and
+network and your key; local making works offline when Gemini is
+not linked, and hands the photo to Gemini first when it is. Photo and
 very long cards sit out the modes they don't fit (tiles) and stay in
 normal flashcard practice.
 
@@ -575,7 +579,8 @@ both via the official Google Fonts repository, plus **jf open
 （PWA + Android APK）裡練習。每次複習都會評分，並由 SM-2 演算法
 排程，讓字卡在你快要忘記之前剛好回來。同一套牌組之上有一整套
 學習模式 — 四個專注模式：學習 Learn、選擇題、計時考試、配對 Match —
-還有照片字卡（連 Gemini 用自己的 Key 自動做卡，或本機離線自己做），
+還有照片字卡（連 Gemini 用自己的 Key 自動做卡；本機做卡已連結時先丟給
+Gemini 做、成果一樣，沒連結才在本機離線讀字），
 資料夾、掌握度總覽、收藏專練、匯入 Quizlet 格式與完整離線支援。
 標籤、填空題、程式碼區塊答案、打字作答、牌組檢查、統計報告，
 以及 CSV/Anki 匯出，全部內建。全部在本機運作：不用帳號、不用
@@ -609,7 +614,7 @@ both via the official Google Fonts repository, plus **jf open
 | ↩️ 復原與總結 | 評錯可復原（Ctrl+Z / U）；一輪結束有正確率／用時／評分分布總結與再練一次／只練錯題 |
 | 🌙 24 套柔和主題 | 淺色、夜晚加 22 套柔和彩色主題（櫻吹雪粉、宇治抹茶、晴空潟湖、極光午夜…），降過飽和不突出；主畫面只能切淺色／夜晚；「更多」→「更多主題」打開兩欄大卡選單、每格有真實預覽，會記住，桌面與手機版都有 |
 | 📱 手機版 PWA + Android APK | `mobile/` 可加到主畫面離線使用；每個 release 附可直接安裝的 `cardmark-v<version>.apk` |
-| 📸 照片字卡，兩條路 | **Gemini 自動做卡（線上、需 Key）**：題目與意思自動填好，不用打字；或**本機做卡（不用 Key、不用網路）**：直接在本機做成字卡、題目和答案先填好（可改），馬上開始測驗，不用自己打。想自己調整時，遮擋／繪製／裁切工具也還在。照片可放題目面（先看到照片）或答案面（翻面才看到）。可上傳單張、多張批次，或 Ctrl+V 貼上；圖片複製到牌組旁的 `assets/` |
+| 📸 照片字卡，兩條路 | **Gemini 自動做卡（線上、需 Key）**：題目與意思自動填好，不用打字；或**本機做卡（已連結 Gemini 時先給 Gemini 做）**：已連結時把照片丟給同一條 Gemini 管線，成果跟 Gemini 一模一樣；沒連結、沒網路或 Gemini 沒做成，才直接在本機做成字卡、題目和答案先填好（可改），馬上開始測驗，不用自己打。想自己調整時，遮擋／繪製／裁切工具也還在。照片可放題目面（先看到照片）或答案面（翻面才看到）。可上傳單張、多張批次，或 Ctrl+V 貼上；圖片複製到牌組旁的 `assets/` |
 | 🪶 零依賴 | CLI 只用 Python 3.9+ 標準函式庫；GUI 可選 Pillow 解碼圖片與剪貼簿貼上（exe 已內建） |
 | 🔊 語音朗讀（v3.4） | 桌面＋手機都有**朗讀題目／朗讀答案**鈕，自動偵測語言（中文 zh-TW／英文／日文／韓文）。桌面只用系統內建語音（Windows SAPI 經 PowerShell、macOS `say`、Linux `spd-say`/`espeak-ng`），零新依賴，沒語音時溫和提示不崩潰；手機用 Web Speech API |
 | 🎯 選擇題模式（v3.4） | 干擾選項自動取自其他卡的答案（同標籤、長度相近優先）並洗牌；點選即判對錯，答對評 **Good**、答錯評 **Again**。牌組太少自動降級（選項變少或回一般模式） |
@@ -647,8 +652,9 @@ both via the official Google Fonts repository, plus **jf open
 App 裡只有四個專注模式：學習 Learn、選擇題、計時考試、配對 Match，
 外加首頁的一般字卡練習。
 照片字卡兩條路講清楚：**Gemini 自動做卡（線上、需 Key）**題目與意思
-自動填好、不用打字、馬上開始測驗；**本機做卡（不用 Key、不用網路）**
-直接在本機做成字卡、題目和答案先填好（可改），馬上開始測驗，
+自動填好、不用打字、馬上開始測驗；**本機做卡（已連結 Gemini 時
+先給 Gemini 做）**已連結時成果跟 Gemini 一模一樣，沒連結才直接在
+本機做成字卡、題目和答案先填好（可改），馬上開始測驗，
 不用自己打。沒有暫停字卡功能 — 還沒學會的卡就是
 之後複習再出現。
 
@@ -670,7 +676,7 @@ App 裡只有四個專注模式：學習 Learn、選擇題、計時考試、配�
 **掌握度總覽**顯示每牌組／資料夾的未學／學習中／已掌握；
 **匯入 Quizlet 格式**以自選分隔方式匯入詞彙表並先預覽；手機版
 安裝後**完全離線**（完整快取外殼、離線提示、更新 toast）— 只有 Gemini
-自動做卡需要網路與 Key，本機做卡離線可用。照片卡與超長卡會自動退出
+自動做卡需要網路與 Key；本機做卡沒連結時離線可用，已連結時先給 Gemini 做。照片卡與超長卡會自動退出
 不適合的模式（配對磚），留在一般字卡練習。
 
 ### 安裝

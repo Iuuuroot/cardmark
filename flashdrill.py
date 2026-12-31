@@ -123,7 +123,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import unquote as _url_unquote
 
-__version__ = "3.10.637"
+__version__ = "3.10.639"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 
@@ -8133,7 +8133,7 @@ def speech_text(text: str) -> str:
     # characters or stand alone; "**bold**", "_ital_",
     # "# heading" and table pipes still strip.
     # Mobile speechText mirrors this.
-    # v3.10.637: a single "~" meaning about / a range is
+    # v3.10.638: a single "~" meaning about / a range is
     # the answer itself too: "~5" showed as "5", "3~5"
     # as "3 5" and a lone "~" vanished in multiple
     # choice / Match.  Shield it in about/range

@@ -1567,8 +1567,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "bulk_partial": "只完成一部分：{done}／{total} 張已改動，"
                         "其餘牌組寫入失敗（{error}）。畫面已重新"
                         "載入，請確認後再試。",
-        "photo_saved": "✓ 已加入圖片卡", "photo_auto": "Gemini 自動做卡（需 Key）", "photo_local": "本機做卡（不用 Key、不用網路）", "photo_local_hint": "照片不會傳出去。按「本機做卡」直接讀出照片裡的文字、做成跟一般卡片一樣的文字卡（題目和答案先填好、可改），馬上開始測驗，不用自己打。", "photo_local_none": "這台電腦讀不到這張照片裡的文字，所以沒有做卡，也不會拿圖片條冒充。換一張清楚一點的照片、改用 Gemini 自動做卡，或自己填題目與意思再儲存。", "photo_gemini_hint": "照片會上傳給 Gemini（需要網路和 Key），自動填好題目與意思；不想上傳就用本機做卡。", "photo_save_fail": "卡片還沒存下來，照片還在這裡。清出磁碟空間或檢查檔案權限，再按一次儲存。", "photo_auto_save_fail": "Gemini 做好的卡還沒存下來，照片還在這裡。清出磁碟空間或檢查檔案權限，再按一次「Gemini 自動做卡」（會再辨識一次），或改用本機做卡自己填。", "photo_side_hint_q": "測驗時會先看到這張照片，再想答案。", "photo_side_hint_a": "測驗時先看題目，翻面才會看到這張照片。", "photo_auto_done": "✓ 已自動做成 {n} 張卡，開始測驗", "photo_auto_none": "這張照片找不到可以切成卡的內容。換一張清楚一點的，或自己填題目與意思",
-        "gemini_key": "Gemini 連結（拍照自動做卡；鑰匙加密存在這台裝置，不用打字）", "gemini_key_ph": "已連結就不用再貼", "gemini_link": "一鍵連結自己的 Gemini", "gemini_paste": "貼上並連結", "gemini_linked": "✓ Gemini 已連結，拍照就能自動做卡", "gemini_paste_fail": "剪貼簿裡找不到 Gemini 鑰匙 — 先按「一鍵連結」在 Google 頁面複製鑰匙，再回來貼上；或直接用本機做卡", "gemini_need_key": "還沒貼 Gemini Key — 貼上才能自動做卡；不想用 Key 就自己填題目與意思", "gemini_working": "Gemini 辨識中…", "gemini_quota": "Gemini 額度用完了，已停止，不會自動付費。換一支 Key，或自己填題目與意思", "gemini_fail": "Gemini 沒做成卡，照片還在。可以再試一次，或自己填題目與意思", "gemini_busy": "Gemini 現在忙不過來（不是你的照片或 Key 的問題），照片還在。等一下再試，或自己填題目與意思", "gemini_timeout": "等 Gemini 等太久了，照片還在。可以再試一次，或自己填題目與意思", "gemini_offline": "連不上網路，Gemini 用不了。改用本機做卡（不用網路），或連上網路再試。", "gemini_auth": "Gemini Key 不能用（打錯或沒權限），已停止。檢查 Key，或自己填題目與意思",
+        "photo_saved": "✓ 已加入圖片卡", "photo_auto": "Gemini 自動做卡（需 Key）", "photo_local": "本機做卡（已連結 Gemini 時先給 Gemini 做）", "photo_local_hint": "已連結 Gemini 時，按「本機做卡」會把照片丟給 Gemini 做，成果跟「Gemini 自動做卡」一模一樣（照片會上傳）。沒連結，或 Gemini 這次沒做成，才改在本機讀出照片裡的文字、做成跟一般卡片一樣的文字卡（不上傳），題目和答案先填好、可改，馬上開始測驗，不用自己打。", "photo_local_none": "這台電腦讀不到這張照片裡的文字，所以沒有做卡，也不會拿圖片條冒充。換一張清楚一點的照片、改用 Gemini 自動做卡，或自己填題目與意思再儲存。", "photo_gemini_hint": "照片會上傳給 Gemini（需要網路和 Key），自動填好題目與意思。本機做卡已連結時也會先給 Gemini 做，成果一樣；沒連結才只在本機讀字、不上傳。", "photo_save_fail": "卡片還沒存下來，照片還在這裡。清出磁碟空間或檢查檔案權限，再按一次儲存。", "photo_auto_save_fail": "Gemini 做好的卡還沒存下來，照片還在這裡。清出磁碟空間或檢查檔案權限，再按一次「Gemini 自動做卡」（會再辨識一次），或改用本機做卡自己填。", "photo_side_hint_q": "測驗時會先看到這張照片，再想答案。", "photo_side_hint_a": "測驗時先看題目，翻面才會看到這張照片。", "photo_auto_done": "✓ 已自動做成 {n} 張卡，開始測驗", "photo_auto_none": "這張照片找不到可以切成卡的內容。換一張清楚一點的，或自己填題目與意思",
+        "gemini_key": "Gemini 連結（拍照自動做卡；鑰匙加密存在這台裝置，不用打字）", "gemini_key_ph": "已連結就不用再貼", "gemini_link": "一鍵連結自己的 Gemini", "gemini_paste": "貼上並連結", "gemini_linked": "✓ Gemini 已連結，拍照就能自動做卡", "gemini_paste_fail": "剪貼簿裡找不到 Gemini 鑰匙 — 先按「一鍵連結」在 Google 頁面複製鑰匙，再回來貼上；或直接用本機做卡", "gemini_need_key": "還沒貼 Gemini Key — 貼上才能自動做卡；不想用 Key 就自己填題目與意思", "gemini_working": "Gemini 辨識中…", "gemini_fallback_local": "Gemini 這次沒做成，已改用本機讀字做卡", "gemini_quota": "Gemini 額度用完了，已停止，不會自動付費。換一支 Key，或自己填題目與意思", "gemini_fail": "Gemini 沒做成卡，照片還在。可以再試一次，或自己填題目與意思", "gemini_busy": "Gemini 現在忙不過來（不是你的照片或 Key 的問題），照片還在。等一下再試，或自己填題目與意思", "gemini_timeout": "等 Gemini 等太久了，照片還在。可以再試一次，或自己填題目與意思", "gemini_offline": "連不上網路，Gemini 用不了。改用本機做卡（不用網路），或連上網路再試。", "gemini_auth": "Gemini Key 不能用（打錯或沒權限），已停止。檢查 Key，或自己填題目與意思",
         "images_saved": "✓ 已加入 {count} 張圖片卡",
         "photo_answer_required": "請先填寫答案",
         "photo_question_required_hint": "圖片放在答案時，請先填寫題目",
@@ -2193,8 +2193,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "bulk_partial": "Only part finished: {done} of {total} cards "
                         "changed, the rest failed to write ({error}). "
                         "The view has reloaded — check and try again.",
-        "photo_saved": "✓ Image card added", "photo_auto": "Gemini auto-make cards (key needed)", "photo_local": "Make on this device (no key, no network)", "photo_local_hint": "The photo never leaves this device. Tap Make on this device to read the words in the photo and make normal text cards — question and answer prefilled (editable), quiz starts at once, no typing.", "photo_local_none": "This computer could not read words in this photo, so no card was made — no image strip pretending to be one. Try a clearer photo, use Gemini auto-make, or fill in the question and meaning yourself and save.", "photo_gemini_hint": "The photo is uploaded to Gemini (network and key needed); it fills in question and meaning. Use on-device making if you do not want to upload.", "photo_save_fail": "The card was not saved yet; your photo is still here. Free disk space or check file permissions, then save again.", "photo_auto_save_fail": "The cards Gemini made were not saved yet; your photo is still here. Free disk space or check file permissions, then tap Gemini auto-make again (it reads the photo again), or fill in the card yourself.", "photo_side_hint_q": "You see this photo first, then recall the answer.", "photo_side_hint_a": "You see the question first; the photo appears on reveal.", "photo_auto_done": "✓ Made {n} cards — quiz starts now", "photo_auto_none": "Nothing in this photo could be split into cards. Try a clearer photo, or fill in the card yourself",
-        "gemini_key": "Gemini link (photo auto-cards; the key is stored encrypted on this device, no typing)", "gemini_key_ph": "Already linked — nothing to paste", "gemini_link": "Link your own Gemini in one tap", "gemini_paste": "Paste and link", "gemini_linked": "✓ Gemini linked — photo auto-cards are ready", "gemini_paste_fail": "No Gemini key found on the clipboard — tap Link, copy the key on Google’s page, then paste it here; or make the card on this device", "gemini_need_key": "No Gemini key yet — paste one for auto cards, or fill in the card yourself", "gemini_working": "Gemini is reading the photo…", "gemini_quota": "Gemini quota is used up — stopped, no auto payment. Use another key, or fill in the card yourself", "gemini_fail": "Gemini made no cards; your photo is still here. Retry, or fill in the card yourself", "gemini_busy": "Gemini is busy right now (not your photo or key); your photo is still here. Wait and retry, or fill in the card yourself", "gemini_timeout": "Gemini took too long; your photo is still here. Retry, or fill in the card yourself", "gemini_offline": "Cannot reach the network, so Gemini cannot run. Make the card on this device instead, or reconnect and retry.", "gemini_auth": "That Gemini key does not work (typo or no permission) — stopped. Check the key, or fill in the card yourself",
+        "photo_saved": "✓ Image card added", "photo_auto": "Gemini auto-make cards (key needed)", "photo_local": "Make on this device (Gemini first when linked)", "photo_local_hint": "When Gemini is linked, Make on this device hands the photo to Gemini and the result is exactly the same as Gemini auto-make (the photo is uploaded). With no link, or if Gemini does not make cards this time, it falls back to reading the words in the photo on this computer into normal text cards (no upload) — question and answer prefilled (editable), quiz starts at once, no typing.", "photo_local_none": "This computer could not read words in this photo, so no card was made — no image strip pretending to be one. Try a clearer photo, use Gemini auto-make, or fill in the question and meaning yourself and save.", "photo_gemini_hint": "The photo is uploaded to Gemini (network and key needed); it fills in question and meaning. Make on this device also hands the photo to Gemini first when linked, with the same result; only without a link does it read words on this computer with no upload.", "photo_save_fail": "The card was not saved yet; your photo is still here. Free disk space or check file permissions, then save again.", "photo_auto_save_fail": "The cards Gemini made were not saved yet; your photo is still here. Free disk space or check file permissions, then tap Gemini auto-make again (it reads the photo again), or fill in the card yourself.", "photo_side_hint_q": "You see this photo first, then recall the answer.", "photo_side_hint_a": "You see the question first; the photo appears on reveal.", "photo_auto_done": "✓ Made {n} cards — quiz starts now", "photo_auto_none": "Nothing in this photo could be split into cards. Try a clearer photo, or fill in the card yourself",
+        "gemini_key": "Gemini link (photo auto-cards; the key is stored encrypted on this device, no typing)", "gemini_key_ph": "Already linked — nothing to paste", "gemini_link": "Link your own Gemini in one tap", "gemini_paste": "Paste and link", "gemini_linked": "✓ Gemini linked — photo auto-cards are ready", "gemini_paste_fail": "No Gemini key found on the clipboard — tap Link, copy the key on Google’s page, then paste it here; or make the card on this device", "gemini_need_key": "No Gemini key yet — paste one for auto cards, or fill in the card yourself", "gemini_working": "Gemini is reading the photo…", "gemini_fallback_local": "Gemini did not make cards this time, so the words were read on this computer instead", "gemini_quota": "Gemini quota is used up — stopped, no auto payment. Use another key, or fill in the card yourself", "gemini_fail": "Gemini made no cards; your photo is still here. Retry, or fill in the card yourself", "gemini_busy": "Gemini is busy right now (not your photo or key); your photo is still here. Wait and retry, or fill in the card yourself", "gemini_timeout": "Gemini took too long; your photo is still here. Retry, or fill in the card yourself", "gemini_offline": "Cannot reach the network, so Gemini cannot run. Make the card on this device instead, or reconnect and retry.", "gemini_auth": "That Gemini key does not work (typo or no permission) — stopped. Check the key, or fill in the card yourself",
         "images_saved": "✓ {count} image cards added",
         "photo_answer_required": "Please fill in the answer first",
         "photo_question_required_hint":
@@ -13347,11 +13347,22 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
     def _gemini_key(self) -> str:
         return load_gemini_key(gemini_key_path(self.settings_file))
 
-    def _local_photo_cards(self) -> None:
+    def _local_photo_cards(self,
+                           _bypass_gemini: bool = False) -> None:
         """v3.10.512: on-device making makes ready cards.
 
         OCR text becomes normal text cards; no OCR text
-        makes no card and says so (v3.10.587)."""
+        makes no card and says so (v3.10.587).
+
+        v3.10.639 (trial, local making kept): when Gemini
+        is linked, this hands the photo to the very same
+        Gemini pipeline as the auto button, so the result
+        is exactly the Gemini result; no link, or a Gemini
+        failure (which calls back with _bypass_gemini), reads
+        the words on this computer instead — never a loop."""
+        if not _bypass_gemini and self._gemini_key():
+            self._auto_photo_cards(from_local=True)
+            return
         image_path = Path(self._photo_image_path)
         # v3.10.529 (Gemini review, mobile parity): typed
         # question/meaning capped at 1000 chars like OCR.
@@ -13395,17 +13406,26 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             return
         self._show_toast(self._t("photo_local_none"))
 
-    def _auto_photo_cards(self) -> None:
+    def _auto_photo_cards(self,
+                          from_local: bool = False) -> None:
         """Gemini full-auto cards (mobile v3.10.384 parity):
         the photo goes to Gemini with the user's own key;
         meaning + occlusion come back as normal editable
         cards and the quiz starts.  No key -> More sheet key
         field (photo sheet resumes after).  Quota/auth/failure
         stops and notifies — no fake fallback cards, no
-        account switch, no payment."""
+        account switch, no payment.  Entered from the local
+        button (v3.10.639) a failure instead falls back once
+        to on-computer reading, said plainly."""
         if getattr(self, "_gemini_busy", False):
             return
         if not self._gemini_key():
+            if from_local:
+                # v3.10.639: linked when checked, gone now —
+                # read on this computer, do not detour to
+                # the key field from the local button.
+                self._local_photo_cards(_bypass_gemini=True)
+                return
             self._show_toast(self._t("gemini_need_key"))
             self._gemini_resume_photo = True
             self._close_photo_dialog()
@@ -13452,6 +13472,14 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                               text=self._t("photo_auto"))
             if "error" in result:
                 kind = result["error"]
+                if from_local:
+                    # v3.10.639: Gemini did not make cards —
+                    # fall back to on-computer reading once.
+                    self._photo_hint.configure(text=self._t(
+                        "gemini_fallback_local"))
+                    self._local_photo_cards(
+                        _bypass_gemini=True)
+                    return
                 self._photo_hint.configure(text=self._t(
                     "gemini_quota" if kind == "quota" else
                     "gemini_auth" if kind == "auth" else
@@ -13462,6 +13490,12 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 return
             cards = result.get("cards") or []
             if not cards:
+                if from_local:
+                    self._photo_hint.configure(text=self._t(
+                        "gemini_fallback_local"))
+                    self._local_photo_cards(
+                        _bypass_gemini=True)
+                    return
                 self._photo_hint.configure(
                     text=self._t("photo_auto_none"))
                 return
@@ -15077,9 +15111,18 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
 
         def _layout(_event=None):
             try:
-                canvas.itemconfigure(
-                    content_id, width=max(10, canvas.winfo_width()))
+                width = max(10, canvas.winfo_width())
+                canvas.itemconfigure(content_id, width=width)
                 canvas.configure(scrollregion=canvas.bbox("all"))
+                # v3.10.638: the Gemini key label wrapped at a
+                # fixed 460px, wider than a clamped narrow
+                # sheet, so its text clipped at the right
+                # edge; wrap inside the real content width.
+                try:
+                    key_label.configure(
+                        wraplength=max(120, width - 8))
+                except Exception:
+                    pass
             except Exception:
                 pass
         content.bind("<Configure>", _layout)
