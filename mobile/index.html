@@ -435,9 +435,9 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
     <div class="sheet-grabber" aria-hidden="true"></div>
     <h2 id="exam-title"></h2>
     <label id="exam-count-label" for="exam-count"></label>
-    <input id="exam-count" type="number" min="1" value="20" enterkeyhint="go">
+    <input id="exam-count" type="number" min="1" step="1" value="20" enterkeyhint="go">
     <label id="exam-minutes-label" for="exam-minutes"></label>
-    <input id="exam-minutes" type="number" min="1" value="10" enterkeyhint="go">
+    <input id="exam-minutes" type="number" min="1" max="180" step="any" value="10" enterkeyhint="go">
     <p id="exam-hint" class="folder-hint exam-hint"></p>
     <div class="sheet-actions">
       <button id="exam-cancel" class="pill ghost" data-i18n="cancel">取消</button>

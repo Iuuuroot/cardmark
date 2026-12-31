@@ -212,6 +212,7 @@ function cleanTagName(tag) {
     .replace(/[​-‍﻿]/g, "")
     .replace(/[！-～]/g,
              (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0))
+    .replace(/\s+/g, " ").trim()
     .normalize("NFC").toLowerCase()
     .replace(/ß/g, "ss").replace(/ς/g, "σ")
     .replace(/^[-/]+|[-/]+$/g, "");
@@ -225,6 +226,77 @@ function parseTagInput(text) {
     if (tag) tags.add(tag);
   }
   return [...tags].sort();
+}
+/* v3.10.520: mirror of core _tag_list/_card_tags — tags
+   written any way are the same tags.  Only a list under
+   the exact "tags" spelling was read, so a hand-edited
+   backup/share pack (or a Gemini row) carrying tags as
+   one string ("food bar"), a {food: true} map, or under
+   tag/標籤/labels restored with every tag silently gone.
+   Canonical spelling wins, a blank/junk one falls
+   through, look-alike tags dedupe to the one tag. */
+const TAG_KEYS = ["tags", "tag", "標籤", "labels", "label"];
+function parseTagItem(text) {
+  // One stored list item is one tag (multi-word stays
+  // whole); only non-space separators split it.
+  const edge = /^[#＃\[\(\（【「『"']+|[\]\)）】」』"'.。．!！?？:：]+$/g;
+  const tags = [];
+  for (const part of String(text ?? "").split(/[,;|，、；｜]+/)) {
+    let tag = part.trim().replace(edge, "");
+    tag = cleanTagName(tag.replace(edge, ""));
+    if (tag && !tags.includes(tag)) tags.push(tag);
+  }
+  return tags;
+}
+function tagList(value, limit) {
+  const out = [], seen = new Set();
+  const add = (tags) => {
+    for (const tag of tags) {
+      if (tag && !seen.has(tag)) {
+        seen.add(tag); out.push(tag);
+        if (limit != null && out.length > limit) return false;
+      }
+    }
+    return true;
+  };
+  const walk = (item, depth) => {
+    if (depth > 4 || item == null) return true;
+    if (Array.isArray(item)) {
+      for (const sub of item) {
+        if (!walk(sub, depth + 1)) return false;
+      }
+      return true;
+    }
+    if (typeof item === "object") {
+      const named = aliasField(
+        item, ["name", "tag", "label", "標籤"],
+        (v) => !!cleanTextField(v).trim());
+      if (named[0]) return walk(named[1], depth + 1);
+      for (const [key, val] of Object.entries(item)) {
+        if (cleanBool(val) ||
+            (val && typeof val === "object")) {
+          if (!walk(key, depth + 1)) return false;
+        }
+      }
+      return true;
+    }
+    const text = displaySafe(cleanTextField(item));
+    if (!text.trim()) return true;
+    // A bare string field reads like the tag field
+    // (spaces split); a stored list item is one tag.
+    return add(depth === 0 ? parseTagInput(text)
+                           : parseTagItem(text));
+  };
+  walk(value, 0);
+  return out;
+}
+function cardTagList(rec, limit) {
+  if (!rec || typeof rec !== "object" || Array.isArray(rec)) {
+    return [];
+  }
+  const found = aliasField(
+    rec, TAG_KEYS, (v) => tagList(v, 0).length > 0);
+  return found[0] ? tagList(found[1], limit) : [];
 }
 function isSpecialDeckLine(line) {
   const stripped = String(line || "").trim();
@@ -815,8 +887,26 @@ function cleanBool(value) {
 // "favorite", and un-starring left the alias to resurrect
 // the star on the next clean.  Any spelling counts (OR);
 // cleaning canonicalises to favorite: true-or-absent.
+// v3.10.521: 收藏 / favorited / is_favorite are the
+// same star, and a star value written "★" / 收藏 is
+// starred ("☆" / 未收藏 stay unstarred); mirrors
+// _record_favorite / _star_value.
 const FAVORITE_KEYS = new Set(
-  ["favorite", "favourite", "starred", "star"]);
+  ["favorite", "favourite", "starred", "star",
+   "favorited", "favourited", "isfavorite",
+   "isfavourite", "收藏"]);
+const STAR_VALUES = new Set(
+  ["★", "收藏", "starred", "favorite", "favourite",
+   "favorited", "favourited"]);
+function starValue(value) {
+  if (cleanBool(value)) return true;
+  if (typeof value !== "string") return false;
+  const text = value
+    .replace(/[\u200b-\u200d\ufeff]/g, "")
+    .replace(/[！-～]/g,
+             (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0));
+  return STAR_VALUES.has(text.trim().toLowerCase());
+}
 function isFavoriteKey(key) {
   if (typeof key !== "string") return false;
   if (FAVORITE_KEYS.has(key)) return true;
@@ -832,12 +922,13 @@ function isFavoriteKey(key) {
   if ((first >= 97 && first <= 122 ||
        first >= 65 && first <= 90) &&
       first !== 102 && first !== 70 &&
-      first !== 115 && first !== 83) return false;
+      first !== 115 && first !== 83 &&
+      first !== 105 && first !== 73) return false;
   const text = key.trim()
     .replace(/[\u200b-\u200d\ufeff]/g, "")
     .replace(/[\uff01-\uff5e]/g,
              (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0))
-    .toLowerCase();
+    .toLowerCase().replace(/[\s_-]+/g, "");
   return FAVORITE_KEYS.has(text);
 }
 function recordFavorite(rec) {
@@ -849,7 +940,7 @@ function recordFavorite(rec) {
   // allocates one array, and the prefilter above rejects
   // ordinary stat fields (right/wrong/due/...) at once.
   for (const key of Object.keys(rec)) {
-    if (isFavoriteKey(key) && cleanBool(rec[key])) return true;
+    if (isFavoriteKey(key) && starValue(rec[key])) return true;
   }
   return false;
 }
@@ -983,15 +1074,40 @@ function canonicalSettings(settings) {
     if (key in out) continue;
     const folded = backupFold(key);
     let canon = byFold.get(folded) ||
-      (folded === "lang" ? "language" : null);
+      (folded === "lang" ? "language" :
+       // v3.10.521: starred decks under 收藏牌組 /
+       // favourite_decks / starred_decks (mirrors
+       // canonical_settings).
+       ["favouritedecks", "starreddecks", "收藏牌組"]
+         .includes(folded) ? "favorite_decks" : null);
     if (!canon && /^matchbest\d+$/.test(folded)) {
-      canon = "match_best_" + folded.slice(9);
+      // v3.10.516: match_best_06 is the 6-pair best; twins
+      // merge to the faster time (mirrors desktop).
+      canon = "match_best_" + Number(folded.slice(9));
     }
     if (canon) {
       if (!(canon in out)) out[canon] = settings[key];
+      else if (canon.startsWith("match_best_")) {
+        const times = [out[canon], settings[key]]
+          .filter((v) => typeof v !== "boolean")
+          .map((v) => parsePyNumber(v))
+          .filter((v) => Number.isFinite(v) && v > 0);
+        if (times.length) out[canon] = Math.min(...times);
+      }
     } else {
       out[key] = settings[key];
     }
+  }
+  // v3.10.521: favorite_decks as one name or a
+  // {deck: true} map heals to the list (mirrors
+  // canonical_settings).
+  const favs = out.favorite_decks;
+  if (typeof favs === "string") {
+    out.favorite_decks = favs.trim() ? [favs] : [];
+  } else if (favs && typeof favs === "object" &&
+             !Array.isArray(favs)) {
+    out.favorite_decks = Object.keys(favs).filter(
+      (key) => key.trim() && cleanBool(favs[key]));
   }
   return out;
 }
@@ -1007,22 +1123,178 @@ function recentEntry(item) {
     return Number.isFinite(item) ? (item ? 1 : 0) : null;
   }
   if (typeof item === "string") {
-    const text = item.trim().toLowerCase();
-    if (["true", "yes", "y", "on"].includes(text)) return 1;
-    if (["false", "no", "n", "off"].includes(text)) return 0;
-    const digits = text.replace(/\p{Nd}/gu,
-      (ch) => ch.normalize("NFKC"));
-    if (/^[+-]?\d[\d_]*$/.test(digits)) {
-      return Number(digits.replace(/_/g, "")) ? 1 : 0;
+    // v3.10.517: the words and marks the book itself
+    // shows heal too — "wrong"/"correct", "✗"/"✓",
+    // "錯"/"對", full-width "ｆａｌｓｅ" and "1.0" were
+    // dropped, so a hand-edited window written the way
+    // it reads silently emptied and the card left the
+    // book (mirrors flashdrill._recent_entry).
+    const text = item
+      .replace(/[\u200b-\u200d\ufeff]/g, "")
+      .replace(/[！-～]/g,
+               (ch) => String.fromCharCode(
+                 ch.charCodeAt(0) - 0xFEE0))
+      .replace(/\p{Nd}/gu, (ch) => ch.normalize("NFKC"))
+      .trim().toLowerCase();
+    if (["true", "yes", "y", "on", "correct", "right",
+         "pass", "passed", "✓", "✔", "對", "答對",
+         "正確"].includes(text)) return 1;
+    if (["false", "no", "n", "off", "wrong", "missed",
+         "miss", "fail", "failed", "✗", "✘", "×", "錯",
+         "答錯", "錯誤"].includes(text)) return 0;
+    if (/^[+-]?\d[\d_]*$/.test(text)) {
+      return Number(text.replace(/_/g, "")) ? 1 : 0;
+    }
+    if (/^[+-]?(\d+\.\d*|\.\d+)$/.test(text)) {
+      return Number(text) ? 1 : 0;
     }
   }
   return null;
+}
+// v3.10.517: a recent_results value as a clean 0/1
+// window — the window written as one string ("0,1,0",
+// "0 1 0", "010", "✗✓✗") was not an array, so it
+// dropped wholesale and the card left the mistake
+// book (mirrors flashdrill._recent_entries).
+function recentEntries(value) {
+  if (Array.isArray(value)) {
+    return value.map(recentEntry)
+      .filter((x) => x !== null)
+      .slice(-RECENT_RESULTS_MAX);
+  }
+  if (typeof value === "string" && value.trim()) {
+    let tokens = value.trim().split(/[,;|/\s]+/)
+      .filter(Boolean);
+    if (tokens.length === 1 && tokens[0].length > 1 &&
+        [...tokens[0]].every(
+          (ch) => recentEntry(ch) !== null)) {
+      tokens = [...tokens[0]];
+    }
+    return tokens.map(recentEntry)
+      .filter((x) => x !== null)
+      .slice(-RECENT_RESULTS_MAX);
+  }
+  return [];
+}
+// v3.10.517: suspended under a look-alike key
+// (Suspended / full-width) is the same flag — cleaning
+// canonicalises it (OR), but raw sweeps read only the
+// exact key (mirrors flashdrill._is_suspended).
+function recordSuspended(rec) {
+  if (!rec || typeof rec !== "object") return false;
+  if (cleanBool(rec.suspended)) return true;
+  for (const key of Object.keys(rec)) {
+    if (key === "suspended") continue;
+    const head = key.trim().charAt(0);
+    if (["s", "S", "ｓ", "Ｓ"].includes(head) &&
+        canonicalRecordKey(key) === "suspended" &&
+        cleanBool(rec[key])) return true;
+  }
+  return false;
+}
+// v3.10.513: progress under a look-alike field is the same
+// progress (mirrors flashdrill._canonicalize_record).  Only
+// exact spellings were read, so a hand-edited backup carrying
+// Right/Wrong/Reps/Due or recentResults cleaned with the
+// counters kept as unknown extras: Learn read a mastered
+// card as unseen and due and queued it first.  Known fields
+// canonicalise on clean (counts keep the stronger spelling,
+// other fields the canonical usable value), twins drop,
+// unknown fields survive, and a 16-hex stats key written
+// upper-case/full-width folds to the card's real id.
+const RECORD_KEYS = [
+  "right", "wrong", "reps", "interval", "ease", "due",
+  "last_reviewed", "last", "last_wrong", "lapse_day",
+  "recent_results", "fsrs_log", "fsrs_stability",
+  "fsrs_difficulty", "question", "answer", "suspended",
+  "suspendedUntil"];
+const RECORD_KEY_BY_FOLD = new Map(
+  RECORD_KEYS.map((name) => [backupFold(name), name]));
+function canonicalRecordKey(key) {
+  if (typeof key !== "string") return null;
+  if (RECORD_KEYS.includes(key)) return key;
+  return RECORD_KEY_BY_FOLD.get(backupFold(key)) || null;
+}
+function recordCount(rec, name) {
+  if (!rec || typeof rec !== "object") return 0;
+  let value = safeNum(rec[name]);
+  if (value) return value;
+  for (const key of Object.keys(rec)) {
+    if (key !== name && canonicalRecordKey(key) === name) {
+      value = Math.max(value, safeNum(rec[key]));
+    }
+  }
+  return value;
+}
+function canonicalStatsKey(key) {
+  const text = String(key ?? "");
+  const folded = backupFold(text);
+  return /^[0-9a-f]{16}$/.test(folded) ? folded : text;
+}
+function canonicalizeRecord(rec) {
+  const grouped = new Map();
+  const out = {};
+  for (const key of Object.keys(rec)) {
+    const canon = canonicalRecordKey(key);
+    if (!canon) { setOwn(out, key, rec[key]); continue; }
+    if (!grouped.has(canon)) grouped.set(canon, []);
+    grouped.get(canon).push([key, rec[key]]);
+  }
+  for (const [canon, items] of grouped) {
+    const exact = items.filter(([k]) => k === canon)
+      .map(([, v]) => v);
+    const aliases = items.filter(([k]) => k !== canon)
+      .map(([, v]) => v);
+    if (["right", "wrong", "reps", "interval"]
+        .includes(canon)) {
+      out[canon] = Math.max(
+        0, ...items.map(([, v]) => safeNum(v)));
+    } else if (["ease", "fsrs_stability", "fsrs_difficulty"]
+               .includes(canon)) {
+      const usable = [...exact, ...aliases].find(
+        (v) => parsePyNumber(v) > 0);
+      out[canon] = usable !== undefined ? usable
+        : exact.length ? exact[0] : aliases[0];
+    } else if (canon === "recent_results") {
+      // v3.10.517: a string window ("0,1,0") competes
+      // by parsed length (mirrors desktop).
+      const cands = items.map(([, v]) => v).filter(
+        (v) => Array.isArray(v) || typeof v === "string");
+      out[canon] = cands.length
+        ? cands.reduce((a, b) =>
+            recentEntries(b).length >
+            recentEntries(a).length ? b : a)
+        : exact.length ? exact[0] : aliases[0];
+    } else if (canon === "fsrs_log") {
+      const lists = items.map(([, v]) => v)
+        .filter(Array.isArray);
+      out[canon] = lists.length
+        ? lists.reduce((a, b) => b.length > a.length ? b : a)
+        : exact.length ? exact[0] : aliases[0];
+    } else if (canon === "suspended") {
+      if (items.some(([, v]) => cleanBool(v))) {
+        out[canon] = true;
+      }
+    } else if (canon === "suspendedUntil") {
+      const usable = [...exact, ...aliases].find((v) =>
+        typeof v === "number" && v > 0 &&
+        v <= 4102444800000);
+      if (usable !== undefined) out[canon] = usable;
+    } else {
+      const usable = [...exact, ...aliases].find((v) =>
+        (typeof v === "string" || typeof v === "number") &&
+        String(v).trim());
+      out[canon] = usable !== undefined ? usable
+        : exact.length ? exact[0] : aliases[0];
+    }
+  }
+  return out;
 }
 function cleanRecord(rec) {
   if (!rec || typeof rec !== "object" || Array.isArray(rec)) {
     return null;
   }
-  const out = { ...rec };
+  const out = canonicalizeRecord(rec);
   for (const field of ["right", "wrong", "reps", "interval"]) {
     if (field in out) out[field] = safeNum(out[field]);
   }
@@ -1061,11 +1333,8 @@ function cleanRecord(rec) {
   }
   if ("recent_results" in out) {
     // v3.6.1 mistake book: last answers, 1 = correct, 0 = wrong.
-    const recent = Array.isArray(out.recent_results)
-      ? out.recent_results.map(recentEntry)
-          .filter((x) => x !== null)
-          .slice(-RECENT_RESULTS_MAX)
-      : [];
+    // v3.10.517: a string window ("0,1,0") heals too.
+    const recent = recentEntries(out.recent_results);
     if (recent.length) out.recent_results = recent;
     else delete out.recent_results;
   }
@@ -1092,8 +1361,9 @@ function cleanStats(raw) {
     const healed = cleanRecord(raw[key]);
     // Stronger record wins a key collision, never just the
     // later one (v3.7.6, mirrors _clean_stats).
-    if (healed && String(key)) {
-      keepStronger(out, String(key), healed);
+    const canonKey = canonicalStatsKey(key);
+    if (healed && canonKey) {
+      keepStronger(out, canonKey, healed);
     }
   }
   return out;
@@ -1206,15 +1476,9 @@ function cleanCard(raw) {
   const a = cleanTextField(
     aliasField(raw, ["a", "answer"], textOk)[1]);
   if (!q && !a) return null;
-  const tags = [];
-  const rawTags = aliasField(raw, ["tags"],
-                             Array.isArray)[1];
-  for (const tag of Array.isArray(rawTags) ? rawTags : []) {
-    // v3.10.472: stored look-alike tags heal to the one
-    // canonical tag on load (cleanTagName).
-    const cleaned = cleanTagName(cleanTextField(tag));
-    if (cleaned && !tags.includes(cleaned)) tags.push(cleaned);
-  }
+  // v3.10.520: any tag spelling/shape heals to the
+  // canonical deduped tags on load (cardTagList).
+  const tags = cardTagList(raw);
   const card = { ...raw, q, a, tags,
                  hint: cleanTextField(cardHint(raw)) };
   delete card.question;
@@ -1226,6 +1490,7 @@ function cleanCard(raw) {
     // like the hint aliases above.
     else if (!["q", "a", "tags", "cloze"].includes(key) &&
              ["q", "question", "a", "answer", "tags",
+              "tag", "標籤", "labels", "label",
               "cloze"].some((name) =>
                backupFold(key) === backupFold(name))) {
       delete card[key];
@@ -1260,8 +1525,12 @@ function cleanDeck(raw, fallbackName) {
              raw, ["cards"], Array.isArray)[1]) };
   for (const key of Object.keys(deck)) {
     if (!["name", "id", "cards", "favorite"].includes(key) &&
-        ["name", "id", "cards"].some((field) =>
-          backupFold(key) === backupFold(field))) {
+        (["name", "id", "cards"].some((field) =>
+          backupFold(key) === backupFold(field)) ||
+         // v3.10.521: a star alias twin (starred: true
+         // beside favorite) survived cleaning and
+         // resurrected the star on the next read.
+         isFavoriteKey(key))) {
       delete deck[key];
     }
   }
@@ -1484,8 +1753,20 @@ function healState(raw) {
   for (const key of Object.keys(raw)) {
     const folded = backupFold(key);
     const m = /^matchbest(\d+)$/.exec(folded);
-    if (m && !("matchBest" + m[1] in src)) {
-      src["matchBest" + m[1]] = raw[key];
+    if (m) {
+      // v3.10.516: matchBest06 is the 6-pair best — it used
+      // to survive beside matchBest6, count for badges, yet
+      // be ignored when a finish was compared with the
+      // record.  Twins merge to the faster time.
+      const canon = "matchBest" + Number(m[1]);
+      if (!(canon in src)) src[canon] = raw[key];
+      else if (key !== canon) {
+        const times = [src[canon], raw[key]]
+          .filter((v) => typeof v !== "boolean")
+          .map((v) => parsePyNumber(v))
+          .filter((v) => Number.isFinite(v) && v > 0);
+        if (times.length) src[canon] = Math.min(...times);
+      }
     }
   }
   if (!Array.isArray(src.decks) && !Array.isArray(src.cards)) {
@@ -1498,7 +1779,7 @@ function healState(raw) {
     const folded = backupFold(key);
     const isCanon = STATE_ALIASES.some(
       ([canon]) => canon === key) ||
-      /^matchBest\d+$/.test(key);
+      /^matchBest(0|[1-9]\d*)$/.test(key);
     if (!isCanon && (canonFolds.has(folded) ||
         /^matchbest\d+$/.test(folded))) {
       delete state[key];
@@ -1607,6 +1888,11 @@ function healState(raw) {
   for (const key of Object.keys(state)) {
     if (key === "sprintBest" || key === "blocksBest" ||
         key.startsWith("matchBest")) {
+      // v3.10.516: a best written as text ("25", full-width
+      // "２５") is the same best, not junk to delete.
+      if (typeof state[key] === "string") {
+        state[key] = parsePyNumber(state[key]);
+      }
       if (typeof state[key] !== "number" ||
           !Number.isFinite(state[key]) ||
           // v3.10.480: a match best of 0 means never played
@@ -2287,7 +2573,7 @@ function filterCards(cards, stats, mode) {
   const todayKey = mode === "due" ? localDayKey() : "";
   return cards.filter((c) => {
     const rec = stats[cardId(c)];
-    if (rec && cleanBool(rec.suspended)) return false;  // v3.10.58
+    if (rec && recordSuspended(rec)) return false;  // v3.10.58
     if (mode === "due") return isDueOn(rec, todayKey);
     if (mode === "missed") {
       // safeNum: junk string counters must not string-compare.
@@ -2310,9 +2596,15 @@ const PRACTICE_SCOPES = ["all", "due", "missed", "favorites",
                          "leeches", "mistakes"];
 function cleanScope(scope) {
   // v3.10.509: "Due" / full-width is the same scope.
+  // v3.10.521: favorite / favourite(s) / starred /
+  // 收藏 / 收藏專練 are the starred scope (mirrors
+  // clean_scope) — they used to heal to "all".
   const folded = typeof scope === "string"
     ? backupFold(scope) : "";
-  return PRACTICE_SCOPES.includes(folded) ? folded : "all";
+  if (PRACTICE_SCOPES.includes(folded)) return folded;
+  return ["favorite", "favourite", "favourites",
+          "starred", "收藏", "收藏專練"].includes(folded)
+    ? "favorites" : "all";
 }
 function starredCards(cards, stats) {
   const seen = new Set(), out = [];
@@ -2351,14 +2643,35 @@ function practiceScopeCards(cards, stats, scope) {
    recent_results score from lifetime counters at lower weight. */
 const MISTAKE_GRADUATE_STREAK = 2;
 function recentResults(rec) {
-  if (!rec || !Array.isArray(rec.recent_results)) return [];
+  if (!rec || typeof rec !== "object") return [];
   const raw = rec.recent_results;
   // Fast path: already-clean 0/1 tail (the stored shape)
   // skips filter+map allocations in aggregate scans.
-  if (raw.length <= RECENT_RESULTS_MAX &&
-      raw.every((x) => x === 0 || x === 1)) return raw;
-  return raw.map(recentEntry)
-    .filter((x) => x !== null).slice(-RECENT_RESULTS_MAX);
+  if (Array.isArray(raw) &&
+      raw.length <= RECENT_RESULTS_MAX &&
+      raw.every((x) => x === 0 || x === 1) &&
+      !Object.keys(rec).some((key) =>
+        key !== "recent_results" &&
+        ["r", "R", "ｒ", "Ｒ"].includes(
+          key.trim().charAt(0)) &&
+        canonicalRecordKey(key) === "recent_results")) {
+    return raw;
+  }
+  // v3.10.517: the window under a look-alike key
+  // (recentResults / full-width) or written as one
+  // string is the same window; longest parsed wins
+  // (mirrors flashdrill._recent_results).
+  let best = recentEntries(raw);
+  for (const key of Object.keys(rec)) {
+    if (key === "recent_results") continue;
+    const head = key.trim().charAt(0);
+    if (["r", "R", "ｒ", "Ｒ"].includes(head) &&
+        canonicalRecordKey(key) === "recent_results") {
+      const parsed = recentEntries(rec[key]);
+      if (parsed.length > best.length) best = parsed;
+    }
+  }
+  return best;
 }
 function mistakeScore(rec) {
   if (!rec || typeof rec !== "object") return 0;
@@ -2378,9 +2691,12 @@ function mistakeScore(rec) {
     }
     return score * Math.pow(0.5, trailing);
   }
-  const right = safeNum(rec.right), wrong = safeNum(rec.wrong);
+  // v3.10.517: legacy counters under look-alike keys
+  // (Right/Wrong/Reps) count too (mirrors desktop).
+  const right = recordCount(rec, "right");
+  const wrong = recordCount(rec, "wrong");
   if (!wrong) return 0;
-  if (wrong >= right || !safeNum(rec.reps)) {
+  if (wrong >= right || !recordCount(rec, "reps")) {
     return 0.4 + 0.1 * Math.min(wrong, 6);
   }
   return 0;
@@ -2393,8 +2709,22 @@ function inMistakeBook(rec) { return mistakeScore(rec) > 0; }
 // stamp caps at today.  Junk dates stay "" (sort last).
 // Mirrors flashdrill._neg_date_key.
 function lastWrongKey(rec, todayKey) {
-  const key = validDayKey(
+  // v3.10.517: last_wrong under any spelling — ranking
+  // read only the exact key, so a miss stamped
+  // LastWrong sorted as junk (mirrors desktop).
+  let key = validDayKey(
     String((rec || {}).last_wrong || "")) || "";
+  if (!key && rec && typeof rec === "object") {
+    for (const name of Object.keys(rec)) {
+      if (name === "last_wrong") continue;
+      const head = name.trim().charAt(0);
+      if (["l", "L", "ｌ", "Ｌ"].includes(head) &&
+          canonicalRecordKey(name) === "last_wrong") {
+        key = validDayKey(String(rec[name] || "")) || "";
+        if (key) break;
+      }
+    }
+  }
   if (!key) return "";
   const cap = todayKey || localDayKey();
   return key > cap ? cap : key;
@@ -2407,7 +2737,7 @@ function scanMistakes(cards, stats, limit, wantIds, todayKey) {
     if (seen.has(id)) return;
     seen.add(id);
     const rec = (stats || {})[id];
-    if (rec && cleanBool(rec.suspended)) return;
+    if (rec && recordSuspended(rec)) return;
     const score = mistakeScore(rec);
     if (score <= 0) return;
     total++;
@@ -2446,7 +2776,7 @@ function mistakeSummary(cards, stats) {
     // v3.10.384: suspended mistakes are not in the book
     // (scanMistakes/scopeCounts exclude them; this summary
     // gated the button into an empty queue).
-    if (rec && cleanBool(rec.suspended)) continue;
+    if (rec && recordSuspended(rec)) continue;
     if (inMistakeBook(rec)) mistakes++;
   }
   const total = unique.size;
@@ -2993,6 +3323,49 @@ function detectSpeechLanguage(text) {
   return bestTag;
 }
 
+// v3.10.514: letters that look exactly like Latin ones
+// (Cyrillic а/е/о/р/с/х/у, Greek capitals, ο/ρ/χ/ν/κ)
+// used to sit next to their twin as MC options — two
+// options that look identical, both right.  Superscript
+// and subscript digits did the same ("x²" next to "x2",
+// "H₂O" next to "H2O"), and a digit written in another
+// script ("٢" for 2) was a different option here while
+// the desktop keyed it as the same number.  All fold to
+// the plain spelling; genuinely different letters
+// (д, ж, λ, π) still distinguish.  Mirrors flashdrill
+// _NORM_LOOKALIKE.
+const LOOKALIKE_FOLD = (() => {
+  const map = {};
+  const pairs = [
+    ["аеорсхуѕіј", "aeopcxysij"],
+    ["АВЕКМНОРСТХ", "ABEKMHOPCTX"],
+    ["ΑΒΕΗΙΚΜΝΟΡΤΧΖ", "ABEHIKMNOPTXZ"],
+    ["κνορχϰϱ", "kvopxkp"],
+    ["⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻", "0123456789+-"],
+    ["₀₁₂₃₄₅₆₇₈₉₊₋", "0123456789+-"],
+  ];
+  for (const [src, dst] of pairs) {
+    [...src].forEach((ch, i) => { map[ch] = dst[i]; });
+  }
+  for (const base of [0x0660, 0x06F0, 0x07C0, 0x0966,
+      0x09E6, 0x0A66, 0x0AE6, 0x0B66, 0x0BE6, 0x0C66,
+      0x0CE6, 0x0D66, 0x0DE6, 0x0E50, 0x0ED0, 0x0F20,
+      0x1040, 0x1090, 0x17E0, 0x1810, 0x1946, 0x19D0,
+      0x1A80, 0x1A90, 0x1B50, 0x1BB0, 0x1C40, 0x1C50,
+      0xA620, 0xA8D0, 0xA900, 0xA9D0, 0xA9F0, 0xAA50,
+      0xAAB0, 0xABF0]) {
+    for (let d = 0; d < 10; d++) {
+      map[String.fromCodePoint(base + d)] = String(d);
+    }
+  }
+  return map;
+})();
+const LOOKALIKE_RE = new RegExp(
+  "[" + Object.keys(LOOKALIKE_FOLD).join("") + "]", "g");
+function foldLookalikes(text) {
+  return text.replace(LOOKALIKE_RE,
+                      (ch) => LOOKALIKE_FOLD[ch]);
+}
 function normalizeChoice(text) {
   // v3.10.384: caseFoldExtra — straße/strasse are the same
   // answer (desktop casefold), so MC never offers both.
@@ -3005,12 +3378,12 @@ function normalizeChoice(text) {
   // full-width and drop invisible joiners first; accents
   // themselves still distinguish (café is not cafe).
   // Mirrors flashdrill.normalize_answer.
-  return caseFoldExtra(speechText(text)
+  return caseFoldExtra(foldLookalikes(speechText(text)
     .replace(/[\u00ad\u200b-\u200d\ufeff]/g, "")
     .replace(/[！-～]/g,
       (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0))
     .replace(/　/g, " ")
-    .replace(/\u2212/g, "-").replace(/\u2044/g, "/")
+    .replace(/\u2212/g, "-").replace(/\u2044/g, "/"))
     .normalize("NFC").toLowerCase())
     .replace(/[^\p{L}\p{N}\s+\-*/#%=<>]/gu, " ").replace(/\s+/g, " ").trim();
 }
@@ -3084,8 +3457,21 @@ function mcEquivKey(text) {
   // "2", "2.0" and "4/2" are the same answer, "1,000" is
   // "1000"; one must not distract for the other.  Percent
   // keeps its own lane.  Mirrors flashdrill.mc_equiv_key.
-  const raw = String(text == null ? "" : text).trim()
-    .replace(/\u2212/g, "-").replace(/\u2044/g, "/");
+  // v3.10.514: the same value written another way is the
+  // same option — "1e3" sat next to "1000", "50 percent"
+  // next to "50%", "1'000" next to "1000", a full-width
+  // percent sign broke the mixed-fraction key, digits in
+  // another script keyed on desktop but not here, and
+  // "2026/12/31" sat next to "2026-12-31".  Mirrors
+  // flashdrill.mc_equiv_key.
+  let raw = String(text == null ? "" : text).trim()
+    .replace(/\u2212/g, "-").replace(/\u2044/g, "/")
+    .replace(/[！-～]/g,
+      (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0))
+    .replace(/[\u0660-\u0669\u06f0-\u06f9\u07c0-\u07c9\u0966-\u096f\u09e6-\u09ef\u0a66-\u0a6f\u0ae6-\u0aef\u0b66-\u0b6f\u0be6-\u0bef\u0c66-\u0c6f\u0ce6-\u0cef\u0d66-\u0d6f\u0de6-\u0def\u0e50-\u0e59\u0ed0-\u0ed9\u0f20-\u0f29\u1040-\u1049\u1090-\u1099\u17e0-\u17e9\u1810-\u1819\u1946-\u194f\u19d0-\u19d9\u1a80-\u1a89\u1a90-\u1a99\u1b50-\u1b59\u1bb0-\u1bb9\u1c40-\u1c49\u1c50-\u1c59\ua620-\ua629\ua8d0-\ua8d9\ua900-\ua909\ua9d0-\ua9d9\ua9f0-\ua9f9\uaa50-\uaa59\uaab0-\uaab9\uabf0-\uabf9]/g,
+      (ch) => LOOKALIKE_FOLD[ch]);
+  const pctWord = /^(.*?)\s*(?:percent|per\s+cent)$/i.exec(raw);
+  if (pctWord && pctWord[1]) raw = pctWord[1].trim() + "%";
   const gcd = (a, b) => {
     a = a < 0n ? -a : a; b = b < 0n ? -b : b;
     while (b) { const t = a % b; a = b; b = t; }
@@ -3122,7 +3508,35 @@ function mcEquivKey(text) {
     return canon(num, vd, m[4]);
   }
   const clean = raw.normalize("NFKC").trim()
-    .replace(/ /g, "").replace(/\u2044/g, "/");
+    .replace(/ /g, "").replace(/\u2044/g, "/")
+    .replace(/(?<=\d)['\u2019](?=\d)/g, "");
+  m = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/.exec(clean);
+  if (m) {
+    const year = Number(m[1]), month = Number(m[2]),
+          day = Number(m[3]);
+    const probe = new Date(Date.UTC(year, month - 1, day));
+    if (probe.getUTCFullYear() !== year ||
+        probe.getUTCMonth() !== month - 1 ||
+        probe.getUTCDate() !== day) return null;
+    return "date:" + year + "-" + month + "-" + day;
+  }
+  m = /^([+-]?)(\d[\d,]*(?:\.\d*)?|\.\d+)[eE]([+-]?\d+)(%?)$/
+    .exec(clean);
+  if (m) {
+    const exp = Number(m[3]);
+    if (Math.abs(exp) > 400) return null;
+    const digits = m[2].replace(/,/g, "");
+    const dot = digits.indexOf(".");
+    const whole = dot < 0 ? digits : digits.slice(0, dot);
+    const frac = dot < 0 ? "" : digits.slice(dot + 1);
+    let num = BigInt(whole || "0") * 10n ** BigInt(frac.length) +
+      BigInt(frac || "0");
+    let den = 10n ** BigInt(frac.length);
+    if (exp >= 0) num *= 10n ** BigInt(exp);
+    else den *= 10n ** BigInt(-exp);
+    if (m[1] === "-") num = -num;
+    return canon(num, den, m[4]);
+  }
   m = /^([+-]?\d+)\/(\d+)(%?)$/.exec(clean);
   if (m) {
     if (BigInt(m[2]) === 0n) return null;
@@ -3401,7 +3815,12 @@ function examElapsedLabel(seconds, lang) {
   // v3.10.424: plain-words time used ("2 分 5 秒" / "2 min
   // 5 sec"); mirrors flashdrill.exam_elapsed_label.  The
   // compact elapsedText stays for compatibility.
-  const total = Math.floor(Math.max(0, Number(seconds) || 0));
+  // v3.10.515: mirror _safe_float — full-width digits read
+  // as the number, junk/Infinity heal to zero instead of
+  // "Infinity 小時 NaN 分 NaN 秒" on the score sheet.
+  const parsed = parsePyNumber(seconds);
+  const total = Math.floor(Math.max(0,
+    Number.isFinite(parsed) ? parsed : 0));
   const hours = Math.floor(total / 3600);
   const minutes = Math.floor((total % 3600) / 60);
   const secs = total % 60;
@@ -3419,21 +3838,39 @@ function examElapsedLabel(seconds, lang) {
   return parts.join(" ");
 }
 function examReport(total, results, elapsedSeconds, limitSeconds) {
-  const correct = Object.values(results || {}).filter(Boolean).length;
+  // v3.10.515: the score sheet can never pass full marks —
+  // extra/foreign results used to report 150 points and
+  // 150% (desktop ExamSession rejects foreign cards), and
+  // a fractional/negative total skewed every figure.
+  const cleanTotal = Number.isFinite(Number(total))
+    ? Math.max(0, Math.floor(Number(total))) : 0;
+  const values = results && typeof results === "object"
+    ? Object.values(results) : [];
+  const answered = Math.min(cleanTotal, values.length);
+  const correct = Math.min(cleanTotal,
+    values.filter(Boolean).length);
   // v3.10.481: mirror the core report — time used never
   // passes the limit (a delayed tick / slept phone used to
   // report the whole overshoot), and whole seconds floor
   // like desktop instead of rounding 59.6s up to a minute
   // the exam had not reached yet.
-  const raw = Math.max(0, Number(elapsedSeconds) || 0);
-  const limit = limitSeconds == null ? null
-    : Math.max(0, Number(limitSeconds) || 0);
-  const elapsed = Math.floor(limit == null ? raw
+  const rawNum = Number(elapsedSeconds);
+  const raw = Number.isNaN(rawNum) ? 0 : Math.max(0, rawNum);
+  const limitNum = limitSeconds == null ? null
+    : Number(limitSeconds);
+  const limit = limitNum == null || !Number.isFinite(limitNum)
+    ? null : Math.max(0, limitNum);
+  // Infinity elapsed with no limit heals to zero (desktop
+  // _safe_float); with a limit it caps at the limit, like a
+  // phone that slept through the end of the exam.
+  const elapsed = Math.floor(limit == null
+    ? (Number.isFinite(raw) ? raw : 0)
     : Math.min(raw, limit));
   return {
-    total, answered: Object.keys(results || {}).length, correct,
-    accuracy: total ? correct / total : 0,
-    score: total ? Math.round(100 * correct / total) : 0,
+    total: cleanTotal, answered, correct,
+    accuracy: cleanTotal ? correct / cleanTotal : 0,
+    score: cleanTotal
+      ? Math.round(100 * correct / cleanTotal) : 0,
     elapsedSeconds: elapsed,
     elapsedText: `${Math.floor(elapsed / 60)}m ` +
       `${String(elapsed % 60).padStart(2, "0")}s`,
@@ -3451,6 +3888,58 @@ function examTimeUp(exam, nowMs) {
   const now = nowMs == null ? Date.now() : Number(nowMs) || 0;
   return limit > 0 && now - started >= limit * 1000;
 }
+const EXAM_MAX_MINUTES = 180;
+function parseExamConfig(countText, minutesText, available) {
+  // v3.10.515: mirror desktop parse_exam_config — what you
+  // type is what you get.  The phone used to silently turn
+  // blank/0/junk into 20 questions / 10 minutes, "2.9"
+  // questions into 2, "20abc" into 20, and 9999 minutes
+  // into a week-long exam, while desktop kept the sheet
+  // open with a plain-words range.  Full-width / other-
+  // script digits and Python spellings (2_0, 1.5, 1e2)
+  // read the same on both; anything else is an error the
+  // sheet explains instead of guessing.
+  const avail = Number.isFinite(Number(available))
+    ? Math.max(1, Math.floor(Number(available))) : 1;
+  // Nd digits fold through the look-alike table too:
+  // NFKC alone leaves Arabic-Indic ٢٠ as-is, while
+  // desktop int() reads it as 20.
+  const fold = (v) => typeof v === "string"
+    ? v.trim().replace(/\p{Nd}/gu,
+        (ch) => LOOKALIKE_FOLD[ch] || ch.normalize("NFKC"))
+    : "";
+  const countFolded = fold(countText);
+  const minutesFolded = fold(minutesText);
+  const digitPart = "\\d(_?\\d)*";
+  const countOk = new RegExp("^[+-]?" + digitPart + "$")
+    .test(countFolded);
+  const minutesOk = new RegExp(
+    "^[+-]?(" + digitPart + "(\\.(" + digitPart + ")?)?" +
+    "|\\." + digitPart + ")([eE][+-]?" + digitPart + ")?$")
+    .test(minutesFolded) ||
+    /^[+-]?(inf(inity)?|nan)$/i.test(minutesFolded);
+  if (!countOk || !minutesOk)
+    return { count: 0, minutes: 0, error: true };
+  const count = Number(countFolded.replace(/_/g, ""));
+  const minutes = Number(minutesFolded.replace(/_/g, ""));
+  if (!Number.isInteger(count) || count < 1 || count > avail ||
+      !Number.isFinite(minutes) || minutes < 1 ||
+      minutes > EXAM_MAX_MINUTES)
+    return { count: 0, minutes: 0, error: true };
+  return { count, minutes, error: false };
+}
+function examAvailableCount(cards, pool) {
+  // v3.10.515: questions the exam can actually ask —
+  // buildable cards counted once each.  Duplicate copies
+  // of the same card used to inflate "available" (the
+  // exam itself de-dupes by id, so it always drew fewer
+  // questions than the sheet promised), and desktop
+  // counted every card in scope, buildable or not.
+  const seen = new Set();
+  for (const card of mcBuildableCards(cards, pool))
+    seen.add(cardId(card));
+  return seen.size;
+}
 
 /* ---- v3.5.5: adaptive Learn mode + timed Match game ----
    Mirrors flashdrill.py.  Learn: weakest cards first, a correct
@@ -3466,11 +3955,11 @@ const MATCH_MAX_TEXT = 80;
 
 function masteryLevel(rec) {
   if (!rec || typeof rec !== "object") return 0;
-  const right = safeNum(rec.right);
-  const wrong = safeNum(rec.wrong);
+  const right = recordCount(rec, "right");
+  const wrong = recordCount(rec, "wrong");
   if (!right && !wrong) return 0;
   const accuracy = right / (right + wrong);
-  const reps = safeNum(rec.reps);
+  const reps = recordCount(rec, "reps");
   if (reps >= 3 && accuracy >= 0.8) return 3;
   if (reps >= 1 && accuracy >= 0.6) return 2;
   return 1;
@@ -3499,6 +3988,18 @@ function learnSideLabel(text) {
 }
 function learnQueue(cards, stats, limit = LEARN_ROUND_SIZE,
                     today = new Date()) {
+  // v3.10.513: an upper-case/full-width stats key is the
+  // same card; index those spellings once when one exists.
+  let aliasStats = null;
+  for (const key of Object.keys(stats || {})) {
+    const folded = canonicalStatsKey(key);
+    if (folded !== key) {
+      if (!aliasStats) aliasStats = new Map();
+      if (!aliasStats.has(folded)) {
+        aliasStats.set(folded, stats[key]);
+      }
+    }
+  }
   const seen = new Set();
   const ranked = [];
   const todayKey = localDayKey(today);
@@ -3511,7 +4012,8 @@ function learnQueue(cards, stats, limit = LEARN_ROUND_SIZE,
     const speech = cardSpeech(card);
     if (!learnSideUsable(card.q, speech.qSpeech) ||
         !learnSideUsable(card.a, speech.aSpeech)) continue;
-    const rec = (stats || {})[id];
+    const rec = (stats || {})[id] ||
+      (aliasStats ? aliasStats.get(id) : undefined);
     const accuracy = cardAccuracy(rec);
     // Flat fields, not a key array per card (20,000 arrays
     // per Learn entry); wrong heals via safeNum so a junk
@@ -3520,7 +4022,7 @@ function learnQueue(cards, stats, limit = LEARN_ROUND_SIZE,
       level: masteryLevel(rec),
       due: isDueOn(rec, todayKey) ? 0 : 1,
       acc: accuracy === null ? -1 : accuracy,
-      negWrong: -safeNum(rec && rec.wrong) });
+      negWrong: -recordCount(rec, "wrong") });
   }
   // A 20-card round keeps a 20-row heap, not a 20,000-row
   // sort; the prefix is identical (index ties).
@@ -3811,21 +4313,65 @@ function matchSelect(eligible, pairs) {
   return done();
 }
 
+function matchTileText(raw, answer) {
+  // v3.10.516 (mirrors flashdrill._match_tile_text): a raw
+  // cloze span that reached a card without parsing printed
+  // its syntax on the tile — "Paris is in c1::France" beside
+  // the France tile.  Question masks it ([...]), answer
+  // reads as its answer word.
+  const text = String(raw || "");
+  if (!text.includes("{{")) return speechText(text);
+  let out = "", pos = 0;
+  for (const span of clozeSpans(text)) {
+    out += text.slice(pos, span.start);
+    out += /^occ:/i.test(span.content.trim()) ? " "
+      : answer ? clozeAnswerWord(span.content) : "[...]";
+    pos = span.end;
+  }
+  return speechText(out + text.slice(pos));
+}
+function matchTileKey(text) {
+  // v3.10.516 (mirrors flashdrill._match_tile_key): the same
+  // value written another way is the same tile — "2" beside
+  // "2.0", "1e3" beside "1000", "50%" beside "50 percent",
+  // "2026/12/31" beside "2026-12-31" shared a board, so
+  // either answer looked right for either question.
+  if (text && (/^[\p{N}+\-.]/u.test(text))) {
+    const equiv = mcEquivKey(text);
+    if (equiv) return equiv;
+  }
+  return normalizeChoice(text);
+}
+function matchPairsCount(pairs) {
+  // v3.10.516: mirror desktop _clean_count(pairs, 6, 0,
+  // 1000) — bool/full-width/endless pairs used to deal 1 /
+  // 0 / every card here while desktop dealt 6 / 6 / 6.
+  if (typeof pairs === "boolean") return MATCH_PAIRS;
+  const value = typeof pairs === "string"
+    ? (/^[+-]?\d+$/.test(pairs.trim()
+        .replace(/\p{Nd}/gu, (ch) => ch.normalize("NFKC")))
+        ? Number(pairs.trim()
+            .replace(/\p{Nd}/gu,
+              (ch) => ch.normalize("NFKC")))
+        : NaN)
+    : Number(pairs);
+  if (!Number.isFinite(value)) return MATCH_PAIRS;
+  return Math.max(0, Math.min(1000, Math.trunc(value)));
+}
 function matchBoard(cards, pairs = MATCH_PAIRS, rng = Math.random) {
-  const want = Math.max(0, Math.floor(Number(pairs)) || 0);
+  const want = matchPairsCount(pairs);
   const seenIds = new Set(), eligible = [];
   for (const card of cards || []) {
     const id = cardId(card);
     if (seenIds.has(id)) continue;
     seenIds.add(id);
-    const speech = cardSpeech(card);
-    const question = speech.qSpeech;
-    const answer = speech.aSpeech;
+    const question = matchTileText(card && card.q, false);
+    const answer = matchTileText(card && card.a, true);
     if (!question || !answer) continue;
     if (!matchTextFits(question) ||
         !matchTextFits(answer)) continue;
-    const qKey = speech.qKey;
-    const aKey = speech.aKey;
+    const qKey = matchTileKey(question);
+    const aKey = matchTileKey(answer);
     if (!qKey || !aKey || qKey === aKey) continue;
     // v3.10.480: keep every eligible card; matchSelect picks
     // a clean combination (no shared tile text, cross
@@ -3859,7 +4405,12 @@ function createMatchGame(cards, pairs = MATCH_PAIRS, rng = Math.random,
   const board = matchBoard(cards, pairs, rng);
   const byTile = new Map(board.tiles.map((t) => [t.tileId, t]));
   const matched = new Set();
-  const started = clock();
+  // v3.10.516: a junk/endless clock reading heals to 0.
+  const readClock = (fallback) => {
+    const value = Number(clock());
+    return Number.isFinite(value) ? value : fallback;
+  };
+  const started = readClock(0);
   let finishedAt = null, selected = null, mistakes = 0, attempts = 0;
   const game = {
     tiles: board.tiles, cards: board.cards, pairs: board.pairs,
@@ -3892,7 +4443,7 @@ function createMatchGame(cards, pairs = MATCH_PAIRS, rng = Math.random,
       attempts++;
       if (first.cardId === tile.cardId && first.kind !== tile.kind) {
         matched.add(tile.cardId);
-        if (game.done) finishedAt = clock();
+        if (game.done) finishedAt = readClock(started);
         return { result: "matched", tileId,
                  otherTileId: first.tileId, cardId: tile.cardId,
                  done: game.done };
@@ -3901,8 +4452,9 @@ function createMatchGame(cards, pairs = MATCH_PAIRS, rng = Math.random,
       return { result: "wrong", tileId, otherTileId: first.tileId };
     },
     elapsed() {
-      return Math.max(0, (finishedAt === null ? clock() : finishedAt) -
-        started);
+      return Math.max(0,
+        (finishedAt === null ? readClock(started)
+          : finishedAt) - started);
     },
     report() {
       const elapsed = game.elapsed();
@@ -5349,20 +5901,21 @@ function makeBackup(state, exportedAt) {
   const stats = {};
   for (const [key, rec] of Object.entries(state.stats || {})) {
     if (!rec || typeof rec !== "object") continue;
-    const entry = { ...rec };
-    const card = Object.prototype.hasOwnProperty.call(byId, key)
-      ? byId[key] : null;
+    const entry = cleanRecord(rec) || {};
+    const canonKey = canonicalStatsKey(key);
+    const card = Object.prototype.hasOwnProperty.call(
+      byId, canonKey) ? byId[canonKey] : null;
     if (card) {
       // v3.10.12: always current card face — a stale question
       // from an earlier merge re-keyed progress to an orphan.
       entry.question = card.q;
       entry.answer = card.a;
     }
-    if (key) keepStronger(stats, key, entry);
+    if (canonKey) keepStronger(stats, canonKey, entry);
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.512",
+    app_version: "3.10.521",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -5759,7 +6312,7 @@ function suspendedCards(decks, stats, now) {
       const id = cardId(card);
       if (seen.has(id)) continue;
       const rec = (stats || {})[id];
-      if (!rec || !cleanBool(rec.suspended)) continue;
+      if (!rec || !recordSuspended(rec)) continue;
       seen.add(id);
       out.push({ id, q: card.q, a: card.a,
                  deck: (deck && deck.name) || "" });
@@ -5797,7 +6350,7 @@ function mergeBackupData(current, backup, mode = "merge") {
     // deck returns (makeBackup refreshes matched faces).
     const id = (entry.question && entry.answer)
       ? cardId({ q: String(entry.question), a: String(entry.answer) })
-      : key;
+      : canonicalStatsKey(key);
     // v3.7.6: two incoming records re-keying to the same card
     // keep the stronger one, never just the later one.
     if (id) keepStronger(incoming, id, entry);
@@ -6246,7 +6799,7 @@ function deckSummary(deck, stats) {
   for (const card of cards) {
     const id = cardId(card);
     const rec = (stats || {})[id];
-    if (!(rec && cleanBool(rec.suspended)) && isDueOn(rec, todayKey)) due++;
+    if (!(rec && recordSuspended(rec)) && isDueOn(rec, todayKey)) due++;
     if (seen.has(id)) continue;
     seen.add(id);
     counts[masteryBucket(rec)]++;
@@ -6444,63 +6997,125 @@ function filterByMastery(cards, stats, bucket) {
     (c) => masteryBucket((stats || {})[cardId(c)]) === bucket);
 }
 const MAX_FOLDERS = 50, MAX_FOLDER_DECKS = 100;
+// v3.10.518: a folder under a look-alike key is the same
+// folder (mirrors flashdrill.clean_folders).  Only the
+// exact id/name/decks spellings were read, so a folder
+// written Name/Decks or with full-width keys restored as
+// an empty folder literally called "Folder", and two
+// folders whose names look the same survived as twins
+// even though creating/renaming refuses duplicates and
+// backup merge folds them into one.  Any spelling counts
+// (canonical wins, blank falls through), same-named
+// folders merge with decks unioned, and a membership
+// written as one deck key, a {deck: true} map or member
+// objects reads as the decks it names.
+const FOLDER_ID_KEYS = ["id", "folder_id", "folderId"];
+const FOLDER_NAME_KEYS = ["name", "title", "名稱", "名字"];
+const FOLDER_DECK_KEYS = ["decks", "deck_keys", "deckKeys",
+  "members", "member_decks", "牌組"];
+function folderScalarText(value) {
+  if (typeof value === "string") return value;
+  if (typeof value === "boolean") return value ? "True" : "False";
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return String(value);
+  }
+  return "";
+}
+function folderDeckKeys(raw) {
+  let items;
+  if (raw == null) items = [];
+  else if (Array.isArray(raw)) items = raw;
+  else if (typeof raw === "object") {
+    items = Object.keys(raw).filter((key) =>
+      cleanBool(raw[key]) ||
+      (raw[key] && typeof raw[key] === "object"));
+  } else items = [raw];
+  const keys = [];
+  for (const item0 of items) {
+    let item = item0;
+    if (item && typeof item === "object" && !Array.isArray(item)) {
+      item = aliasField(item, ["id", "key", "deck_id", "deckId"],
+        (v) => Boolean(folderScalarText(v).trim()))[1];
+    }
+    const key = folderScalarText(item).trim();
+    if (key && !keys.includes(key)) keys.push(key);
+  }
+  return keys;
+}
+function folderRawDecks(folder) {
+  if (!folder || typeof folder !== "object") return [];
+  const raw = aliasField(folder, FOLDER_DECK_KEYS,
+    (v) => folderDeckKeys(v).length > 0)[1];
+  return folderDeckKeys(raw);
+}
+function folderIdMatches(folder, folderId) {
+  const wanted = folderScalarText(folderId).trim();
+  return Boolean(wanted) &&
+    backupFold(folder && folder.id) === backupFold(wanted);
+}
 function cleanFolders(raw) {
-  const folders = [], used = new Set();
+  const folders = [], used = new Set(), byName = new Map();
   for (const entry of Array.isArray(raw) ? raw : []) {
     if (!entry || typeof entry !== "object" ||
-        folders.length >= MAX_FOLDERS) continue;
+        Array.isArray(entry)) continue;
+    const rawName = aliasField(entry, FOLDER_NAME_KEYS,
+      (v) => Boolean(displaySafe(folderScalarText(v))
+        .replace(/\s+/g, " ").trim()))[1];
     // v3.10.434: collapse whitespace like desktop
-    // _single_line — a stored double-space name looked
-    // identical yet slipped past the duplicate check.
-    // v3.10.485: count characters, not UTF-16 units —
-    // slice(0, 60) cut a 40-emoji name to 30 emoji and
-    // could split an emoji at the limit, leaving a lone
-    // surrogate; desktop counts code points.
-    const name = [...displaySafe(String(entry.name || ""))
+    // _single_line.  v3.10.485: count characters, not
+    // UTF-16 units, so an emoji name is not cut in half.
+    const name = [...displaySafe(folderScalarText(rawName))
         .replace(/\s+/g, " ").trim()].slice(0, 60).join("")
-        || "Folder";
-    let id = displaySafe(String(entry.id || ""))
+      || "Folder";
+    const decks = folderRawDecks(entry)
+      .slice(0, MAX_FOLDER_DECKS);
+    const twin = byName.get(deckNameKey(name));
+    if (twin) {
+      for (const key of decks) {
+        if (!twin.decks.includes(key) &&
+            twin.decks.length < MAX_FOLDER_DECKS) {
+          twin.decks.push(key);
+        }
+      }
+      continue;
+    }
+    if (folders.length >= MAX_FOLDERS) continue;
+    const rawId = aliasField(entry, FOLDER_ID_KEYS,
+      (v) => Boolean(folderScalarText(v).trim()))[1];
+    let id = displaySafe(folderScalarText(rawId))
       .trim().slice(0, 64);
-    if (!id || used.has(id)) {
+    if (!id || used.has(backupFold(id))) {
       let n = 1;
-      while (used.has("folder-" + n)) n++;
+      while (used.has(backupFold("folder-" + n))) n++;
       id = "folder-" + n;
     }
-    used.add(id);
-    const decks = [];
-    // v3.7.2: junk string decks must not split into 1-letter keys.
-    for (const key of Array.isArray(entry.decks)
-           ? entry.decks : []) {
-      const k = String(key || "").trim();
-      if (k && !decks.includes(k)) decks.push(k);
-      if (decks.length >= MAX_FOLDER_DECKS) break;
-    }
-    folders.push({ id, name, decks });
+    used.add(backupFold(id));
+    const folder = { id, name, decks };
+    folders.push(folder);
+    byName.set(deckNameKey(name), folder);
   }
   return folders;
 }
 function createFolder(folders, name, deckKeys) {
   const cleaned = cleanFolders(folders);
   // A bare string is ONE deck key, never split into characters.
-  const decks = [];
-  for (const key of typeof deckKeys === "string"
-       ? [deckKeys] : deckKeys || []) {
-    const k = String(key || "").trim();
-    if (k && !decks.includes(k)) decks.push(k);
-  }
+  const decks = folderDeckKeys(deckKeys);
   // v3.7.6 (mirrors flashdrill.create_folder): at the limit
   // (MAX_FOLDERS folders, or more than MAX_FOLDER_DECKS decks
   // for the new one) report failure as folder: null with the
   // list unchanged — never append/truncate and let the
   // overflow silently vanish on the next cleanFolders.
   // Callers must check for null and tell the user.
+  // v3.10.518: a duplicate name is refused here too, not
+  // only by the caller's folderNameProblem check.
   if (cleaned.length >= MAX_FOLDERS ||
-      decks.length > MAX_FOLDER_DECKS) {
+      decks.length > MAX_FOLDER_DECKS ||
+      folderNameProblem(cleaned, name) === "duplicate") {
     return { folders: cleaned, folder: null };
   }
-  const used = new Set(cleaned.map((f) => f.id));
+  const used = new Set(cleaned.map((f) => backupFold(f.id)));
   let n = 1;
-  while (used.has("folder-" + n)) n++;
+  while (used.has(backupFold("folder-" + n))) n++;
   const folder = { id: "folder-" + n,
     name: [...displaySafe(String(name || ""))
       .replace(/\s+/g, " ").trim()].slice(0, 60).join("")
@@ -6521,14 +7136,19 @@ function folderNameProblem(folders, name, excludeId) {
   // save; refuse and explain (desktop mirror).
   if ([...next].length > 60) return "too_long";
   return cleanFolders(folders).some((f) =>
-    f.id !== excludeId &&
+    !folderIdMatches(f, excludeId) &&
     deckNameKey(f.name) === deckNameKey(next))
     ? "duplicate" : null;
 }
 function renameFolder(folders, folderId, name) {
   const cleaned = cleanFolders(folders);
+  // v3.10.518: renaming onto another folder's name used
+  // to succeed here (only the caller checked).
+  if (folderNameProblem(cleaned, name, folderId) === "duplicate") {
+    return cleaned;
+  }
   for (const folder of cleaned) {
-    if (folder.id === folderId) {
+    if (folderIdMatches(folder, folderId)) {
       folder.name = [...displaySafe(String(name || ""))
         .replace(/\s+/g, " ").trim()].slice(0, 60).join("") ||
         folder.name;
@@ -6537,7 +7157,8 @@ function renameFolder(folders, folderId, name) {
   return cleaned;
 }
 function deleteFolder(folders, folderId) {
-  return cleanFolders(folders).filter((f) => f.id !== folderId);
+  return cleanFolders(folders)
+    .filter((f) => !folderIdMatches(f, folderId));
 }
 // v3.10.250: deck rename/delete (mobile).  Rename keeps the
 // deck id, so folder membership, covers and progress (keyed
@@ -6642,23 +7263,19 @@ function deleteDeck(decks, folders, covers, deckId) {
 function setFolderDecks(folders, folderId, deckKeys) {
   const cleaned = cleanFolders(folders);
   for (const folder of cleaned) {
-    if (folder.id === folderId) {
-      const decks = [];
-      for (const key of deckKeys || []) {
-        const k = String(key || "").trim();
-        if (k && !decks.includes(k)) decks.push(k);
-      }
-      folder.decks = decks.slice(0, MAX_FOLDER_DECKS);
+    if (folderIdMatches(folder, folderId)) {
+      folder.decks = folderDeckKeys(deckKeys)
+        .slice(0, MAX_FOLDER_DECKS);
     }
   }
   return cleaned;
 }
 function toggleDeckInFolder(folders, folderId, deckKey) {
   const cleaned = cleanFolders(folders);
-  const key = String(deckKey || "").trim();
+  const key = folderScalarText(deckKey).trim();
   let member = false, full = false;
   for (const folder of cleaned) {
-    if (folder.id === folderId && key) {
+    if (folderIdMatches(folder, folderId) && key) {
       const at = folder.decks.indexOf(key);
       if (at >= 0) folder.decks.splice(at, 1);
       else if (folder.decks.length >= MAX_FOLDER_DECKS) {
@@ -6680,9 +7297,8 @@ function folderCards(folder, decks) {
     }
   }
   const merged = [], seen = new Set();
-  for (const key of Array.isArray(folder && folder.decks)
-         ? folder.decks : []) {
-    const deck = index.get(String(key));
+  for (const key of folderRawDecks(folder)) {
+    const deck = index.get(key);
     for (const card of (deck && deck.cards) || []) {
       const id = cardId(card);
       if (!seen.has(id)) { seen.add(id); merged.push(card); }
@@ -6699,8 +7315,8 @@ function folderEmptyKind(folder, decks) {
   const keys = new Set((decks || [])
     .filter((d) => d && d.key != null)
     .map((d) => String(d.key)));
-  const members = (Array.isArray(folder && folder.decks)
-    ? folder.decks : []).filter((k) => keys.has(String(k)));
+  const members = folderRawDecks(folder)
+    .filter((k) => keys.has(k));
   if (!members.length) return "noDecks";
   return folderCards(folder, decks).length ? null : "noCards";
 }
@@ -6727,8 +7343,10 @@ function toastHoldMs(msg, holdMs) {
     2600 + String(msg == null ? "" : msg).length * 70);
 }
 function folderSummary(folder, decks, stats, deckIndex) {
-  const keys = (Array.isArray(folder && folder.decks)
-    ? folder.decks : []).map(String);
+  // v3.10.518: one deduped membership list (any field
+  // spelling/shape) — a duplicated key used to count as
+  // two decks present and two missing.
+  const keys = folderRawDecks(folder);
   const index = deckIndex || new Map((decks || [])
     .filter((d) => d && d.key != null)
     .map((d) => [String(d.key), d]));
@@ -6749,7 +7367,7 @@ function folderSummary(folder, decks, stats, deckIndex) {
       if (seen.has(id)) continue;
       seen.add(id);
       const rec = (stats || {})[id];
-      if (!(rec && cleanBool(rec.suspended)) && isDueOn(rec, todayKey)) due++;
+      if (!(rec && recordSuspended(rec)) && isDueOn(rec, todayKey)) due++;
       counts[masteryBucket(rec)]++;
     }
   }
@@ -6758,8 +7376,14 @@ function folderSummary(folder, decks, stats, deckIndex) {
   for (const bucket of MASTERY_BUCKETS) {
     fractions[bucket] = total ? counts[bucket] / total : 0;
   }
-  return { id: (folder && folder.id) || "",
-           name: (folder && folder.name) || "Folder",
+  const rawId = aliasField(folder || {}, FOLDER_ID_KEYS,
+    (v) => Boolean(folderScalarText(v).trim()))[1];
+  const rawName = aliasField(folder || {}, FOLDER_NAME_KEYS,
+    (v) => Boolean(displaySafe(folderScalarText(v))
+      .replace(/\s+/g, " ").trim()))[1];
+  return { id: folderScalarText(rawId),
+           name: displaySafe(folderScalarText(rawName))
+             .replace(/\s+/g, " ").trim() || "Folder",
            deckCount: present,
            missing: keys.length - present,
            cards: total, due,
@@ -7041,7 +7665,7 @@ function dueForecast(cards, stats, days = 14, today = new Date()) {
     const id = cardId(c);
     if (seen.has(id)) continue;
     seen.add(id);
-    if ((stats || {})[id] && cleanBool(stats[id].suspended)) continue;
+    if ((stats || {})[id] && recordSuspended(stats[id])) continue;
     const due = dueDayKey((stats || {})[id]);
     if (!due) continue;
     let offset = keys.indexOf(due);
@@ -7108,7 +7732,7 @@ function statsSummary(cards, stats, daily, goal, today = new Date()) {
     wrong += safeNum(rec.wrong);
     if (!safeNum(rec.right) && !safeNum(rec.wrong)) unseenCards++;
     if (masteryBucket(stats[id]) === "mastered") masteredCards++;
-    if (cleanBool(rec.suspended)) continue;
+    if (recordSuspended(rec)) continue;
     const dueKey = dueDayKey(stats[id]);
     if (dueKey === null || dueKey <= todayKey) due++;
     if (dueKey) {
@@ -7226,8 +7850,8 @@ function cardAccuracy(rec) {
   if (!rec || typeof rec !== "object") return null;
   // v3.10.398: right was healed twice per card in the
   // browser accuracy sort (20,000 cards per keystroke).
-  const right = safeNum(rec.right);
-  const total = right + safeNum(rec.wrong);
+  const right = recordCount(rec, "right");
+  const total = right + recordCount(rec, "wrong");
   return total ? right / total : null;
 }
 function sortCards(cards, stats, sort = "added", limit) {
@@ -8766,7 +9390,7 @@ function studyPlanForecast(cards, stats, daily, plan,
     const rec = (stats[cid] &&
                  typeof stats[cid] === "object")
       ? stats[cid] : {};
-    if (cleanBool(rec.suspended)) continue;
+    if (recordSuspended(rec)) continue;
     total++;
     const right = safeNum(rec.right), wrong = safeNum(rec.wrong);
     if (right + wrong === 0) { unseen++; continue; }
@@ -8996,12 +9620,11 @@ function shareCardFields(card) {
     aliasField(src, ["question", "q"], textOk)[1] ?? "";
   const answer =
     aliasField(src, ["answer", "a"], textOk)[1] ?? "";
-  const srcTags = aliasField(src, ["tags"], Array.isArray)[1];
+  // v3.10.520: any tag spelling/shape (cardTagList),
+  // capped like desktop share fields.
   const tags = [];
-  for (const raw of (Array.isArray(srcTags)
-      ? srcTags.slice(0, 1000) : [])) {
+  for (const tag of cardTagList(src, 1000)) {
     if (tags.length >= 32) break;
-    const tag = cleanTagName(displaySafe(shareScalar(raw)));
     const capped = [...tag].slice(0, 64).join("");
     if (capped && !tags.includes(capped)) tags.push(capped);
   }
@@ -9052,7 +9675,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   const cleanName = shareSingleLine(name);
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.512",
+    share_version: SHARE_VERSION, app_version: "3.10.521",
     name: [...cleanName].slice(0, 120).join("") ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -9606,17 +10229,101 @@ function coverId(value) {
              (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0))
     .toLowerCase();
 }
+// v3.10.519: a cover written the way it reads is the
+// same cover (mirrors flashdrill._cover_color_id /
+// _cover_icon_id / _cover_pair).  Only the exact
+// color/icon fields and id values were read, so a cover
+// written Color/Icon, colour/glyph or 顏色/圖示, or with
+// the names the picker shows （天空藍 / Sky blue, 星星 /
+// Star, the hex, the emoji), restored back at the
+// derived default; one chosen half alone also dropped
+// wholesale, and setting one half cleared the cover.
+const COVER_COLOR_KEYS = ["color", "colour", "cover_color",
+  "cover_colour", "顏色", "色彩"];
+const COVER_ICON_KEYS = ["icon", "glyph", "cover_icon",
+  "圖示", "圖標", "圖案"];
+const COVER_ICON_EMOJI = {
+  "📚": "book", "📖": "book", "⭐": "star",
+  "🌟": "star", "🔥": "flame", "🌍": "globe",
+  "🌎": "globe", "🌏": "globe", "🎯": "target",
+  "🃏": "cards", "💡": "bulb", "🌙": "moon",
+};
+function coverColorId(value) {
+  const text = coverId(value);
+  if (DECK_COVER_COLORS.some(([name]) => name === text)) {
+    return text;
+  }
+  const folded = backupFold(value);
+  for (const [name, pair] of
+       Object.entries(DECK_COVER_COLOR_LABELS)) {
+    if (folded === backupFold(pair[0]) ||
+        folded === backupFold(pair[1])) return name;
+  }
+  const hexed = text.replace(/^#/, "");
+  for (const [name, hex] of DECK_COVER_COLORS) {
+    if (hexed === hex.replace(/^#/, "").toLowerCase()) {
+      return name;
+    }
+  }
+  return "";
+}
+function coverIconId(value) {
+  const text = coverId(value);
+  if (DECK_COVER_ICONS.includes(text)) return text;
+  const emoji = String(value ?? "").trim()
+    .replace(/\ufe0f$/, "");
+  if (COVER_ICON_EMOJI[emoji]) return COVER_ICON_EMOJI[emoji];
+  const folded = backupFold(value);
+  for (const [name, pair] of
+       Object.entries(DECK_COVER_ICON_LABELS)) {
+    if (folded === backupFold(pair[0]) ||
+        folded === backupFold(pair[1])) return name;
+  }
+  return "";
+}
+function coverPair(raw) {
+  if (raw && typeof raw === "object" &&
+      !Array.isArray(raw)) {
+    const [, color] = aliasField(raw, COVER_COLOR_KEYS,
+      (v) => Boolean(coverColorId(v)));
+    const [, icon] = aliasField(raw, COVER_ICON_KEYS,
+      (v) => Boolean(coverIconId(v)));
+    return [coverColorId(color), coverIconId(icon)];
+  }
+  let tokens;
+  if (Array.isArray(raw)) tokens = raw;
+  else if (typeof raw === "string") {
+    if (coverColorId(raw) || coverIconId(raw)) {
+      tokens = [raw];
+    } else {
+      tokens = raw.split(/[/:,|]/)
+        .filter((t) => t.trim());
+      if (tokens.length < 2) tokens = raw.split(/\s+/);
+    }
+  } else return ["", ""];
+  let color = "", icon = "";
+  for (const token of tokens) {
+    if (!color) {
+      color = coverColorId(token);
+      if (color) continue;
+    }
+    if (!icon) icon = coverIconId(token);
+  }
+  return [color, icon];
+}
 function deckCoverGlyphColor(color) {
   // Readable icon ink on one cover colour: every glyph was
   // drawn white, 2.0-2.8:1 on amber/mint/teal/coral —
   // washed out next to the desktop's ink on light fills.
   // Ink wins on every cover colour except ink itself.
-  return coverId(color) === "ink" ? "#ffffff" : "#111111";
+  return coverColorId(color) === "ink" ? "#ffffff" : "#111111";
 }
 function deckCoverLabel(kind, name, lang) {
   const table = kind === "color"
     ? DECK_COVER_COLOR_LABELS : DECK_COVER_ICON_LABELS;
-  const pair = table[coverId(name)];
+  const resolved = kind === "color"
+    ? coverColorId(name) : coverIconId(name);
+  const pair = table[resolved || coverId(name)];
   if (!pair) return String(name || "");
   return lang === "en" ? pair[1] : pair[0];
 }
@@ -9639,16 +10346,20 @@ function coverDefault(deckKey) {
            custom: false };
 }
 function cleanDeckCover(raw, deckKey = "") {
-  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
-    const color = DECK_COVER_COLORS.find(
-      ([name]) => name === coverId(raw.color));
-    const icon = coverId(raw.icon);
-    if (color && DECK_COVER_ICONS.includes(icon)) {
-      return { color: color[0], icon, colorHex: color[1],
-               glyph: DECK_COVER_GLYPHS[icon],
-               glyphColor: deckCoverGlyphColor(color[0]),
-               custom: true };
-    }
+  // One chosen half sticks (v3.10.519): the other half
+  // comes from the derived default instead of the whole
+  // custom cover dropping.
+  let [color, icon] = coverPair(raw);
+  if (color || icon) {
+    const fallback = coverDefault(coverKey(deckKey));
+    color = color || fallback.color;
+    icon = icon || fallback.icon;
+    const hex = DECK_COVER_COLORS.find(
+      ([name]) => name === color)[1];
+    return { color, icon, colorHex: hex,
+             glyph: DECK_COVER_GLYPHS[icon],
+             glyphColor: deckCoverGlyphColor(color),
+             custom: true };
   }
   return coverDefault(coverKey(deckKey));
 }
@@ -9659,11 +10370,14 @@ function cleanDeckCovers(raw) {
   }
   for (const [key, value] of Object.entries(raw)) {
     const deckKey = coverKey(key);
-    if (!deckKey || !value || typeof value !== "object") continue;
-    const color = coverId(value.color);
-    const icon = coverId(value.icon);
-    if (!DECK_COVER_COLORS.some(([name]) => name === color) ||
-        !DECK_COVER_ICONS.includes(icon)) continue;
+    if (!deckKey) continue;
+    let [color, icon] = coverPair(value);
+    if (!color && !icon) continue;
+    if (!color || !icon) {
+      const fallback = coverDefault(deckKey);
+      color = color || fallback.color;
+      icon = icon || fallback.icon;
+    }
     // A repeat of an already-kept key (spelled with
     // different surrounding spaces) updates it instead of
     // eating a second slot at the cap — 200 spellings of
@@ -9683,20 +10397,36 @@ function deckCoverFor(covers, deckKey) {
   // every deck row on every render.  The lookup key is the
   // cleaned spelling, like the stored one (v3.10.486).
   const key = coverKey(deckKey);
-  const raw = covers && typeof covers === "object" &&
+  let raw = covers && typeof covers === "object" &&
     !Array.isArray(covers)
     ? (covers[key] ?? covers[String(deckKey ?? "")])
     : null;
+  if (raw == null && covers &&
+      typeof covers === "object" &&
+      !Array.isArray(covers)) {
+    // Stored under a look-alike key spelling (" deck "):
+    // desktop cleans the whole map before lookup and
+    // finds it; scan the same way on a direct miss
+    // (v3.10.519, last spelling wins like the clean).
+    for (const [stored, value] of Object.entries(covers)) {
+      if (coverKey(stored) === key) raw = value;
+    }
+  }
   return cleanDeckCover(raw, key);
 }
 function setDeckCover(covers, deckKey, color, icon) {
   const cleaned = cleanDeckCovers(covers);
   const key = coverKey(deckKey);
   if (!key) return cleaned;
-  color = coverId(color);
-  icon = coverId(icon);
-  if (DECK_COVER_COLORS.some(([name]) => name === color) &&
-      DECK_COVER_ICONS.includes(icon)) {
+  color = coverColorId(color);
+  icon = coverIconId(icon);
+  if (color || icon) {
+    // Setting one half alone keeps the other half of
+    // the cover already showing (v3.10.519 — it used to
+    // clear the whole cover); clearing is both empty.
+    const now = deckCoverFor(cleaned, key);
+    color = color || now.color;
+    icon = icon || now.icon;
     // At the cap the newest choice must stick: a 201st
     // cover used to show until reload, then the next
     // clean cut the map back to the first 200 and the
@@ -9791,7 +10521,7 @@ function todayRecommendation(cards, stats, daily, plan,
     seen.add(id);
     const index = uniqueIndex++;
     const rec = stats[id];
-    if (rec && cleanBool(rec.suspended)) continue;
+    if (rec && recordSuspended(rec)) continue;
     const score = mistakeScore(rec);
     if (score > 0) {
       mistakeTotal++;
@@ -10581,8 +11311,17 @@ function _parseDayValue(value) {
 }
 function dueDayKey(rec) {
   // The normalized due day, or null for junk (junk heals
-  // to due, v3.7.2).
-  return parseDayValue(rec && rec.due);
+  // to due, v3.7.2).  v3.10.513: Due / full-width due is
+  // the same day.
+  if (!rec || typeof rec !== "object") return null;
+  if (rec.due) return parseDayValue(rec.due);
+  for (const key of Object.keys(rec)) {
+    if (key !== "due" && rec[key] &&
+        canonicalRecordKey(key) === "due") {
+      return parseDayValue(rec[key]);
+    }
+  }
+  return null;
 }
 function isDueOn(rec, todayKey) {
   const due = dueDayKey(rec);
@@ -11010,7 +11749,7 @@ function aggregateCounts(cards, stats, today = new Date(),
     wrong += w;
     const dueKeyRaw = validDayKey(rec.due);
     const isDue = dueKeyRaw === null || dueKeyRaw <= todayKey;
-    if (cleanBool(rec.suspended)) continue;
+    if (recordSuspended(rec)) continue;
     if (isDue) due++;
     scope.all++;
     if (isDue) scope.due++;
@@ -11062,7 +11801,7 @@ function scopeCounts(cards, stats, today = new Date()) {
     if (seen.has(id)) continue;
     seen.add(id);
     const rec = (stats || {})[id];
-    if (rec && cleanBool(rec.suspended)) continue;
+    if (rec && recordSuspended(rec)) continue;
     counts.all++;
     if (isDueOn(rec, todayKey)) counts.due++;
     if (rec && safeNum(rec.wrong) > 0 &&
@@ -11933,12 +12672,13 @@ function parseGeminiCards(text) {
     }
     out.push({ q, a,
       hint: geminiCleanText(cardHint(r), 200),
-      tags: (Array.isArray(r.tags) ? r.tags : [])
+      // v3.10.520: any tag spelling/shape, deduped.
+      tags: [...new Set(cardTagList(r)
         .map((x) => geminiScalar(x).replace(/^#+/, "")
           .toLowerCase().replace(/[^\p{L}\p{N}_-]+/gu, "-")
           .replace(/^-+|-+$/g, ""))
         .map((x) => [...x].slice(0, 64).join(""))
-        .filter(Boolean).slice(0, 5),
+        .filter(Boolean))].slice(0, 5),
       occ });
   }
   return out;
@@ -11979,7 +12719,8 @@ if (typeof module !== "undefined" && module.exports) {
                      speechText, resultRowText, heatmapSummary, detectSpeechLanguage, makeMultipleChoice,
                      mcEquivKey, mcContainsAnswer, normalizeChoice,
                      mcBuildableCards,
-                     examReport, examElapsedLabel, examTimeUp, makeBackup, parseBackup, mergeBackupData, backupFold, aliasField, canonicalSettings,
+                     examReport, examElapsedLabel, examTimeUp, parseExamConfig,
+                     examAvailableCount, EXAM_MAX_MINUTES, makeBackup, parseBackup, mergeBackupData, backupFold, aliasField, canonicalSettings,
                      cleanLanguage, suspendedCards, THEME_IDS, cleanTheme, themeIdOrNull, cleanThemeSide, cleanThemeMemory, toggleThemeChoice, formatClockTenths, clozeSpans,
                      deckSummary, deckMetaKind, classifyCardGesture, swipeThreshold,
                      swipeDragOffset, gestureVelocity,
@@ -11994,7 +12735,7 @@ if (typeof module !== "undefined" && module.exports) {
                      isFormulaCell, csvEscapeCell, csvUnescapeCell,
                      csvUnescapeCell, escapeHtml, markdownToHtml,
                      printableHtml, printText, printLinkedImages, printProse,
-                     printLinkUrls, printSideVisible, parseTagInput, masteryLevel, learnQueue, cleanTagName,
+                     printLinkUrls, printSideVisible, parseTagInput, tagList, cardTagList, masteryLevel, learnQueue, cleanTagName,
                      createLearnSession, matchBoard, createMatchGame,
                      LEARN_TARGET, LEARN_ROUND_SIZE, MATCH_PAIRS,
                      stripBom, normalizeTypedAnswer, editDistance,
@@ -12017,6 +12758,7 @@ if (typeof module !== "undefined" && module.exports) {
                      renameDeck, deleteDeck, createDeck, isFirstRunSample,
                      safeFileName,
                      toggleDeckInFolder, folderCards, folderSummary,
+                     folderDeckKeys, folderRawDecks, folderIdMatches,
                      folderSummaries, decodeSeparator,
                      parseQuizletText, quizletPreview,
                      detectQuizletSeparators,
@@ -12024,12 +12766,13 @@ if (typeof module !== "undefined" && module.exports) {
                      starredSummary, practiceScopeCards,
                      recordFavorite, cardHint,
                      RECENT_RESULTS_MAX, mistakeScore, inMistakeBook,
-                     mistakeCards, mistakeSummary, recentEntry, lastWrongKey,
+                     mistakeCards, mistakeSummary, recentEntry, recentEntries,
+                     recentResults, recordSuspended, lastWrongKey,
                      longestStreakDays,
                      ACHIEVEMENT_BADGES, achievementBadges,
                      achievementSummary,
                      OFFLINE_SHELL, safeNum, cleanBool,
-                     cleanStats, cleanDaily,
+                     cleanStats, cleanDaily, canonicalStatsKey, recordCount,
                      dailyEntry, localDayKey, parseDayKey,
                      isIsoDay, cleanStudyPlan, planQuotaInputProblem,
                      planReminderValue, cleanRemindedDay,
@@ -12044,6 +12787,7 @@ if (typeof module !== "undefined" && module.exports) {
                      DECK_COVER_GLYPHS, cleanDeckCover, deckCoverGlyphColor,
                      SVG_ICON_PATHS, svgIcon, BADGE_ICON_NAMES,
                      cleanDeckCovers, deckCoverFor, setDeckCover,
+                     coverColorId, coverIconId, coverPair,
                      smartShuffle, todayRecommendation,
                      TODAY_DEFAULT_REVIEW, TODAY_DEFAULT_NEW,
                      setOwn, cleanCard, cleanCards, cleanDeck,
@@ -12411,6 +13155,7 @@ if (typeof document !== "undefined") {
       modeSummaryEmpty: "目前範圍「{scope}」沒有卡片，換個範圍就能開始。",
       modeScopeCount: "{label}（{n}）",
       examHint: "目前範圍有 {available} 張可出題；將抽 {count} 題、限時 {minutes} 分鐘，平均每題約 {seconds} 秒。考試中搜尋與編輯會鎖定。",
+      examInvalid: "題數與時間都要填數字（題數 1–{available}、時間 1–180 分鐘），改好再開始。",
       examBarDetail: "⏱ 剩 {time} · 第 {i}/{n} 題 · 已答 {answered}",
       examUnanswered: "未答 {n} 張",
       examWarning: "剩不到 1 分鐘",
@@ -12939,6 +13684,7 @@ if (typeof document !== "undefined") {
       modeSummaryEmpty: "No cards in \u201c{scope}\u201d — pick another scope to start.",
       modeScopeCount: "{label} ({n})",
       examHint: "{available} cards are available in this scope. The exam draws {count} questions in {minutes} minutes (about {seconds}s each); search and editing lock during the exam.",
+      examInvalid: "Questions and time must be numbers (1-{available} questions, 1-180 minutes) — fix them, then start.",
       examBarDetail: "⏱ {time} left · Q {i}/{n} · {answered} answered",
       examUnanswered: "{n} unanswered",
       examWarning: "Under a minute left",
@@ -16574,7 +17320,7 @@ if (typeof document !== "undefined") {
       // v3.10.384: suspended was missing from the signature —
       // suspending a card with a record changed no aggregate,
       // so the memo kept a stale due count in the header.
-      if (cleanBool(rec.suspended)) statsSuspended++;
+      if (recordSuspended(rec)) statsSuspended++;
     }
     const sig = [localDayKey(), deckListEpoch, state.activeDeck,
       folderPractice
@@ -18640,8 +19386,12 @@ if (typeof document !== "undefined") {
   let lastExamUrgency = null;
   function tickExam() {
     if (!exam) return;
-    const elapsed = (Date.now() - exam.startedAt) / 1000;
-    const remaining = Math.max(0, exam.limitSeconds - elapsed);
+    // v3.10.515: a clock moved backwards mid-exam used to
+    // show more time left than the limit itself.
+    const elapsed = Math.max(0,
+      (Date.now() - exam.startedAt) / 1000);
+    const remaining = Math.min(exam.limitSeconds,
+      Math.max(0, exam.limitSeconds - elapsed));
     const bar = $("exam-bar");
     setHidden(bar, false);
     const progress = examProgress({
@@ -19321,28 +20071,50 @@ if (typeof document !== "undefined") {
     // (and re-cache it) instead of overstating it as every
     // practice card.
     if (examAvailable == null) {
-      examAvailable = mcBuildableCards(
-        practiceCards(), state.cards).length;
+      examAvailable = examAvailableCount(
+        practiceCards(), state.cards);
     }
     const available = examAvailable;
-    const count = Math.min(available,
-      Math.max(1, parseInt($("exam-count").value, 10) || 20));
-    const minutes = Math.max(1,
-      parseFloat($("exam-minutes").value) || 10);
-    setText($("exam-hint"), t("examHint", { available, count,
-      minutes: Math.round(minutes * 10) / 10,
-      seconds: count ? Math.round(minutes * 60 / count) : 0 }));
+    // v3.10.515: the hint tells the truth about the fields
+    // as typed (desktop parity) — invalid input shows the
+    // plain-words range instead of a clamped plan the exam
+    // would not actually run.
+    const parsed = parseExamConfig($("exam-count").value,
+      $("exam-minutes").value, available);
+    if (parsed.error) {
+      setText($("exam-hint"),
+        t("examInvalid", { available }));
+      return;
+    }
+    setText($("exam-hint"), t("examHint", { available,
+      count: parsed.count,
+      minutes: Math.round(parsed.minutes * 10) / 10,
+      seconds: Math.round(parsed.minutes * 60 /
+        parsed.count) }));
   }
   $("exam-count").addEventListener("input", refreshExamHint);
   $("exam-minutes").addEventListener("input", refreshExamHint);
   $("exam-mode").addEventListener("click", () => {
     const examPool = practiceCards();
-    examAvailable = mcBuildableCards(examPool, state.cards).length;
+    examAvailable = examAvailableCount(examPool, state.cards);
     if (!examAvailable) {
       if (examPool.length) toast(t("mcNo"));
       else scopeEmptyToast();
       return;
     }
+    // v3.10.515: never open pre-invalid (desktop defaults
+    // to min(20, available)) — a scope smaller than the
+    // remembered 20 used to open showing 20, draw fewer,
+    // and now would just error.  A still-valid remembered
+    // choice is kept; only the broken field resets.
+    if (parseExamConfig($("exam-count").value, "10",
+        examAvailable).error)
+      $("exam-count").value = String(
+        Math.min(20, examAvailable));
+    if (parseExamConfig("1", $("exam-minutes").value,
+        examAvailable).error)
+      $("exam-minutes").value = "10";
+    $("exam-count").max = String(examAvailable);
     setText($("exam-title"), t("examTitle"));
     setText($("exam-count-label"), t("examCount"));
     setText($("exam-minutes-label"), t("examMinutes"));
@@ -19354,10 +20126,23 @@ if (typeof document !== "undefined") {
     hideSheet("exam-sheet");
   });
   $("exam-start").addEventListener("click", () => {
-    const count = Math.max(1, parseInt($("exam-count").value) || 20);
-    const minutes = Math.max(1, parseFloat($("exam-minutes").value) || 10);
+    // v3.10.515: invalid input keeps the sheet open with
+    // the range in plain words (desktop parity) instead
+    // of silently starting 20 questions / 10 minutes —
+    // or a 9999-minute exam.
+    if (examAvailable == null) {
+      examAvailable = examAvailableCount(
+        practiceCards(), state.cards);
+    }
+    const parsed = parseExamConfig($("exam-count").value,
+      $("exam-minutes").value, examAvailable);
+    if (parsed.error) {
+      refreshExamHint();
+      $("exam-count").focus();
+      return;
+    }
     hideSheet("exam-sheet");
-    startExam(count, minutes);
+    startExam(parsed.count, parsed.minutes);
   });
   $("learn-mode").addEventListener("click", () => {
     if (practiceKind === "learn") { exitLearn(); return; }
@@ -20816,12 +21601,20 @@ if (typeof document !== "undefined") {
     }
     for (const [key, value] of Object.entries(settings)) {
       const m = /^match_best_(\d+)$/.exec(key);
-      if (m) matchBests.push(["matchBest" + m[1], value]);
+      if (m) {
+        matchBests.push(["matchBest" + Number(m[1]), value]);
+      }
     }
-    for (const [key, value] of matchBests) {
-      if (/^matchBest\d+$/.test(key) &&
-          typeof value === "number" &&
-          Number.isFinite(value) && value > 0) {
+    for (const [rawKey, rawValue] of matchBests) {
+      // v3.10.516: matchBest06 is the 6-pair best, and a
+      // best written as text is the same best.
+      const folded = backupFold(rawKey);
+      const m = /^matchbest(\d+)$/.exec(folded);
+      if (!m) continue;
+      const key = "matchBest" + Number(m[1]);
+      const value = typeof rawValue === "boolean"
+        ? NaN : parsePyNumber(rawValue);
+      if (Number.isFinite(value) && value > 0) {
         state[key] = state[key] > 0
           ? Math.min(state[key], value) : value;
       }
