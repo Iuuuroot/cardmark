@@ -123,7 +123,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import unquote as _url_unquote
 
-__version__ = "3.10.512"
+__version__ = "3.10.521"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 
@@ -949,6 +949,10 @@ def _clean_tag_name(tag) -> str:
     text = "".join(
         chr(ord(ch) - 0xFEE0) if "\uff01" <= ch <= "\uff5e"
         else ch for ch in text)
+    # v3.10.520: whitespace inside a tag collapses to one
+    # space — a newline in a stored tag must not inject
+    # report lines, and look-alike spacing is one tag.
+    text = re.sub(r"\s+", " ", text).strip()
     return unicodedata.normalize("NFC", text).casefold() \
         .strip("-/")
 
@@ -1014,6 +1018,94 @@ def parse_tag_input(text) -> list[str]:
 
 def _parse_tags_line(text: str) -> list[str]:
     return parse_tag_input(text)
+
+
+# One stored list item is one tag (a multi-word tag stays
+# whole, Gemini's "Math 101" slug included); only the
+# separators that cannot live inside a tag split it.
+_TAG_ITEM_SPLIT_RE = re.compile(r"[,;|，、；｜]+")
+
+
+def _parse_tag_item(text) -> list[str]:
+    tags = []
+    for part in _TAG_ITEM_SPLIT_RE.split(_scalar_text(text)):
+        tag = _TAG_EDGE_RE.sub("", part.strip())
+        tag = _clean_tag_name(_TAG_EDGE_RE.sub("", tag))
+        if tag and tag not in tags:
+            tags.append(tag)
+    return tags
+
+
+# v3.10.520: tags written any way are the same tags.  Only
+# a list under the exact "tags" spelling was read, so a
+# hand-edited backup/share pack (or a Gemini row) carrying
+# tags as one string ("food bar"), a {food: true} map, or
+# under tag/標籤/labels restored with every tag silently
+# gone, and the desktop backup cleaner kept Food/food/
+# ＦＯＯＤ as three tags beside the phone's one.  Any
+# spelling/shape counts now, phone and desktop: the
+# canonical spelling wins, a blank/junk one falls through
+# to a look-alike, look-alike tags dedupe to the one
+# canonical tag, and counts count a card once per tag.
+# Mobile tagList/cardTagList mirror this.
+_TAG_KEYS = ("tags", "tag", "標籤", "labels", "label")
+
+
+def _tag_list(value, limit: int | None = None) -> list[str]:
+    """Canonical tags from any stored shape, order kept."""
+    out: list[str] = []
+    seen: set[str] = set()
+
+    def add(tags) -> bool:
+        for tag in tags:
+            if tag and tag not in seen:
+                seen.add(tag)
+                out.append(tag)
+                if limit is not None and len(out) > limit:
+                    return False
+        return True
+
+    def walk(item, depth: int) -> bool:
+        if depth > 4 or item is None:
+            return True
+        if isinstance(item, dict):
+            # A member object names its tag; otherwise the
+            # map names its truthy keys ({food: true}).
+            _found, named = _backup_field(
+                item, ("name", "tag", "label", "標籤"),
+                lambda v: bool(_scalar_text(v).strip()))
+            if _found:
+                return walk(named, depth + 1)
+            for key, val in item.items():
+                if _clean_bool(val) or isinstance(
+                        val, (dict, list, tuple, set)):
+                    if not walk(key, depth + 1):
+                        return False
+            return True
+        if isinstance(item, (list, tuple, set, frozenset)):
+            for sub in item:
+                if not walk(sub, depth + 1):
+                    return False
+            return True
+        text = _display_safe(_scalar_text(item))
+        if not text.strip():
+            return True
+        # A bare string field reads like the tag field
+        # (spaces split); a stored list item is one tag.
+        return add(parse_tag_input(text) if depth == 0
+                   else _parse_tag_item(text))
+
+    walk(value, 0)
+    return out
+
+
+def _card_tags(rec, limit: int | None = None) -> list[str]:
+    """A card record's tags, any key spelling/shape."""
+    if not isinstance(rec, dict):
+        return []
+    _found, value = _backup_field(
+        rec, _TAG_KEYS, lambda v: bool(_tag_list(v, 0)))
+    return _tag_list(value, limit) if _found else []
 
 
 def strip_bom(text: str) -> str:
@@ -2480,8 +2572,17 @@ def _clean_bool(value) -> bool:
 # next clean.  Any spelling counts (OR, like the merge
 # flags), cleaning canonicalises to favorite: True-or-
 # absent, and set_favorite removes every spelling.
+# v3.10.521: the star written the way it reads is the
+# same star — 收藏 (the word on the button), favorited,
+# and is_favorite / isFavorite used to sit as unknown
+# extras beside favorite/starred/star, so the card (or
+# deck) showed unstarred; a star value written "★" or
+# 收藏 healed to False the same way.  "☆" / 未收藏 stay
+# unstarred.  Mobile recordFavorite mirrors this.
 _FAVORITE_KEYS = frozenset(
-    ("favorite", "favourite", "starred", "star"))
+    ("favorite", "favourite", "starred", "star",
+     "favorited", "favourited", "isfavorite",
+     "isfavourite", "收藏"))
 
 
 def _is_favorite_key(key) -> bool:
@@ -2496,20 +2597,39 @@ def _is_favorite_key(key) -> bool:
     # starting with an ASCII letter other than f/s can
     # never fold to favorite/star.  Mirrors mobile.
     if key and key[0].isascii() and key[0].isalpha() \
-            and key[0] not in "fFsS":
+            and key[0] not in "fFsSiI":
         return False
     text = "".join(
         chr(ord(ch) - 0xFEE0) if "\uff01" <= ch <= "\uff5e"
         else ch for ch in key.strip()
         if ch not in "\u200b\u200c\u200d\ufeff")
-    return text.lower() in _FAVORITE_KEYS
+    return "".join(text.lower().split()).replace(
+        "_", "").replace("-", "") in _FAVORITE_KEYS
+
+
+_STAR_VALUES = frozenset(
+    ("★", "收藏", "starred", "favorite", "favourite",
+     "favorited", "favourited"))
+
+
+def _star_value(value) -> bool:
+    """A star flag value, any spelling (v3.10.521)."""
+    if _clean_bool(value):
+        return True
+    if not isinstance(value, str):
+        return False
+    text = "".join(
+        chr(ord(ch) - 0xFEE0) if "\uff01" <= ch <= "\uff5e"
+        else ch for ch in value
+        if ch not in "\u200b\u200c\u200d\ufeff")
+    return text.strip().lower() in _STAR_VALUES
 
 
 def _record_favorite(rec) -> bool:
     """The star on a stats record / deck, any spelling."""
     if not isinstance(rec, dict):
         return False
-    return any(_clean_bool(value) for key, value in rec.items()
+    return any(_star_value(value) for key, value in rec.items()
                if _is_favorite_key(key))
 
 
@@ -2582,7 +2702,12 @@ def _recent_entry(item) -> int | None:
     mistake book (legacy counters then decided instead).
     Integer strings ("0"/"1", full-width digits, "+1") and
     true/false words heal; anything else stays junk.
-    Mobile recentEntry mirrors this."""
+    v3.10.517: the words and marks the book itself shows
+    heal too — "wrong"/"correct", "✗"/"✓", "錯"/"對",
+    full-width "ｆａｌｓｅ" and "1.0" were dropped, so a
+    hand-edited window written the way it reads silently
+    emptied and the card left the book (or legacy counters
+    decided instead).  Mobile recentEntry mirrors this."""
     if isinstance(item, bool):
         return 1 if item else 0
     if isinstance(item, (int, float)):
@@ -2590,16 +2715,63 @@ def _recent_entry(item) -> int | None:
             return None
         return 1 if item else 0
     if isinstance(item, str):
-        text = item.strip().lower()
-        if text in ("true", "yes", "y", "on"):
+        text = "".join(
+            chr(ord(ch) - 0xFEE0) if "\uff01" <= ch <= "\uff5e"
+            else str(unicodedata.digit(ch))
+            if unicodedata.category(ch) == "Nd" else ch
+            for ch in item
+            if ch not in "\u200b\u200c\u200d\ufeff"
+        ).strip().lower()
+        if text in ("true", "yes", "y", "on", "correct",
+                    "right", "pass", "passed", "✓", "✔",
+                    "對", "答對", "正確"):
             return 1
-        if text in ("false", "no", "n", "off"):
+        if text in ("false", "no", "n", "off", "wrong",
+                    "missed", "miss", "fail", "failed",
+                    "✗", "✘", "×", "錯", "答錯", "錯誤"):
             return 0
         try:
             return 1 if int(text) else 0
         except ValueError:
+            pass
+        try:
+            value = float(text)
+        except ValueError:
             return None
+        if value != value or abs(value) == float("inf"):
+            return None
+        return 1 if value else 0
     return None
+
+
+def _recent_entries(value) -> list[int]:
+    """A recent_results value as a clean 0/1 window.
+
+    v3.10.517: the window written as one string — "0,1,0",
+    "0 1 0", "010", "✗✓✗" (how a person hand-edits it, or
+    another app exports it) — was not a list, so it dropped
+    wholesale and the card left the mistake book.  Tokens
+    split on separators; a separator-free run of marks
+    reads one mark at a time.  Mobile recentEntries
+    mirrors this."""
+    if isinstance(value, (list, tuple)):
+        return [entry for entry in
+                (_recent_entry(item) for item in value)
+                if entry is not None][-RECENT_RESULTS_MAX:]
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return []
+        tokens = [tok for tok in
+                  re.split(r"[,;|/\s]+", text) if tok]
+        if len(tokens) == 1 and len(tokens[0]) > 1 and all(
+                _recent_entry(ch) is not None
+                for ch in tokens[0]):
+            tokens = list(tokens[0])
+        return [entry for entry in
+                (_recent_entry(tok) for tok in tokens)
+                if entry is not None][-RECENT_RESULTS_MAX:]
+    return []
 
 
 def _is_suspended(rec) -> bool:
@@ -2607,8 +2779,25 @@ def _is_suspended(rec) -> bool:
     every practice scope, due/forecast count and plan pool,
     like mobile filterCards since v3.10.58.  Lifetime totals
     and the card browser still see the card."""
-    return isinstance(rec, dict) and _clean_bool(
-        rec.get("suspended"))
+    if not isinstance(rec, dict):
+        return False
+    if _clean_bool(rec.get("suspended")):
+        return True
+    # v3.10.517: suspended under a look-alike key
+    # (Suspended / full-width) is the same flag — cleaning
+    # canonicalises it (OR), but raw sweeps read only the
+    # exact key, so the card stayed in the mistake book
+    # and every other scope.  First-letter prefilter keeps
+    # whole-deck sweeps cheap (v3.10.500).
+    for key, value in rec.items():
+        if key == "suspended" or type(key) is not str:
+            continue
+        head = key.strip()[:1]
+        if head in ("s", "S", "ｓ", "Ｓ") and \
+                _canonical_record_key(key) == "suspended" \
+                and _clean_bool(value):
+            return True
+    return False
 
 
 def _scalar_text(value, default: str = "") -> str:
@@ -2699,39 +2888,114 @@ def _as_rec(rec) -> dict:
     return rec if isinstance(rec, dict) else {}
 
 
+# v3.10.513: progress under a look-alike field is the same
+# progress.  Only exact spellings were read, so a hand-edited
+# backup / stats file (or one written with the IME left in
+# full-width mode) carrying Right/Wrong/Reps/Due — or camelCase
+# recentResults/lastReviewed — cleaned "successfully" with the
+# counters kept as unknown extras: Learn read a mastered card
+# as unseen and due, queued it first, and grading then started
+# its counters again from zero beside the stale alias.  The
+# stats key itself had the same hole (an upper-case or
+# full-width card id never matched the card).  Known record
+# fields canonicalise on clean (counts keep the stronger
+# spelling, like twin daily counts; other fields keep the
+# canonical spelling when it carries a usable value), twins
+# are dropped so they cannot resurrect, unknown fields survive,
+# and a 16-hex stats key folds to the id the card actually has.
+# Mobile cleanRecord/cleanStats mirror this.
+_RECORD_KEYS = (
+    "right", "wrong", "reps", "interval", "ease", "due",
+    "last_reviewed", "last", "last_wrong", "lapse_day",
+    "recent_results", "fsrs_log", "fsrs_stability",
+    "fsrs_difficulty", "question", "answer", "suspended",
+    "suspendedUntil")
+_RECORD_KEY_SET = frozenset(_RECORD_KEYS)
+
+
+def _record_fold(key) -> str:
+    if type(key) is not str:
+        return ""
+    text = "".join(
+        chr(ord(ch) - 0xFEE0) if "\uff01" <= ch <= "\uff5e"
+        else ch for ch in key.strip()
+        if ch not in "\u200b\u200c\u200d\ufeff")
+    return "".join(ch for ch in text.casefold()
+                   if ch not in " \t\r\n_-")
+
+
+_RECORD_KEY_BY_FOLD = {_record_fold(name): name
+                       for name in _RECORD_KEYS}
+
+
+def _canonical_record_key(key) -> str | None:
+    if type(key) is not str:
+        return None
+    if key in _RECORD_KEY_SET:
+        return key
+    return _RECORD_KEY_BY_FOLD.get(_record_fold(key))
+
+
+def _record_count(rec: dict, name: str) -> int:
+    """One counter, any spelling; exact positive wins fast,
+    otherwise the stronger look-alike spelling counts."""
+    exact = rec.get(name, 0)
+    value = (exact if type(exact) is int
+             and 0 <= exact <= MAX_SAFE_COUNT
+             else max(0, _safe_int(exact)))
+    if value:
+        return value
+    for key, raw in rec.items():
+        if key != name and _canonical_record_key(key) == name:
+            value = max(value, _safe_int(raw))
+    return max(0, value)
+
+
+def _canonical_stats_key(key) -> str:
+    """A stats-map key folded to the card id it spells.
+
+    Card ids are 16 lower-case hex; the same id written
+    upper-case, full-width, padded or with a zero-width
+    character glued in is the same card.  Anything that does
+    not fold to that shape keeps its exact spelling."""
+    text = key if type(key) is str and (
+        key.isascii() or not _SURROGATE_RE.search(key)) \
+        else _scalar_text(key)
+    folded = _record_fold(text)
+    if len(folded) == 16 and all(
+            ch in "0123456789abcdef" for ch in folded):
+        return folded
+    return text
+
+
 def _record_counts(rec: dict) -> tuple[int, int, int]:
     """(right, wrong, reps) clamped >= 0, read once (v3.8.5).
 
     Whole-deck sweeps read these three counters per card;
     the common clean-int case skips _safe_int's call and
     max()'s, junk shapes heal exactly as _safe_int did."""
-    right = rec.get("right", 0)
-    wrong = rec.get("wrong", 0)
-    reps = rec.get("reps", 0)
-    return (
-        right if type(right) is int
-        and 0 <= right <= MAX_SAFE_COUNT
-        else max(0, _safe_int(right)),
-        wrong if type(wrong) is int
-        and 0 <= wrong <= MAX_SAFE_COUNT
-        else max(0, _safe_int(wrong)),
-        reps if type(reps) is int
-        and 0 <= reps <= MAX_SAFE_COUNT
-        else max(0, _safe_int(reps)))
+    return (_record_count(rec, "right"),
+            _record_count(rec, "wrong"),
+            _record_count(rec, "reps"))
 
 
 def _raw_counts(rec: dict) -> tuple[int, int]:
     """(right, wrong) as _safe_int reads them (sign kept,
     magnitude clamped) for leech/report raw-counter rules."""
-    right = rec.get("right", 0)
-    wrong = rec.get("wrong", 0)
-    return (
-        right if type(right) is int
-        and -MAX_SAFE_COUNT <= right <= MAX_SAFE_COUNT
-        else _safe_int(right),
-        wrong if type(wrong) is int
-        and -MAX_SAFE_COUNT <= wrong <= MAX_SAFE_COUNT
-        else _safe_int(wrong))
+    def raw(name):
+        exact = rec.get(name, 0)
+        value = (exact if type(exact) is int
+                 and -MAX_SAFE_COUNT <= exact <= MAX_SAFE_COUNT
+                 else _safe_int(exact))
+        if value:
+            return value
+        for key, item in rec.items():
+            if key != name and _canonical_record_key(key) == name:
+                value = _safe_int(item)
+                if value:
+                    return value
+        return value
+    return raw("right"), raw("wrong")
 
 
 def _as_stats(stats) -> dict:
@@ -2788,6 +3052,77 @@ _RECORD_FIELD_KIND = {
 }
 
 
+def _canonicalize_record(rec: dict) -> dict:
+    """Known progress fields under their canonical spelling.
+
+    Counts keep the stronger spelling (a stale canonical 0
+    must not hide Right: 20); ease/FSRS numbers and dates/text
+    keep the canonical spelling when it carries a usable
+    value, else the first usable alias; result/log lists keep
+    the longest; suspended is OR like the star.  Twins drop,
+    unknown fields survive for forward compatibility."""
+    grouped: dict[str, list] = {}
+    out: dict = {}
+    for key, value in rec.items():
+        canon = _canonical_record_key(key)
+        if canon is None:
+            out[key] = value
+        else:
+            grouped.setdefault(canon, []).append((key, value))
+    for canon, items in grouped.items():
+        exact = [v for k, v in items if k == canon]
+        aliases = [v for k, v in items if k != canon]
+        if canon in ("right", "wrong", "reps", "interval"):
+            out[canon] = max(
+                [0] + [_safe_int(v) for _k, v in items])
+        elif canon in ("ease", "fsrs_stability",
+                       "fsrs_difficulty"):
+            chosen = None
+            for value in exact + aliases:
+                if _safe_float(value, 0.0) > 0:
+                    chosen = value
+                    break
+            out[canon] = chosen if chosen is not None else (
+                exact[0] if exact else aliases[0])
+        elif canon == "recent_results":
+            # v3.10.517: a window written as one string
+            # ("0,1,0") competes by parsed length, so a
+            # stale short alias list cannot hide it.
+            cands = [v for _k, v in items
+                     if isinstance(v, (list, str))]
+            out[canon] = (
+                max(cands, key=lambda v: len(
+                    _recent_entries(v))) if cands else
+                exact[0] if exact else aliases[0])
+        elif canon == "fsrs_log":
+            lists = [v for _k, v in items
+                     if isinstance(v, list)]
+            out[canon] = (max(lists, key=len) if lists else
+                          exact[0] if exact else aliases[0])
+        elif canon == "suspended":
+            if any(_clean_bool(v) for _k, v in items):
+                out[canon] = True
+        elif canon == "suspendedUntil":
+            chosen = None
+            for value in exact + aliases:
+                if not isinstance(value, bool) and isinstance(
+                        value, (int, float)) and \
+                        0 < value <= 4_102_444_800_000:
+                    chosen = value
+                    break
+            if chosen is not None:
+                out[canon] = chosen
+        else:  # dates / plain text
+            chosen = None
+            for value in exact + aliases:
+                if _scalar_text(value, "").strip():
+                    chosen = value
+                    break
+            out[canon] = chosen if chosen is not None else (
+                exact[0] if exact else aliases[0])
+    return out
+
+
 def _clean_record(rec) -> dict | None:
     """Heal one stored stats record; None when it is not a record.
 
@@ -2836,6 +3171,14 @@ def _clean_record(rec) -> dict | None:
                 if key != "favorite":
                     fixes[key] = drop
                 continue
+            if key not in _RECORD_KEY_SET and \
+                    _canonical_record_key(key) is not None:
+                # v3.10.513: a look-alike progress field
+                # (Right/Due/recentResults) canonicalises in
+                # the slow path, never rides along as an
+                # unknown extra Learn cannot read.
+                clean = False
+                break
             if key == "suspended":
                 if value is not True:
                     fixes[key] = True if _clean_bool(value) \
@@ -2954,6 +3297,7 @@ def _clean_record(rec) -> dict | None:
     out = _heal_json_value(rec)
     if not isinstance(out, dict):  # pragma: no cover - dict in
         return None
+    out = _canonicalize_record(out)
     for field in ("right", "wrong", "reps", "interval"):
         if field in out:
             out[field] = max(0, _safe_int(out[field]))
@@ -2986,15 +3330,10 @@ def _clean_record(rec) -> dict | None:
                 if field in ("due", "last_reviewed") else healed
     if "recent_results" in out:
         # v3.6.1 mistake book: last answers, 1 = correct, 0 = wrong.
-        recent = out["recent_results"]
-        if isinstance(recent, list):
-            out["recent_results"] = [
-                entry for entry in
-                (_recent_entry(item) for item in recent)
-                if entry is not None
-            ][-RECENT_RESULTS_MAX:]
-            if not out["recent_results"]:
-                out.pop("recent_results", None)
+        # v3.10.517: a string window ("0,1,0") heals too.
+        cleaned = _recent_entries(out["recent_results"])
+        if cleaned:
+            out["recent_results"] = cleaned
         else:
             out.pop("recent_results", None)
     return out
@@ -3008,9 +3347,9 @@ def _clean_stats(raw) -> dict[str, dict]:
         healed = _clean_record(rec)
         if healed is None:
             continue
-        key_text = key if type(key) is str and (
-            key.isascii() or not _SURROGATE_RE.search(key)) \
-            else _scalar_text(key)
+        # v3.10.513: an upper-case / full-width card id is
+        # the same card (see _canonical_stats_key).
+        key_text = _canonical_stats_key(key)
         if not key_text:
             continue
         if key_text not in cleaned:
@@ -3874,6 +4213,28 @@ def auto_restore_suspended(stats: dict[str, dict],
 PRACTICE_SCOPES = ("all", "due", "missed", "favorites", "leeches",
                    "mistakes")
 
+# v3.10.521: the starred scope written the way it reads
+# — favorite / favourite(s) / starred / 收藏 / 收藏專練
+# (the words on the chip and the quick entry) — used to
+# heal to "all", so a hand-edited state or backup
+# silently practised the whole deck instead of the
+# starred cards.  Mobile cleanScope mirrors this.
+_SCOPE_ALIASES = {
+    "favorite": "favorites", "favourite": "favorites",
+    "favourites": "favorites", "starred": "favorites",
+    "收藏": "favorites", "收藏專練": "favorites",
+}
+
+
+def clean_scope(scope) -> str:
+    """A practice scope, any spelling; junk means "all"."""
+    if not isinstance(scope, str):
+        return "all"
+    folded = _backup_fold(scope)
+    if folded in PRACTICE_SCOPES:
+        return folded
+    return _SCOPE_ALIASES.get(folded, "all")
+
 
 def starred_cards(cards: list[Card],
                   stats: dict[str, dict]) -> list[Card]:
@@ -3913,7 +4274,8 @@ def practice_scope_cards(cards: list[Card],
     An empty scope stays empty — callers must say so instead of
     silently practising the whole deck (v3.5.9 bug fix).
     """
-    if scope not in PRACTICE_SCOPES or scope == "all":
+    scope = clean_scope(scope)
+    if scope == "all":
         stats = _as_stats(stats)
         return [c for c in _only_cards(cards)
                 if not _clean_bool(
@@ -3949,12 +4311,50 @@ MISTAKE_GRADUATE_STREAK = 2  # consecutive correct answers to leave
 
 
 def _recent_results(rec) -> list[int]:
-    recent = _as_rec(rec).get("recent_results")
-    if not isinstance(recent, list):
-        return []
-    return [entry for entry in
-            (_recent_entry(item) for item in recent)
-            if entry is not None][-RECENT_RESULTS_MAX:]
+    rec = _as_rec(rec)
+    best = _recent_entries(rec.get("recent_results"))
+    # v3.10.517: the window under a look-alike key
+    # (recentResults / full-width) is the same window —
+    # cleaning canonicalises it, but raw sweeps (mistake
+    # book, today picks, grading a raw record) read only
+    # the exact key and the card sat out the book.  The
+    # longest parsed window wins, like canonicalise.
+    for key, value in rec.items():
+        if key == "recent_results" or type(key) is not str:
+            continue
+        head = key.strip()[:1]
+        if head in ("r", "R", "ｒ", "Ｒ") and \
+                _canonical_record_key(key) == "recent_results":
+            parsed = _recent_entries(value)
+            if len(parsed) > len(best):
+                best = parsed
+    return best
+
+
+def _last_wrong_text(rec) -> str:
+    """last_wrong under any spelling (v3.10.517).
+
+    Ranking read only the exact key, so a miss stamped
+    LastWrong / full-width sorted as junk (last) on a
+    score tie while cleaning would have kept the date.
+    The exact usable date wins, else the first usable
+    look-alike.  Mobile lastWrongKey mirrors this."""
+    rec = _as_rec(rec)
+    raw = rec.get("last_wrong")
+    text = raw if type(raw) is str else _scalar_text(raw)
+    if _parse_day(text) is not None:
+        return text
+    for key, value in rec.items():
+        if key == "last_wrong" or type(key) is not str:
+            continue
+        head = key.strip()[:1]
+        if head in ("l", "L", "ｌ", "Ｌ") and \
+                _canonical_record_key(key) == "last_wrong":
+            cand = value if type(value) is str \
+                else _scalar_text(value)
+            if _parse_day(cand) is not None:
+                return cand
+    return text
 
 
 def mistake_score(rec: dict | None) -> float:
@@ -3999,11 +4399,13 @@ def mistake_score(rec: dict | None) -> float:
                 score += 0.75 ** age
         # One correct answer demotes but does not graduate.
         return score * (0.5 ** trailing_correct)
-    right = max(0, _safe_int(rec.get("right", 0)))
-    wrong = max(0, _safe_int(rec.get("wrong", 0)))
+    # v3.10.517: legacy counters under look-alike keys
+    # (Right/Wrong/Reps) count too — raw sweeps read only
+    # the exact keys, so a legacy miss written that way
+    # never entered the book until a clean canonicalised.
+    right, wrong, reps = _record_counts(rec)
     if not wrong:
         return 0.0
-    reps = max(0, _safe_int(rec.get("reps", 0)))
     if wrong >= right or reps == 0:
         return 0.4 + 0.1 * min(wrong, 6)
     return 0.0
@@ -4039,9 +4441,7 @@ def _mistake_ranked(cards: list[Card], stats: dict[str, dict],
         score = mistake_score(rec)
         if score <= 0:
             continue
-        raw_last = _as_rec(rec).get("last_wrong")
-        last_wrong = raw_last if type(raw_last) is str \
-            else _scalar_text(raw_last)
+        last_wrong = _last_wrong_text(rec)
         ranked.append((-score,
                        _neg_date_key(last_wrong, today),
                        index, card))
@@ -5023,9 +5423,18 @@ def is_due(rec: dict | None, today: date | None = None) -> bool:
 def _is_due(rec: dict | None, today: date, today_iso: str) -> bool:
     """is_due with today's ISO string precomputed (hot loops
     over a whole deck used to re-format it per card)."""
-    if not isinstance(rec, dict) or not rec or not rec.get("due"):
+    if not isinstance(rec, dict) or not rec:
         return True
-    raw_due = rec["due"]
+    raw_due = rec.get("due")
+    if not raw_due:
+        # v3.10.513: Due / full-width due is the same day.
+        for key, value in rec.items():
+            if key != "due" and value and \
+                    _canonical_record_key(key) == "due":
+                raw_due = value
+                break
+    if not raw_due:
+        return True
     due = raw_due if type(raw_due) is str else _scalar_text(raw_due)
     cached = _IS_DUE_CACHE.get(due)
     if cached is not None and cached[0] == today_iso:
@@ -5825,25 +6234,29 @@ def stats_report(cards: list[Card], stats: dict[str, dict],
                                     ease, DEFAULT_EASE))
                            <= LEECH_EASE_THRESHOLD)):
             leeches += 1
-        # _tag_items, not card.tags raw: a bare-string tags
-        # field (post-construction mutation) counted as its
-        # characters here while every other surface read it
-        # as one tag (v3.8.5).
-        for tag in _tag_items(card.tags):
-            # One display-safe line per tag (v3.8.4): a tag
-            # carrying a newline/ESC used to inject fake
-            # report lines ("Cards: 999") into this output.
-            # Tags repeat across the deck; clean each once.
-            clean_tag = clean_tag_cache.get(tag) \
+        # v3.10.520: canonical tags, once per card —
+        # Food/food/ＦＯＯＤ counted as three tags (and a
+        # card carrying two spellings counted twice) while
+        # the filter and the phone read one.  Tags repeat
+        # across the deck; clean each spelling once.
+        card_tags: set[str] = set()
+        if isinstance(card.tags, (str, dict)):
+            card_tags.update(_tag_list(card.tags))
+            raw_tags = []
+        else:
+            raw_tags = _tag_items(card.tags)
+        for tag in raw_tags:
+            clean_tags = clean_tag_cache.get(tag) \
                 if type(tag) is str else None
-            if clean_tag is None:
-                clean_tag = _single_line(tag)
+            if clean_tags is None:
+                clean_tags = tuple(_tag_list([tag]))
                 if type(tag) is str \
                         and len(clean_tag_cache) < 4096:
-                    clean_tag_cache[tag] = clean_tag
-            if clean_tag:
-                tag_counts[clean_tag] = \
-                    tag_counts.get(clean_tag, 0) + 1
+                    clean_tag_cache[tag] = clean_tags
+            card_tags.update(clean_tags)
+        for clean_tag in card_tags:
+            tag_counts[clean_tag] = \
+                tag_counts.get(clean_tag, 0) + 1
     accuracy = (right / (right + wrong) * 100) if (right + wrong) else 0.0
 
     # Bilingual copy (v3.8.6): English lead + Chinese gloss,
@@ -5903,10 +6316,61 @@ _SPACE_RE = re.compile(r"\s+")
 # next to Paris.  Accents themselves still distinguish
 # (café is not cafe), like the deck/tag name rule.
 _NORM_FOLD_NEEDED_RE = re.compile(
-    "[\uff01-\uff5e\u3000\u00ad\u200b-\u200d\ufeff]")
+    "[\uff01-\uff5e\u3000\u00ad\u200b-\u200d\ufeff"
+    "\u0391\u0392\u0395\u0396\u0397\u0399\u039a\u039c"
+    "\u039d\u039f\u03a1\u03a4\u03a7\u03ba\u03bd\u03bf"
+    "\u03c1\u03c7\u03f0\u03f1\u0410\u0412\u0415\u041a"
+    "\u041c\u041d\u041e\u0420\u0421\u0422\u0425\u0430"
+    "\u0435\u043e\u0440\u0441\u0445\u0443\u0455\u0456"
+    "\u0458\u2070\u00b9\u00b2\u00b3\u2074-\u2079\u207a"
+    "\u207b\u2080-\u208a\u208b"
+    "\u0660-\u0669\u06f0-\u06f9\u07c0-\u07c9"
+    "\u0966-\u096f\u09e6-\u09ef\u0a66-\u0a6f"
+    "\u0ae6-\u0aef\u0b66-\u0b6f\u0be6-\u0bef"
+    "\u0c66-\u0c6f\u0ce6-\u0cef\u0d66-\u0d6f"
+    "\u0de6-\u0def\u0e50-\u0e59\u0ed0-\u0ed9"
+    "\u0f20-\u0f29\u1040-\u1049\u1090-\u1099"
+    "\u17e0-\u17e9\u1810-\u1819\u1946-\u194f"
+    "\u19d0-\u19d9\u1a80-\u1a89\u1a90-\u1a99"
+    "\u1b50-\u1b59\u1bb0-\u1bb9\u1c40-\u1c49"
+    "\u1c50-\u1c59\ua620-\ua629\ua8d0-\ua8d9"
+    "\ua900-\ua909\ua9d0-\ua9d9\ua9f0-\ua9f9"
+    "\uaa50-\uaa59\uaab0-\uaab9\uabf0-\uabf9]")
 _NORM_INVISIBLE = {0x00AD: None, 0x200B: None, 0x200C: None,
                    0x200D: None, 0xFEFF: None,
                    0x2212: "-", 0x2044: "/"}
+# v3.10.514: letters that look exactly like Latin ones
+# (Cyrillic а/е/о/р/с/х/у, Greek capitals, ο/ρ/χ/ν/κ)
+# used to sit next to their twin as MC options — two
+# options that look identical, both right.  Superscript
+# and subscript digits did the same ("x²" next to "x2",
+# "H₂O" next to "H2O"), and a digit written in another
+# script ("٢" for 2) was a different option on the phone
+# while the desktop keyed it as the same number.  All of
+# these fold to the plain spelling; genuinely different
+# letters (д, ж, λ, π) still distinguish.  Mirrors
+# mobile LOOKALIKE_FOLD.
+_NORM_LOOKALIKE = {}
+for _src, _dst in (
+        ("аеорсхуѕіј", "aeopcxy sij".replace(" ", "")),
+        ("АВЕКМНОРСТХ", "ABEKMHOPCTX"),
+        ("ΑΒΕΗΙΚΜΝΟΡΤΧΖ", "ABEHIKMNOPTXZ"),
+        ("κνορχϰϱ", "kvo pxkp".replace(" ", "")),
+        ("⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻", "0123456789+-"),
+        ("₀₁₂₃₄₅₆₇₈₉₊₋", "0123456789+-")):
+    for _ch, _rep in zip(_src, _dst):
+        _NORM_LOOKALIKE[ord(_ch)] = _rep
+for _base in (0x0660, 0x06F0, 0x07C0, 0x0966, 0x09E6,
+              0x0A66, 0x0AE6, 0x0B66, 0x0BE6, 0x0C66,
+              0x0CE6, 0x0D66, 0x0DE6, 0x0E50, 0x0ED0,
+              0x0F20, 0x1040, 0x1090, 0x17E0, 0x1810,
+              0x1946, 0x19D0, 0x1A80, 0x1A90, 0x1B50,
+              0x1BB0, 0x1C40, 0x1C50, 0xA620, 0xA8D0,
+              0xA900, 0xA9D0, 0xA9F0, 0xAA50, 0xAAB0,
+              0xABF0):
+    for _digit in range(10):
+        _NORM_LOOKALIKE[_base + _digit] = str(_digit)
+del _src, _dst, _ch, _rep, _base, _digit
 
 
 def normalize_answer(text: str) -> str:
@@ -5930,7 +6394,8 @@ def normalize_answer(text: str) -> str:
     if not text.isascii():
         text = unicodedata.normalize(
             "NFC", text.translate(_FULLWIDTH)
-            .translate(_NORM_INVISIBLE))
+            .translate(_NORM_INVISIBLE)
+            .translate(_NORM_LOOKALIKE))
     text = text.casefold()
     if _NON_WORD_RE.search(text):
         text = _NON_WORD_RE.sub(" ", text)
@@ -6113,8 +6578,28 @@ def mc_equiv_key(text) -> str | None:
     asking for a percent).  Non-numeric text returns None.
     Mirrors mobile mcEquivKey.
     """
+    # v3.10.514: the same value written another way is the
+    # same option — "1e3" sat next to "1000", "50 percent"
+    # next to "50%", "1'000" next to "1000", a full-width
+    # percent sign broke the mixed-fraction key ("1 1/2％"
+    # keyed as 11/2), digits in another script keyed on
+    # desktop but not on the phone, and "2026/12/31" sat
+    # next to "2026-12-31".  Fold the spellings first, then
+    # key scientific notation, the percent word and a
+    # plain calendar date like their plain forms.
     raw = _scalar_text(text).strip() \
         .replace("\u2212", "-").replace("\u2044", "/")
+    if not raw.isascii():
+        raw = raw.translate(_FULLWIDTH)
+        raw = "".join(
+            str(unicodedata.digit(ch))
+            if unicodedata.category(ch) == "Nd" else ch
+            for ch in raw)
+    pct_word = re.match(
+        r"^(.*?)\s*(?:percent|per\s+cent)$", raw,
+        flags=re.IGNORECASE)
+    if pct_word and pct_word.group(1):
+        raw = pct_word.group(1).strip() + "%"
     match = _MC_MIXED_RE.match(raw)
     if match:
         sign, whole, num, denom, pct = match.groups()
@@ -6136,6 +6621,35 @@ def mc_equiv_key(text) -> str | None:
     clean = unicodedata.normalize(
         "NFKC", raw).strip().replace(" ", "") \
         .replace("\u2044", "/")
+    clean = re.sub(r"(?<=\d)['\u2019](?=\d)", "", clean)
+    match = re.match(
+        r"^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$", clean)
+    if match:
+        year, month, day = (int(part)
+                            for part in match.groups())
+        try:
+            date(year, month, day)
+        except ValueError:
+            return None
+        return f"date:{year}-{month}-{day}"
+    match = re.match(
+        r"^([+-]?)(\d[\d,]*(?:\.\d*)?|\.\d+)"
+        r"[eE]([+-]?\d+)(%?)$", clean)
+    if match:
+        sign, digits, exp, pct = match.groups()
+        exp = int(exp)
+        if abs(exp) > 400:
+            return None
+        digits = digits.replace(",", "")
+        whole, _, frac = digits.partition(".")
+        value = Fraction(
+            int(whole or "0") * 10 ** len(frac)
+            + int(frac or "0"), 10 ** len(frac))
+        value *= Fraction(10) ** exp
+        if sign == "-":
+            value = -value
+        return f"num:{value.numerator}/{value.denominator}" \
+            f":{pct}"
     match = _MC_FRAC_RE.match(clean)
     if match:
         denom = int(match.group(2))
@@ -6449,7 +6963,9 @@ class ExamSession:
             healed = 10.0
         self.limit_seconds = max(1.0, min(healed, 24 * 60.0) * 60)
         self._clock = clock or time.monotonic
-        self._started = self._clock()
+        # v3.10.516: a junk/endless clock reading heals to 0
+        # instead of crashing report() on int(inf).
+        self._started = _safe_float(self._clock(), 0.0)
         self._finished_at: float | None = None
         self.results: dict[str, bool] = {}  # card id -> correct?
 
@@ -6467,7 +6983,7 @@ class ExamSession:
 
     def elapsed(self) -> float:
         end = self._finished_at if self._finished_at is not None \
-            else self._clock()
+            else _safe_float(self._clock(), self._started)
         return max(0.0, end - self._started)
 
     def remaining(self) -> float:
@@ -6861,6 +7377,17 @@ def _learn_ranked(cards, stats, today) -> list[tuple]:
     today = _clean_today(today)
     today_iso = today.isoformat()
     stats = _as_stats(stats)
+    # v3.10.513: a stats key written upper-case/full-width
+    # is the same card; index those spellings once (only
+    # when one exists) so a raw, uncleaned stats map still
+    # ranks a mastered card as mastered, not unseen.
+    alias_stats = None
+    for key in stats:
+        folded = _canonical_stats_key(key)
+        if folded != key:
+            if alias_stats is None:
+                alias_stats = {}
+            alias_stats.setdefault(folded, stats[key])
     seen: set[str] = set()
     ranked: list[tuple] = []
     for index, card in enumerate(_only_cards(cards)):
@@ -6882,6 +7409,8 @@ def _learn_ranked(cards, stats, today) -> list[tuple]:
                         or _has_usable_text(answer)):
             continue
         rec = stats.get(cid)
+        if rec is None and alias_stats is not None:
+            rec = alias_stats.get(cid)
         record = rec if isinstance(rec, dict) else {}
         right, wrong, reps = _record_counts(record)
         accuracy = right / (right + wrong) if (right + wrong) else None
@@ -6911,7 +7440,9 @@ class LearnSession:
         cards = _only_cards(cards)
         self.pool = _only_cards(pool) if pool is not None else list(cards)
         self._clock = clock or time.monotonic
-        self._started = self._clock()
+        # v3.10.516: a junk/endless clock reading heals to 0
+        # instead of crashing report() on int(inf).
+        self._started = _safe_float(self._clock(), 0.0)
         self._finished_at: float | None = None
         self._state: dict[str, dict] = {}
         self._queue: list[str] = []
@@ -7043,7 +7574,7 @@ class LearnSession:
 
     def elapsed(self) -> float:
         end = self._finished_at if self._finished_at is not None \
-            else self._clock()
+            else _safe_float(self._clock(), self._started)
         return max(0.0, end - self._started)
 
     def report(self) -> dict:
@@ -7216,6 +7747,55 @@ def _match_select(eligible, pairs):
     return [eligible[i] for i in sorted(selected)][:pairs]
 
 
+def _match_tile_text(raw, answer: bool) -> str:
+    """Tile text for one side (v3.10.516).
+
+    A raw cloze span that reached a card without parsing
+    (hand-edited backup/share) used to print its syntax on
+    the tile — "Paris is in c1::France" beside the France
+    tile, answer and gibberish in one.  The question tile
+    masks the span like a parsed cloze card ([...]); the
+    answer tile reads as its answer word.  Occlusion syntax
+    stays stripped by speech_text.  Mirrors mobile
+    matchTileText.
+    """
+    text = _scalar_text(raw)
+    if "{{" not in text:
+        return speech_text(text)
+    out, pos = [], 0
+    for start, end, content in _cloze_spans(text):
+        out.append(text[pos:start])
+        if _is_occlusion_content(content):
+            out.append(" ")
+        elif answer:
+            out.append(_cloze_answer_word(content))
+        else:
+            out.append("[...]")
+        pos = end
+    out.append(text[pos:])
+    return speech_text("".join(out))
+
+
+def _match_tile_key(text: str) -> str:
+    """Ambiguity key for a tile (v3.10.516).
+
+    The same value written another way is the same tile:
+    "2" beside "2.0", "1e3" beside "1000", "50%" beside
+    "50 percent" and "2026/12/31" beside "2026-12-31" all
+    shared a board, so either answer tile looked right for
+    either question (MC learned this in v3.10.514; Match
+    never did).  A card asking "2" with answer "2.0" also
+    paired with itself.  Numeric/date tiles key by value;
+    everything else by normalised text.  Mirrors mobile
+    matchTileKey.
+    """
+    if text and (text[0].isnumeric() or text[0] in "+-."):
+        equiv = mc_equiv_key(text)
+        if equiv:
+            return equiv
+    return normalize_answer(text)
+
+
 def match_board(cards: list[Card], pairs: int = MATCH_PAIRS,
                 rng: random.Random | None = None) -> dict:
     """A shuffled Match board: up to ``pairs`` question/answer tile
@@ -7240,15 +7820,15 @@ def match_board(cards: list[Card], pairs: int = MATCH_PAIRS,
             seen_ids.add(card.id)
             # Cached speech + ambiguity keys (v3.8.5: both were
             # recomputed for every card on every board).
-            question = _card_speech(card, False)
-            answer = _card_speech(card, True)
+            question = _match_tile_text(card.question, False)
+            answer = _match_tile_text(card.answer, True)
             if not question or not answer:
                 continue
             if len(question) > MATCH_MAX_TEXT \
                     or len(answer) > MATCH_MAX_TEXT:
                 continue
-            q_key = _card_speech_key(card, False)
-            a_key = _card_speech_key(card, True)
+            q_key = _match_tile_key(question)
+            a_key = _match_tile_key(answer)
             if not q_key or not a_key or q_key == a_key:
                 continue
             eligible.append((card, question, answer,
@@ -7296,7 +7876,9 @@ class MatchGame:
         self.pairs = board["pairs"]
         self._by_tile = {t["tile_id"]: t for t in self.tiles}
         self._clock = clock or time.monotonic
-        self._started = self._clock()
+        # v3.10.516: a junk/endless clock reading heals to 0
+        # instead of crashing report() on int(inf).
+        self._started = _safe_float(self._clock(), 0.0)
         self._finished_at: float | None = None
         self.matched: set[str] = set()   # card ids
         self.selected: str | None = None  # tile id
@@ -7335,7 +7917,8 @@ class MatchGame:
                 and first["kind"] != tile["kind"]:
             self.matched.add(tile["card_id"])
             if self.done:
-                self._finished_at = self._clock()
+                self._finished_at = _safe_float(
+                    self._clock(), self._started)
             return {"result": "matched", "tile_id": tile_id,
                     "other_tile_id": first["tile_id"],
                     "card_id": tile["card_id"], "done": self.done}
@@ -7345,7 +7928,7 @@ class MatchGame:
 
     def elapsed(self) -> float:
         end = self._finished_at if self._finished_at is not None \
-            else self._clock()
+            else _safe_float(self._clock(), self._started)
         return max(0.0, end - self._started)
 
     def report(self) -> dict:
@@ -8087,7 +8670,9 @@ class TypedSession:
                  clock=None) -> None:
         self.mode = mode if mode in TYPED_MODES else "write"
         self._clock = clock or time.monotonic
-        self._started = self._clock()
+        # v3.10.516: a junk/endless clock reading heals to 0
+        # instead of crashing report() on int(inf).
+        self._started = _safe_float(self._clock(), 0.0)
         self._finished_at: float | None = None
         self._state: dict[str, dict] = {}
         self._queue: list[str] = []
@@ -8318,7 +8903,7 @@ class TypedSession:
 
     def elapsed(self) -> float:
         end = self._finished_at if self._finished_at is not None \
-            else self._clock()
+            else _safe_float(self._clock(), self._started)
         return max(0.0, end - self._started)
 
     def report(self) -> dict:
@@ -8962,7 +9547,9 @@ class TestSession:
                       and "kind" in item and "card" in item
                       and "prompt" in item and "correct" in item]
         self._clock = clock or time.monotonic
-        self._started = self._clock()
+        # v3.10.516: a junk/endless clock reading heals to 0
+        # instead of crashing report() on int(inf).
+        self._started = _safe_float(self._clock(), 0.0)
         self._finished_at: float | None = None
         self.index = 0
         self.records: list[dict] = []
@@ -9042,7 +9629,7 @@ class TestSession:
 
     def elapsed(self) -> float:
         end = self._finished_at if self._finished_at is not None \
-            else self._clock()
+            else _safe_float(self._clock(), self._started)
         return max(0.0, end - self._started)
 
     def report(self) -> dict:
@@ -9148,7 +9735,9 @@ class BlocksGame:
         self._rng = rng or random
         self.pool = blocks_pool(cards)
         self._clock = clock or time.monotonic
-        self._started = self._clock()
+        # v3.10.516: a junk/endless clock reading heals to 0
+        # instead of crashing report() on int(inf).
+        self._started = _safe_float(self._clock(), 0.0)
         self._finished_at: float | None = None
         self.lives = _clean_count(lives, BLOCKS_LIVES, 1, 99)
         self.score = 0
@@ -9266,7 +9855,7 @@ class BlocksGame:
 
     def elapsed(self) -> float:
         end = self._finished_at if self._finished_at is not None \
-            else self._clock()
+            else _safe_float(self._clock(), self._started)
         return max(0.0, end - self._started)
 
     def report(self) -> dict:
@@ -9842,15 +10431,15 @@ def _share_card_fields_checked(card) -> tuple[dict, bool]:
             card, ("question", "q"), _text)[1]
         answer = _backup_field(
             card, ("answer", "a"), _text)[1]
-        tags = _backup_field(
-            card, ("tags",),
-            lambda v: isinstance(v, (list, tuple)))[1] or []
+        # v3.10.520: tag/標籤/labels, one string or a map
+        # are the same tags (see _card_tags).
+        tags = _card_tags(card, 33)
         hint = _card_hint(card)
         cloze = _clean_bool(_backup_field(card, ("cloze",))[1])
     else:
         question = getattr(card, "question", "")
         answer = getattr(card, "answer", "")
-        tags = getattr(card, "tags", []) or []
+        tags = _tag_list(getattr(card, "tags", []), 33)
         hint = getattr(card, "hint", "") or ""
         cloze = _clean_bool(getattr(card, "cloze", False))
     # Scalar guard: a deeply nested / container field heals to
@@ -10467,7 +11056,9 @@ class SprintGame:
         self.pool = sprint_pool(cards)
         self.seconds = clean_sprint_seconds(seconds)
         self._clock = clock or time.monotonic
-        self._started = self._clock()
+        # v3.10.516: a junk/endless clock reading heals to 0
+        # instead of crashing report() on int(inf).
+        self._started = _safe_float(self._clock(), 0.0)
         self._finished_at: float | None = None
         self.score = 0
         self.correct = 0
@@ -10485,7 +11076,7 @@ class SprintGame:
     @property
     def elapsed(self) -> float:
         end = self._finished_at if self._finished_at is not None \
-            else self._clock()
+            else _safe_float(self._clock(), self._started)
         return max(0.0, end - self._started)
 
     @property
@@ -10661,6 +11252,109 @@ def _cover_id(value) -> str:
     return text.casefold()
 
 
+# v3.10.519: a cover written the way it reads is the same
+# cover.  Only the exact color/icon field spellings and
+# the exact id values were read, so a hand-edited settings
+# file or backup (or one written with the IME left in
+# full-width mode) carrying Color/Icon, colour/glyph or
+# 顏色/圖示, or the names the picker itself shows
+# （天空藍 / Sky blue, 星星 / Star, the hex, the emoji),
+# restored with the custom cover silently back at the
+# derived default.  A cover with only one half chosen —
+# or the other half junk — also dropped wholesale instead
+# of keeping the chosen half, and setting one half alone
+# cleared the cover.  Any spelling counts now, phone and
+# desktop: the canonical spelling wins, a blank or junk
+# one falls through to a look-alike, the chosen half
+# sticks (the other half is the current/default one), and
+# "sky/star" or ["sky", "star"] reads as the pair it
+# names.  Mobile coverColorId / coverIconId / coverPair
+# mirror this.
+_COVER_COLOR_KEYS = ("color", "colour", "cover_color",
+                     "cover_colour", "顏色", "色彩")
+_COVER_ICON_KEYS = ("icon", "glyph", "cover_icon",
+                    "圖示", "圖標", "圖案")
+_COVER_ICON_EMOJI = {
+    "📚": "book", "📖": "book", "⭐": "star",
+    "🌟": "star", "🔥": "flame", "🌍": "globe",
+    "🌎": "globe", "🌏": "globe", "🎯": "target",
+    "🃏": "cards", "💡": "bulb", "🌙": "moon",
+}
+
+
+def _cover_color_id(value) -> str:
+    """Cover colour id from any spelling, or "" for junk.
+
+    The id itself, the label the picker shows (either
+    language), or the hex the cover paints."""
+    text = _cover_id(value)
+    if text in _COVER_HEX:
+        return text
+    folded = _backup_fold(value)
+    for name, pair in DECK_COVER_COLOR_LABELS.items():
+        if folded in (_backup_fold(pair[0]),
+                      _backup_fold(pair[1])):
+            return name
+    hexed = text.lstrip("#")
+    for name, hex_value in DECK_COVER_COLORS:
+        if hexed == hex_value.lstrip("#").casefold():
+            return name
+    return ""
+
+
+def _cover_icon_id(value) -> str:
+    """Cover icon id from any spelling, or "" for junk."""
+    text = _cover_id(value)
+    if text in DECK_COVER_ICONS:
+        return text
+    emoji = _scalar_text(value).strip().rstrip("\ufe0f")
+    if emoji in _COVER_ICON_EMOJI:
+        return _COVER_ICON_EMOJI[emoji]
+    folded = _backup_fold(value)
+    for name, pair in DECK_COVER_ICON_LABELS.items():
+        if folded in (_backup_fold(pair[0]),
+                      _backup_fold(pair[1])):
+            return name
+    return ""
+
+
+def _cover_pair(raw) -> tuple[str, str]:
+    """(colour, icon) a stored cover names; "" = unnamed.
+
+    A dict under any field spelling, a "sky/star" string
+    or a ["sky", "star"] pair all read the same; junk
+    names nothing."""
+    if isinstance(raw, dict):
+        _found, color = _backup_field(
+            raw, _COVER_COLOR_KEYS,
+            lambda v: bool(_cover_color_id(v)))
+        _found, icon = _backup_field(
+            raw, _COVER_ICON_KEYS,
+            lambda v: bool(_cover_icon_id(v)))
+        return _cover_color_id(color), _cover_icon_id(icon)
+    if isinstance(raw, (list, tuple)):
+        tokens = list(raw)
+    elif isinstance(raw, str):
+        if _cover_color_id(raw) or _cover_icon_id(raw):
+            tokens = [raw]
+        else:
+            tokens = [t for t in re.split(
+                r"[/:,|]", raw) if t.strip()]
+            if len(tokens) < 2:
+                tokens = raw.split()
+    else:
+        return "", ""
+    color = icon = ""
+    for token in tokens:
+        if not color:
+            color = _cover_color_id(token)
+            if color:
+                continue
+        if not icon:
+            icon = _cover_icon_id(token)
+    return color, icon
+
+
 def deck_cover_glyph_color(color) -> str:
     """Readable icon ink on one cover colour (v3.10.486).
 
@@ -10669,7 +11363,8 @@ def deck_cover_glyph_color(color) -> str:
     desktop, which already picks ink on light fills.  Ink
     wins on every cover colour except ink itself.
     """
-    return "#ffffff" if _cover_id(color) == "ink" else "#111111"
+    return "#ffffff" if _cover_color_id(color) == "ink" \
+        else "#111111"
 
 
 def deck_cover_label(kind, name, language="zh") -> str:
@@ -10681,7 +11376,9 @@ def deck_cover_label(kind, name, language="zh") -> str:
     """
     table = (DECK_COVER_COLOR_LABELS if kind == "color"
              else DECK_COVER_ICON_LABELS)
-    pair = table.get(_cover_id(name))
+    resolved = (_cover_color_id(name) if kind == "color"
+                else _cover_icon_id(name))
+    pair = table.get(resolved or _cover_id(name))
     if pair is None:
         return _scalar_text(name)
     return pair[1] if language == "en" else pair[0]
@@ -10702,15 +11399,21 @@ def _cover_default(deck_key: str) -> dict:
 
 
 def clean_deck_cover(raw, deck_key: str = "") -> dict:
-    """Resolve one stored cover; junk heals to the derived default."""
-    if isinstance(raw, dict):
-        color = _cover_id(raw.get("color"))
-        icon = _cover_id(raw.get("icon"))
-        if color in _COVER_HEX and icon in DECK_COVER_ICONS:
-            return {"color": color, "icon": icon,
-                    "color_hex": _COVER_HEX[color],
-                    "glyph_color": deck_cover_glyph_color(color),
-                    "custom": True}
+    """Resolve one stored cover; junk heals to the derived default.
+
+    One chosen half sticks (v3.10.519): a colour-only or
+    icon-only cover keeps that half and takes the other
+    from the derived default, instead of dropping the
+    whole custom cover."""
+    color, icon = _cover_pair(raw)
+    if color or icon:
+        default = _cover_default(_cover_key(deck_key))
+        color = color or default["color"]
+        icon = icon or default["icon"]
+        return {"color": color, "icon": icon,
+                "color_hex": _COVER_HEX[color],
+                "glyph_color": deck_cover_glyph_color(color),
+                "custom": True}
     return _cover_default(_cover_key(deck_key))
 
 
@@ -10726,12 +11429,15 @@ def clean_deck_covers(raw) -> dict[str, dict]:
         return covers
     for key, value in raw.items():
         deck_key = _cover_key(key)
-        if not deck_key or not isinstance(value, dict):
+        if not deck_key:
             continue
-        color = _cover_id(value.get("color"))
-        icon = _cover_id(value.get("icon"))
-        if color not in _COVER_HEX or icon not in DECK_COVER_ICONS:
+        color, icon = _cover_pair(value)
+        if not color and not icon:
             continue
+        if not color or not icon:
+            default = _cover_default(deck_key)
+            color = color or default["color"]
+            icon = icon or default["icon"]
         # A repeat of an already-kept key (spelled with
         # different surrounding spaces) updates it instead
         # of eating a second slot at the cap; only a new
@@ -10763,9 +11469,16 @@ def set_deck_cover(covers, deck_key: str, color=None,
     key = _cover_key(deck_key)
     if not key:
         return cleaned
-    color = _cover_id(color)
-    icon = _cover_id(icon)
-    if color in _COVER_HEX and icon in DECK_COVER_ICONS:
+    color = _cover_color_id(color)
+    icon = _cover_icon_id(icon)
+    if color or icon:
+        # Setting one half alone keeps the other half of
+        # the cover already showing (v3.10.519 — it used
+        # to clear the whole cover); clearing is both
+        # halves empty, like the reset button sends.
+        now = deck_cover_for(cleaned, key)
+        color = color or now["color"]
+        icon = icon or now["icon"]
         # At the cap the newest choice must stick: setting
         # a 201st cover used to store 201 entries that the
         # next clean cut back to the first 200, silently
@@ -10869,9 +11582,7 @@ def today_recommendation(cards: list[Card],
             continue
         score = mistake_score(raw_rec)
         if score > 0:
-            raw_last = _as_rec(raw_rec).get("last_wrong")
-            last_wrong = raw_last if type(raw_last) is str \
-                else _scalar_text(raw_last)
+            last_wrong = _last_wrong_text(raw_rec)
             ranked.append((-score,
                            _neg_date_key(last_wrong, today),
                            index, card))
@@ -11057,39 +11768,113 @@ def deck_name_key(name) -> str:
     return unicodedata.normalize("NFC", text).casefold()
 
 
+# v3.10.518: a folder under a look-alike key is the same
+# folder.  Only the exact id/name/decks spellings were
+# read, so a hand-edited settings file or backup (or one
+# written with the IME left in full-width mode) carrying
+# Name/Decks or the full-width keys restored as an empty
+# folder literally called "Folder", its decks gone; two
+# folders whose names look the same (ＥＮＧＬＩＳＨ beside
+# english) also survived cleaning as indistinguishable
+# twins even though creating/renaming refuses duplicates
+# and backup merge folds them into one.  Any spelling
+# counts now (the canonical spelling wins, a blank one
+# falls through), same-named folders merge with their
+# decks unioned, and a membership written as one deck
+# key, a {deck: true} map or member objects reads as
+# the decks it names.  Mobile cleanFolders mirrors this.
+_FOLDER_ID_KEYS = ("id", "folder_id", "folderId")
+_FOLDER_NAME_KEYS = ("name", "title", "名稱", "名字")
+_FOLDER_DECK_KEYS = ("decks", "deck_keys", "deckKeys",
+                     "members", "member_decks", "牌組")
+
+
+def _folder_deck_keys(raw) -> list[str]:
+    """Deck keys from a stored membership, any shape.
+
+    A bare string is ONE deck key, never split into
+    characters (v3.7.2); a map names its truthy keys;
+    member objects name their id/key."""
+    if raw is None:
+        return []
+    if isinstance(raw, dict):
+        items = [key for key, value in raw.items()
+                 if _clean_bool(value)
+                 or isinstance(value, (dict, list, tuple, set))]
+    elif isinstance(raw, (list, tuple, set, frozenset)):
+        items = list(raw)
+    else:
+        items = [raw]
+    keys: list[str] = []
+    for item in items:
+        if isinstance(item, dict):
+            _found, item = _backup_field(
+                item, ("id", "key", "deck_id", "deckId"),
+                lambda v: bool(_scalar_text(v).strip()))
+        key = _scalar_text(item).strip()
+        if key and key not in keys:
+            keys.append(key)
+    return keys
+
+
+def _folder_raw_decks(folder) -> list[str]:
+    """A raw folder's deck keys, any field spelling."""
+    if not isinstance(folder, dict):
+        return []
+    _found, raw = _backup_field(
+        folder, _FOLDER_DECK_KEYS,
+        lambda v: bool(_folder_deck_keys(v)))
+    return _folder_deck_keys(raw)
+
+
 def clean_folders(raw) -> list[dict]:
     """Normalize stored folders; junk in, safe list out."""
     folders: list[dict] = []
     used_ids: set[str] = set()
+    by_name: dict[str, dict] = {}
     for entry in raw if isinstance(raw, list) else []:
-        if not isinstance(entry, dict) or len(folders) >= MAX_FOLDERS:
+        if not isinstance(entry, dict):
             continue
-        name = _single_line(entry.get("name"))[:60] or "Folder"
-        folder_id = _scalar_text(entry.get("id")).strip()[:64]
-        if not folder_id or folder_id in used_ids:
+        _found, raw_name = _backup_field(
+            entry, _FOLDER_NAME_KEYS,
+            lambda v: bool(_single_line(v)))
+        name = _single_line(raw_name)[:60] or "Folder"
+        decks = _folder_raw_decks(entry)[:MAX_FOLDER_DECKS]
+        twin = by_name.get(deck_name_key(name))
+        if twin is not None:
+            for key in decks:
+                if key not in twin["decks"] and \
+                        len(twin["decks"]) < MAX_FOLDER_DECKS:
+                    twin["decks"].append(key)
+            continue
+        if len(folders) >= MAX_FOLDERS:
+            continue
+        _found, raw_id = _backup_field(
+            entry, _FOLDER_ID_KEYS,
+            lambda v: bool(_scalar_text(v).strip()))
+        folder_id = _scalar_text(raw_id).strip()[:64]
+        if not folder_id or _backup_fold(folder_id) in used_ids:
             n = 1
-            while f"folder-{n}" in used_ids:
+            while _backup_fold(f"folder-{n}") in used_ids:
                 n += 1
             folder_id = f"folder-{n}"
-        used_ids.add(folder_id)
-        decks: list[str] = []
-        raw_decks = entry.get("decks")
-        # v3.7.2: a junk string must not split into one-letter deck
-        # keys ("abc" -> a/b/c) that could match real decks.
-        for key in raw_decks if isinstance(raw_decks, (list, tuple)) \
-                else []:
-            key = _scalar_text(key).strip()
-            if key and key not in decks:
-                decks.append(key)
-            if len(decks) >= MAX_FOLDER_DECKS:
-                break
-        folders.append({"id": folder_id, "name": name, "decks": decks})
+        used_ids.add(_backup_fold(folder_id))
+        folder = {"id": folder_id, "name": name, "decks": decks}
+        folders.append(folder)
+        by_name[deck_name_key(name)] = folder
     return folders
+
+
+def _folder_id_matches(folder: dict, folder_id) -> bool:
+    """A folder id written look-alike is the same folder."""
+    return bool(_scalar_text(folder_id).strip()) and \
+        _backup_fold(folder.get("id")) == \
+        _backup_fold(_scalar_text(folder_id).strip())
 
 
 def find_folder(folders: list[dict], folder_id: str) -> dict | None:
     for folder in clean_folders(folders):
-        if folder["id"] == folder_id:
+        if _folder_id_matches(folder, folder_id):
             return folder
     return None
 
@@ -11097,18 +11882,7 @@ def find_folder(folders: list[dict], folder_id: str) -> dict | None:
 def _deck_key_list(deck_keys) -> list[str]:
     """Deck keys from a caller: a bare string is ONE deck key,
     never split into characters (v3.7.2 QA)."""
-    if deck_keys is None:
-        return []
-    if isinstance(deck_keys, str):
-        deck_keys = [deck_keys]
-    elif not isinstance(deck_keys, (list, tuple, set, frozenset)):
-        deck_keys = [deck_keys]
-    keys: list[str] = []
-    for key in deck_keys:
-        key = _scalar_text(key).strip()
-        if key and key not in keys:
-            keys.append(key)
-    return keys
+    return _folder_deck_keys(deck_keys)
 
 
 def create_folder(folders: list[dict], name: str,
@@ -11125,11 +11899,16 @@ def create_folder(folders: list[dict], name: str,
     """
     cleaned = clean_folders(folders)
     decks = _deck_key_list(deck_keys)
-    if len(cleaned) >= MAX_FOLDERS or len(decks) > MAX_FOLDER_DECKS:
+    # v3.10.518: a duplicate name is refused here too, not
+    # only by the caller's folder_name_problem check — a
+    # second same-named folder is indistinguishable and
+    # the next clean would merge it away.
+    if len(cleaned) >= MAX_FOLDERS or len(decks) > MAX_FOLDER_DECKS \
+            or folder_name_problem(cleaned, name) == "duplicate":
         return cleaned, None
-    used = {f["id"] for f in cleaned}
+    used = {_backup_fold(f["id"]) for f in cleaned}
     n = 1
-    while f"folder-{n}" in used:
+    while _backup_fold(f"folder-{n}") in used:
         n += 1
     folder = {"id": f"folder-{n}",
               "name": _single_line(name)[:60] or "Folder",
@@ -11159,7 +11938,7 @@ def folder_name_problem(folders: list[dict], name: str,
     if len(cleaned_name) > 60:
         return "too_long"
     for folder in clean_folders(folders):
-        if folder["id"] != exclude_id and \
+        if not _folder_id_matches(folder, exclude_id) and \
                 deck_name_key(folder["name"]) == deck_name_key(cleaned_name):
             return "duplicate"
     return None
@@ -11168,22 +11947,28 @@ def folder_name_problem(folders: list[dict], name: str,
 def rename_folder(folders: list[dict], folder_id: str,
                   name: str) -> list[dict]:
     cleaned = clean_folders(folders)
+    # v3.10.518: renaming onto another folder's name used
+    # to succeed here (only the caller checked), leaving
+    # twins the next clean merged into one.
+    if folder_name_problem(cleaned, name, folder_id) == "duplicate":
+        return cleaned
     for folder in cleaned:
-        if folder["id"] == folder_id:
+        if _folder_id_matches(folder, folder_id):
             folder["name"] = _single_line(name)[:60] or folder["name"]
     return cleaned
 
 
 def delete_folder(folders: list[dict], folder_id: str) -> list[dict]:
     """Remove the folder only — decks and progress are untouched."""
-    return [f for f in clean_folders(folders) if f["id"] != folder_id]
+    return [f for f in clean_folders(folders)
+            if not _folder_id_matches(f, folder_id)]
 
 
 def set_folder_decks(folders: list[dict], folder_id: str,
                      deck_keys) -> list[dict]:
     cleaned = clean_folders(folders)
     for folder in cleaned:
-        if folder["id"] == folder_id:
+        if _folder_id_matches(folder, folder_id):
             folder["decks"] = _deck_key_list(
                 deck_keys)[:MAX_FOLDER_DECKS]
     return cleaned
@@ -11203,7 +11988,7 @@ def toggle_deck_in_folder(folders: list[dict], folder_id: str,
     key = _scalar_text(deck_key).strip()
     member = False
     for folder in cleaned:
-        if folder["id"] == folder_id and key:
+        if _folder_id_matches(folder, folder_id) and key:
             if key in folder["decks"]:
                 folder["decks"].remove(key)
             elif len(folder["decks"]) < MAX_FOLDER_DECKS:
@@ -11232,9 +12017,8 @@ def folder_cards(folder: dict, decks) -> list[Card]:
 def _folder_cards_indexed(folder: dict, index: dict) -> list[Card]:
     merged: list[Card] = []
     seen: set[str] = set()
-    raw_keys = (folder or {}).get("decks")
-    for key in raw_keys if isinstance(raw_keys, (list, tuple)) else []:
-        deck = index.get(_scalar_text(key))
+    for key in _folder_raw_decks(folder):
+        deck = index.get(key)
         for card in _only_cards((deck or {}).get("cards")):
             if card.id not in seen:
                 seen.add(card.id)
@@ -11257,23 +12041,21 @@ def _folder_summary_indexed(folder, index, stats, today) -> dict:
     # per card; folder_summaries also rebuilt the index per
     # folder).  Merged cards are already id-unique, which is
     # exactly mastery_summary's dedupe.
-    keys = [_scalar_text(k) for k in _as_cards(
-        (folder or {}).get("decks"))]
+    # v3.10.518: one deduped membership list (any field
+    # spelling/shape) feeds deck_count, missing and the
+    # card pass — a duplicated key used to count as two
+    # decks present and two missing.
+    keys = _folder_raw_decks(folder)
     present = [k for k in keys if k in index]
     today_iso = today.isoformat()
     due = 0
     total = 0
     counts = {bucket: 0 for bucket in MASTERY_BUCKETS}
     # Merge and count in one pass (v3.8.5): no merged list
-    # is built just to be re-swept for due/mastery.  Raw
-    # deck keys follow folder_cards' list/tuple rule, which
-    # is not always the _as_cards shape ``keys`` above uses
-    # for deck_count/missing — both preserved exactly.
+    # is built just to be re-swept for due/mastery.
     seen: set[str] = set()
-    raw_keys = (folder or {}).get("decks")
-    for key in raw_keys if isinstance(raw_keys, (list, tuple)) \
-            else []:
-        deck = index.get(_scalar_text(key))
+    for key in keys:
+        deck = index.get(key)
         for card in _only_cards((deck or {}).get("cards")):
             card_id = card.id
             if card_id in seen:
@@ -11285,10 +12067,17 @@ def _folder_summary_indexed(folder, index, stats, today) -> dict:
                     and not _is_suspended(rec):
                 due += 1
             counts[_mastery_bucket_of(rec)] += 1
+    _found, raw_id = _backup_field(
+        folder if isinstance(folder, dict) else {},
+        _FOLDER_ID_KEYS,
+        lambda v: bool(_scalar_text(v).strip()))
+    _found, raw_name = _backup_field(
+        folder if isinstance(folder, dict) else {},
+        _FOLDER_NAME_KEYS,
+        lambda v: bool(_single_line(v)))
     return {
-        "id": _scalar_text((folder or {}).get("id")),
-        "name": _single_line((folder or {}).get("name"))
-        or "Folder",
+        "id": _scalar_text(raw_id),
+        "name": _single_line(raw_name) or "Folder",
         "deck_count": len(present),
         "missing": len(keys) - len(present),
         "cards": total,
@@ -11382,7 +12171,16 @@ _SETTING_KEYS = (
     "sprint_best", "blocks_best", "match_best",
     "recent_decks", "deck_history", "favorite_decks",
     "plan_reminded_date", "session_resume")
-_SETTING_KEY_ALIASES = {"lang": "language"}
+_SETTING_KEY_ALIASES = {
+    "lang": "language",
+    # v3.10.521: starred decks under the words the UI
+    # shows (收藏牌組) or the British/starred spelling
+    # used to survive as unknown keys while the deck
+    # list read only favorite_decks.
+    "favouritedecks": "favorite_decks",
+    "starreddecks": "favorite_decks",
+    "收藏牌組": "favorite_decks",
+}
 
 
 def canonical_settings(settings) -> dict:
@@ -11403,13 +12201,41 @@ def canonical_settings(settings) -> dict:
             or _SETTING_KEY_ALIASES.get(folded)
         if canon is None and folded.startswith("matchbest") \
                 and folded[9:].isdigit():
-            canon = f"match_best_{folded[9:]}"
+            # v3.10.516: match_best_06 is the 6-pair best —
+            # it used to survive beside match_best_6, count
+            # for badges, yet be ignored when a finish was
+            # compared with the record it should have beaten.
+            canon = f"match_best_{int(folded[9:])}"
         if canon is not None:
-            # A look-alike twin never replaces the canonical
-            # spelling, and never survives beside it.
-            out.setdefault(canon, value)
+            if canon.startswith("match_best_") \
+                    and canon in out:
+                # Twin bests merge to the faster time, like
+                # backup restore; 0/junk is never played.
+                times = [_safe_float(v, 0.0)
+                         for v in (out[canon], value)
+                         if not isinstance(v, bool)
+                         and _safe_float(v, 0.0) > 0]
+                if times:
+                    out[canon] = min(times)
+            else:
+                # A look-alike twin never replaces the
+                # canonical spelling, and never survives
+                # beside it.
+                out.setdefault(canon, value)
         else:
             out[key] = value
+    # v3.10.521: favorite_decks as one deck name or a
+    # {deck: true} map used to drop wholesale in the
+    # desktop list cleaner (list-only), un-starring
+    # every deck on restore.
+    favs = out.get("favorite_decks")
+    if isinstance(favs, str):
+        out["favorite_decks"] = [favs] if favs.strip() else []
+    elif isinstance(favs, dict):
+        out["favorite_decks"] = [
+            key for key, value in favs.items()
+            if isinstance(key, str) and key.strip()
+            and _clean_bool(value)]
     return out
 
 
@@ -11458,9 +12284,10 @@ def _clean_backup_decks(raw, *, complete: bool = False) -> list[dict]:
                     entry, ("q", "question"), _text)[1])
                 a = _scalar_text(_backup_field(
                     entry, ("a", "answer"), _text)[1])
-                tags = _backup_field(
-                    entry, ("tags",),
-                    lambda v: isinstance(v, list))[1] or []
+                # v3.10.520: any tag spelling/shape (see
+                # _card_tags); canonical, deduped below.
+                tags = _card_tags(
+                    entry, None if complete else 32)
                 hint = _card_hint(entry)
                 cloze = _clean_bool(_backup_field(
                     entry, ("cloze",))[1])
@@ -11471,14 +12298,16 @@ def _clean_backup_decks(raw, *, complete: bool = False) -> list[dict]:
                 a = a[:4_000_000]
             if not q.strip() and not a.strip():
                 continue
+            # v3.10.520: canonical deduped tags, like the
+            # phone — Food/food/ＦＯＯＤ used to restore as
+            # three tags here and one there.  Complete
+            # export keeps every tag; restore caps 32/64.
             clean_tags = []
-            if isinstance(tags, list):
-                for tag in tags if complete else tags[:32]:
-                    text = _display_safe(
-                        _scalar_text(tag)).strip().lstrip("#")
-                    if text:
-                        clean_tags.append(
-                            text if complete else text[:64])
+            for tag in _tag_list(
+                    tags, None if complete else 32):
+                text = tag if complete else tag[:64]
+                if text and text not in clean_tags:
+                    clean_tags.append(text)
             cards.append({"q": q, "a": a, "tags": clean_tags,
                           "hint": hint if complete
                           else hint[:100_000],
@@ -11552,14 +12381,14 @@ def make_backup(stats: dict[str, dict], daily: dict | None = None,
         if not isinstance(rec, dict):
             continue
         entry = _clean_record(rec)
-        card = by_id.get(key)
+        card = by_id.get(_canonical_stats_key(key))
         if card is not None:
             # v3.10.20: always the CURRENT q/a — a stale pair
             # left by an earlier restore re-keyed progress
             # back onto the pre-edit card.
             entry["question"] = card.question
             entry["answer"] = card.answer
-        key_text = _scalar_text(key)
+        key_text = _canonical_stats_key(key)
         if key_text:
             _keep_stronger(enriched, key_text, entry)
     if exported_at is None:
@@ -11909,7 +12738,7 @@ def merge_backup(current_stats: dict, current_daily: dict,
         if question and answer:
             key = Card(question, answer).id
         else:
-            key = _scalar_text(key)
+            key = _canonical_stats_key(key)
         if key:
             _keep_stronger(incoming, key, entry)
     if mode == "overwrite":

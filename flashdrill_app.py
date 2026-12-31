@@ -394,8 +394,20 @@ def _clean_str_list(value, limit: int = 50) -> list[str]:
 
 
 def _clean_best(value):
-    """Finite, non-negative best score, else None (drop the key)."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    """Finite, non-negative best score, else None (drop the key).
+
+    v3.10.516: a best written as text ("25", full-width
+    "２５" from an IME left in full-width mode) is the same
+    best — it used to drop on desktop and phone alike while
+    other numeric settings healed.  Bool/junk still drop.
+    """
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, str):
+        value = flashdrill._safe_float(value, None)
+        if value is None:
+            return None
+    if not isinstance(value, (int, float)):
         return None
     if not math.isfinite(value) or value < 0:
         return None
@@ -462,9 +474,17 @@ def clean_session_resume(raw, now: Optional[float] = None
             or any(not isinstance(p, str) or not p
                    or len(p) > 4096 for p in deck_paths):
         return None
-    scope = raw.get("scope")
-    if scope not in flashdrill.PRACTICE_SCOPES:
+    # v3.10.521: a starred scope written 收藏/starred
+    # heals instead of voiding the resume; junk still
+    # rejects (clean_scope alone would read it "all").
+    raw_scope = raw.get("scope")
+    if not isinstance(raw_scope, str) or (
+            flashdrill._backup_fold(raw_scope)
+            not in flashdrill.PRACTICE_SCOPES
+            and flashdrill._backup_fold(raw_scope)
+            not in flashdrill._SCOPE_ALIASES):
         return None
+    scope = flashdrill.clean_scope(raw_scope)
     tag = raw.get("tag")
     if tag == "":
         tag = None
@@ -549,9 +569,9 @@ def make_session_resume(session, deck_paths, scope: str,
     ``None`` when there is nothing worth resuming (no session,
     finished, empty, or over the queue cap).
     """
+    scope = flashdrill.clean_scope(scope)
     if session is None or session.finished \
-            or not 1 <= session.total <= SESSION_RESUME_MAX_CARDS \
-            or scope not in flashdrill.PRACTICE_SCOPES:
+            or not 1 <= session.total <= SESSION_RESUME_MAX_CARDS:
         return None
     return {
         "v": SESSION_RESUME_VERSION,
@@ -719,8 +739,19 @@ def clean_settings(data) -> dict:
             text = flashdrill._backup_fold(key)
             if text.startswith("matchbest") \
                     and text[9:].isdigit():
-                cleaned.setdefault(
-                    f"match_best_{text[9:]}", value)
+                # v3.10.516: matchBest06 is the 6-pair best;
+                # twins merge to the faster time.
+                canon = f"match_best_{int(text[9:])}"
+                if canon in cleaned:
+                    times = [t for t in (
+                        flashdrill._safe_float(
+                            cleaned[canon], 0.0),
+                        flashdrill._safe_float(value, 0.0))
+                        if t > 0]
+                    if times:
+                        cleaned[canon] = min(times)
+                else:
+                    cleaned[canon] = value
     for key in list(cleaned):
         if key in ("blocks_best", "sprint_best") \
                 or str(key).startswith("match_best_"):
@@ -1021,17 +1052,21 @@ def parse_gemini_cards(text) -> list[dict]:
                 x, y = left, top
                 if w >= 2 and h >= 2:
                     occ = {"x": x, "y": y, "w": w, "h": h}
-        tags = row.get("tags") if isinstance(
-            row.get("tags"), list) else []
+        # v3.10.520: tags under any spelling/shape (tag/
+        # 標籤, one string, a map), deduped like mobile.
+        tags = flashdrill._card_tags(row)
         out.append({
             "q": question, "a": answer,
             # v3.10.491: hint under any spelling (提示 /
             # example / full-width key), like q/a aliases.
             "hint": clean(flashdrill._card_hint(row), 200),
-            "tags": [tag for tag in (
-                re.sub(r"[^\w-]+", "-", scalar(t).lstrip("#")
-                       .lower()).strip("-")[:64] for t in tags)
-                if tag][:5],
+            "tags": list(dict.fromkeys(
+                tag for tag in (
+                    re.sub(r"[^\w-]+", "-",
+                           scalar(t).lstrip("#")
+                           .lower()).strip("-")[:64]
+                    for t in tags)
+                if tag))[:5],
             "occ": occ})
     return out
 
@@ -1538,7 +1573,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "exam_time_up": "時間到，自動交卷。",
         "exam_missed": "答錯或沒作答 {count} 張",
         "exam_retry_missed": "重練答錯和沒答的",
-        "exam_available": "目前範圍 {count} 張 · 題數 1–{count} · 時間 1–180 分鐘",
+        "exam_available": "目前有 {count} 張可出題 · 題數 1–{count} · 時間 1–180 分鐘",
         "exam_invalid": "題數與時間都要填數字（題數 1–{count}、時間 1–180 分鐘），改好再開始。",
         "exam_no_missed": "全部答對，沒有要重練的。",
         "exam_missed_more": "…還有 {count} 張（重練會全部練到）",
@@ -2171,7 +2206,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "exam_time_up": "Time is up — handed in automatically.",
         "exam_missed": "{count} wrong or unanswered",
         "exam_retry_missed": "Retry wrong & unanswered",
-        "exam_available": "{count} cards in scope · 1-{count} questions · 1-180 minutes",
+        "exam_available": "{count} cards can be asked · 1-{count} questions · 1-180 minutes",
         "exam_invalid": "Questions and time must be numbers "
                         "(1-{count} questions, 1-180 minutes) — fix them to start.",
         "exam_no_missed": "All correct — nothing to retry.",
@@ -3203,7 +3238,9 @@ class AppState:
             return dict(cached)
         counts: dict[str, int] = {}
         for card in self.cards:
-            for tag in card.tags:
+            # v3.10.520: canonical tags once per card —
+            # Food/food/ＦＯＯＤ listed as three tags.
+            for tag in flashdrill._tag_list(card.tags):
                 counts[tag] = counts.get(tag, 0) + 1
         counts = dict(sorted(counts.items(),
                              key=lambda kv: (-kv[1], kv[0])))
@@ -6282,7 +6319,14 @@ def parse_exam_config(count_text, minutes_text, available: int):
         minutes = float(str(minutes_text).strip())
     except (TypeError, ValueError):
         return 0, 0.0, True
-    if not 1 <= count <= max(1, int(available)) \
+    # v3.10.515: a junk available count heals to 1 like the
+    # phone instead of crashing the sheet (int(None) /
+    # int(nan) raised outside the try above).
+    try:
+        avail = max(1, int(available))
+    except (TypeError, ValueError, OverflowError):
+        avail = 1
+    if not 1 <= count <= avail \
             or not 1.0 <= minutes <= EXAM_MAX_MINUTES \
             or minutes != minutes:  # NaN guard
         return 0, 0.0, True
@@ -16583,9 +16627,23 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         if self._exam_dialog is not None:
             self._exam_dialog.lift()
             return
-        available = len(self._practice_cards())
+        # v3.10.515: available is questions the exam can
+        # actually ask (buildable, counted once each), like
+        # the phone — it used to count every card in scope,
+        # so the sheet promised more questions than the
+        # exam could draw and opened even when none could
+        # be asked at all.
+        practice = self._practice_cards()
+        available = len({
+            card.id for card in flashdrill.mc_buildable_cards(
+                practice, self.state.cards,
+                reverse=bool(self.var_reverse.get()))})
         if not available:
-            self._flash_scope_empty()
+            if practice:
+                self._flash_summary(self._t("mc_unavailable"),
+                                    kind="warning")
+            else:
+                self._flash_scope_empty()
             return
         window, body, header = self._sheet_dialog("exam_title", "520x460")
         self._exam_dialog = window
@@ -16671,17 +16729,19 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         # v3.10.14: de-dupe by id and verify EVERY card can
         # build MC options — probing only the first let later
         # ineligible cards degrade to reveal + self-grade.
+        # v3.10.515: one counting pass (mc_buildable_cards,
+        # like desktop MC and the phone exam) instead of
+        # probing every card against the whole deck, which
+        # froze the tap on large decks; duplicates still
+        # count once, in the shuffled order select() gave.
         seen_ids, eligible = set(), []
-        for cand in cards:
+        for cand in flashdrill.mc_buildable_cards(
+                cards, self.state.cards,
+                reverse=bool(self.var_reverse.get())):
             if cand.id in seen_ids:
                 continue
             seen_ids.add(cand.id)
-            probe = flashdrill.make_multiple_choice(
-                cand, self.state.cards,
-                reverse=bool(self.var_reverse.get()),
-                rng=random.Random())
-            if probe and len(probe.get("options") or []) >= 2:
-                eligible.append(cand)
+            eligible.append(cand)
         cards = eligible[:max(1, count)]
         if not cards:
             self._flash_summary(self._t("mc_unavailable"), kind="warning")
@@ -16723,7 +16783,13 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         if exam.expired:
             self._finish_exam(time_up=True)
             return
-        remaining = int(exam.remaining())
+        # v3.10.515: urgency reads the real remaining time,
+        # not the floored display seconds — int() truncation
+        # announced "under a minute" / "last 10 seconds" up
+        # to a second early (60.9s / 10.9s left), unlike the
+        # phone bar.  The clock text still floors, both sides.
+        remaining_exact = exam.remaining()
+        remaining = int(remaining_exact)
         text = self._t(
             "exam_remaining",
             time=f"{remaining // 60}:{remaining % 60:02d}",
@@ -16731,14 +16797,15 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             total=exam.total)
         # v3.10.474: urgency in words too, not red alone
         # (the phone bar already appended these).
-        warning_key = exam_time_warning_key(remaining)
+        warning_key = exam_time_warning_key(remaining_exact)
         if warning_key:
             text += " · ⚠ " + self._t(warning_key)
         # Quiet muted until the last minute, then red (v3.8.1):
         # a countdown that is always red teaches nobody to hurry.
         self.lbl_exam.configure(
             text=text, font=self._ui_font(text, 12),
-            foreground=COLORS["red"] if exam_urgent(remaining)
+            foreground=COLORS["red"]
+            if exam_urgent(remaining_exact)
             else COLORS["muted"])
         if not self.btn_exam_exit.winfo_ismapped():
             self.btn_exam_exit.configure(text=self._t("exam_exit"))
