@@ -38,7 +38,10 @@ class WhiteIconTest(unittest.TestCase):
                 png_size(ROOT / rel), (size, size), rel)
 
     def test_white_corners(self):
-        from PIL import Image
+        try:
+            from PIL import Image
+        except ImportError:
+            self.skipTest("Pillow not installed")
         for rel in ("assets/icon.png",
                     "mobile/icon-512.png",
                     "resources/icon-background.png"):
@@ -51,7 +54,10 @@ class WhiteIconTest(unittest.TestCase):
                     (rel, xy))
 
     def test_ico_seven_sizes(self):
-        from PIL import Image
+        try:
+            from PIL import Image
+        except ImportError:
+            self.skipTest("Pillow not installed")
         im = Image.open(ROOT / "assets/icon.ico")
         self.assertEqual(
             sorted(s[0] for s in im.ico.sizes()),
@@ -66,7 +72,10 @@ class WhiteIconTest(unittest.TestCase):
             self.assertGreater(svg.count("<path"), 1)
 
     def test_adaptive_foreground_transparent(self):
-        from PIL import Image
+        try:
+            from PIL import Image
+        except ImportError:
+            self.skipTest("Pillow not installed")
         im = Image.open(
             ROOT / "resources/icon-foreground.png")
         self.assertEqual(im.mode, "RGBA")
