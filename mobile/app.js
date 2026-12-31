@@ -875,6 +875,34 @@ function safeNum(value) {
   return Number.isFinite(n)
     ? Math.min(1000000000, Math.max(0, Math.floor(n))) : 0;
 }
+function plainIntValue(value, sentinel, unitRe) {
+  // v3.10.579: mirror of flashdrill._plain_int_value —
+  // numbers truncate; text must be a plain integer
+  // spelling (full-width / other-script digits, a
+  // full-width sign and 3_0 included), optionally with
+  // its unit ("30題" / "90秒").  parseInt split the
+  // platforms: "３０" read the default here and 30 on
+  // desktop, "30abc" / "30.5" read 30 here and the
+  // default on desktop.
+  if (typeof value === "boolean") return null;
+  if (typeof value === "number") {
+    return Number.isFinite(value)
+      ? Math.max(-sentinel,
+                 Math.min(sentinel, Math.trunc(value)))
+      : null;
+  }
+  if (typeof value !== "string") return null;
+  const text = value.trim().replace(/\p{Nd}/gu,
+      (ch) => LOOKALIKE_FOLD[ch] || ch.normalize("NFKC"))
+    .replace(/＋/g, "+").replace(/[－−]/g, "-")
+    .replace(unitRe, "");
+  if (!/^[+-]?\d(_?\d)*$/.test(text)) return null;
+  const digits = text.replace(/^[+-]/, "")
+    .replace(/_/g, "").replace(/^0+/, "");
+  if (digits.length > String(sentinel).length)
+    return text.startsWith("-") ? -sentinel : sentinel;
+  return parseInt(text.replace(/_/g, ""), 10);
+}
 function safeEase(value) {
   // v3.10.384: null/empty/non-numeric heals to the 2.5
   // default like desktop; Number(null) is 0, which used
@@ -3091,7 +3119,7 @@ function searchQueryBlank(query) {
 // takes the full fold, with identical results.  Mirrors
 // desktop _SEARCH_FOLD_PLAIN_RE.
 const SEARCH_FOLD_PLAIN_RE =
-  /^[\x00-\x26\x28-\x2B\x30-\x5E\x61-\x7F\u3001\u3002\u3008-\u3011\u3014-\u301F\u3041-\u3096\u309D-\u309F\u30FB\u3400-\u4DBF\u4E00-\u9FFF\uAC00-\uD7A3\u{20000}-\u{2A6DF}\u{2A700}-\u{2B73F}\u{2B740}-\u{2B81F}\u{2B820}-\u{2CEAF}\u{2CEB0}-\u{2EBEF}\u{30000}-\u{3134F}]*$/u;
+  /^[\x00-\x26\x28-\x29\x2B\x30-\x5E\x61-\x7F\u3001\u3002\u3008-\u3011\u3014-\u301F\u3041-\u3096\u309D-\u309F\u30FB\u3400-\u4DBF\u4E00-\u9FFF\uAC00-\uD7A3\u{20000}-\u{2A6DF}\u{2A700}-\u{2B73F}\u{2B740}-\u{2B81F}\u{2B820}-\u{2CEAF}\u{2CEB0}-\u{2EBEF}\u{30000}-\u{3134F}]*$/u;
 function searchFold(text) {
   // v3.10.460: accents drop (cafe finds café), katakana
   // folds to hiragana, and apostrophes / hyphens /
@@ -3144,6 +3172,16 @@ function searchFold(text) {
   // (1 / 2 is 1/2), and a dot between letters joins
   // like a hyphen (node.js is nodejs, U.S.A. is usa)
   // while a decimal point stays.  Mirrors desktop.
+  // v3.10.581: a math symbol reads as the keys typed
+  // for it (3×4 is 3x4, 12÷3 is 12/3, ≤ is <=, √9 is
+  // sqrt9, π is pi).  Mirrors desktop.
+  out = out
+    .replace(/[×✕✖∗]/g, "x")
+    .replace(/[÷∕⁄]/g, "/")
+    .replace(/≤/g, "<=").replace(/≥/g, ">=")
+    .replace(/≠/g, "!=").replace(/≈/g, "~=")
+    .replace(/√/g, "sqrt").replace(/π/g, "pi")
+    .replace(/∞/g, "infinity");
   out = out.replace(/[¼½¾⅐-⅞⅟↉]/g, (c) => ({
     "¼": "1/4", "½": "1/2", "¾": "3/4", "⅐": "1/7",
     "⅑": "1/9", "⅒": "1/10", "⅓": "1/3", "⅔": "2/3",
@@ -3157,6 +3195,10 @@ function searchFold(text) {
     .replace(/(?<!\d)(\d{1,2})[/.](\d{1,2})[/.](\d{4})(?!\d)/g,
       "$1$2$3")
     .replace(/(?<=\p{L})\.(?=\p{L})/gu, "")
+    // v3.10.581: a typed star / middle dot between
+    // plain letters or digits is multiplication too
+    // (3*4, 3·4, a*b).  Mirrors desktop.
+    .replace(/(?<=[0-9a-z])[*·∙•](?=[0-9a-z])/g, "x")
     .replace(/(?<=\d)\s*\/\s*(?=\d)/g, "/");
 }
 // v3.10.428: punctuation people wrap a word in when copying
@@ -3240,7 +3282,8 @@ function searchText(text) {
     ? out + "\n" + codeLines.join("\n") : out;
 }
 function searchMatcher(query) {
-  const tokens = searchTokens(query);
+  // v3.10.581: repeated words count once, like desktop.
+  const tokens = [...new Set(searchTokens(query))];
   if (!tokens.length)
     return searchQueryBlank(query) ? null : () => false;
   return (c) => {
@@ -3271,8 +3314,11 @@ function searchMatcher(query) {
           tagSet.add("#" + folded.replace(SEARCH_SPACE_RE, ""));
         }
       }
+      let maxTagLen = 0;
+      for (const t of tagSet)
+        if (t.length > maxTagLen) maxTagLen = t.length;
       hit = { q: c.q, a: c.a, hint: c.hint || "",
-              tags: tagsKey, hay, tagSet };
+              tags: tagsKey, hay, tagSet, maxTagLen };
       _searchCache.set(c, hit);
     }
     // v3.10.566: "#math 101" as shown is the multi-word
@@ -3281,24 +3327,35 @@ function searchMatcher(query) {
     // carries; #math alone still is not that tag, and
     // "#food apple" still means tag + keyword when no
     // such tag exists.  Mirrors desktop.
-    const go = (at) => {
-      if (at >= tokens.length) return true;
+    // v3.10.581: reachable positions, not recursion —
+    // a pasted query of thousands of matching words
+    // must answer, not blow the stack; joins stop at
+    // the longest tag.  Mirrors desktop.
+    const reachable = new Array(tokens.length + 1)
+      .fill(false);
+    reachable[0] = true;
+    for (let at = 0; at < tokens.length; at++) {
+      if (!reachable[at]) continue;
       const t = tokens[at];
-      if (t === "#") return hit.tagSet.size > 0 && go(at + 1);
-      if (t.startsWith("#")) {
-        if (hit.tagSet.has(t) && go(at + 1)) return true;
+      if (t === "#") {
+        if (hit.tagSet.size > 0) reachable[at + 1] = true;
+      } else if (t.startsWith("#")) {
+        if (hit.tagSet.has(t)) reachable[at + 1] = true;
         let joined = t;
-        for (let nxt = at + 1; nxt < tokens.length; nxt++) {
+        for (let nxt = at + 1; nxt < tokens.length;
+             nxt++) {
           if (tokens[nxt].startsWith("#")) break;
           joined += tokens[nxt];
-          if (hit.tagSet.has(joined) && go(nxt + 1))
-            return true;
+          if (joined.length > (hit.maxTagLen || 0))
+            break;
+          if (hit.tagSet.has(joined))
+            reachable[nxt + 1] = true;
         }
-        return false;
+      } else if (hit.hay.includes(t)) {
+        reachable[at + 1] = true;
       }
-      return hit.hay.includes(t) && go(at + 1);
-    };
-    return go(0);
+    }
+    return reachable[tokens.length];
   };
 }
 function searchCards(cards, query) {
@@ -3631,8 +3688,12 @@ function tagLeaksAnswer(tag, expected) {
                    (got.length >= 2 || /[\u3400-\u9fff]/.test(got)));
 }
 function visibleTags(card, expected) {
+  // v3.10.587: legacy local/Gemini cards carried an "auto"
+  // tag that showed as #AUTO on a normal card; never show it.
   return (Array.isArray(card && card.tags) ? card.tags : [])
-    .filter((tag) => !tagLeaksAnswer(tag, expected));
+    .filter((tag) => String(tag).replace(/^#+/, "")
+      .toLowerCase() !== "auto" &&
+      !tagLeaksAnswer(tag, expected));
 }
 function hintFor(card, lang = "zh", reverse = false) {
   // Reverse (Learn): expected is the question; the custom
@@ -6342,14 +6403,32 @@ const BLOCKS_MAX_QUESTION = 90;
 
 function cleanTestKinds(kinds) {
   if (kinds == null) return TEST_KINDS.slice();
-  const list = typeof kinds === "string" ? [kinds] : (kinds || []);
-  const picked = new Set(list.map((k) => String(k).trim().toLowerCase()));
+  // v3.10.579: mirror desktop clean_test_kinds — junk
+  // kinds (a number, a plain object) used to throw
+  // here while desktop read them as nothing picked; a
+  // {kind: true} map reads as its keys, and only a
+  // string entry can name a kind (["choice"] nested
+  // in a list is not the choice kind on either end).
+  let list;
+  if (typeof kinds === "string") list = [kinds];
+  else if (Array.isArray(kinds) || kinds instanceof Set)
+    list = [...kinds];
+  else if (kinds && typeof kinds === "object")
+    list = Object.keys(kinds);
+  else return [];
+  const picked = new Set(list
+    .filter((k) => typeof k === "string")
+    .map((k) => k.trim().toLowerCase()));
   return TEST_KINDS.filter((k) => picked.has(k));
 }
 function cleanTestCount(count) {
-  const value = parseInt(count, 10);
+  // v3.10.579: plain integer spelling (plainIntValue)
+  // — "３０" / "30題" is 30 on both ends, "30abc" /
+  // "30.5" is junk on both.
+  const value = plainIntValue(count, 999,
+    /\s*(?:張|題|個|cards?|questions?)\s*$/i);
   return Math.max(1, Math.min(TEST_MAX_COUNT,
-    Number.isFinite(value) ? value : TEST_DEFAULT_COUNT));
+    value === null ? TEST_DEFAULT_COUNT : value));
 }
 // v3.8.5: one answer index per pool scan.  Eligibility used
 // to call distinctAnswers() — a full pool scan with regex
@@ -6891,10 +6970,19 @@ function backupDecksList(raw) {
     }
     const decks = [];
     for (const [key, deck] of Object.entries(raw)) {
-      if (deck && typeof deck === "object" &&
-          !Array.isArray(deck)) {
-        decks.push(!deckIdValue(deck) && key.trim()
-          ? { ...deck, id: key } : deck);
+      // v3.10.586: {"食物": [cards]} is a deck named
+      // 食物 (desktop _backup_decks_list); the list
+      // value was skipped whole, and {cards} kept the
+      // key only as id, restoring as "Deck".
+      if (Array.isArray(deck)) {
+        decks.push({ name: key, cards: deck });
+      } else if (deck && typeof deck === "object") {
+        if (key.trim()) {
+          const copy = { ...deck };
+          if (!deckIdValue(copy)) copy.id = key;
+          if (!deckName(copy).trim()) copy.name = key;
+          decks.push(copy);
+        } else decks.push(deck);
       }
     }
     return decks;
@@ -6976,8 +7064,30 @@ function backupSettingsMap(raw) {
   if (Array.isArray(raw)) {
     const out = {};
     for (const entry of raw) {
-      if (entry && typeof entry === "object" &&
-          !Array.isArray(entry)) Object.assign(out, entry);
+      // v3.10.586: [{key, value}] and [[k, v]] entries
+      // are the same settings (desktop
+      // _backup_settings_map).
+      if (Array.isArray(entry) && entry.length === 2 &&
+          cleanTextField(entry[0]).trim()) {
+        setOwn(out, cleanTextField(entry[0]).trim(),
+               entry[1]);
+      } else if (entry && typeof entry === "object") {
+        const [foundK, name] = aliasField(
+          entry, ["key", "name", "名稱", "設定"],
+          (v) => !!cleanTextField(v).trim());
+        const [foundV, value] = aliasField(
+          entry, ["value", "值", "設定值"]);
+        if (foundK && foundV) {
+          setOwn(out, cleanTextField(name).trim(), value);
+          for (const [k, v] of Object.entries(entry)) {
+            if (!["key", "name", "名稱", "設定",
+                  "value", "值", "設定值"]
+                .includes(backupFold(k))) {
+              setOwn(out, k, v);
+            }
+          }
+        } else Object.assign(out, entry);
+      }
     }
     return out;
   }
@@ -7094,7 +7204,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.578",
+    app_version: "3.10.587",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -8017,6 +8127,10 @@ function gestureVelocity(samples, now, endPos) {
 // landed — cancel instead of grading/closing/drawing.
 function primaryGesturePointer(e) {
   if (!e || e.isPrimary === false) return false;
+  // v3.10.580: a Ctrl/Alt/Meta chord is the OS/browser's
+  // gesture (Ctrl+click menu, Alt+drag window move), never
+  // a swipe grade, sheet drag, edge back or photo mark.
+  if (e.ctrlKey || e.metaKey || e.altKey) return false;
   const button = Number(e.button);
   if (Number.isFinite(button) && button !== 0) return false;
   const buttons = Number(e.buttons);
@@ -8026,6 +8140,9 @@ function primaryGesturePointer(e) {
 }
 function gesturePointerHeld(e) {
   if (!e) return false;
+  // v3.10.580: pressing Ctrl/Alt/Meta mid-drag chords the
+  // gesture away, like a second button landing.
+  if (e.ctrlKey || e.metaKey || e.altKey) return false;
   const buttons = Number(e.buttons);
   // Older engines may omit buttons on move; the pointerId
   // match already happened, so only a reported mask that
@@ -8824,6 +8941,17 @@ function parseQuizletText(text, termSep = "tab", cardSep = "newline",
     .replace(/[\u0085\u2028\u2029]/g, "\n");
   const term = decodeSeparator(termSep, "term");
   const card = decodeSeparator(cardSep, "card");
+  // v3.10.582: a named separator also splits on its
+  // full-width twin in the data (apple：蘋果 with
+  // "colon" picked); custom stays literal (desktop).
+  const namedSep = importFold(termSep).trim();
+  const termTwins = [term];
+  if (["comma", "逗號", "semicolon", "分號", "pipe",
+       "直線", "豎線", "colon", "冒號"].includes(namedSep)) {
+    const twin = { ",": "，", ";": "；", "|": "｜",
+                   ":": "：" }[term];
+    if (twin) termTwins.push(twin);
+  }
   if (!term || !card) {
     return { cards: [], warnings: ["separator must not be empty"] };
   }
@@ -8838,13 +8966,19 @@ function parseQuizletText(text, termSep = "tab", cardSep = "newline",
     const number = index + 1;
     chunk = chunk.trim();
     if (!chunk) return;
-    const at = chunk.indexOf(term);
+    let at = -1, used = term;
+    for (const twin of termTwins) {
+      const hit = chunk.indexOf(twin);
+      if (hit >= 0 && (at < 0 || hit < at)) {
+        at = hit; used = twin;
+      }
+    }
     if (at < 0) {
       warnings.push(`card ${number}: skipped (no term separator)`);
       return;
     }
     let question = cleanImportField(chunk.slice(0, at));
-    const answer = cleanImportField(chunk.slice(at + term.length));
+    const answer = cleanImportField(chunk.slice(at + used.length));
     if (!question || !answer) {
       warnings.push(`card ${number}: skipped (empty ` +
         (!question ? "term" : "definition") + ")");
@@ -9621,7 +9755,7 @@ function exportTags(tags) {
 // (Anki fields are HTML), newlines as <br>, tabs as spaces,
 // a leading quote entity-escaped so re-import keeps it, and
 // a formula-leading apostrophe entity-escaped likewise.
-function ankiField(text) {
+function ankiField(text, lineStart = false) {
   // v3.10.554: every line separator import splits on
   // becomes <br> below, so one card stays one Anki row.
   let out = String(text ?? "")
@@ -9644,6 +9778,16 @@ function ankiField(text) {
   out = out.replace(/^(\s*)([#\uff03])(\s*columns\s*:)/i,
     (m, lead, hash, rest) => lead +
       (hash === "#" ? "&#35;" : "&#65283;") + rest);
+  // v3.10.583: Anki ignores every line starting with #
+  // (comment / #key:value header), so a question
+  // starting "#fruit" vanished in Anki.  The question
+  // field starts its line; escape its leading # / ＃
+  // like desktop.  Answers never start a line.
+  if (lineStart && (out.startsWith("#") ||
+      out.startsWith("\uff03"))) {
+    out = (out[0] === "#" ? "&#35;" : "&#65283;") +
+      out.slice(1);
+  }
   if (lead.startsWith("'") &&
       isFormulaCell(lead.replace(/^'+/, ""))) {
     const at = out.indexOf("'");
@@ -9657,9 +9801,13 @@ function ankiField(text) {
 // column, exactly like desktop.
 function exportCardsAnki(cards) {
   const lines = exportCardRows(cards).map((card) => [
-    ankiField(card.q), ankiField(card.a),
+    ankiField(card.q, true), ankiField(card.a),
     exportTags(card.tags).join(" ")].join("\t"));
-  return lines.length ? lines.join("\n") + "\n" : "";
+  // v3.10.583: headers say tab + HTML, like desktop,
+  // so Anki does not guess or show <br> literally.
+  return lines.length
+    ? "#separator:tab\n#html:true\n" +
+      lines.join("\n") + "\n" : "";
 }
 // v3.10.384: port of desktop _strip_import_html — a bare
 // opening tag flanked by alphanumerics with no closing
@@ -9831,7 +9979,27 @@ function cleanImportField(text, html = true) {
 // with ";") used to import zero cards misreported as
 // empty answers because the extension forced comma/tab.
 function sniffImportSeparator(body, fallback) {
-  const sample = body.filter((l) => l.trim()).slice(0, 5);
+  // v3.10.582: a separator inside a quoted field is card
+  // text, not the file's separator (desktop mirror); it
+  // used to stop sniffing and every row skipped empty.
+  const outsideQuotes = (line) => {
+    let out = "", i = 0;
+    while (i < line.length) {
+      if (line[i] === '"') {
+        i += 1;
+        while (i < line.length) {
+          if (line[i] === '"') {
+            if (line[i + 1] === '"') { i += 2; continue; }
+            i += 1; break;
+          }
+          i += 1;
+        }
+      } else { out += line[i]; i += 1; }
+    }
+    return out;
+  };
+  const sample = body.filter((l) => l.trim()).slice(0, 5)
+    .map(outsideQuotes);
   if (!sample.length || sample.some((l) => l.includes(fallback)))
     return fallback;
   // v3.10.461: comma .txt / tab .csv (wrong extension)
@@ -9867,11 +10035,14 @@ function parseImportText(text, fmt, existing) {
     // v3.10.567: Excel's first "sep=;" line declares the
     // separator (desktop mirror); it was a skipped data
     // row and sniffing split on a comma in the answer.
+    // v3.10.582: quoted / spelled-out sep=";" / sep=tab
+    // is the same declaration (desktop mirror).
     const sepDeclared = headerBlock && !separator && line.match(
-      /^\s*(?:sep|ｓｅｐ)\s*[=＝]\s*(\\t|\t|[,;|，；｜])\s*$/i);
+      /^\s*(?:sep|ｓｅｐ)\s*[=＝]\s*["']?(\\t|\t|[,;|，；｜]|tab|comma|semicolon|pipe)["']?\s*$/i);
     if (sepDeclared) {
-      separator = sepDeclared[1] === "\\t" ? "\t"
-        : sepDeclared[1];
+      const value = sepDeclared[1].toLowerCase();
+      separator = { "\\t": "\t", "\t": "\t", tab: "\t",
+        comma: ",", semicolon: ";", pipe: "|" }[value] || value;
       continue;
     }
     if (headerBlock && low.startsWith("#")) {
@@ -10734,7 +10905,8 @@ function printableHtml(cards, title = "CardMark", lang = "zh") {
       // sheet adds the one hash itself (desktop mirror).
       .map((t) => displaySafe(String(t ?? ""))
         .replace(/\s+/g, " ").trim()
-        .replace(/^[#＃]+/, "").trim())
+        // v3.10.584: "# #food" printed ##food (mirror).
+        .replace(/^(?:[#＃]\s*)+/, "").trim())
       .filter((t) => {
         if (!t) return false;
         const key = cleanTagName(t);
@@ -11566,13 +11738,16 @@ function shareCardFields(card) {
   };
 }
 function extractImageRefs(text) {
-  const out = [];
-  const re = /!\[([^\]]*)\]\(\s*(?:<([^>]+)>|([^\s)]+))\)/g;
-  let m;
-  while ((m = re.exec(String(text || ""))) !== null) {
-    out.push({ alt: m[1], reference: m[2] || m[3] });
-  }
-  return out;
+  // v3.10.585: share image notes read the same image
+  // grammar as the renderer (imageSpans, mirroring
+  // desktop extract_images).  The old regex missed a
+  // titled photo (![cat](assets/cat.png "title")) so a
+  // phone-made pack listed no image and warned about
+  // nothing, and truncated a parenthesised file name
+  // (assets/dog(1).png) to assets/dog(1 — the recipient
+  // was told to place a file that does not exist.
+  return imageSpans(String(text || "")).map(
+    (span) => ({ alt: span.alt, reference: span.path }));
 }
 function makeSharePack(cards, name = "", exportedAt = null) {
   // v3.10.542: a deck object / {key: card} map / bare
@@ -11610,7 +11785,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   const cleanName = shareSingleLine(name);
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.578",
+    share_version: SHARE_VERSION, app_version: "3.10.587",
     name: [...cleanName].slice(0, 120).join("") ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -11768,7 +11943,13 @@ function parseSharePack(data) {
     }
   }
   if (!images.length) {
-    cards.forEach((card, index) => {
+    // v3.10.585: derived notes cap like listed ones and
+    // say so — past the cap the preview count stopped
+    // at 20000 with no truncated flag (desktop derived
+    // past the cap entirely).
+    derive:
+    for (let index = 0; index < cards.length; index++) {
+      const card = cards[index];
       for (const [side, text] of
            [["question", card.q], ["answer", card.a],
             ["hint", card.hint]]) {
@@ -11777,13 +11958,16 @@ function parseSharePack(data) {
           // counting them as missing files made the preview
           // warn about a placeholder that never appears.
           if (/^data:/i.test(img.reference)) continue;
-          if (images.length >= 2 * SHARE_MAX_CARDS) break;
+          if (images.length >= 2 * SHARE_MAX_CARDS) {
+            imagesTruncated = true;
+            break derive;
+          }
           images.push({ card_index: index, side,
                         alt: img.alt,
                         reference: img.reference });
         }
       }
-    });
+    }
   }
   return {
     name: [...shareSingleLine(deckName(data))]
@@ -12058,12 +12242,14 @@ function shareText(pack, language = "zh", includeCode = true) {
 const SPRINT_DEFAULT_SECONDS = 60;
 const SPRINT_MIN_SECONDS = 15, SPRINT_MAX_SECONDS = 300;
 function cleanSprintSeconds(value) {
-  if (typeof value === "boolean") return SPRINT_DEFAULT_SECONDS;
-  const n = parseInt(value, 10);
-  return Number.isFinite(n)
-    ? Math.max(SPRINT_MIN_SECONDS,
-               Math.min(SPRINT_MAX_SECONDS, n))
-    : SPRINT_DEFAULT_SECONDS;
+  // v3.10.579: plain integer spelling (plainIntValue)
+  // — "９０" / "90秒" is 90 on both ends, "90abc" /
+  // "90.5" is junk on both.
+  const n = plainIntValue(value, 9999,
+    /\s*(?:秒|seconds?|secs?|s)\s*$/i);
+  return n === null ? SPRINT_DEFAULT_SECONDS
+    : Math.max(SPRINT_MIN_SECONDS,
+               Math.min(SPRINT_MAX_SECONDS, n));
 }
 function sprintPool(cards) { return blocksPool(cards); }
 function createSprintGame(cards, seconds = SPRINT_DEFAULT_SECONDS,
@@ -15173,7 +15359,7 @@ function ocrTextCards(lines, typed) {
   const cards = [], push = (q, a) => {
     q = clean(q); a = clean(a);
     if (q && a && q !== a) cards.push(
-      { q, a, hint: "", tags: ["auto"], cloze: false });
+      { q, a, hint: "", tags: [], cloze: false });
   };
   let pendingQ = "";
   for (let i = 0; i < rows.length && cards.length < 20; i++) {
@@ -15213,11 +15399,15 @@ function ocrTextCards(lines, typed) {
   return cards.slice(0, 20);
 }
 function localPhotoCards(photo, blocks, bands, typed) {
-  const img = `![photo](${photo})`;
+  // v3.10.587: local making is text cards only, exactly like
+  // a normal card.  Real-device report: phones without
+  // TextDetector fell through to ink-band image strips
+  // tagged #AUTO.  No OCR text now makes NO card (the
+  // caller says so plainly) instead of an image strip
+  // pretending to be one; typed question+answer still
+  // make one normal text card.
   const clean = (v) => capChars(
     String(v || "").replace(/\s+/g, " ").trim(), 1000);
-  const q0 = clean(typed && typed.q);
-  const a0 = clean(typed && typed.a);
   const ordered = [...(blocks || [])].sort((a, b) =>
     ((a && a.y) || 0) - ((b && b.y) || 0) ||
     ((a && a.x) || 0) - ((b && b.x) || 0));
@@ -15225,24 +15415,11 @@ function localPhotoCards(photo, blocks, bands, typed) {
     String((b && b.text) || "").split(/\r\n|[\n\r\u2028\u2029]/));
   const textCards = ocrTextCards(lines, typed);
   if (textCards.length) return textCards;
-  const cards = [];
-  for (const band of (bands || []).slice(0, 12)) {
-    if (!band || !Number.isFinite(band.y) ||
-        !Number.isFinite(band.h) || band.h < 1) continue;
-    // Local context crop around the band, occlusion remapped
-    // into it — not the whole photo repeated on every card.
-    const ctx = band.context ? `![photo](${band.context})` : img;
-    const oy = Number.isFinite(band.occY) ? band.occY : band.y;
-    const oh = Number.isFinite(band.occH) ? band.occH : band.h;
-    cards.push({ q: ctx + " " + occlusionSyntax(0, oy, 100, oh, "") +
-        (q0 ? "\n" + q0 : ""),
-      a: cards.length === 0 && a0 ? a0
-        : (band.crop ? `![photo](${band.crop})` : img),
-      hint: "", tags: ["auto"], cloze: false });
-  }
-  if (cards.length) return cards;
-  return [{ q: img + (q0 ? "\n" + q0 : ""),
-    a: a0 || img, hint: "", tags: ["auto"], cloze: false }];
+  const q0 = clean(typed && typed.q);
+  const a0 = clean(typed && typed.a);
+  if (q0 && a0)
+    return [{ q: q0, a: a0, hint: "", tags: [], cloze: false }];
+  return [];
 }
 
 // Gemini auto photo cards (v3.10.384): the photo goes to
@@ -15677,7 +15854,7 @@ if (typeof document !== "undefined") {
       retentionBad: "「想記住多少」還沒填好 — 請填 80 到 97 的整數（90 是一般建議），原本的設定沒有改。",
       schedulerSaved: "✓ 排程已設為 {algorithm}",
       fsrsOptimize: "依我的紀錄調整複習間隔",
-      occHint: "在照片上拖曳框住答案，測驗時會先蓋住，翻面才看得到。", drawCard: "繪製字卡", autoCard: "Gemini 自動做卡（需 Key）", geminiKey: "Gemini 的鑰匙（API Key，拍照自動做卡，只存這台裝置）", geminiKeyPh: "貼上你的 Gemini API Key", geminiEditCard: "這張卡已經做好了，Gemini 自動做卡是給新照片用的 — 這張直接改題目與意思就好；想自動做新卡，先取消編輯，再拍照新增", geminiNeedKey: "還沒貼 Gemini Key — 貼上才能自動做卡；不想用 Key 就回上一頁按「本機做卡」", geminiWorking: "Gemini 辨識中…", geminiKeySaveFail: "⚠ Key 沒存下來 — 這台裝置空間不足。先匯出備份、刪掉不用的牌組或照片卡清出空間，再貼一次 Key；不想清也可以改用「本機做卡」", geminiQuota: "Gemini 額度用完了，已停止，不會自動付費。換一支 Key，或改用下方「本機做卡」", geminiFail: "Gemini 沒做成卡，照片還在。可以再試一次，或改用下方「本機做卡」自己做", geminiBusy: "Gemini 現在忙不過來（不是你的照片或 Key 的問題），照片還在。等一下再試，或改用下方「本機做卡」", geminiTimeout: "等 Gemini 等太久了，照片還在。可以再試一次，或改用下方「本機做卡」自己做", geminiOffline: "現在沒有網路，Gemini 用不了。改用本機做卡（不用網路），或連上網路再試。", geminiAuth: "Gemini Key 不能用（打錯或沒權限），已停止。檢查 Key，或改用下方「本機做卡」", autoDone: "✓ 已自動做成 {n} 張卡，開始測驗", autoNone: "這張照片找不到可以切成卡的內容。換一張清楚一點的，或改用「本機做卡」自己遮", photoCardTitle: "照片卡", photoFront: "照片放題目面", photoBack: "照片放答案面", photoSideHintFront: "測驗時會先看到這張照片，再想答案。", photoSideHintBack: "測驗時先看題目，翻面才會看到這張照片。", localCard: "本機做卡（不用 Key、不用網路）", localCardHint: "照片不會傳出去。按下去直接在本機做成字卡、題目和答案先填好（可改），馬上開始測驗，不用自己打。", geminiCardHint: "照片會上傳給 Gemini（需要網路和 Key），自動填好題目與意思；不想上傳就用本機做卡。", toolOcc: "遮擋", toolDraw: "繪製", toolCrop: "裁切", ariaPhotoTools: "照片工具", ariaDrawTools: "畫筆工具", ariaPhotoPreview: "你選的照片", cropApply: "套用裁切", undoDraw: "復原一筆", clearDraw: "清除繪製", drawHint: "在照片上直接畫（圈重點、寫字都可以），儲存後會跟照片一起存。", cropHint: "拖曳框出要保留的部分，再按「套用裁切」；框外會被切掉。", cropNone: "還沒框選範圍 — 先在照片上拖曳框出要保留的部分，再按套用裁切", drawNone: "還沒畫任何東西", drawColorRed: "紅色筆", drawColorBlack: "黑色筆", drawColorBlue: "藍色筆",
+      occHint: "在照片上拖曳框住答案，測驗時會先蓋住，翻面才看得到。", drawCard: "繪製字卡", autoCard: "Gemini 自動做卡（需 Key）", geminiKey: "Gemini 的鑰匙（API Key，拍照自動做卡，只存這台裝置）", geminiKeyPh: "貼上你的 Gemini API Key", geminiEditCard: "這張卡已經做好了，Gemini 自動做卡是給新照片用的 — 這張直接改題目與意思就好；想自動做新卡，先取消編輯，再拍照新增", geminiNeedKey: "還沒貼 Gemini Key — 貼上才能自動做卡；不想用 Key 就回上一頁按「本機做卡」", geminiWorking: "Gemini 辨識中…", geminiKeySaveFail: "⚠ Key 沒存下來 — 這台裝置空間不足。先匯出備份、刪掉不用的牌組或照片卡清出空間，再貼一次 Key；不想清也可以改用「本機做卡」", geminiQuota: "Gemini 額度用完了，已停止，不會自動付費。換一支 Key，或改用下方「本機做卡」", geminiFail: "Gemini 沒做成卡，照片還在。可以再試一次，或改用下方「本機做卡」自己做", geminiBusy: "Gemini 現在忙不過來（不是你的照片或 Key 的問題），照片還在。等一下再試，或改用下方「本機做卡」", geminiTimeout: "等 Gemini 等太久了，照片還在。可以再試一次，或改用下方「本機做卡」自己做", geminiOffline: "現在沒有網路，Gemini 用不了。改用本機做卡（不用網路），或連上網路再試。", geminiAuth: "Gemini Key 不能用（打錯或沒權限），已停止。檢查 Key，或改用下方「本機做卡」", autoDone: "✓ 已自動做成 {n} 張卡，開始測驗", autoNone: "這張照片找不到可以切成卡的內容。換一張清楚一點的，或改用「本機做卡」自己遮", photoCardTitle: "照片卡", photoFront: "照片放題目面", photoBack: "照片放答案面", photoSideHintFront: "測驗時會先看到這張照片，再想答案。", photoSideHintBack: "測驗時先看題目，翻面才會看到這張照片。", localCard: "本機做卡（不用 Key、不用網路）", localCardHint: "照片不會傳出去。按下去直接在本機讀出照片裡的文字、做成跟一般卡片一樣的文字卡（題目和答案先填好、可改），馬上開始測驗，不用自己打。", localNoText: "這台裝置讀不到這張照片裡的文字，所以沒有做卡，也不會拿圖片條冒充。換一張清楚一點的照片、改用 Gemini 自動做卡，或自己在照片上框住答案再儲存。", geminiCardHint: "照片會上傳給 Gemini（需要網路和 Key），自動填好題目與意思；不想上傳就用本機做卡。", toolOcc: "遮擋", toolDraw: "繪製", toolCrop: "裁切", ariaPhotoTools: "照片工具", ariaDrawTools: "畫筆工具", ariaPhotoPreview: "你選的照片", cropApply: "套用裁切", undoDraw: "復原一筆", clearDraw: "清除繪製", drawHint: "在照片上直接畫（圈重點、寫字都可以），儲存後會跟照片一起存。", cropHint: "拖曳框出要保留的部分，再按「套用裁切」；框外會被切掉。", cropNone: "還沒框選範圍 — 先在照片上拖曳框出要保留的部分，再按套用裁切", drawNone: "還沒畫任何東西", drawColorRed: "紅色筆", drawColorBlack: "黑色筆", drawColorBlue: "藍色筆",
       occAdded: "✓ 已加入遮蓋，儲存後生效", occClear: "清除遮蓋", occNone: "還沒有遮蓋 — 在照片上拖曳框住答案", occCleared: "✓ 遮蓋已清除，儲存後生效", occCount: "已有 {n} 個遮蓋，測驗時會先蓋住、翻面才看得到", occTooSmall: "框太小了 — 在照片上拖大一點，框住要蓋住的答案", cropTooSmall: "框太小了 — 在照片上拖大一點，框出要保留的部分",
       fsrsOptimizeNeed: "需要至少 50 筆複習紀錄（目前 {samples} 筆），先複習一陣子再來。",
       fsrsOptimizeDone: "✓ 已依 {samples} 筆紀錄調整：之後複習間隔會{dir}一點，不用再設定。",
@@ -16203,7 +16380,7 @@ if (typeof document !== "undefined") {
       retentionBad: "How much to remember is not saved — enter a whole number from 80 to 97 (90 is a good default). Your current setting is unchanged.",
       schedulerSaved: "✓ Scheduler set to {algorithm}",
       fsrsOptimize: "Tune review spacing from my history",
-      occHint: "Drag on the photo to box the answer; it stays covered until you flip the card.", drawCard: "Draw a card", autoCard: "Gemini auto-make cards (key needed)", geminiKey: "Gemini API Key (photo auto-cards, this device only)", geminiKeyPh: "Paste your Gemini API Key", geminiEditCard: "This card is already made — Gemini auto-make is for a new photo. Edit the question and meaning here, or cancel and add a new photo card to auto-make more", geminiNeedKey: "No Gemini key yet — paste one for auto cards, or go back and tap Make on this device", geminiWorking: "Gemini is reading the photo…", geminiKeySaveFail: "⚠ The key was not saved — this device is out of storage. Export a backup and remove unused decks or photo cards to free space, then paste the key again; or use Make on this device instead", geminiQuota: "Gemini quota is used up — stopped, no auto payment. Use another key, or make the card on this device below", geminiFail: "Gemini made no cards; your photo is still here. Retry, or make it on this device below", geminiBusy: "Gemini is busy right now (not your photo or key); your photo is still here. Wait and retry, or make it on this device below", geminiTimeout: "Gemini took too long; your photo is still here. Retry, or make it on this device below", geminiOffline: "No network right now, so Gemini cannot run. Make the card on this device instead, or reconnect and retry.", geminiAuth: "That Gemini key does not work (typo or no permission) — stopped. Check the key, or make the card on this device below", autoDone: "✓ Made {n} cards — quiz starts now", autoNone: "Nothing in this photo could be split into cards. Try a clearer photo, or cover it yourself on this device", photoCardTitle: "Photo card", photoFront: "Photo on question side", photoBack: "Photo on answer side", photoSideHintFront: "You see this photo first, then recall the answer.", photoSideHintBack: "You see the question first; the photo appears on reveal.", localCard: "Make on this device (no key, no network)", localCardHint: "The photo never leaves this device. Tap to make ready cards on this device — question and answer prefilled (editable), quiz starts at once, no typing.", geminiCardHint: "The photo is uploaded to Gemini (network and key needed); it fills in question and meaning. Use on-device making if you do not want to upload.", toolOcc: "Cover", toolDraw: "Draw", toolCrop: "Crop", ariaPhotoTools: "Photo tools", ariaDrawTools: "Pen tools", ariaPhotoPreview: "The photo you picked", cropApply: "Apply crop", undoDraw: "Undo stroke", clearDraw: "Clear drawing", drawHint: "Draw right on the photo (circle, underline, write); it saves with the photo.", cropHint: "Drag to box the part to keep, then tap Apply crop; the rest is cut away.", cropNone: "Nothing boxed yet — drag on the photo to box the part to keep, then Apply crop", drawNone: "Nothing drawn yet", drawColorRed: "Red pen", drawColorBlack: "Black pen", drawColorBlue: "Blue pen",
+      occHint: "Drag on the photo to box the answer; it stays covered until you flip the card.", drawCard: "Draw a card", autoCard: "Gemini auto-make cards (key needed)", geminiKey: "Gemini API Key (photo auto-cards, this device only)", geminiKeyPh: "Paste your Gemini API Key", geminiEditCard: "This card is already made — Gemini auto-make is for a new photo. Edit the question and meaning here, or cancel and add a new photo card to auto-make more", geminiNeedKey: "No Gemini key yet — paste one for auto cards, or go back and tap Make on this device", geminiWorking: "Gemini is reading the photo…", geminiKeySaveFail: "⚠ The key was not saved — this device is out of storage. Export a backup and remove unused decks or photo cards to free space, then paste the key again; or use Make on this device instead", geminiQuota: "Gemini quota is used up — stopped, no auto payment. Use another key, or make the card on this device below", geminiFail: "Gemini made no cards; your photo is still here. Retry, or make it on this device below", geminiBusy: "Gemini is busy right now (not your photo or key); your photo is still here. Wait and retry, or make it on this device below", geminiTimeout: "Gemini took too long; your photo is still here. Retry, or make it on this device below", geminiOffline: "No network right now, so Gemini cannot run. Make the card on this device instead, or reconnect and retry.", geminiAuth: "That Gemini key does not work (typo or no permission) — stopped. Check the key, or make the card on this device below", autoDone: "✓ Made {n} cards — quiz starts now", autoNone: "Nothing in this photo could be split into cards. Try a clearer photo, or cover it yourself on this device", photoCardTitle: "Photo card", photoFront: "Photo on question side", photoBack: "Photo on answer side", photoSideHintFront: "You see this photo first, then recall the answer.", photoSideHintBack: "You see the question first; the photo appears on reveal.", localCard: "Make on this device (no key, no network)", localCardHint: "The photo never leaves this device. Tap to read the words in the photo on this device and make normal text cards — question and answer prefilled (editable), quiz starts at once, no typing.", localNoText: "This device could not read words in this photo, so no card was made — no image strip pretending to be one. Try a clearer photo, use Gemini auto-make, or box the answer on the photo yourself and save.", geminiCardHint: "The photo is uploaded to Gemini (network and key needed); it fills in question and meaning. Use on-device making if you do not want to upload.", toolOcc: "Cover", toolDraw: "Draw", toolCrop: "Crop", ariaPhotoTools: "Photo tools", ariaDrawTools: "Pen tools", ariaPhotoPreview: "The photo you picked", cropApply: "Apply crop", undoDraw: "Undo stroke", clearDraw: "Clear drawing", drawHint: "Draw right on the photo (circle, underline, write); it saves with the photo.", cropHint: "Drag to box the part to keep, then tap Apply crop; the rest is cut away.", cropNone: "Nothing boxed yet — drag on the photo to box the part to keep, then Apply crop", drawNone: "Nothing drawn yet", drawColorRed: "Red pen", drawColorBlack: "Black pen", drawColorBlue: "Blue pen",
       occAdded: "✓ Cover added; applies after saving", occClear: "Clear covers", occNone: "No covers yet — drag on the photo to box the answer", occCleared: "✓ Covers cleared; applies after saving", occCount: "You have {n} cover(s); hidden until you flip the card", occTooSmall: "That box is too small — drag a bigger box over the answer", cropTooSmall: "That box is too small — drag a bigger box over the part to keep",
       fsrsOptimizeNeed: "Needs at least 50 review records first (have {samples}); review for a while, then come back.",
       fsrsOptimizeDone: "✓ Adjusted from {samples} reviews: gaps between reviews will get a bit {dir}. Nothing else to set.",
@@ -17951,6 +18128,10 @@ if (typeof document !== "undefined") {
   };
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Tab") return;
+    // v3.10.580: Ctrl/Meta/Alt+Tab switches browser/OS
+    // tabs — the sheet trap used to swallow it as focus
+    // wrap.  Plain Tab and Shift+Tab still trap.
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
     // Fallback for WebViews without inert: never Tab into a
     // sheet that is fading out.
     const ae = document.activeElement;
@@ -23389,6 +23570,11 @@ if (typeof document !== "undefined") {
     }
     const radioKeys = (container, selector, pick) => {
       container.onkeydown = (e) => {
+        // v3.10.580: cover colour/icon radios were the one
+        // list left swallowing chords — Ctrl/Shift+Arrow
+        // picked a cover instead of belonging to the OS or
+        // extending a selection (plainKeyPress rule, v565).
+        if (imeKey(e) || !plainKeyPress(e)) return;
         const buttons = [...container.querySelectorAll(selector)];
         const at = buttons.indexOf(document.activeElement);
         if (at < 0) return;
@@ -24917,10 +25103,9 @@ if (typeof document !== "undefined") {
     openSheet(c.toDataURL("image/jpeg", 0.9));
   });
   // Auto-make cards from the photo, no typing: device OCR
-  // (TextDetector) text splits into question/answer text
-  // cards (v3.10.572, no whole photo per card).  Otherwise
-  // ink bands use a local context crop.  Either way the
-  // cards land in the deck and Learn starts immediately.
+  // (TextDetector) text splits into normal question/answer
+  // text cards.  No OCR text makes no card and says so
+  // (v3.10.587) — never an image strip tagged #AUTO.
   $("photo-local").addEventListener("click", async () => {
     // v3.10.512: local making actually makes the cards —
     // it used to only scroll to the tools and leave a
@@ -24958,8 +25143,7 @@ if (typeof document !== "undefined") {
       };
       const photo = shrink(img, 768, 0.72)
         .toDataURL("image/jpeg", 0.72);
-      // Device OCR when offered; failure just falls through
-      // to ink bands — still no typing either way.
+      // Device OCR when offered; no text -> honest toast.
       let blocks = [];
       try {
         if (typeof TextDetector !== "undefined") {
@@ -24974,56 +25158,12 @@ if (typeof document !== "undefined") {
           });
         }
       } catch (e) { blocks = []; }
-      let bands = [];
-      if (!blocks.some((b) => String(b.text).trim())) {
-        const sample = shrink(img, 200, 0.8);
-        const ctx = sample.getContext("2d");
-        const data = ctx.getImageData(
-          0, 0, sample.width, sample.height).data;
-        const rowDark = [];
-        for (let y = 0; y < sample.height; y++) {
-          let dark = 0;
-          for (let x = 0; x < sample.width; x++) {
-            const i = (y * sample.width + x) * 4;
-            if (data[i] + data[i + 1] + data[i + 2] < 420) {
-              dark++;
-            }
-          }
-          rowDark.push(dark / sample.width);
-        }
-        bands = contentBands(rowDark).map((band) => {
-          const cropOf = (topPct, heightPct, maxW) => {
-            const c = document.createElement("canvas");
-            const scale = Math.min(1, maxW / img.naturalWidth);
-            c.width = Math.max(1, Math.round(
-              img.naturalWidth * scale));
-            c.height = Math.max(1, Math.round(
-              heightPct / 100 * img.naturalHeight * scale));
-            const cctx = c.getContext("2d");
-            cctx.fillStyle = "#fff";
-            cctx.fillRect(0, 0, c.width, c.height);
-            cctx.drawImage(img, 0,
-              topPct / 100 * img.naturalHeight,
-              img.naturalWidth,
-              heightPct / 100 * img.naturalHeight,
-              0, 0, c.width, c.height);
-            return c.toDataURL("image/jpeg", 0.8);
-          };
-          // v3.10.572: question is a local context crop
-          // (one band above/below), not the whole photo.
-          const top = Math.max(0, band.y - band.h);
-          const bottom = Math.min(100, band.y + band.h * 2);
-          return { ...band,
-            crop: cropOf(band.y, band.h, 768),
-            context: cropOf(top, bottom - top, 768),
-            occY: (band.y - top) / (bottom - top) * 100,
-            occH: band.h / (bottom - top) * 100 };
-        });
-      }
+      const bands = [];
       if (pendingPhoto !== localPhoto ||
           assessmentBlocked() || folderPractice) return;
       const cards = localPhotoCards(photo, blocks, bands, {
         q: $("f-q").value, a: $("f-a").value });
+      if (!cards.length) { toast(t("localNoText")); return; }
       const deck = state.decks.find(
         (d) => d.id === localDeckId) ||
         state.decks[state.activeDeck];
@@ -25159,7 +25299,7 @@ if (typeof document !== "undefined") {
               + (c.q ? "\n" + c.q : "")
             : (c.q || `![photo](${photo})`)),
           a: c.a, hint: c.hint,
-          tags: [...new Set(["auto", ...c.tags])] });
+          tags: [...new Set(c.tags.filter((t) => String(t).replace(/^#+/, "").toLowerCase() !== "auto"))] });
       }
     } catch (e) {
       toast(t(e && (e.name === "TimeoutError" ||
