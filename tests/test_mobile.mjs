@@ -11341,7 +11341,7 @@ console.log("mobile v3.10.642 local preview tests OK");
 {
   const src = _rfsRaw(new URL("../mobile/app.js", import.meta.url), "utf8");
   if (!src.includes("改用本機讀字（不上傳），先預覽確認再建立")) throw new Error("v643 fallback wording missing");
-  if (!src.includes('app_version: "3.10.649"')) throw new Error("v643 version missing");
+  if (!src.includes('app_version: "' + VERSION + '"')) throw new Error("v643 version missing");
   console.log("mobile v3.10.643 fallback wording tests OK");
 }
 
@@ -11367,7 +11367,7 @@ console.log("mobile v3.10.642 local preview tests OK");
 // v3.10.645: Gemini link three steps + auto-link on return
 {
   const src = _rfsRaw(new URL("../mobile/app.js", import.meta.url), "utf8");
-  if (!src.includes('app_version: "3.10.649"')) throw new Error("v645 version missing");
+  if (!src.includes('app_version: "' + VERSION + '"')) throw new Error("v645 version missing");
   if (!src.includes("這是貼 Key，不是登入")) throw new Error("v645 three steps missing");
   if (!src.includes("tryAutoLinkGemini")) throw new Error("v645 auto link missing");
   if (!src.includes("geminiLinkAt = Date.now()")) throw new Error("v645 link timestamp missing");
@@ -11379,7 +11379,7 @@ console.log("mobile v3.10.642 local preview tests OK");
 {
   const src = _rfsRaw(new URL("../mobile/app.js", import.meta.url), "utf8");
   const html = _rfsRaw(new URL("../mobile/index.html", import.meta.url), "utf8");
-  if (!src.includes('app_version: "3.10.649"')) throw new Error("v646 version missing");
+  if (!src.includes('app_version: "' + VERSION + '"')) throw new Error("v646 version missing");
   if (!src.includes("localFallbackKind")) throw new Error("v646 fallback kind missing");
   if (!src.includes("沒有內建讀字功能")) throw new Error("v646 unsupported copy missing");
   if (!html.includes('id="local-fallback-paste"')) throw new Error("v646 paste path missing");
@@ -11394,7 +11394,7 @@ console.log("mobile v3.10.642 local preview tests OK");
   const html = _rfsRaw(new URL("../mobile/index.html", import.meta.url), "utf8");
   const sw = _rfsRaw(new URL("../mobile/sw.js", import.meta.url), "utf8");
   const apk = _rfsRaw(new URL("../.github/workflows/build-apk.yml", import.meta.url), "utf8");
-  if (!src.includes('app_version: "3.10.649"')) throw new Error("v647 version missing");
+  if (!src.includes('app_version: "' + VERSION + '"')) throw new Error("v647 version missing");
   if (m.ocrEnginePlan(true, true) !== "detector") throw new Error("v647 detector first");
   if (m.ocrEnginePlan(false, false) !== "builtin") throw new Error("v647 builtin fallback");
   if (m.ocrEnginePlan(true, false) !== "builtin") throw new Error("v647 empty detector fallback");
@@ -11421,7 +11421,7 @@ console.log("mobile v3.10.642 local preview tests OK");
   const src = _rfsRaw(new URL("../mobile/app.js", import.meta.url), "utf8");
   const css = _rfs(new URL("../mobile/style.css", import.meta.url), "utf8");
   const apk = _rfsRaw(new URL("../.github/workflows/build-apk.yml", import.meta.url), "utf8");
-  if (!src.includes('app_version: "3.10.649"')) throw new Error("v648 version missing");
+  if (!src.includes('app_version: "' + VERSION + '"')) throw new Error("v648 version missing");
   if (m.backActionPlan({ typing: true, overlayOpen: true }) !== "blur") throw new Error("v648 keyboard first");
   if (m.backActionPlan({ typing: false, overlayOpen: true }) !== "close") throw new Error("v648 close top");
   if (m.backActionPlan({ typing: false, overlayOpen: false }) !== "exit") throw new Error("v648 exit at root");
@@ -11440,7 +11440,7 @@ console.log("mobile v3.10.642 local preview tests OK");
 {
   const src = _rfsRaw(new URL("../mobile/app.js", import.meta.url), "utf8");
   const html = _rfsRaw(new URL("../mobile/index.html", import.meta.url), "utf8");
-  if (!src.includes('app_version: "3.10.649"')) throw new Error("v649 version missing");
+  if (!src.includes('app_version: "' + VERSION + '"')) throw new Error("v649 version missing");
   if (!src.includes("題目面（測驗時先看到）")) throw new Error("v649 question side label");
   if (!src.includes("答案面（翻面才看到）")) throw new Error("v649 answer side label");
   if (!src.includes("local-preview-remove")) throw new Error("v649 remove row missing");
@@ -11449,4 +11449,22 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (!html.includes('id="local-fallback-retry"')) throw new Error("v649 retry button missing");
   if (!src.includes('$("local-fallback-retry")')) throw new Error("v649 retry wiring missing");
   console.log("mobile v3.10.649 local entry tests OK");
+}
+
+// v3.10.650: guided Learn path plan
+{
+  const deck = [{q:"a",a:"1"},{q:"b",a:"2"},{q:"c",a:"3"}];
+  let plan = m.learnPathPlan(deck, {});
+  assert.equal(plan.next, "start"); assert.equal(plan.percent, 0);
+  assert.equal(plan.round, 3);
+  const st = {}; st[m.cardId(deck[0])] = {right:9,wrong:1,reps:5};
+  plan = m.learnPathPlan(deck, st);
+  assert.equal(plan.next, "continue"); assert.equal(plan.mastered, 1);
+  for (const c of deck) st[m.cardId(c)] = {right:9,wrong:1,reps:5};
+  plan = m.learnPathPlan(deck, st);
+  assert.equal(plan.next, "exam"); assert.equal(plan.percent, 100);
+  assert.equal(m.learnPathPlan([], {}).next, "empty");
+  const html = _rfsRaw(new URL("../mobile/index.html", import.meta.url), "utf8");
+  if (!html.includes('id="learn-path-start"')) throw new Error("v650 path button missing");
+  console.log("mobile v3.10.650 guided path tests OK");
 }
