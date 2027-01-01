@@ -7620,7 +7620,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.662",
+    app_version: "3.10.663",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -12563,7 +12563,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   const cleanName = shareSingleLine(name);
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.662",
+    share_version: SHARE_VERSION, app_version: "3.10.663",
     name: [...cleanName].slice(0, 120).join("") ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -16256,7 +16256,12 @@ function ocrTextCards(lines, typed) {
   // v3.10.661: OCR often splits Chinese with spaces
   // (蘋 果); join CJK neighbours back before splitting.
   const clean = (v) => capChars(
-    String(v || "").replace(/\s+/g, " ").trim()
+    // v3.10.663: drop zero-width junk, full-width
+    // letters/digits OCR leaves become normal ones.
+    String(v || "").replace(/[\u200b-\u200d\ufeff]/g, "")
+      .replace(/[Ａ-Ｚａ-ｚ０-９]/g,
+        (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0))
+      .replace(/\s+/g, " ").trim()
       .replace(/([\u3400-\u9fff]) (?=[\u3400-\u9fff])/g,
                "$1")
       // v3.10.662: drop spaces OCR leaves by CJK punctuation.
@@ -16323,7 +16328,12 @@ function localPhotoCards(photo, blocks, bands, typed) {
   // pretending to be one; typed question+answer still
   // make one normal text card.
   const clean = (v) => capChars(
-    String(v || "").replace(/\s+/g, " ").trim(), 1000);
+    // v3.10.663: drop zero-width junk, full-width
+    // letters/digits OCR leaves become normal ones.
+    String(v || "").replace(/[\u200b-\u200d\ufeff]/g, "")
+      .replace(/[Ａ-Ｚａ-ｚ０-９]/g,
+        (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0))
+      .replace(/\s+/g, " ").trim(), 1000);
   const ordered = [...(blocks || [])].sort((a, b) =>
     ((a && a.y) || 0) - ((b && b.y) || 0) ||
     ((a && a.x) || 0) - ((b && b.x) || 0));
