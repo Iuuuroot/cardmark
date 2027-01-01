@@ -11653,7 +11653,28 @@ console.log("mobile v3.10.642 local preview tests OK");
     if (!tail.includes(k)) throw new Error("v666 css " + k);
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.665"))
+  if (vers.size !== 1 || !vers.has("3.10.666"))
     throw new Error("v666 docs " + [...vers]);
   console.log("mobile v3.10.666 perf/docs tests OK");
+}
+
+// v3.10.667: cancelling on-device OCR from any exit
+{
+  const app = _rfsRaw(new URL("../mobile/app.js", import.meta.url), "utf8");
+  if (!(app.indexOf("let ocrRunId") < app.indexOf("function closeSheet()")))
+    throw new Error("v667 ocr state order");
+  const close = app.slice(app.indexOf("function closeSheet()"),
+    app.indexOf("function closeSheet()") + 200);
+  if (!close.includes("cancelOcr();")) throw new Error("v667 closeSheet cancel");
+  const cancel = app.slice(app.indexOf("const cancelOcr"),
+    app.indexOf("function openSheet"));
+  for (const k of ["btn.disabled = false","worker.terminate()","ocrRunId++"])
+    if (!cancel.includes(k)) throw new Error("v667 cancel " + k);
+  if (!app.includes("if (runId === ocrRunId) { ocrRunning = false;"))
+    throw new Error("v667 stale finally guard");
+  const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
+  const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
+  if (vers.size !== 1 || !vers.has("3.10.666"))
+    throw new Error("v667 docs " + [...vers]);
+  console.log("mobile v3.10.667 ocr-cancel/docs tests OK");
 }

@@ -9,7 +9,7 @@ class V666(unittest.TestCase):
         self.assertIn("contain:layout paint",tail)
         app=read("mobile/app.js")
         self.assertIn("yield between variants",app)
-        self.assertIn("3.10.665",read("docs/index.html"))
+        self.assertIn("3.10.666",read("docs/index.html"))
         ver=json.loads(read("package.json"))["version"]
         self.assertIn(ver,read("CHANGELOG.md").split("## [")[1])
     def test_release_note_plain_words(self):
