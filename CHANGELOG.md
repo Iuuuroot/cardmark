@@ -1,5 +1,10 @@
 # Changelog
 
+## [3.10.674] - 2027-01-02
+
+- plain words / 白話：卡片照片靠近才繪製；網站下載同步上一版。
+- v3.10.674 — Card photos paint only when near (plain words): card photos off-screen no longer decode and paint until you scroll near them, so lists and theme taps stay lighter; website downloads point at v673. Gemini API card-making, four modes, scrolling and back unchanged. 卡片照片靠近才繪製（白話）：畫面外的卡片照片先不解碼繪製，滑近才畫，列表和換主題更輕。網站下載同步 v673。Gemini API 做卡、四模式、滑動、返回不變。 Local headless checks only; real-device unverified。
+
 ## [3.10.673] - 2027-01-02
 
 - plain words / 白話：列表滑動更輕、不跳動；網站下載同步上一版。
