@@ -2113,7 +2113,6 @@ textarea,select,#search,#quizlet-text,#share-paste{
 /* Press feedback: one rebound timing, disabled and
    aria-disabled controls never scale, and taps never wait
    on double-tap-zoom detection. */
-button,label,.more-row{touch-action:manipulation;
   -webkit-tap-highlight-color:transparent}
 button:active:not(:disabled){transition-duration:.08s}
 button:disabled:active,
@@ -4047,7 +4046,6 @@ html.theme-switching button:active:not(:disabled){
    button/row/header selected its text or raised the iOS
    callout — chrome is now non-selectable like native
    controls, text fields stay selectable, and tappable
-   rows get touch-action:manipulation so double-taps
    never wait on zoom detection. */
 button,label,.more-row,.browser-item,.palette-item,
 .match-tile,.mode-tile,.deck-item,.folder-item,
@@ -4057,7 +4055,6 @@ button,label,.more-row,.browser-item,.palette-item,
   -webkit-user-select:none;user-select:none;
   -webkit-touch-callout:none}
 .more-row,.browser-item,.palette-item,.match-tile,
-.deck-item,.folder-deck-row{touch-action:manipulation}
 input,textarea,select,[contenteditable="true"]{
   -webkit-user-select:text;user-select:text;
   -webkit-touch-callout:default}
@@ -4727,6 +4724,7 @@ body.sheet-open:not(:has([id$="-sheet"]:not([hidden]),#sheet:not([hidden]),#stat
 body.sheet-open:has(#more-sheet:not([hidden]),#theme-sheet:not([hidden]),#image-sheet:not([hidden])),body.stats-open:has([id$="-sheet"]:not([hidden])){overflow-y:hidden!important}
 .deck-sheet-head,.sheet-card>h2{touch-action:pan-y!important}
 
+button,a{touch-action:manipulation}
 /* v3.10.648 theme layer (design principles, native only:
    ThinkUI restraint, Taste/Impeccable hierarchy, Emil
    motion already tokenised). One soft accent per theme;
@@ -4892,3 +4890,67 @@ body{padding-bottom:calc(24px + env(safe-area-inset-bottom))}
 /* v3.10.658 diagram label pins */
 .pin-mark{position:absolute;transform:translate(-50%,-50%);min-width:28px;height:28px;padding:0 8px;border-radius:999px;background:var(--accent);color:var(--on-accent,#fff);font-size:14px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;box-shadow:0 2px 8px rgba(0,0,0,.25);pointer-events:none;white-space:nowrap}
 .pin-mark.shown{background:var(--panel);color:var(--text);border:1.5px solid var(--accent)}
+
+/* v3.10.664 real-device lag fix (user video): theme switch
+   lag, sheet ghosting, More scroll jank, grey tap box.
+   backdrop blur over full-screen scrims forces the GPU to
+   re-blur the whole page every frame on Android WebView;
+   big soft shadows repaint on scroll. Kill both, keep
+   borders for separation. Theme = CSS vars only: no
+   background/color transitions anywhere (they repaint
+   every surface); motion is transform/opacity only. */
+*,*::before,*::after{-webkit-tap-highlight-color:transparent!important}
+button,a,input,textarea,select,[role="button"]{outline:none}
+button:focus:not(:focus-visible),a:focus:not(:focus-visible),
+input:focus:not(:focus-visible),textarea:focus:not(:focus-visible),
+select:focus:not(:focus-visible),[tabindex]:focus:not(:focus-visible){
+  outline:none!important;box-shadow:none}
+[id$="-sheet"],#sheet,#blocks-page,.bottom-nav,.sheet-card,
+.test-card,.test-report-card{backdrop-filter:none!important;
+  -webkit-backdrop-filter:none!important}
+body{transition:none}
+.more-group,.sheet-card,#card,.deck-card,.blocks-field,
+.blocks-block,.test-card,.test-report-card{
+  box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.more-row,.deck-row,.browser-item,.result,.test-review-item{
+  content-visibility:auto;contain-intrinsic-size:auto 64px}
+.more-group{contain:layout style}
+[id$="-sheet"] .sheet-card,#sheet .sheet-card{will-change:transform}
+[id$="-sheet"][hidden] .sheet-card,#sheet[hidden] .sheet-card,
+[id$="-sheet"].closing .sheet-card{will-change:auto}
+.sheet-card{transition:transform .28s cubic-bezier(.22,1,.36,1),opacity .2s}
+[id$="-sheet"],#sheet{transition:opacity .18s ease}
+@media (prefers-reduced-motion:reduce){
+  .sheet-card,[id$="-sheet"],#sheet{transition:none}}
+/* v3.10.664b Apple rounded tap + smooth theme (Gemini
+   flash-lite checked locally): no square grey box; press
+   feedback is a rounded tint + slight scale matching the
+   element radius. Theme crossfade only on large surfaces
+   (body/card/sheet), everything else swaps instantly via
+   vars so no full-page repaint animation. */
+button:active,a:active,.more-row:active{
+  background-color:color-mix(in srgb,var(--accent) 14%,transparent);
+  border-radius:16px;transform:scale(.99)}
+.more-row:active{border-radius:18px}
+.pill:active,.lib-tab:active,.exam-chip:active{border-radius:999px}
+body,#card,.sheet-card,.more-card{
+  transition:background-color .18s ease,color .18s ease}
+.sheet-card{transition:transform .28s cubic-bezier(.22,1,.36,1),
+  opacity .2s,background-color .18s ease}
+html.theme-switching *,html.theme-switching *::before,
+html.theme-switching *::after{
+  transition-property:transform,opacity,background-color,color!important;
+  transition-duration:.18s!important}
+@media (prefers-reduced-motion:reduce){
+  button:active,a:active,.more-row:active{transform:none}
+  body,#card,.sheet-card,.more-card{transition:none}}
+
+/* v3.10.664c opaque surfaces + photo back (real-device):
+   scrolling behind must not show through sheet/header. */
+.sheet-card,.more-card,#blocks-page{background:var(--bg)}
+header{background:var(--bg)}
+[id$="-sheet"],#sheet{background:rgba(0,0,0,.45)}
+.photo-back{position:sticky;top:0;z-index:5;margin-bottom:12px;
+  border-radius:999px;background:var(--bg)}
+#photo-stage{max-width:100%}
+#photo-preview{max-width:100%;height:auto}

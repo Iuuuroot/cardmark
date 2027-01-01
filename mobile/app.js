@@ -7620,7 +7620,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.663",
+    app_version: "3.10.664",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -12563,7 +12563,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   const cleanName = shareSingleLine(name);
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.663",
+    share_version: SHARE_VERSION, app_version: "3.10.664",
     name: [...cleanName].slice(0, 120).join("") ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -16256,7 +16256,7 @@ function ocrTextCards(lines, typed) {
   // v3.10.661: OCR often splits Chinese with spaces
   // (蘋 果); join CJK neighbours back before splitting.
   const clean = (v) => capChars(
-    // v3.10.663: drop zero-width junk, full-width
+    // v3.10.664: drop zero-width junk, full-width
     // letters/digits OCR leaves become normal ones.
     String(v || "").replace(/[\u200b-\u200d\ufeff]/g, "")
       .replace(/[Ａ-Ｚａ-ｚ０-９]/g,
@@ -16328,7 +16328,7 @@ function localPhotoCards(photo, blocks, bands, typed) {
   // pretending to be one; typed question+answer still
   // make one normal text card.
   const clean = (v) => capChars(
-    // v3.10.663: drop zero-width junk, full-width
+    // v3.10.664: drop zero-width junk, full-width
     // letters/digits OCR leaves become normal ones.
     String(v || "").replace(/[\u200b-\u200d\ufeff]/g, "")
       .replace(/[Ａ-Ｚａ-ｚ０-９]/g,
@@ -16400,7 +16400,7 @@ function ocrEnginePlan(supported, detectorFound) {
 // still opens the editable preview.
 function ocrVariantPlan(width, height) {
   const w = Math.max(1, width | 0), h = Math.max(1, height | 0);
-  const scale = Math.min(3, 2400 / w);
+  const scale = Math.min(2, 1600 / w);
   const out = { width: Math.round(w * scale),
                 height: Math.round(h * scale) };
   return [{ ...out, mode: "threshold" },
@@ -16814,7 +16814,7 @@ if (typeof document !== "undefined") {
       navHome: "首頁", navCreate: "建立", navLibrary: "圖書室", undoToast: "已評分", reveal: "顯示答案", grades: ["1 不會", "2 有點難", "3 記得", "4 很熟"],
       question: "題目", answer: "答案", progress: "第 {i} / {n} 張",
       import: "匯入 .md", export: "匯出 .md", add: "新增卡", photo: "拍照",
-      save: "儲存", cancel: "取消", qPh: "題目（必填）", aPh: "答案（必填）",
+      save: "儲存", cancel: "取消", backHome: "‹ 返回主頁", qPh: "題目（必填）", aPh: "答案（必填）",
       tagsPh: "標籤（可留空，空格或逗號分隔；之後搜 #標籤 找卡）", added: "✓ 已加入卡片",
       imported: "✓ 已匯入 {n} 張卡",
       importedDeck: "✓ 已匯入 {n} 張卡到「{name}」",
@@ -17345,7 +17345,7 @@ if (typeof document !== "undefined") {
       grades: ["1 Forgot", "2 Shaky", "3 Got it", "4 Easy"],
       question: "Question", answer: "Answer", progress: "Card {i} / {n}",
       import: "Import .md", export: "Export .md", add: "New card",
-      photo: "Camera", save: "Save", cancel: "Cancel",
+      photo: "Camera", save: "Save", cancel: "Cancel", backHome: "‹ Back to home",
       qPh: "Question (required)", aPh: "Answer (required)",
       tagsPh: "Tags (optional, space- or comma-separated; search #tag later)", added: "✓ Card added",
       imported: "✓ Imported {n} cards",
@@ -17966,6 +17966,12 @@ if (typeof document !== "undefined") {
     state.theme = cleanTheme(state.theme);
     if (state.theme === appliedTheme) return;
     appliedTheme = state.theme;
+    // v3.10.664: smooth theme, no lag: brief class limits
+    // transitions to compositor + large-surface colours.
+    document.documentElement.classList.add("theme-switching");
+    requestAnimationFrame(() => requestAnimationFrame(() =>
+      setTimeout(() => document.documentElement.classList
+        .remove("theme-switching"), 200)));
     const info = themeInfo(state.theme);
     document.documentElement.dataset.theme = state.theme;
     document.documentElement.style.colorScheme =
@@ -26532,6 +26538,8 @@ if (typeof document !== "undefined") {
     openSheet(null);
   });
   $("sheet-cancel").addEventListener("click", closeSheet);
+  // v3.10.664: photo/draw page always has a way home.
+  $("photo-back").addEventListener("click", closeSheet);
   // Photo editor: occlusion boxes, freehand drawing baked
   // into the image on save, and crop. Strokes are stored in
   // normalised coordinates so undo/clear/crop stay exact.
@@ -26838,7 +26846,7 @@ if (typeof document !== "undefined") {
     })().catch((e) => { ocrWorkerPromise = null; throw e; });
     return ocrWorkerPromise;
   };
-  const ocrVariantCanvas = (img, variant) => {
+  const ocrVariantCanvas = async (img, variant) => {
     const c = document.createElement("canvas");
     c.width = variant.width; c.height = variant.height;
     const ctx = c.getContext("2d", { willReadFrequently: true });
@@ -26848,7 +26856,10 @@ if (typeof document !== "undefined") {
     if (variant.mode !== "plain") {
       const data = ctx.getImageData(0, 0, c.width, c.height);
       const px = data.data;
+      // v3.10.664: chunk pixels + yield so UI never freezes.
       for (let i = 0; i < px.length; i += 4) {
+        if (i && i % (c.width * 4 * 120) === 0)
+          await new Promise((r) => requestAnimationFrame(r));
         let v = 0.299 * px[i] + 0.587 * px[i + 1] +
                 0.114 * px[i + 2];
         if (variant.mode === "invert") v = 255 - v;
@@ -26864,8 +26875,11 @@ if (typeof document !== "undefined") {
     let best = [];
     for (const variant of ocrVariantPlan(
         img.naturalWidth, img.naturalHeight)) {
-      const canvas = ocrVariantCanvas(img, variant);
-      const { data } = await worker.recognize(canvas);
+      const canvas = await ocrVariantCanvas(img, variant);
+      const { data } = await Promise.race([
+        worker.recognize(canvas),
+        new Promise((_, rej) => setTimeout(
+          () => rej(new Error("ocr-timeout")), 90000))]);
       const blocks = tesseractBlocks(
         data, variant.width, variant.height);
       if (blocks.length > best.length) best = blocks;
