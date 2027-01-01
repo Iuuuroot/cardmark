@@ -1,5 +1,9 @@
 # Changelog
 
+## [3.10.662] - 2027-01-01
+
+v3.10.662 — Website downloads point at v661, on-device cards read cleaner (plain words): the public website download area now points at the verified previous release (APK 13.9 MB, Windows Setup 96.5 MB, portable EXE 96 MB); on-device card-making also removes stray spaces OCR leaves around Chinese punctuation, still no upload. Gemini API card-making, four modes, scrolling and back layering unchanged. 網站下載同步 v661、本機做卡讀得更乾淨（白話）：公開網站下載區指向已驗證的上一版（APK 13.9 MB、Windows Setup 96.5 MB、免安裝 EXE 96 MB）；本機做卡也會拿掉 OCR 在中文標點旁留下的多餘空格，一樣不上傳。Gemini API 做卡、四模式、滑動、返回不變。 Local headless checks only; real-device unverified。
+
 ## [3.10.661] - 2027-01-01
 
 v3.10.661 — Website downloads point at v660, on-device cards read cleaner (plain words): the public website download area now points at the verified previous release (APK 13.9 MB, Windows Setup 96.5 MB, portable EXE 96 MB); on-device card-making joins Chinese characters OCR split with spaces and drops duplicate cards before the preview, still no upload. Gemini API card-making, four modes, scrolling and back layering unchanged. 網站下載同步 v660、本機做卡讀得更乾淨（白話）：公開網站下載區指向已驗證的上一版（APK 13.9 MB、Windows Setup 96.5 MB、免安裝 EXE 96 MB）；本機做卡會把 OCR 用空格拆開的中文接回去，預覽前拿掉重複卡，一樣不上傳。Gemini API 做卡、四模式、滑動、返回不變。 Local headless checks only; real-device unverified。
