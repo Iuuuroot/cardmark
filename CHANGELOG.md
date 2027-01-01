@@ -1,5 +1,9 @@
 # Changelog
 
+## [3.10.652] - 2027-01-01
+
+v3.10.652 — Offline read-aloud you can tune, library with three clear tabs (plain words): tapping the speaker again now stops the last reading first so voices never overlap, speed can be set from 0.6x to 1.5x and is remembered on this device, and the language is still detected automatically (English, Traditional Chinese, Japanese and more) with a plain note when the device has no voice for it. The Library sheet now opens with three clear tabs — decks, folders, mistakes — so the mistake book is one tap away. Card-making (Gemini API and on-device), four modes, scrolling and back layering unchanged. 離線朗讀可調速、圖書室三個分頁講清楚（白話）：再按一次喇叭會先停掉上一段，聲音不會疊在一起；語速可選 0.6x 到 1.5x，會記在這台裝置；語言照樣自動分（英文、繁體中文、日文等），裝置沒那個語言的語音會白話說明。圖書室一打開就是字卡集、資料夾、錯題本三個分頁，錯題本一按就到。做卡（Gemini API 與本機）、四模式、滑動、返回不變。 Local headless checks only; real-device unverified。牌組封面＋今日推薦。
+
 ## [3.10.651] - 2027-01-01
 
 v3.10.651 — Three bottom doors, answer only by button, undo toast (plain words): Home (today review), Create (+) and Library now sit in a fixed bottom bar in thumb reach; the answer still opens only with the Show answer button (never tapping the card), grading shows a light Undo toast, and meaning colours are unified — soft green ✓ learned, amber ⚠ shaky, warm gold ★ favourite, brick red only for clear errors — with fluid sheet spring, checked theme contrast and background motion stopped under reduced-motion. Gemini API and on-device photo card-making stay, four modes, scrolling and back layering unchanged. 底部三個入口、只按按鈕看答案、復原提示（白話）：首頁（今日複習）、建立（+）、圖書室固定在底部拇指區；答案照樣只能按「顯示答案」打開（點卡片不會翻），評分後有輕量復原提示；語意色統一——柔和綠✓熟練、琥珀⚠待加強、暖金★收藏、磚紅只用在明確錯誤——sheet 流體回彈、主題對比驗過、減少動態時停背景動效。Gemini API 與本機拍照做卡保留，四模式、滑動、返回不變。 Local headless checks only; real-device unverified。牌組封面＋今日推薦。
