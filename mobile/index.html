@@ -227,6 +227,14 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
 </nav>
 <p class="folder-hint" data-i18n="modesScopeHint">目前範圍會套用到所有模式；選「收藏」就只練收藏卡。「洗牌」開了，每次練習順序都打亂；關了就照牌組順序。</p>
     <p id="mode-summary" class="mode-summary"></p>
+    <section class="learn-path" aria-labelledby="learn-path-title">
+      <strong id="learn-path-title" data-i18n="learnPathTitle">照著學就好</strong>
+      <p class="learn-path-sub" data-i18n="learnPathSub">不用選模式：先學沒學過的，再練還不熟的，全部學會就去考試驗收。免費、不用帳號，進度只存在這台裝置。</p>
+      <div id="learn-path-bar" class="learn-path-bar" role="img"><span class="lp-mastered"></span><span class="lp-learning"></span></div>
+      <p id="learn-path-line" class="learn-path-line"></p>
+      <p id="learn-path-next" class="learn-path-next"></p>
+      <button id="learn-path-start" class="pill black learn-path-start"></button>
+    </section>
     <div class="mode-grid">
       <button id="learn-mode" class="mode-tile" aria-pressed="false"><span class="mode-tile-title" data-i18n="learnMode">學習模式</span><span class="mode-tile-sub" data-i18n="learnModeSub">翻卡自己評：不會／有點難／記得／很熟</span></button>
       <button id="mc-mode" class="mode-tile" aria-pressed="false"><span class="mode-tile-title" data-i18n="mcMode">選擇題</span><span class="mode-tile-sub" data-i18n="mcModeSub">四選一，立即判分</span></button>

@@ -7593,7 +7593,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.649",
+    app_version: "3.10.650",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -8767,6 +8767,25 @@ function masterySummary(cards, stats, aliasStats) {
            progress: total
              ? (counts.mastered + 0.5 * counts.learning) / total
              : 0 };
+}
+
+/* v3.10.650: guided Learn path (plain words). One path,
+   fewer steps than a mode menu: the plan reads the same
+   mastery counts the stats page shows and names the one
+   next step -- start the unseen cards, keep going on the
+   learning ones, or, once everything is learned, prove it
+   in the timed exam. No new mode, no paywall, and the
+   round itself is the existing Learn session (weakest
+   first, reversed last step, FSRS/SM-2 on mastery). */
+function learnPathPlan(cards, stats) {
+  const sum = masterySummary(cards || [], stats || {});
+  const left = sum.unseen + sum.learning;
+  const next = !sum.total ? "empty"
+    : left ? (sum.mastered || sum.learning ? "continue" : "start")
+    : "exam";
+  return { ...sum, left, next,
+           percent: Math.round(100 * sum.progress),
+           round: Math.min(LEARN_ROUND_SIZE, left || sum.total) };
 }
 
 /* ---- v3.10.10: unified SVG icons (viewBox 24, stroke 1.9,
@@ -12466,7 +12485,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   const cleanName = shareSingleLine(name);
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.649",
+    share_version: SHARE_VERSION, app_version: "3.10.650",
     name: [...cleanName].slice(0, 120).join("") ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -16554,7 +16573,7 @@ if (typeof module !== "undefined" && module.exports) {
                      falseStatement,
                      buildTestPaper, createTestSession, blocksPool,
                      createBlocksGame, TEST_KINDS, BLOCKS_LIVES,
-                     MASTERY_BUCKETS, masteryBucket, masterySummary,
+                     MASTERY_BUCKETS, masteryBucket, masterySummary, learnPathPlan,
                      filterByMastery, cleanFolders, createFolder,
                      renameFolder, deleteFolder, setFolderDecks, folderNameProblem,
                      renameDeck, deleteDeck, createDeck, isFirstRunSample,
@@ -16964,6 +16983,16 @@ if (typeof document !== "undefined") {
       heatCellTitle: "{date} · 複習 {n} 張",
       weekDayTitle: "{date} · 複習 {n} 張",
       modeSummary: "目前範圍「{scope}」有 {n} 張可練 · 牌組共 {total} 張",
+      learnPathTitle: "照著學就好",
+      learnPathSub: "不用選模式：先學沒學過的，再練還不熟的，全部學會就去考試驗收。免費、不用帳號，進度只存在這台裝置。",
+      learnPathLine: "還沒學 {unseen} · 學習中 {learning} · 已學會 {mastered} · 熟練度 {percent}%",
+      learnPathStart: "開始這一輪（最多 {n} 張）",
+      learnPathContinue: "繼續這一輪（最多 {n} 張）",
+      learnPathExam: "全部學會了，去計時考試驗收",
+      learnPathEmpty: "先新增幾張卡，就能照著學",
+      learnPathNextStart: "下一步：先認識新卡，答對往前一格、答錯很快再出現。",
+      learnPathNextContinue: "下一步：先練還不熟的，學會的會照複習排程回來。",
+      learnPathNextExam: "下一步：用計時考試確認真的記得，不用再重學。",
       modeSummaryEmpty: "目前範圍「{scope}」沒有卡片，換個範圍就能開始。",
       modeScopeCount: "{label}（{n}）",
       examHint: "目前範圍有 {available} 張可出題；將抽 {count} 題、限時 {minutes} 分鐘，平均每題約 {seconds} 秒。考試中搜尋與編輯會鎖定。",
@@ -17501,6 +17530,16 @@ if (typeof document !== "undefined") {
       heatCellTitle: "{date} · {n} reviews",
       weekDayTitle: "{date} · {n} reviews",
       modeSummary: "{n} cards ready in \u201c{scope}\u201d · {total} in the deck",
+      learnPathTitle: "Just follow the path",
+      learnPathSub: "No mode to pick: meet new cards first, then practise the shaky ones, then prove it in the timed exam. Free, no account, progress stays on this device.",
+      learnPathLine: "New {unseen} · Learning {learning} · Learned {mastered} · {percent}% there",
+      learnPathStart: "Start this round (up to {n})",
+      learnPathContinue: "Keep going (up to {n})",
+      learnPathExam: "All learned — prove it in the timed exam",
+      learnPathEmpty: "Add a few cards first",
+      learnPathNextStart: "Next: meet the new cards. Right moves a card forward, wrong brings it back soon.",
+      learnPathNextContinue: "Next: practise the shaky ones; learned cards return on their review schedule.",
+      learnPathNextExam: "Next: check it stuck with the timed exam instead of re-learning.",
       modeSummaryEmpty: "No cards in \u201c{scope}\u201d — pick another scope to start.",
       modeScopeCount: "{label} ({n})",
       examHint: "{available} cards are available in this scope. The exam draws {count} questions in {minutes} minutes (about {seconds}s each); search and editing lock during the exam.",
@@ -19973,6 +20012,25 @@ if (typeof document !== "undefined") {
       ? t("modeSummary", { scope: scopeLabel,
           n: counts[scope], total: counts.all })
       : t("modeSummaryEmpty", { scope: scopeLabel }));
+    // v3.10.650: guided path card (one next step + mastery bar)
+    const plan = learnPathPlan(practiceCards(), state.stats);
+    setText($("learn-path-line"), t("learnPathLine", plan));
+    setText($("learn-path-next"), t(plan.next === "exam"
+      ? "learnPathNextExam" : plan.next === "continue"
+      ? "learnPathNextContinue" : "learnPathNextStart"));
+    const pathBtn = $("learn-path-start");
+    setText(pathBtn, plan.next === "empty" ? t("learnPathEmpty")
+      : plan.next === "exam" ? t("learnPathExam")
+      : t(plan.next === "continue" ? "learnPathContinue"
+          : "learnPathStart", { n: plan.round }));
+    pathBtn.disabled = plan.next === "empty";
+    pathBtn.dataset.next = plan.next;
+    const bar = $("learn-path-bar");
+    bar.setAttribute("aria-label", t("learnPathLine", plan));
+    bar.children[0].style.width =
+      (100 * plan.fractions.mastered) + "%";
+    bar.children[1].style.width =
+      (100 * plan.fractions.learning) + "%";
     const label = t(kindKeys[practiceKind] || scopeKeys[scope]);
     setText($("modes-open-current"),
       t("modesCurrent", { mode: label }));
@@ -24568,6 +24626,13 @@ if (typeof document !== "undefined") {
     }
     hideSheet("exam-sheet");
     startExam(parsed.count, parsed.minutes);
+  });
+  $("learn-path-start").addEventListener("click", (e) => {
+    if (e.currentTarget.dataset.next === "exam") {
+      $("exam-mode").click(); return;
+    }
+    if (practiceKind === "learn") { exitLearn(); return; }
+    startLearn();
   });
   $("learn-mode").addEventListener("click", () => {
     if (practiceKind === "learn") { exitLearn(); return; }

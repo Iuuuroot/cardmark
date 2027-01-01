@@ -4744,3 +4744,19 @@ body.sheet-open:has(#more-sheet:not([hidden]),#theme-sheet:not([hidden]),#image-
 .theme-swatch{box-shadow:0 6px 18px var(--shadow)}
 .theme-swatch.on{outline-width:2px;outline-offset:2px}
 .pill.ghost,.grade{border:1px solid var(--hair)}
+
+/* v3.10.650 guided Learn path card: one next step, mastery
+   bar from the theme accent. Sheet-local layout only. */
+.learn-path{display:flex;flex-direction:column;gap:8px;
+  padding:16px;border:1px solid var(--hair);border-radius:24px;
+  background:var(--card);margin:0 0 12px}
+.learn-path strong{font-size:17px}
+.learn-path-sub,.learn-path-line,.learn-path-next{
+  margin:0;font-size:13px;line-height:1.55;color:var(--muted)}
+.learn-path-line{color:var(--fg);font-variant-numeric:tabular-nums}
+.learn-path-bar{display:flex;height:10px;border-radius:99px;
+  background:var(--track)}
+.lp-mastered{background:var(--accent);border-radius:99px 0 0 99px}
+.lp-learning{background:color-mix(in srgb,var(--accent) 45%,var(--track));
+}
+.learn-path-start{align-self:stretch;min-height:48px}
