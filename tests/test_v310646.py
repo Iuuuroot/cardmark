@@ -20,7 +20,7 @@ class FallbackCopyTest(unittest.TestCase):
             self.assertIn(f'id="{i}"', html)
     def test_wasm_decision_recorded(self):
         design = (ROOT/"DESIGN.md").read_text(encoding="utf-8")
-        self.assertIn("Tesseract WASM evaluated, not bundled", design)
+        self.assertIn("bundled offline engine", design)
     def test_version_bumped(self):
         import flashdrill as _f; self.assertIn(chr(34)+_f.__version__+chr(34), (ROOT/"package.json").read_text())
         import flashdrill as _f; self.assertIn("cardmark-v"+_f.__version__, (ROOT/"mobile/sw.js").read_text())

@@ -4,9 +4,9 @@ ROOT=pathlib.Path(__file__).resolve().parent.parent
 class GeminiLinkTest(unittest.TestCase):
     def test_three_steps_and_honest_note(self):
         js=(ROOT/"mobile/app.js").read_text(encoding="utf-8")
-        self.assertIn("三步就好，不用打字",js)
-        self.assertIn("Google 沒有開放讓 App 直接登入授權",js)
-        self.assertIn("Three steps, no typing",js)
+        self.assertIn("這是貼 Key，不是登入",js)
+        self.assertIn("Google 沒有開放讓 App 直接用你的 Gemini 帳號登入",js)
+        self.assertIn("pasting a key, not signing in",js)
     def test_auto_link_on_return(self):
         js=(ROOT/"mobile/app.js").read_text(encoding="utf-8")
         self.assertIn("tryAutoLinkGemini",js)

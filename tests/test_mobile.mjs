@@ -11341,7 +11341,7 @@ console.log("mobile v3.10.642 local preview tests OK");
 {
   const src = _rfsRaw(new URL("../mobile/app.js", import.meta.url), "utf8");
   if (!src.includes("改用本機讀字（不上傳），先預覽確認再建立")) throw new Error("v643 fallback wording missing");
-  if (!src.includes('app_version: "3.10.646"')) throw new Error("v643 version missing");
+  if (!src.includes('app_version: "3.10.647"')) throw new Error("v643 version missing");
   console.log("mobile v3.10.643 fallback wording tests OK");
 }
 
@@ -11367,23 +11367,51 @@ console.log("mobile v3.10.642 local preview tests OK");
 // v3.10.645: Gemini link three steps + auto-link on return
 {
   const src = _rfsRaw(new URL("../mobile/app.js", import.meta.url), "utf8");
-  if (!src.includes('app_version: "3.10.646"')) throw new Error("v645 version missing");
-  if (!src.includes("三步就好，不用打字")) throw new Error("v645 three steps missing");
+  if (!src.includes('app_version: "3.10.647"')) throw new Error("v645 version missing");
+  if (!src.includes("這是貼 Key，不是登入")) throw new Error("v645 three steps missing");
   if (!src.includes("tryAutoLinkGemini")) throw new Error("v645 auto link missing");
   if (!src.includes("geminiLinkAt = Date.now()")) throw new Error("v645 link timestamp missing");
   if (!src.includes("本機做卡（不上傳）")) throw new Error("v645 local no-upload wording missing");
   console.log("mobile v3.10.645 gemini link tests OK");
 }
 
-// v3.10.646: unsupported device gets real next steps
+// v3.10.647: unsupported device gets real next steps
 {
   const src = _rfsRaw(new URL("../mobile/app.js", import.meta.url), "utf8");
   const html = _rfsRaw(new URL("../mobile/index.html", import.meta.url), "utf8");
-  if (!src.includes('app_version: "3.10.646"')) throw new Error("v646 version missing");
+  if (!src.includes('app_version: "3.10.647"')) throw new Error("v646 version missing");
   if (!src.includes("localFallbackKind")) throw new Error("v646 fallback kind missing");
   if (!src.includes("沒有內建讀字功能")) throw new Error("v646 unsupported copy missing");
   if (!html.includes('id="local-fallback-paste"')) throw new Error("v646 paste path missing");
   if (!html.includes('id="local-fallback-box"')) throw new Error("v646 box path missing");
   if (!html.includes('id="local-fallback-gemini"')) throw new Error("v646 gemini path missing");
-  console.log("mobile v3.10.646 local fallback tests OK");
+  console.log("mobile v3.10.647 local fallback tests OK");
+}
+
+// v3.10.647: bundled offline OCR + Gemini key guide
+{
+  const src = _rfsRaw(new URL("../mobile/app.js", import.meta.url), "utf8");
+  const html = _rfsRaw(new URL("../mobile/index.html", import.meta.url), "utf8");
+  const sw = _rfsRaw(new URL("../mobile/sw.js", import.meta.url), "utf8");
+  const apk = _rfsRaw(new URL("../.github/workflows/build-apk.yml", import.meta.url), "utf8");
+  if (!src.includes('app_version: "3.10.647"')) throw new Error("v647 version missing");
+  if (m.ocrEnginePlan(true, true) !== "detector") throw new Error("v647 detector first");
+  if (m.ocrEnginePlan(false, false) !== "builtin") throw new Error("v647 builtin fallback");
+  if (m.ocrEnginePlan(true, false) !== "builtin") throw new Error("v647 empty detector fallback");
+  const plan = m.ocrVariantPlan(800, 600);
+  if (plan.map((v) => v.mode).join() !== "threshold,plain,invert") throw new Error("v647 variants");
+  if (plan[0].width !== 2400) throw new Error("v647 upscale");
+  const blocks = m.tesseractBlocks({ lines: [
+    { text: "蘋果 apple", confidence: 90, bbox: { x0: 0, y0: 0, x1: 100, y1: 20 } },
+    { text: "junk", confidence: 5, bbox: { x0: 0, y0: 30, x1: 50, y1: 50 } }] }, 200, 100);
+  if (blocks.length !== 1 || blocks[0].text !== "蘋果 apple") throw new Error("v647 blocks");
+  if (!m.OCR_ASSETS.includes("ocr/lang/chi_tra.traineddata")) throw new Error("v647 assets");
+  if (!src.includes("builtinOcrBlocks")) throw new Error("v647 wiring missing");
+  if (!src.includes("怎麼取得 Key")) throw new Error("v647 guide copy missing");
+  if (!html.includes('id="gemini-guide-sheet"')) throw new Error("v647 guide sheet missing");
+  if (!html.includes('id="gemini-guide-open"')) throw new Error("v647 guide entry missing");
+  if (!sw.includes("cardmark-ocr-v1")) throw new Error("v647 ocr cache missing");
+  if (!apk.includes("Bundle offline OCR engine")) throw new Error("v647 CI bundle missing");
+  if (!apk.includes("tessdata_fast")) throw new Error("v647 official data missing");
+  console.log("mobile v3.10.647 bundled OCR + key guide tests OK");
 }
