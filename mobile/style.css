@@ -4659,3 +4659,16 @@ body:not(.sheet-open):not(.stats-open){overflow-y:auto}
 /* v3.10.642 local OCR editable preview */
 .local-preview-row{display:grid;gap:8px;margin:12px 0}
 .local-preview-row textarea{width:100%;box-sizing:border-box;resize:vertical}
+
+/* Scroll fix (real-device): root must be the scroller. Old height:100%+overflow rules and stale body lock classes pinned main screen; morphing sheet locked its card. Width/clip repair above is untouched. */
+html{height:auto!important;overflow-y:auto!important;overflow-x:clip!important;touch-action:pan-y}
+body{height:auto!important;min-height:100dvh;overflow-y:auto!important;overflow-x:clip!important;touch-action:pan-y;overscroll-behavior-y:auto}
+body.sheet-open,body.stats-open{overflow-y:hidden!important}
+body.sheet-open:not(:has(.sheet:not([hidden]))),body.stats-open:not(:has(.sheet:not([hidden]))){overflow-y:auto!important;overscroll-behavior-y:auto}
+.sheet-card,.more-card,#theme-sheet .sheet-card{max-height:calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));overflow-y:auto!important;overflow-x:hidden!important;touch-action:pan-y!important;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;min-height:0}
+.sheet-card.sheet-morphing{overflow-y:auto!important;overflow-x:hidden!important}
+.sheet-card>*,.more-group,.theme-grid,.mode-grid{min-height:0;min-width:0;max-width:100%}
+.mode-grid,.theme-grid{touch-action:pan-y}
+
+body.sheet-open:has(#more-sheet:not([hidden]),#theme-sheet:not([hidden]),#image-sheet:not([hidden])),body.stats-open:has(.sheet:not([hidden])){overflow-y:hidden!important}
+
