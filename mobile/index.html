@@ -741,6 +741,21 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
     </div>
   </div>
 </div>
+<div id="local-fallback-sheet" hidden>
+  <div class="sheet-card quizlet-card" role="dialog" aria-modal="true" data-i18n-aria="localFallbackTitle">
+    <div class="sheet-grabber" aria-hidden="true"></div>
+    <h2 data-i18n="localFallbackTitle">這台裝置讀不了照片裡的字</h2>
+    <p class="folder-hint" id="local-fallback-hint" data-i18n="localUnsupported">這台裝置（例如 iPhone／iPad 的瀏覽器）沒有內建讀字功能，所以本機做卡讀不了這張照片，照片沒有上傳、也沒有做成假卡。選一個方法繼續：</p>
+    <div class="photo-methods">
+      <button type="button" id="local-fallback-paste" class="pill black" data-i18n="localFallbackPaste">貼上文字，自動切成字卡</button>
+      <button type="button" id="local-fallback-box" class="pill ghost" data-i18n="localFallbackBox">自己在照片上框住答案</button>
+      <button type="button" id="local-fallback-gemini" class="pill ghost" data-i18n="localFallbackGemini">改用 Gemini 自動做卡（會上傳）</button>
+    </div>
+    <div class="sheet-actions">
+      <button id="local-fallback-cancel" class="pill ghost" data-i18n="cancel">取消</button>
+    </div>
+  </div>
+</div>
 <div id="quizlet-sheet" hidden>
   <div class="sheet-card quizlet-card" role="dialog" aria-modal="true" data-i18n-aria="quizletTitle">
     <div class="sheet-grabber" aria-hidden="true"></div>
