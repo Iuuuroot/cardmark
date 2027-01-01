@@ -11514,3 +11514,13 @@ console.log("mobile v3.10.642 local preview tests OK");
     if (!html.includes(k)) throw new Error("v653 missing " + k);
   console.log("mobile v3.10.653 exam/match tests OK");
 }
+
+// v3.10.654: slim horizontal bottom nav, no vertical text
+{
+  const css = _rfsRaw(new URL("../mobile/style.css", import.meta.url), "utf8");
+  const block = css.split("v3.10.654")[1];
+  for (const k of ["height:56px","flex-wrap:nowrap","white-space:nowrap","height:48px","padding-bottom:calc(80px"])
+    if (!block.includes(k)) throw new Error("v654 missing " + k);
+  if (block.includes("touch-action:")) throw new Error("v654 touched scrolling");
+  console.log("mobile v3.10.654 slim nav tests OK");
+}
