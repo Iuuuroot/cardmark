@@ -1,5 +1,9 @@
 # Changelog
 
+## [3.10.651] - 2027-01-01
+
+v3.10.651 — Three bottom doors, answer only by button, undo toast (plain words): Home (today review), Create (+) and Library now sit in a fixed bottom bar in thumb reach; the answer still opens only with the Show answer button (never tapping the card), grading shows a light Undo toast, and meaning colours are unified — soft green ✓ learned, amber ⚠ shaky, warm gold ★ favourite, brick red only for clear errors — with fluid sheet spring, checked theme contrast and background motion stopped under reduced-motion. Gemini API and on-device photo card-making stay, four modes, scrolling and back layering unchanged. 底部三個入口、只按按鈕看答案、復原提示（白話）：首頁（今日複習）、建立（+）、圖書室固定在底部拇指區；答案照樣只能按「顯示答案」打開（點卡片不會翻），評分後有輕量復原提示；語意色統一——柔和綠✓熟練、琥珀⚠待加強、暖金★收藏、磚紅只用在明確錯誤——sheet 流體回彈、主題對比驗過、減少動態時停背景動效。Gemini API 與本機拍照做卡保留，四模式、滑動、返回不變。 Local headless checks only; real-device unverified。牌組封面＋今日推薦。
+
 ## [3.10.650] - 2027-01-01
 
 v3.10.650 — Guided Learn path, one next step (plain words): the practice sheet now opens with Just follow the path — meet new cards first, then practise the shaky ones, then prove it in the timed exam — with a mastery bar (new / learning / learned and percent) and one button that starts the right round, so nobody has to pick a mode first. It reuses the existing Learn round (weakest first, reversed last step, review schedule on mastery), stays free with no account and progress on this device, and changes nothing about scrolling, back layering, themes or the four modes. 照著學就好，一個下一步（白話）：練習選單一打開先看到路徑——先學沒學過的，再練還不熟的，全部學會就去計時考試驗收——有掌握度進度條（還沒學／學習中／已學會和百分比），按一顆按鈕就開始對的那一輪，不用先選模式。用的是既有學習輪（最不熟的先、最後反過來問、學會後照複習排程回來），免費、不用帳號、進度只存在這台裝置；滑動、返回層級、主題與四個模式不變。 Local headless checks only; real-device unverified。牌組封面＋今日推薦。
