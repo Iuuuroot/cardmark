@@ -4961,3 +4961,11 @@ header{position:sticky;top:0;z-index:40;background:var(--bg)!important;backdrop-
 [id$="-sheet"].closing,#sheet.closing{pointer-events:none!important}
 .sheet-card{background:var(--bg)!important}
 html.theme-switching .more-row,html.theme-switching .deck-row{transition:none!important}
+
+/* v3.10.666 perf续修 (Gemini checked, permanent will-change rejected):
+   theme swap instant (no crossfade repaint storm), sheets paint-contained. */
+html.theme-switching *,html.theme-switching *::before,html.theme-switching *::after{transition:none!important}
+body,#card,.sheet-card,.more-card{transition:none}
+[id$="-sheet"],#sheet{contain:layout paint}
+.sheet-card{contain:layout paint}
+header{contain:layout paint}

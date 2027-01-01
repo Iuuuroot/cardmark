@@ -7620,7 +7620,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.665",
+    app_version: "3.10.666",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -12563,7 +12563,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   const cleanName = shareSingleLine(name);
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.665",
+    share_version: SHARE_VERSION, app_version: "3.10.666",
     name: [...cleanName].slice(0, 120).join("") ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -26880,8 +26880,11 @@ if (typeof document !== "undefined") {
         worker.recognize(canvas),
         new Promise((_, rej) => setTimeout(
           () => rej(new Error("ocr-timeout")), 45000))]);
+      if (ocrCancelled) throw new Error("ocr-cancelled");
       const blocks = tesseractBlocks(
         data, variant.width, variant.height);
+      // v3.10.666: yield between variants, UI stays alive.
+      await new Promise((r) => setTimeout(r, 0));
       if (blocks.length > best.length) best = blocks;
       if (localPhotoCards("", blocks, [], typed).length)
         return blocks;
