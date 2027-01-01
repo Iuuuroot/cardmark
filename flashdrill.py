@@ -123,7 +123,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import unquote as _url_unquote
 
-__version__ = "3.10.643"
+__version__ = "3.10.644"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 
@@ -2664,7 +2664,7 @@ def ocr_text_cards(lines, typed_q: str = "",
 
 
 def local_preview_needs_check(cards) -> bool:
-    """v3.10.642: plain confidence check for on-device OCR
+    """v3.10.644: plain confidence check for on-device OCR
     preview.  No engine score exists, so flag placeholder,
     very short, or mostly-symbol sides for a human check
     instead of inventing a percentage."""
