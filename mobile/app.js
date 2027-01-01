@@ -7618,7 +7618,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.654",
+    app_version: "3.10.655",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -12510,7 +12510,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   const cleanName = shareSingleLine(name);
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.654",
+    share_version: SHARE_VERSION, app_version: "3.10.655",
     name: [...cleanName].slice(0, 120).join("") ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -17182,7 +17182,7 @@ if (typeof document !== "undefined") {
       shortcut_today: "今日推薦一鍵開始",
       ariaSprint: "打字競速答案",
       shortcutsTitle: "鍵盤快捷鍵",
-      shortcutsHint: "不用背，忘了就按 ? 回來看。打字輸入時單鍵快捷鍵不會觸發，Ctrl+Z 是復原文字；其他 Ctrl 組合與 Esc 仍可用。",
+      shortcutsHint: "空白鍵顯示答案・1–4 評分・? 開這頁・Esc 返回。打字時單鍵不觸發，Ctrl+Z 是復原文字。",
       shortcut_shortcuts: "開啟快捷鍵一覽",
       shortcut_reveal: "顯示答案（只有此按鈕／空白鍵）",
       shortcut_grade: "評分：不會／有點難／記得／很熟",
@@ -17731,7 +17731,7 @@ if (typeof document !== "undefined") {
       shortcut_today: "Start today's picks",
       ariaSprint: "Typing sprint answer",
       shortcutsTitle: "Keyboard shortcuts",
-      shortcutsHint: "No need to memorise — press ? any time to check. Single-key shortcuts pause while you type and Ctrl+Z undoes text there; other Ctrl combos and Esc still work.",
+      shortcutsHint: "Space shows the answer · 1–4 grade · ? opens this sheet · Esc goes back. Single keys pause while typing; Ctrl+Z undoes text there.",
       shortcut_shortcuts: "Open this shortcut sheet",
       shortcut_reveal: "Show answer (button / Space only)",
       shortcut_grade: "Grade Forgot / Shaky / Got it / Easy",
@@ -30210,4 +30210,28 @@ if (typeof document !== "undefined") {
     try{localStorage.setItem("cardmark-tts-rate",b.dataset.rate);}catch(err){}
     paint(); });
   paint();
+})();
+
+/* v3.10.655 Phase4: native refresh motion. When the question
+   text changes, ease the card in once via rAF (transform/
+   opacity only). Reduced-motion: no class, no motion. */
+(function(){
+  if(typeof document==="undefined") return;
+  const card=document.getElementById("card");
+  const q=card&&card.querySelector(".q");
+  if(!card||!q||typeof MutationObserver==="undefined") return;
+  const reduced=window.matchMedia&&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if(reduced) return;
+  let last=q.textContent, queued=false;
+  new MutationObserver(()=>{
+    if(q.textContent===last||queued) return;
+    last=q.textContent; queued=true;
+    requestAnimationFrame(()=>{ queued=false;
+      card.classList.remove("refresh-in");
+      void card.offsetWidth;
+      card.classList.add("refresh-in"); });
+  }).observe(q,{childList:true,characterData:true,subtree:true});
+  card.addEventListener("animationend",()=>
+    card.classList.remove("refresh-in"));
 })();

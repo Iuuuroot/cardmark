@@ -4820,3 +4820,29 @@ button{font-weight:500}
 .bottom-nav-btn span:first-child{font-size:17px;line-height:1}
 body{padding-bottom:calc(80px + env(safe-area-inset-bottom))}
 .undo-toast{bottom:calc(72px + env(safe-area-inset-bottom))}
+
+/* v3.10.655 Phase4 fluidity + cross-platform layout.
+   Native refresh motion (transform/opacity only), calm
+   wider desktop column, small-phone fit, visible keyboard
+   focus, anti-flicker paint. No scroll/touch rules here. */
+@keyframes card-refresh-in{
+  from{opacity:.35;transform:translateY(8px)}
+  to{opacity:1;transform:translateY(0)}}
+#card.refresh-in{animation:card-refresh-in .28s cubic-bezier(.22,1,.36,1)}
+#card{contain:layout style}
+.result,.deck-row,.browser-item{content-visibility:auto}
+button:focus-visible,a:focus-visible,input:focus-visible,
+textarea:focus-visible,select:focus-visible,[tabindex]:focus-visible{
+  outline:2px solid var(--accent);outline-offset:2px}
+.shortcut-key{font-variant-numeric:tabular-nums;white-space:nowrap}
+@media (min-width:900px){
+  body{max-width:720px;padding-left:32px;padding-right:32px}
+  #card{padding:32px}.q{font-size:32px}
+  .bottom-nav{width:min(calc(100vw - 48px),480px)}
+  .sheet-card{width:min(640px,100%)}}
+@media (min-width:1280px){body{max-width:760px}}
+@media (max-width:360px){
+  #card{padding:20px}.q{font-size:24px;line-height:1.45}
+  .bottom-nav-btn{padding:0 4px;font-size:12px}}
+@media (prefers-reduced-motion:reduce){
+  #card.refresh-in{animation:none}}
