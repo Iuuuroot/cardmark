@@ -1,5 +1,9 @@
 # Changelog
 
+## [3.10.658] - 2027-01-01
+
+v3.10.658 — Diagram labels (plain words): in the photo editor tap Label, write the name in the answer box, tap its spot on the image; quiz shows ? there and the name on reveal. Covers, Gemini API card-making, local card-making, four modes, scrolling and back layering unchanged. 圖表標籤（白話）：照片編輯按「標籤」，先在答案框寫名稱，再點圖片上的位置；測驗先看到 ?，翻面才看到名稱。遮擋、Gemini API 做卡、本機做卡、四模式、滑動、返回不變。 Local headless checks only; real-device unverified。
+
 ## [3.10.657] - 2027-01-01
 
 v3.10.657 — Local card-making in three short steps (plain words): the on-device entry now says it in a short list — tap, check the question and answer sides, confirm to create and quiz; still no upload, no network or key. More page helper text no longer touches the edge (24px sides). Version spots now checked against one source so a bump cannot miss a file. Gemini API card-making, four modes, scrolling and back layering unchanged. 本機做卡三步講清（白話）：入口說明改短條列——按本機做卡、檢查題目面和答案面、確認建立並測驗；一樣不上傳、不用網路和 Key。更多頁說明文字不貼邊（左右至少24）。版號各處改對照單一來源檢查，bump 不漏檔。Gemini API 做卡、四模式、滑動、返回不變。 Local headless checks only; real-device unverified。

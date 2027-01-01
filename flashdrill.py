@@ -123,7 +123,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import unquote as _url_unquote
 
-__version__ = "3.10.657"
+__version__ = "3.10.658"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 
@@ -425,7 +425,7 @@ def strip_occlusions(text: str) -> str:
     # v3.10.500 perf: see parse_occlusions.
     if "{{" not in raw:
         return raw.strip()
-    return _OCCLUSION_RE.sub("", raw).strip()
+    return _PIN_RE.sub("", _OCCLUSION_RE.sub("", raw)).strip()
 
 
 def extract_occlusions(text: str) -> tuple[str, list[str]]:
@@ -437,7 +437,9 @@ def extract_occlusions(text: str) -> tuple[str, list[str]]:
     list is kept aside and re-attached on save.
     """
     syntax = ([m.group(0)
-               for m in _OCCLUSION_RE.finditer(text or "")]
+               for m in _OCCLUSION_RE.finditer(text or "")] +
+              [m.group(0)
+               for m in _PIN_RE.finditer(text or "")]
               if "{{" in (text or "") else [])
     plain = re.sub(r"[ \t]{2,}", " ", strip_occlusions(text))
     return plain.strip(), syntax
@@ -453,7 +455,36 @@ def with_occlusions(text: str, syntax) -> str:
 
 
 def _is_occlusion_content(content: str) -> bool:
-    return content.strip().lower().startswith("occ:")
+    return content.strip().lower().startswith(("occ:", "pin:"))
+
+
+# --- Diagram labels (v3.10.658) --------------------------------
+# {{pin:x,y:label}} a point on the image; quiz shows "?"
+# there and the label on reveal (mobile parsePins parity).
+_PIN_RE = re.compile(
+    r"\{\{pin:\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)"
+    r"(?:\s*:\s*([^{}]*?))?\s*\}\}")
+
+
+def parse_pins(text: str) -> list[dict]:
+    out = []
+    if "{{" not in (text or ""):
+        return out
+    for m in _PIN_RE.finditer(text or ""):
+        out.append({"x": min(100.0, max(0.0, float(m.group(1)))),
+                    "y": min(100.0, max(0.0, float(m.group(2)))),
+                    "label": (m.group(3) or "").strip()})
+    return out
+
+
+def pin_syntax(x, y, label="") -> str:
+    def r(v):
+        return round(min(100.0, max(0.0, float(v))) * 10) / 10
+    clean = re.sub(r"\s+", " ",
+                   str(label or "").replace("{", "")
+                   .replace("}", "")).strip()
+    return ("{{pin:" + f"{r(x):g},{r(y):g}" +
+            (f":{clean}" if clean else "") + "}}")
 
 def _has_cloze(text: str) -> bool:
     return bool(_cloze_spans(text or ""))
