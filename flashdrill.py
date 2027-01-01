@@ -123,7 +123,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import unquote as _url_unquote
 
-__version__ = "3.10.662"
+__version__ = "3.10.663"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 
@@ -2631,9 +2631,17 @@ def ocr_text_cards(lines, typed_q: str = "",
     photo is stuffed into these cards.
     """
     def clean(v):
+        # v3.10.663: drop zero-width junk, full-width
+        # letters/digits OCR leaves become normal ones.
+        raw = re.sub(r"[\u200b-\u200d\ufeff]", "",
+                     str(v or ""))
+        raw = "".join(chr(ord(c) - 0xFEE0)
+                      if "Ａ" <= c <= "Ｚ" or "ａ" <= c <= "ｚ"
+                      or "０" <= c <= "９" else c
+                      for c in raw)
         # v3.10.661: join CJK chars OCR split with spaces.
         s = re.sub(r"([㐀-鿿]) (?=[㐀-鿿])", r"\1",
-                   " ".join(str(v or "").split()))
+                   " ".join(raw.split()))
         # v3.10.662: drop spaces OCR leaves by CJK punctuation.
         s = re.sub(r" ([，。！？；：、）】」』])", r"\1", s)
         s = re.sub(r"([（【「『]) ", r"\1", s)
