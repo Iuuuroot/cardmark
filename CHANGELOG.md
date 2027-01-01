@@ -1,5 +1,9 @@
 # Changelog
 
+## [3.10.655] - 2027-01-01
+
+v3.10.655 — Smooth on phone and desktop (plain words): card changes now ease in with a native refresh motion (transform and opacity only, off under reduced-motion), wide screens get a calm wider column and larger card text, small phones keep text inside the card, keyboard focus is clearly visible, and the shortcut sheet spells out Space, 1–4, ? and Esc in one short line. Theme painting stays flicker-free from the first frame. Card-making (Gemini API and on-device), four modes, scrolling and back layering unchanged. 手機桌機都順（白話）：換卡用原生刷新動畫輕輕進來（只動位移和透明度，減少動態時關閉），寬螢幕欄寬和字級放大一點、小手機文字不溢出，鍵盤焦點看得清楚，快捷鍵說明一列講清空白鍵、1–4、?、Esc。主題第一幀就不閃。做卡（Gemini API 與本機）、四模式、滑動、返回不變。 Local headless checks only; real-device unverified。牌組封面＋今日推薦。
+
 ## [3.10.654] - 2027-01-01
 
 v3.10.654 — Slim bottom bar (plain words): the Home / Create / Library bar is now one slim horizontal row with icon and short label side by side, text never stacks vertically, and page content gets bottom room so More and Add card are never covered. Card-making (Gemini API and on-device), four modes, scrolling and back layering unchanged. 底部列變瘦（白話）：首頁／建立／圖書室改成一條瘦的橫排，圖示和短字並排、文字不再直排，內容底部留白，更多和新增卡不會被壓住。做卡（Gemini API 與本機）、四模式、滑動、返回不變。 Local headless checks only; real-device unverified。牌組封面＋今日推薦。
