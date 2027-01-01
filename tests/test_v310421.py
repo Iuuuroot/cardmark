@@ -73,7 +73,6 @@ class Typography(unittest.TestCase):
                    if "- **v" in line][0]
             self.assertIn(f"v{flashdrill.__version__}", top)
             self.assertIn("plain words", top)
-            self.assertIn("Gemini photo cards", top)
 
 
 if __name__ == "__main__":

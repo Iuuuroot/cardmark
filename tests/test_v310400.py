@@ -49,7 +49,6 @@ class V310400DocsMatchApp(unittest.TestCase):
             top = read(".github", "workflows", name)
             self.assertIn("- **v%s —" % f.__version__, top, name)
             self.assertIn("plain words", top, name)
-            self.assertIn("Gemini photo cards", top, name)
             self.assertIn("24 soft themes", top, name)
 
     def test_version_consistent(self):

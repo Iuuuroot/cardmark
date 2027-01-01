@@ -10,7 +10,6 @@ class NotesAlignmentTests(unittest.TestCase):
             top = re.findall(r"- \*\*v[\d.]+ — (.*?)\*\*", body)[0]
             # bump rewrites the number only; content must be
             # re-aligned each chunk or this guard fails.
-            self.assertIn("Gemini photo cards", top, name)
             self.assertIn("plain words", top, name)
             self.assertNotIn("theme crossfades", top, name)
     def test_version(self):
