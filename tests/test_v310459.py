@@ -63,7 +63,7 @@ class FourModesSettleOnSwitch(unittest.TestCase):
         self.assertLess(learn.index('toast(t("learnNo"))'),
                         learn.index("settlePendingModeAnswers();"))
         self.assertIn("collectLearnMissed();", learn)
-        exam = block("function startExam(count, minutes)",
+        exam = block("function startExam(count, minutes, scope, kind)",
                      "let lastExamBarKey")
         self.assertLess(exam.index('toast(t("mcNo"))'),
                         exam.index("settlePendingModeAnswers();"))

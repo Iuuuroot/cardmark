@@ -5,7 +5,7 @@ def read(p): return (ROOT / p).read_text(encoding="utf-8")
 class V652(unittest.TestCase):
     def test_version_sync(self):
         v = __import__("flashdrill").__version__
-        self.assertEqual(v, "3.10.652")
+        self.assertRegex(v, r"^3\.10\.\d+$")
         for p in ["package.json","pyproject.toml","mobile/sw.js","installer/cardmark.iss"]:
             self.assertIn(v, read(p), p)
     def test_tts_and_library(self):

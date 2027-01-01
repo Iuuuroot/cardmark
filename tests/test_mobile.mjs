@@ -11492,3 +11492,25 @@ console.log("mobile v3.10.642 local preview tests OK");
     if (!html.includes(k)) throw new Error("v652 missing " + k);
   console.log("mobile v3.10.652 tts/library tests OK");
 }
+
+// v3.10.653: exam scope/kind + weak-first match
+{
+  assert.equal(m.cleanExamScope("mistakes"), "mistakes");
+  assert.equal(m.cleanExamScope("junk"), "current");
+  assert.deepEqual(m.examKindList("mixed"), ["choice", "truefalse"]);
+  assert.deepEqual(m.examKindList("junk"), ["choice"]);
+  const cards = [{q:"a",a:"1"},{q:"b",a:"2"},{q:"c",a:"3"},{q:"d",a:"4"}];
+  const stats = {};
+  stats[m.cardId(cards[2])] = {recent_results:[0,0]};
+  stats[m.cardId(cards[0])] = {recent_results:[0,1]};
+  assert.equal(m.weakFirstCards(cards, stats)[0].q, "c");
+  assert.equal(m.examScopeCards(cards, stats, "mistakes", "all").length, 2);
+  assert.equal(m.examScopeCards(cards, stats, "all", "mistakes").length, 4);
+  const game = m.createMatchGame(m.weakFirstCards(cards, stats), 2,
+    () => 0.5, undefined, {weakFirst: true});
+  assert.ok(game.tiles.some(t => t.text === "c"));
+  const html = _rfsRaw(new URL("../mobile/index.html", import.meta.url), "utf8");
+  for (const k of ['data-exam-scope="mistakes"','data-exam-kind="mixed"','id="exam-statement"','backupHint'])
+    if (!html.includes(k)) throw new Error("v653 missing " + k);
+  console.log("mobile v3.10.653 exam/match tests OK");
+}

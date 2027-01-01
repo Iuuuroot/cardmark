@@ -148,7 +148,7 @@ class BugSweepTests(unittest.TestCase):
         for token in ("function practiceCards()",
                       "learnQueue(learnCards",
                       "typedQueue(typedCards",
-                      "createMatchGame(matchCards",
+                      "createMatchGame(weakMatchCards",
                       "createBlocksGame(blocksCards",
                       "scopeEmptyToast()"):
             self.assertIn(token, js)
