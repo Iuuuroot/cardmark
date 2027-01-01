@@ -11340,7 +11340,7 @@ console.log("mobile v3.10.642 local preview tests OK");
 {
   const src = _rfsRaw(new URL("../mobile/app.js", import.meta.url), "utf8");
   if (!src.includes("改用本機讀字（不上傳），先預覽確認再建立")) throw new Error("v643 fallback wording missing");
-  if (!src.includes('app_version: "3.10.644"')) throw new Error("v643 version missing");
+  if (!src.includes('app_version: "3.10.645"')) throw new Error("v643 version missing");
   console.log("mobile v3.10.643 fallback wording tests OK");
 }
 
@@ -11361,4 +11361,15 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (!layer.includes("overflow-y:visible")) throw new Error("v644 body visible missing");
   if (!layer.includes("html,body{touch-action:auto}")) throw new Error("v644 touch-action missing");
   console.log("mobile v3.10.644 scroll repair tests OK");
+}
+
+// v3.10.645: Gemini link three steps + auto-link on return
+{
+  const src = _rfsRaw(new URL("../mobile/app.js", import.meta.url), "utf8");
+  if (!src.includes('app_version: "3.10.645"')) throw new Error("v645 version missing");
+  if (!src.includes("三步就好，不用打字")) throw new Error("v645 three steps missing");
+  if (!src.includes("tryAutoLinkGemini")) throw new Error("v645 auto link missing");
+  if (!src.includes("geminiLinkAt = Date.now()")) throw new Error("v645 link timestamp missing");
+  if (!src.includes("本機做卡（不上傳）")) throw new Error("v645 local no-upload wording missing");
+  console.log("mobile v3.10.645 gemini link tests OK");
 }
