@@ -932,6 +932,12 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
 </div>
 <div id="sr-announcer" class="sr-only" aria-live="polite" aria-atomic="true"></div>
 <div id="toast" role="status" aria-live="polite" aria-atomic="true"></div>
+<nav id="bottom-nav" class="bottom-nav" aria-label="CardMark">
+  <button type="button" class="bottom-nav-btn on" data-nav="home"><span aria-hidden="true">⌂</span><span data-i18n="navHome">首頁</span></button>
+  <button type="button" class="bottom-nav-btn bottom-nav-create" data-nav="create" aria-label="建立"><span aria-hidden="true">+</span><span data-i18n="navCreate">建立</span></button>
+  <button type="button" class="bottom-nav-btn" data-nav="library"><span aria-hidden="true">▦</span><span data-i18n="navLibrary">圖書室</span></button>
+</nav>
+<div id="undo-toast" class="undo-toast" hidden><span data-i18n="undoToast">已評分</span><button type="button" id="undo-toast-btn" data-i18n="undoDelete">復原</button></div>
 <script src="app.js"></script>
 </body>
 </html>

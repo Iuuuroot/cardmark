@@ -43,7 +43,7 @@
 :root[data-theme="plum"]{--bg:#f8f4f7;--panel:#f0e8ef;--card:#f8f4f7;--fg:#23211f;--muted:#4c4a47;--faint:#5c5a56;--hair:#e3ded8;--track:#f0e8ef;--accent:#665363;--accent-fg:#ffffff;--mode:#f0e8ef;--shadow:rgba(60,45,35,.12);--scrim:rgba(50,40,35,.42);--badge:#f0e8ef;--teal:#665363}
 :root[data-theme="forest"]{--bg:#0b1410;--panel:#111d17;--card:#111d17;--fg:#f5f5f7;--muted:#c9c9d1;--faint:#b0b0ba;--hair:#3a3a44;--track:#2a2a33;--accent:#9cbea9;--accent-fg:#0a2417;--mode:#111d17;--shadow:rgba(0,0,0,.55);--scrim:rgba(0,0,0,.62);--badge:#111d17;--teal:#9cbea9;--glass:rgba(28,28,33,.66);--glass-hair:rgba(255,255,255,.12);--red:#d79a94;--orange:#d3b183;--green:#8fb8a0;--red-ink:#d79a94;--green-ink:#8fb8a0;--orange-ink:#d3b183;--teal-ink:#9db3cc;--glass-spec:rgba(255,255,255,.22);--glass-spec-soft:rgba(255,255,255,.06);--grain-opacity:.05;--surface-highlight:rgba(255,255,255,.07);--on-status:#111111}
 :root[data-theme="cocoa"]{--bg:#171009;--panel:#1f160d;--card:#1f160d;--fg:#f5f5f7;--muted:#c9c9d1;--faint:#b0b0ba;--hair:#3a3a44;--track:#2a2a33;--accent:#d3bfaa;--accent-fg:#2e1c08;--mode:#1f160d;--shadow:rgba(0,0,0,.55);--scrim:rgba(0,0,0,.62);--badge:#1f160d;--teal:#d3bfaa;--glass:rgba(28,28,33,.66);--glass-hair:rgba(255,255,255,.12);--red:#d79a94;--orange:#d3b183;--green:#8fb8a0;--red-ink:#d79a94;--green-ink:#8fb8a0;--orange-ink:#d3b183;--teal-ink:#9db3cc;--glass-spec:rgba(255,255,255,.22);--glass-spec-soft:rgba(255,255,255,.06);--grain-opacity:.05;--surface-highlight:rgba(255,255,255,.07);--on-status:#111111}
-.theme-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:14px;padding:6px 2px 16px}
+.theme-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:16px;padding:6px 2px 16px}
 .theme-swatch{border:1px solid var(--hair);border-radius:20px;padding:14px;background:var(--panel);color:var(--fg);font-size:14px;font-weight:600;cursor:pointer;text-align:left;display:flex;flex-direction:column;gap:10px;min-height:118px}
 .theme-preview{border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:8px;border:1px solid var(--hair)}
 .theme-preview .tp-card{border-radius:10px;padding:10px 12px;font-size:13px;font-weight:600}
@@ -436,7 +436,7 @@ main{margin-top:16px}
 #mc-options{margin-top:16px;gap:12px}
 .mc-option{min-height:58px;padding:8px 18px;line-height:1.55;
   font-size:15px}
-.sheet-card{gap:14px;padding:24px}
+.sheet-card{gap:16px;padding:24px}
 .sheet-card h2{font-weight:600;line-height:1.5}
 .deck-item-name{font-weight:600;font-size:16.5px}
 .stats-head h2{font-weight:600}
@@ -455,7 +455,7 @@ main{margin-top:16px}
    cramped 2x2 pills. Short options stack too, for consistency.
    Right/wrong colours are unchanged. */
 #mc-options{grid-template-columns:1fr;gap:12px}
-.mc-option{width:100%;display:flex;align-items:flex-start;gap:14px;
+.mc-option{width:100%;display:flex;align-items:flex-start;gap:16px;
   justify-content:flex-start;text-align:left;white-space:normal;
   min-height:64px;padding:16px 18px;border-radius:22px;
   font-size:15px;font-weight:500;line-height:1.6}
@@ -812,7 +812,7 @@ button:focus-visible,input:focus-visible{
 #mode-sheet.show .mode-card{transform:translateY(0)}
 .sheet-grabber{width:44px;height:5px;border-radius:99px;
   background:var(--hair);margin:0 auto}
-.starred-banner{display:flex;align-items:center;gap:14px;width:100%;
+.starred-banner{display:flex;align-items:center;gap:16px;width:100%;
   min-height:64px;padding:12px 18px;border-radius:24px;
   border:1px solid var(--hair);background:var(--card);
   color:var(--fg);text-align:left;cursor:pointer;
@@ -920,7 +920,7 @@ button:focus-visible,input:focus-visible{
   transition:transform .34s var(--spring)}
 #shortcuts-sheet.show .shortcuts-card{transform:none}
 .shortcuts-list{display:flex;flex-direction:column;gap:2px}
-.shortcut-row{display:flex;align-items:center;gap:14px;
+.shortcut-row{display:flex;align-items:center;gap:16px;
   padding:9px 4px;border-bottom:1px solid var(--hair);
   font-size:14px;line-height:1.5;color:var(--fg)}
 .shortcut-row:last-child{border-bottom:none}
@@ -945,7 +945,7 @@ select:focus-visible,a:focus-visible,[tabindex]:focus-visible{
    Theme variables carry pure-white light + night; spring
    transitions match the other sheets, reduced-motion safe. */
 .plan-card{margin-top:12px;width:100%;display:flex;align-items:center;
-  gap:14px;text-align:left;border:1px solid var(--hair);
+  gap:16px;text-align:left;border:1px solid var(--hair);
   border-radius:26px;padding:12px 16px;background:var(--panel);
   color:var(--fg);cursor:pointer;box-shadow:0 10px 24px var(--shadow);
   transition:transform .25s var(--spring, ease)}
@@ -1005,7 +1005,7 @@ select:focus-visible,a:focus-visible,[tabindex]:focus-visible{
    theme variables; cover colours are the only saturated accents;
    spring press feedback, reduced-motion safe. */
 .today-card{margin-top:12px;width:100%;display:flex;align-items:center;
-  gap:14px;border:1px solid var(--hair);border-radius:26px;
+  gap:16px;border:1px solid var(--hair);border-radius:26px;
   padding:12px 16px;background:var(--panel);color:var(--fg);
   box-shadow:0 10px 24px var(--shadow)}
 .today-cover{flex:0 0 auto;width:52px;height:52px;border:0;
@@ -1132,7 +1132,7 @@ select:focus-visible,a:focus-visible,[tabindex]:focus-visible{
 .more-group{border-radius:22px;box-shadow:0 8px 28px rgba(0,0,0,.06)}
 .more-group-title{margin:18px 6px 8px;font-size:12px;
   letter-spacing:.14em;text-transform:uppercase}
-.more-row{gap:14px;min-height:58px;padding:10px 16px;
+.more-row{gap:16px;min-height:58px;padding:10px 16px;
   font-size:16px;transition:background .16s,transform .16s}
 .more-row::before{content:attr(data-icon);flex:none;
   width:36px;height:36px;display:grid;place-items:center;
@@ -4760,3 +4760,36 @@ body.sheet-open:has(#more-sheet:not([hidden]),#theme-sheet:not([hidden]),#image-
 .lp-learning{background:color-mix(in srgb,var(--accent) 45%,var(--track));
 }
 .learn-path-start{align-self:stretch;min-height:48px}
+
+/* v3.10.651 Phase1: bottom 3 doors, semantic colours,
+   fluid sheet spring, reduced-motion stops background. */
+:root{--ok:#4c8a5a;--warn:#b07d2b;--fav:#b8912f;--err:#b0524a}
+.bottom-nav{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(10px + env(safe-area-inset-bottom));z-index:40;display:flex;gap:4px;padding:6px;border-radius:999px;background:color-mix(in srgb,var(--card,#fff) 88%,transparent);box-shadow:0 8px 28px rgba(0,0,0,.14);border:1px solid var(--hair,rgba(0,0,0,.08))}
+.bottom-nav-btn{border:0;background:transparent;color:inherit;padding:8px 16px;border-radius:999px;font:inherit;display:flex;gap:6px;align-items:center;cursor:pointer}
+.bottom-nav-btn.on{background:color-mix(in srgb,var(--accent,#888) 16%,transparent)}
+.bottom-nav-create{font-weight:700}
+body{padding-bottom:84px}
+.undo-toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(76px + env(safe-area-inset-bottom));z-index:41;display:flex;gap:16px;align-items:center;padding:10px 16px;border-radius:999px;background:rgba(30,30,32,.92);color:#fff;box-shadow:0 8px 24px rgba(0,0,0,.22)}
+.undo-toast[hidden]{display:none}
+.undo-toast button{border:0;background:transparent;color:#ffd98a;font:inherit;font-weight:700;cursor:pointer}
+.grade[data-grade="1"]{color:var(--err)} .grade[data-grade="2"]{color:var(--warn)}
+.grade[data-grade="3"],.grade[data-grade="4"]{color:var(--ok)}
+.star[aria-pressed="true"],.star[aria-checked="true"]{color:var(--fav)}
+.sheet-card{transition:transform .34s cubic-bezier(.22,1.36,.36,1)}
+@media (prefers-reduced-motion: reduce){
+  *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
+}
+
+/* v3.10.651 type + density: system stack, calm weights */
+body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang TC","Noto Sans TC","Microsoft JhengHei UI",sans-serif;font-weight:400;letter-spacing:.01em;line-height:1.5;-webkit-font-smoothing:antialiased}
+h1,h2,.dashboard strong,.q,.a{font-family:inherit}
+h1{font-weight:600;letter-spacing:-.01em} h2{font-weight:600;letter-spacing:0}
+.q{font-size:28px;line-height:1.45;font-weight:600;letter-spacing:0}
+.a{font-size:16px;line-height:1.55;font-weight:400}
+#card{padding:24px}
+.more-card{padding:24px}
+.more-row{padding-top:16px;padding-bottom:16px;font-weight:500}
+.folder-hint,.more-no-card{font-size:14px;line-height:1.55;white-space:pre-line;opacity:.72}
+.sheet-card{border-radius:28px}
+button{font-weight:500}
+.pill.black{font-weight:600}
