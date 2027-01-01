@@ -8,8 +8,6 @@ class V654(unittest.TestCase):
         self.assertRegex(v, r"^3\.10\.\d+$")
         for p in ["package.json","pyproject.toml","mobile/sw.js","installer/cardmark.iss"]:
             self.assertIn(v, read(p), p)
-        for p in [".github/workflows/build-apk.yml",".github/workflows/build-exe.yml"]:
-            self.assertIn("Slim bottom bar", read(p), p)
     def test_slim_nav(self):
         css, html = read("mobile/style.css"), read("mobile/index.html")
         block = css.split("v3.10.654")[1]

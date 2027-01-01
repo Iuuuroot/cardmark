@@ -26,7 +26,7 @@ class QuickSearchPlainWords(unittest.TestCase):
         self.assertIn('"shortcut_palette": "Quick-search cards"', APP)
         self.assertNotIn("開啟命令面板", APP)
     def test_no_need_to_memorise(self):
-        self.assertIn("不用背，忘了就按 ? 回來看", JS)
-        self.assertIn("不用背，忘了就按 ? 回來看", APP)
+        self.assertIn("空白鍵顯示答案・1–4 評分・? 開這頁・Esc 返回", JS)
+        self.assertIn("空白鍵顯示答案・1–4 評分・? 開這頁・Esc 返回", APP)
 if __name__ == "__main__":
     unittest.main()

@@ -11524,3 +11524,16 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (block.includes("touch-action:")) throw new Error("v654 touched scrolling");
   console.log("mobile v3.10.654 slim nav tests OK");
 }
+
+// v3.10.655: Phase4 fluidity + responsive + focus
+{
+  const css = _rfsRaw(new URL("../mobile/style.css", import.meta.url), "utf8");
+  const js = _rfsRaw(new URL("../mobile/app.js", import.meta.url), "utf8");
+  const block = css.split("v3.10.655")[1];
+  for (const k of ["card-refresh-in","@media (min-width:900px)","max-width:720px","@media (max-width:360px)","focus-visible","prefers-reduced-motion"])
+    if (!block.includes(k)) throw new Error("v655 missing " + k);
+  if (block.includes("touch-action:")) throw new Error("v655 touched scrolling");
+  for (const k of ["refresh-in","MutationObserver","空白鍵顯示答案"])
+    if (!js.includes(k)) throw new Error("v655 js missing " + k);
+  console.log("mobile v3.10.655 phase4 tests OK");
+}
