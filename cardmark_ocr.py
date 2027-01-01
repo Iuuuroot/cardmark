@@ -12,6 +12,7 @@ responsive and stop a long batch without leaving half-written cards.
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import os
 import re
@@ -444,13 +445,83 @@ def split_text_cards(
 
 
 def _detect_visual_regions(path: Path, boxes: Sequence[OCRBox]) -> list[VisualRegion]:
-    """Icon-region detection is not bundled in v3.10.643.
+    """Find icon-like non-text regions with Pillow only.
 
-    Returning [] keeps the result honest instead of
-    claiming OpenCV detection that is not in the package.
+    v3.10.646 wires this up for real (it returned [] in
+    v643): downscale, threshold ink against the page,
+    connected components on a coarse grid, then keep
+    compact blobs that do not mostly overlap OCR text
+    boxes.  No OpenCV, no network.  A blank or text-only
+    page returns [] honestly instead of inventing icons.
     """
-
-    return []
+    if Image is None:
+        return []
+    try:
+        with Image.open(path) as opened:
+            image = ImageOps.exif_transpose(opened).convert("L")
+    except Exception:
+        return []
+    width, height = image.size
+    if width < 48 or height < 48:
+        return []
+    scale = min(1.0, 400 / width)
+    small = image.resize(
+        (max(1, round(width * scale)), max(1, round(height * scale))))
+    pixels = list(small.getdata())
+    mean = sum(pixels) / max(1, len(pixels))
+    dark_page = mean < 128
+    sw, sh = small.size
+    cell = 4
+    gw, gh = (sw + cell - 1) // cell, (sh + cell - 1) // cell
+    ink = [[False] * gw for _ in range(gh)]
+    for y in range(sh):
+        row = y * sw
+        for x in range(sw):
+            value = pixels[row + x]
+            if (value > 160) if dark_page else (value < 160):
+                ink[y // cell][x // cell] = True
+    seen = [[False] * gw for _ in range(gh)]
+    regions = []
+    for gy in range(gh):
+        for gx in range(gw):
+            if not ink[gy][gx] or seen[gy][gx]:
+                continue
+            stack = [(gx, gy)]; seen[gy][gx] = True
+            cells = []
+            while stack:
+                cx, cy = stack.pop(); cells.append((cx, cy))
+                for dx, dy in ((1,0),(-1,0),(0,1),(0,-1)):
+                    nx, ny = cx + dx, cy + dy
+                    if 0 <= nx < gw and 0 <= ny < gh and \
+                            ink[ny][nx] and not seen[ny][nx]:
+                        seen[ny][nx] = True; stack.append((nx, ny))
+            xs = [c[0] for c in cells]; ys = [c[1] for c in cells]
+            x0, x1 = min(xs) * cell, (max(xs) + 1) * cell
+            y0, y1 = min(ys) * cell, (max(ys) + 1) * cell
+            # Back to original coordinates, small padding.
+            pad = 6
+            rx = max(0, round(x0 / scale) - pad)
+            ry = max(0, round(y0 / scale) - pad)
+            rw = min(width - rx, round((x1 - x0) / scale) + 2 * pad)
+            rh = min(height - ry, round((y1 - y0) / scale) + 2 * pad)
+            fill = len(cells) / max(1, (max(xs)-min(xs)+1) * (max(ys)-min(ys)+1))
+            if rw < 28 or rh < 28:
+                continue
+            if rw > width * 0.5 or rh > height * 0.5:
+                continue
+            if fill < 0.08:
+                continue
+            overlap = 0
+            for box in boxes:
+                ox = max(0, min(rx + rw, box.right) - max(rx, box.x))
+                oy = max(0, min(ry + rh, box.bottom) - max(ry, box.y))
+                overlap += ox * oy
+            if overlap > 0.35 * rw * rh:
+                continue  # mostly text, not an icon
+            regions.append(VisualRegion(
+                "icon", rx, ry, rw, rh, round(min(0.95, 0.5 + fill / 2), 3)))
+    regions.sort(key=lambda r: (r.y, r.x))
+    return regions[:12]
 
 
 def crop_region(source: Path | str, region: VisualRegion,
@@ -470,7 +541,9 @@ def crop_region(source: Path | str, region: VisualRegion,
         top = max(0, region.y)
         right = min(image.width, region.right)
         bottom = min(image.height, region.bottom)
-        image.crop((left, top, right, bottom)).save(target, "PNG", optimize=True)
+        crop = image.crop((left, top, right, bottom))
+        crop.thumbnail((512, 512))
+        crop.save(target, "PNG", optimize=True)
     return target
 
 
@@ -598,8 +671,24 @@ def card_dicts(result: OCRResult, *, include_confidence_hint: bool = True) -> li
             "confidence": proposal.confidence,
             "low_confidence": proposal.low_confidence,
             "icon_path": proposal.icon_path,
+            "icon_data": _icon_data_uri(proposal.icon_path),
         })
     return cards
+
+
+def _icon_data_uri(icon_path: Optional[str]) -> str:
+    """Small PNG crop as a data URI for the card question
+    side; empty when there is no crop.  Capped so a card
+    never balloons local storage."""
+    if not icon_path:
+        return ""
+    try:
+        data = Path(icon_path).read_bytes()
+    except OSError:
+        return ""
+    if not data or len(data) > 300_000:
+        return ""
+    return "data:image/png;base64," + base64.b64encode(data).decode("ascii")
 
 
 __all__ = [

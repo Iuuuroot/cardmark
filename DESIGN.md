@@ -27,3 +27,16 @@ rhythm studies); principles only, no copied assets or code.
 - Sheet cards are plain vertical scrollers: overflow-x hidden (never
   clip), touch-action pan-y, momentum; only the grabber drag-dismisses.
 - Local tests passing is not real-device proof; mark unverified honestly.
+
+## On-device reading decision (v3.10.646)
+- Desktop: bundled Tesseract (chi_tra+eng) in EXE/Setup; icon-like
+  non-text regions detected with Pillow connected components only,
+  cropped and attached to the question side after preview confirm.
+- Phone/PWA: TextDetector where the browser provides it. iOS Safari
+  does not, so the fallback sheet says so plainly and offers paste-
+  split, manual answer boxing, or Gemini (uploads, labelled).
+- Tesseract WASM evaluated, not bundled: engine + chi_tra/eng data
+  is tens of MB, first-load and cache invalidation would hurt the
+  PWA's instant open and scrolling budget, and iOS memory limits
+  risk tab kills mid-recognition. Revisit only as an opt-in
+  download-once pack, never forced into the base bundle.
