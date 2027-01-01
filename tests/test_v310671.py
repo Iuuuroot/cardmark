@@ -12,7 +12,7 @@ class V671(unittest.TestCase):
         self.assertIn("backface-visibility:hidden",tail)
         self.assertNotIn("perspective:",tail)
         docs=set(re.findall(r"3\.10\.\d+",read("docs/index.html")))
-        self.assertEqual(docs,{"3.10.673"})
+        self.assertEqual(docs,{"3.10.674"})
         ver=json.loads(read("package.json"))["version"]
         self.assertIn(ver,read("CHANGELOG.md").split("## [")[1])
     def test_release_note_plain_words(self):
