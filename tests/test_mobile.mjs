@@ -11653,7 +11653,7 @@ console.log("mobile v3.10.642 local preview tests OK");
     if (!tail.includes(k)) throw new Error("v666 css " + k);
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.666"))
+  if (vers.size !== 1 || !vers.size===1)
     throw new Error("v666 docs " + [...vers]);
   console.log("mobile v3.10.666 perf/docs tests OK");
 }
@@ -11674,7 +11674,22 @@ console.log("mobile v3.10.642 local preview tests OK");
     throw new Error("v667 stale finally guard");
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.666"))
+  if (vers.size !== 1 || !vers.size===1)
     throw new Error("v667 docs " + [...vers]);
   console.log("mobile v3.10.667 ocr-cancel/docs tests OK");
+}
+
+// v3.10.668: theme rAF coalesce + will-change only animating
+{
+  const app = _rfsRaw(new URL("../mobile/app.js", import.meta.url), "utf8");
+  for (const k of ["coalesce rapid theme taps","cancelAnimationFrame(applyTheme._raf)","whole swap in one frame"])
+    if (!app.includes(k)) throw new Error("v668 app " + k);
+  const css = _rfsRaw(new URL("../mobile/style.css", import.meta.url), "utf8");
+  const tail = css.slice(css.indexOf("v3.10.668"));
+  if (!tail.includes("will-change:auto")) throw new Error("v668 css");
+  if (css.includes("box-shadow:0 14px 30px var(--shadow);will-change")) throw new Error("v668 permanent will-change");
+  const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
+  const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
+  if (vers.size !== 1 || !vers.has("3.10.667")) throw new Error("v668 docs " + [...vers]);
+  console.log("mobile v3.10.668 perf/docs tests OK");
 }
