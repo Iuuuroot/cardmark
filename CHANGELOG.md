@@ -1,5 +1,10 @@
 # Changelog
 
+## [3.10.667] - 2027-01-02
+
+- plain words / 白話：本機讀照片時按取消真的會停、按鈕馬上恢復，不再卡住。
+- v3.10.667 — Cancelling on-device card-making really cancels (plain words): tapping Cancel (or Esc/back) while the photo is being read on this device now stops the reading and frees the button at once; before, only the photo page's back button stopped it, so the old reading kept running and the button stayed stuck. A cancelled run can no longer relabel a newer run's button. Website downloads point at v666. Gemini API card-making, four modes, scrolling and back unchanged. 取消本機做卡真的會停（白話）：本機讀照片時按「取消」（或 Esc／返回）現在會真的停下辨識、按鈕馬上恢復；以前只有照片頁的返回鍵會停，舊辨識會繼續跑、按鈕卡住不能按。被取消的那一輪也不會再蓋掉新一輪的按鈕文字。網站下載同步 v666。Gemini API 做卡、四模式、滑動、返回不變。 Local headless checks only; real-device unverified。
+
 ## [3.10.666] - 2027-01-02
 
 - plain words / 白話：換主題瞬間切換不卡、面板不重疊、本機做卡每輪讓出畫面可取消；網站下載同步上一版。
