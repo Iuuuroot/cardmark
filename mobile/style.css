@@ -5021,3 +5021,10 @@ html{overflow-anchor:none}
 .card-img{content-visibility:auto;
   contain-intrinsic-size:auto 240px}
 .occ-wrap .card-img{content-visibility:visible}
+
+/* v3.10.675 perf续修 (Gemini checked; paint containment
+   rejected locally - it would clip row shadows/focus):
+   layout+style containment isolates each list row so one
+   row changing does not relayout the whole list. */
+.more-row,.deck-row,.browser-item,.result,.test-review-item{
+  contain:layout style}
