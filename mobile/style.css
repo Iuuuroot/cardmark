@@ -5028,3 +5028,9 @@ html{overflow-anchor:none}
    row changing does not relayout the whole list. */
 .more-row,.deck-row,.browser-item,.result,.test-review-item{
   contain:layout style}
+
+/* v3.10.676 perf续修 (Gemini checked; content containment narrowed
+   locally - paint containment would clip the card shadow):
+   layout+style containment isolates the study card so flip/
+   swipe repaints do not relayout the page around it. */
+#card{contain:layout style}
