@@ -81,12 +81,12 @@ class LocalNeverUploadsTest(unittest.TestCase):
         self.assertFalse(f.local_preview_needs_check([]))
 
     def test_website_synced_to_v641(self):
-        self.assertIn("v3.10.641", DOCS)
+        self.assertIn("v3.10.644", DOCS)
         self.assertNotIn("3.10.618", DOCS)
-        for size in ("5.53 MB", "25.4 MB", "23.8 MB"):
+        for size in ("5.53 MB", "96.5 MB", "96 MB"):
             self.assertIn(size, DOCS)
         self.assertIn(
-            "releases/tag/v3.10.641", DOCS)
+            "releases/tag/v3.10.644", DOCS)
 
     def test_version_consistent(self):
         v = f.__version__

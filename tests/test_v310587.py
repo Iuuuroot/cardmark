@@ -49,7 +49,7 @@ console.log("ok");
     def test_honest_toast_wiring(self):
         handler = JS[JS.index('$("photo-local")'):
                      JS.index('$("photo-auto")')]
-        self.assertIn('toast(t("localNoText"))', handler)
+        self.assertIn('showSheet("local-fallback-sheet")', handler)  # v646
         self.assertIn("不會拿圖片條冒充", JS)
         self.assertNotIn("contentBands(rowDark)", handler)
         self.assertIn('self._t("photo_local_none")', APP)

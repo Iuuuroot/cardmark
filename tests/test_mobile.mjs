@@ -9877,7 +9877,8 @@ console.log("mobile v3.10.586 backup tests OK");
     import.meta.url), "utf8");
   const handler = js.slice(js.indexOf('$("photo-local")'),
                            js.indexOf('$("photo-auto")'));
-  assert.ok(handler.includes('toast(t("localNoText"))'));
+  // v646: dead-end toast replaced by plain next-step sheet
+  assert.ok(handler.includes('showSheet("local-fallback-sheet")'));
   assert.ok(!handler.includes("contentBands(rowDark)"));
 }
 console.log("mobile v3.10.587 local text tests OK");
@@ -11340,7 +11341,7 @@ console.log("mobile v3.10.642 local preview tests OK");
 {
   const src = _rfsRaw(new URL("../mobile/app.js", import.meta.url), "utf8");
   if (!src.includes("改用本機讀字（不上傳），先預覽確認再建立")) throw new Error("v643 fallback wording missing");
-  if (!src.includes('app_version: "3.10.645"')) throw new Error("v643 version missing");
+  if (!src.includes('app_version: "3.10.646"')) throw new Error("v643 version missing");
   console.log("mobile v3.10.643 fallback wording tests OK");
 }
 
@@ -11366,10 +11367,23 @@ console.log("mobile v3.10.642 local preview tests OK");
 // v3.10.645: Gemini link three steps + auto-link on return
 {
   const src = _rfsRaw(new URL("../mobile/app.js", import.meta.url), "utf8");
-  if (!src.includes('app_version: "3.10.645"')) throw new Error("v645 version missing");
+  if (!src.includes('app_version: "3.10.646"')) throw new Error("v645 version missing");
   if (!src.includes("三步就好，不用打字")) throw new Error("v645 three steps missing");
   if (!src.includes("tryAutoLinkGemini")) throw new Error("v645 auto link missing");
   if (!src.includes("geminiLinkAt = Date.now()")) throw new Error("v645 link timestamp missing");
   if (!src.includes("本機做卡（不上傳）")) throw new Error("v645 local no-upload wording missing");
   console.log("mobile v3.10.645 gemini link tests OK");
+}
+
+// v3.10.646: unsupported device gets real next steps
+{
+  const src = _rfsRaw(new URL("../mobile/app.js", import.meta.url), "utf8");
+  const html = _rfsRaw(new URL("../mobile/index.html", import.meta.url), "utf8");
+  if (!src.includes('app_version: "3.10.646"')) throw new Error("v646 version missing");
+  if (!src.includes("localFallbackKind")) throw new Error("v646 fallback kind missing");
+  if (!src.includes("沒有內建讀字功能")) throw new Error("v646 unsupported copy missing");
+  if (!html.includes('id="local-fallback-paste"')) throw new Error("v646 paste path missing");
+  if (!html.includes('id="local-fallback-box"')) throw new Error("v646 box path missing");
+  if (!html.includes('id="local-fallback-gemini"')) throw new Error("v646 gemini path missing");
+  console.log("mobile v3.10.646 local fallback tests OK");
 }

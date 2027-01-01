@@ -70,7 +70,7 @@ class SplitterTest(unittest.TestCase):
     def test_no_false_claims(self):
         self.assertNotIn("deskewed", OCR)
         self.assertNotIn("import cv2", OCR)
-        self.assertIn("not bundled", OCR)
+        self.assertIn("connected components", OCR)  # v646 wired
 
 
 class WiringTest(unittest.TestCase):

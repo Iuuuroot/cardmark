@@ -18,8 +18,8 @@ class GeminiLinkTest(unittest.TestCase):
         self.assertIn("96.5 MB",html); self.assertIn("96 MB",html)
         self.assertNotIn("v3.10.641",html)
     def test_version_bumped(self):
-        self.assertIn('"3.10.645"',(ROOT/"package.json").read_text())
-        self.assertIn("cardmark-v3.10.645",(ROOT/"mobile/sw.js").read_text())
+        import flashdrill as _f; self.assertIn(chr(34)+_f.__version__+chr(34),(ROOT/"package.json").read_text())
+        import flashdrill as _f; self.assertIn("cardmark-v"+_f.__version__,(ROOT/"mobile/sw.js").read_text())
     def test_scroll_repair_untouched(self):
         css=(ROOT/"mobile/style.css").read_text(encoding="utf-8")
         layer=css.split("v3.10.644 scroll repair")[1]
