@@ -5,7 +5,7 @@ class GeminiLinkTest(unittest.TestCase):
     def test_three_steps_and_honest_note(self):
         js=(ROOT/"mobile/app.js").read_text(encoding="utf-8")
         self.assertIn("這是貼 Key，不是登入",js)
-        self.assertIn("Google 沒有開放讓 App 直接用你的 Gemini 帳號登入",js)
+        self.assertIn("1. 開 Google AI Studio 登入",js)
         self.assertIn("pasting a key, not signing in",js)
     def test_auto_link_on_return(self):
         js=(ROOT/"mobile/app.js").read_text(encoding="utf-8")
@@ -14,7 +14,7 @@ class GeminiLinkTest(unittest.TestCase):
         self.assertIn("600000",js)
     def test_website_points_at_v644(self):
         html=(ROOT/"docs/index.html").read_text(encoding="utf-8")
-        self.assertIn("releases/tag/v3.10.649",html)
+        self.assertIn("releases/tag/v3.10.650",html)
         self.assertIn("96.5 MB",html); self.assertIn("96 MB",html)
         self.assertNotIn("v3.10.641",html)
     def test_version_bumped(self):

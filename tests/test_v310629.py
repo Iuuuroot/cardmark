@@ -83,7 +83,7 @@ class WhiteIconTest(unittest.TestCase):
 
     def test_website_downloads_v641(self):
         html = read("docs", "index.html")
-        self.assertIn("v3.10.649", html)
+        self.assertIn("v3.10.650", html)
         self.assertNotIn("v3.10.616", html)
         for size in ("13.9 MB", "96.5 MB", "96 MB"):
             self.assertIn(size, html)

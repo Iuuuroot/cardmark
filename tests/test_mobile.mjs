@@ -11468,3 +11468,13 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (!html.includes('id="learn-path-start"')) throw new Error("v650 path button missing");
   console.log("mobile v3.10.650 guided path tests OK");
 }
+
+// v3.10.651: bottom 3 doors + undo toast
+{
+  const html = _rfsRaw(new URL("../mobile/index.html", import.meta.url), "utf8");
+  const css = _rfsRaw(new URL("../mobile/style.css", import.meta.url), "utf8");
+  for (const k of ['data-nav="home"','data-nav="create"','data-nav="library"','id="undo-toast"','id="reveal"'])
+    if (!html.includes(k)) throw new Error("v651 missing " + k);
+  if (!css.includes("prefers-reduced-motion")) throw new Error("v651 reduced motion missing");
+  console.log("mobile v3.10.651 bottom nav tests OK");
+}
