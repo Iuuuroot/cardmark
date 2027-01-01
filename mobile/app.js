@@ -7620,7 +7620,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.670",
+    app_version: "3.10.671",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -12563,7 +12563,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   const cleanName = shareSingleLine(name);
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.670",
+    share_version: SHARE_VERSION, app_version: "3.10.671",
     name: [...cleanName].slice(0, 120).join("") ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -24475,18 +24475,17 @@ if (typeof document !== "undefined") {
   }
   let themeSwitchTimer = 0;
   function beginThemeSwitch() {
-    // v3.10.384: crossfade every surface together.  Only
-    // body/pills transitioned before; card/dashboard/sheet
-    // snapped, so mid-toggle was grey body + dark cards +
-    // light pills.  The class is temporary (380ms) so the
-    // transition cost is not paid on every state change;
-    // the reflow makes the class take effect before the
-    // variables flip, and the timer resets on rapid
-    // re-toggles.  Reduced motion flips instantly.
+    // v3.10.671: no forced reflow on theme tap.  The old
+    // void offsetHeight read existed to start the v384
+    // crossfade, but theme-switching has disabled every
+    // transition since v666, so the read only forced a
+    // full synchronous layout on each tap (real-device
+    // theme lag).  Class + timer only; vars swap in the
+    // coalesced rAF in applyTheme.  Gemini checked;
+    // perspective layer hack rejected (containing block).
     const root = document.documentElement;
     if (!prefersReducedMotion()) {
       root.classList.add("theme-switching");
-      void root.offsetHeight;
       clearTimeout(themeSwitchTimer);
       themeSwitchTimer = setTimeout(() =>
         root.classList.remove("theme-switching"), 260);

@@ -4989,3 +4989,10 @@ header{contain:layout paint}
 [id$="-sheet"],#sheet{overscroll-behavior:contain}
 .sheet-card{overscroll-behavior:contain}
 .result,.deck-row,.browser-item{contain-intrinsic-size:auto 64px}
+
+/* v3.10.671 perf续修 (Gemini checked; perspective rejected):
+   sheet/header/card backface hidden so transform animation
+   does not flicker/ghost on Android WebView. Top-level
+   surfaces only, never list rows (layer limit). */
+.sheet-card,header,#card{backface-visibility:hidden;
+  -webkit-backface-visibility:hidden}
