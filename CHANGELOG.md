@@ -1,5 +1,9 @@
 # Changelog
 
+## [3.10.654] - 2027-01-01
+
+v3.10.654 — Slim bottom bar (plain words): the Home / Create / Library bar is now one slim horizontal row with icon and short label side by side, text never stacks vertically, and page content gets bottom room so More and Add card are never covered. Card-making (Gemini API and on-device), four modes, scrolling and back layering unchanged. 底部列變瘦（白話）：首頁／建立／圖書室改成一條瘦的橫排，圖示和短字並排、文字不再直排，內容底部留白，更多和新增卡不會被壓住。做卡（Gemini API 與本機）、四模式、滑動、返回不變。 Local headless checks only; real-device unverified。牌組封面＋今日推薦。
+
 ## [3.10.653] - 2027-01-01
 
 v3.10.653 — Exam your way, match weak cards first, backup explained (plain words): the timed exam sheet now asks scope (current / all / mistakes / starred), question type (multiple choice / true-false / mixed), count and minutes, and finishing still offers retry wrong-and-unanswered only. Match now deals your weakest cards first and shows the best time while you play. Import/export says plainly: backup JSON holds all decks and progress for switching phones, CSV/Anki/.md holds only the current deck, and importing a backup asks merge or overwrite. Card-making (Gemini API and on-device), four modes, scrolling and back layering unchanged. 考試自己選、配對弱卡優先、備份講清楚（白話）：計時考試現在可以選範圍（目前範圍／全部／錯題／收藏）、題型（選擇題／是非題／混合）、題數和分鐘，考完照樣可以只重考答錯和沒答的。配對現在先出最弱的卡，玩的時候就看得到最佳時間。匯入匯出白話說明：備份 JSON 含全部牌組和進度、換手機用這個，CSV／Anki／.md 只有目前牌組，匯入備份會問合併或覆蓋、不會直接蓋掉。做卡（Gemini API 與本機）、四模式、滑動、返回不變。 Local headless checks only; real-device unverified。牌組封面＋今日推薦。
