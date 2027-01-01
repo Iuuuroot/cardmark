@@ -11563,3 +11563,15 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (block657.includes("touch-action:")) throw new Error("v657 touched scrolling");
   console.log("mobile v3.10.657 local steps tests OK");
 }
+
+// v3.10.658: diagram label pins
+{
+  const js = _rfsRaw(new URL("../mobile/app.js", import.meta.url), "utf8");
+  for (const k of ["parsePins","pinSyntax","diagramHtml","pinHint","先在答案框寫名稱"])
+    if (!js.includes(k)) throw new Error("v658 missing " + k);
+  const html = _rfsRaw(new URL("../mobile/index.html", import.meta.url), "utf8");
+  if (!html.includes('data-photo-mode="pin"')) throw new Error("v658 pin tool missing");
+  const css = _rfsRaw(new URL("../mobile/style.css", import.meta.url), "utf8");
+  if (!css.includes(".pin-mark")) throw new Error("v658 pin css missing");
+  console.log("mobile v3.10.658 diagram label tests OK");
+}
