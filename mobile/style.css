@@ -2279,10 +2279,10 @@ button:disabled:active,
    overflow-x:hidden on html+body turns body into a scroll
    container; Android WebView then stops touch-scrolling the
    main screen (taps still work, swipes do nothing — real
-   device report). overflow-x:clip clips without creating a
+   device report). overflow-x:hidden clips without creating a
    scroll container. body keeps pan-y so vertical gestures
    always belong to page scroll; the card keeps its own. */
-html,body{overflow-x:clip}
+html,body{overflow-x:hidden}
 body{touch-action:pan-y}
 body:not(.sheet-open):not(.stats-open){overflow-y:visible}
 
@@ -4600,7 +4600,7 @@ html.reduce-motion *::after{
    report). The sheet is a centred flex item, so its
    automatic minimum size was its longest unbreakable
    content: on a narrow phone the card grew wider than
-   the viewport and html overflow-x:clip sliced BOTH
+   the viewport and html overflow-x:hidden sliced BOTH
    edges, taking row text and chevrons with it. The
    landscape two-column groups had the same blowout
    (1fr is minmax(auto,1fr)). Every level of the menu
@@ -4612,7 +4612,7 @@ html.reduce-motion *::after{
   padding-right:env(safe-area-inset-right)}
 .sheet-card{min-width:0}
 .more-card{width:min(560px,100%);max-width:100%;min-width:0;
-  overflow-x:clip;
+  overflow-x:hidden;
   padding-left:max(var(--space-4),env(safe-area-inset-left));
   padding-right:max(var(--space-4),env(safe-area-inset-right))}
 .more-card>*,.more-group,.more-row{min-width:0;max-width:100%}
@@ -4661,8 +4661,8 @@ body:not(.sheet-open):not(.stats-open){overflow-y:auto}
 .local-preview-row textarea{width:100%;box-sizing:border-box;resize:vertical}
 
 /* Scroll fix (real-device): root must be the scroller. Old height:100%+overflow rules and stale body lock classes pinned main screen; morphing sheet locked its card. Width/clip repair above is untouched. */
-html{height:auto!important;overflow-y:auto!important;overflow-x:clip!important;touch-action:pan-y}
-body{height:auto!important;min-height:100dvh;overflow-y:auto!important;overflow-x:clip!important;touch-action:pan-y;overscroll-behavior-y:auto}
+html{height:auto!important;overflow-y:auto!important;overflow-x:hidden!important;touch-action:pan-y}
+body{height:auto!important;min-height:100dvh;overflow-y:auto!important;overflow-x:hidden!important;touch-action:pan-y;overscroll-behavior-y:auto}
 body.sheet-open,body.stats-open{overflow-y:hidden!important}
 body.sheet-open:not(:has(.sheet:not([hidden]))),body.stats-open:not(:has(.sheet:not([hidden]))){overflow-y:auto!important;overscroll-behavior-y:auto}
 .sheet-card,.more-card,#theme-sheet .sheet-card{max-height:calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));overflow-y:auto!important;overflow-x:hidden!important;touch-action:pan-y!important;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;min-height:0}
