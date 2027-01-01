@@ -4,7 +4,7 @@
 // tests/test_v360.py + tests/test_mobile.mjs cross-check this
 // list against mobile/ on disk and OFFLINE_SHELL in app.js, so
 // a new asset can never silently miss the precache.
-const CACHE = "cardmark-v3.10.647";
+const CACHE = "cardmark-v3.10.648";
 const SHELL = ["./", "index.html", "style.css", "app.js",
                "manifest.json", "icon-180.png", "icon-192.png", "icon-512.png",
                "icon-maskable-512.png",
@@ -13,7 +13,7 @@ const SHELL = ["./", "index.html", "style.css", "app.js",
 // The shell trio the app cannot boot without.  Icons, the
 // manifest and the font degrade gracefully; these do not.
 const CORE = ["index.html", "style.css", "app.js"];
-// v3.10.647: bundled OCR engine assets (ocr/) are heavy
+// v3.10.648: bundled OCR engine assets (ocr/) are heavy
 // and lazy-loaded; they live in their own cache, filled
 // on first use, never precached (instant open) and never
 // deleted by a shell update.

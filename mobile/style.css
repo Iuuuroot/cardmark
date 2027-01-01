@@ -4723,3 +4723,21 @@ body.sheet-open:not(:has([id$="-sheet"]:not([hidden]),#sheet:not([hidden]),#stat
 .mode-grid,.theme-grid{touch-action:pan-y}
 body.sheet-open:has(#more-sheet:not([hidden]),#theme-sheet:not([hidden]),#image-sheet:not([hidden])),body.stats-open:has([id$="-sheet"]:not([hidden])){overflow-y:hidden!important}
 .deck-sheet-head,.sheet-card>h2{touch-action:pan-y!important}
+
+/* v3.10.648 theme layer (design principles, native only:
+   ThinkUI restraint, Taste/Impeccable hierarchy, Emil
+   motion already tokenised). One soft accent per theme;
+   hairline/track/card derive from that accent so all 24
+   themes share one layer logic: bg < card < panel, tinted
+   hairline instead of one generic warm grey. Colours only
+   -- no layout, overflow or touch rules here. */
+:root{
+  --card:color-mix(in srgb,var(--panel) 52%,var(--bg));
+  --hair:color-mix(in srgb,var(--accent) 16%,var(--bg));
+  --track:color-mix(in srgb,var(--accent) 10%,var(--panel));
+  --mode:var(--track);--badge:var(--track);
+  --shadow:color-mix(in srgb,var(--accent) 14%,transparent);
+}
+.theme-swatch{box-shadow:0 6px 18px var(--shadow)}
+.theme-swatch.on{outline-width:2px;outline-offset:2px}
+.pill.ghost,.grade{border:1px solid var(--hair)}

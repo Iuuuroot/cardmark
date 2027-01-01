@@ -7593,7 +7593,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.647",
+    app_version: "3.10.648",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -12466,7 +12466,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   const cleanName = shareSingleLine(name);
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.647",
+    share_version: SHARE_VERSION, app_version: "3.10.648",
     name: [...cleanName].slice(0, 120).join("") ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -15161,6 +15161,16 @@ function recoveryNoticeQueued(current, next) {
 // v3.9.6: pure overlay-open decision (hidden or closing
 // sheets do not block), so stacked-overlay and Esc /
 // backdrop dismissal scenarios are unit-testable.
+// v3.10.648: Android back / browser back layering.
+// Keyboard first (blur, stay), then only the top sheet or
+// page closes, and back leaves the app only from the main
+// screen with nothing open.  Pure so it is unit-testable.
+function backActionPlan(input) {
+  const o = input || {};
+  if (o.typing) return "blur";
+  if (o.overlayOpen) return "close";
+  return "exit";
+}
 function anySheetOpenFrom(states) {
   // v3.10.0 fail-open: junk input (non-array, throwing
   // getters) must never throw into the commit path or
@@ -16629,7 +16639,7 @@ if (typeof module !== "undefined" && module.exports) {
                      recoveryNoticePriority,
                      recoveryNoticeWins,
                      recoveryNoticeQueued,
-                     afterFeedbackPause, anySheetOpenFrom,
+                     afterFeedbackPause, anySheetOpenFrom, backActionPlan,
                      MC_FEEDBACK_OK_MS, MC_FEEDBACK_WRONG_MS,
                      CARD_ADVANCE_EXIT_MS, CARD_ADVANCE_ENTER_MS,
                      mcFeedbackPauseMs, cardAdvancePlan,
@@ -19168,7 +19178,14 @@ if (typeof document !== "undefined") {
     syncModalIsolation();
     if (at !== sheetFocusStack.length) return;  // not top: keep focus
     const back = entry.returnFocus;
-    if (back && document.contains(back) &&
+    // v3.10.648: returning focus into a text field pops
+    // the keyboard over whatever is underneath (real
+    // device: photo sheet back -> More + keyboard).
+    // Land on the host button / sheet below instead.
+    const backIsField = back && (back.tagName === "INPUT" ||
+      back.tagName === "TEXTAREA" || back.tagName === "SELECT" ||
+      back.isContentEditable);
+    if (back && !backIsField && document.contains(back) &&
         !back.closest("[hidden]") && !back.closest(".closing") &&
         !back.closest("[inert]")) {
       back.focus({ preventScroll: true });
@@ -29264,6 +29281,29 @@ if (typeof document !== "undefined") {
     };
   }
   installEdgeBack();
+  // v3.10.648: system back layering.  A history sentinel
+  // turns Android/browser back into popstate: keyboard
+  // blurs first, then only the top sheet/page closes
+  // (same dispatch as Esc, so per-sheet cleanup runs),
+  // and back leaves only from the bare main screen.
+  // Closing never reopens More or refocuses a field.
+  try {
+    history.pushState({ cardmarkBack: 1 }, "");
+    window.addEventListener("popstate", () => {
+      const ae = document.activeElement;
+      const typing = !!ae && (ae.tagName === "INPUT" ||
+        ae.tagName === "TEXTAREA" || ae.tagName === "SELECT" ||
+        ae.isContentEditable);
+      const plan = backActionPlan({
+        typing, overlayOpen: anySheetOpen() ||
+          !!exam || !$("learn-bar").hidden ||
+          !$("mc-bar").hidden });
+      if (plan === "exit") { history.back(); return; }
+      history.pushState({ cardmarkBack: 1 }, "");
+      if (plan === "blur") { ae.blur(); return; }
+      dispatchShortcut("close");
+    });
+  } catch (e) { /* file:// etc: back stays native */ }
   // Sticky heads gain their material only once content is
   // actually scrolling under them (iOS scroll-edge effect);
   // at rest the sheet/page background shows through clean.
