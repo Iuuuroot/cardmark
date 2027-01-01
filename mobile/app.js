@@ -7620,7 +7620,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.667",
+    app_version: "3.10.668",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -12563,7 +12563,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   const cleanName = shareSingleLine(name);
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.667",
+    share_version: SHARE_VERSION, app_version: "3.10.668",
     name: [...cleanName].slice(0, 120).join("") ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -17973,13 +17973,23 @@ if (typeof document !== "undefined") {
       setTimeout(() => document.documentElement.classList
         .remove("theme-switching"), 200)));
     const info = themeInfo(state.theme);
-    document.documentElement.dataset.theme = state.theme;
-    document.documentElement.style.colorScheme =
-      info.dark ? "dark" : "light";
-    document.documentElement.style.background = info.bg;
-    if (!themeMeta) themeMeta =
-      document.querySelector('meta[name="theme-color"]');
-    if (themeMeta) themeMeta.content = info.bg;
+    // v3.10.668: coalesce rapid theme taps into one frame
+    // (Gemini rAF batching, locally checked): only the last
+    // tap in a frame paints, no style-recalc thrash.
+    if (applyTheme._raf) cancelAnimationFrame(applyTheme._raf);
+    const wantTheme = state.theme;
+    applyTheme._raf = requestAnimationFrame(() => {
+      applyTheme._raf = 0;
+      if (appliedTheme !== wantTheme) return;
+      // whole swap in one frame: no split background/dataset
+      document.documentElement.dataset.theme = wantTheme;
+      document.documentElement.style.colorScheme =
+        info.dark ? "dark" : "light";
+      document.documentElement.style.background = info.bg;
+      if (!themeMeta) themeMeta =
+        document.querySelector('meta[name="theme-color"]');
+      if (themeMeta) themeMeta.content = info.bg;
+    });
     // Tiny side key for the head script: reading the theme on
     // the next boot must not JSON.parse megabytes of state.
     try { localStorage.setItem("cardmark.theme.v1", state.theme); }

@@ -656,7 +656,7 @@ button:focus-visible,input:focus-visible{
   color:var(--fg);font-size:19px;font-weight:500;line-height:1.55;
   text-align:center;display:flex;align-items:center;
   justify-content:center;overflow-wrap:break-word;
-  box-shadow:0 14px 30px var(--shadow);will-change:transform;
+  box-shadow:0 14px 30px var(--shadow);
   transition:border-color .22s,background .22s}
 .blocks-block.danger{border-color:var(--red);
   background:color-mix(in srgb,var(--red) 16%,var(--card))}
@@ -4969,3 +4969,9 @@ body,#card,.sheet-card,.more-card{transition:none}
 [id$="-sheet"],#sheet{contain:layout paint}
 .sheet-card{contain:layout paint}
 header{contain:layout paint}
+
+/* v3.10.668 perf续修 (Gemini checked): will-change only while a sheet
+   is actually animating, never permanent (GPU memory on WebView). */
+.sheet-card{will-change:auto}
+[id$="-sheet"]:not([hidden]) .sheet-card,#sheet:not([hidden]) .sheet-card{will-change:transform,opacity}
+[id$="-sheet"].closing .sheet-card,#sheet.closing .sheet-card{will-change:transform,opacity}
