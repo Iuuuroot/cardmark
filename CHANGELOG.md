@@ -1,5 +1,10 @@
 # Changelog
 
+## [3.10.676] - 2027-01-02
+
+- plain words / 白話：主卡片自己更新；網站下載同步上一版。
+- v3.10.676 — The study card updates on its own (plain words): the main card now updates by itself, so flipping or swiping it no longer makes the phone redo the page around it; website downloads point at v675. Gemini API card-making, four modes, scrolling and back unchanged. 主卡片自己更新（白話）：主卡片自己更新，翻面或滑動時手機不用重算周圍頁面，更輕。網站下載同步 v675。Gemini API 做卡、四模式、滑動、返回不變。 Local headless checks only; real-device unverified。
+
 ## [3.10.675] - 2027-01-02
 
 - plain words / 白話：列表每列自己更新；網站下載同步上一版。
