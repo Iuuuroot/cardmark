@@ -258,6 +258,11 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
       <h2 data-i18n="deckTitle">選擇牌組</h2>
       <button id="deck-close" class="pill ghost" ><svg class="svg-icon btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 12H5M10.5 5.5L4 12l6.5 6.5"/></svg> <span data-i18n="statsBack">返回</span></button>
     </div>
+    <div class="lib-tabs" role="tablist" aria-label="圖書室">
+      <button type="button" class="lib-tab on" role="tab" aria-selected="true">字卡集</button>
+      <button type="button" id="lib-tab-folders" class="lib-tab" role="tab" aria-selected="false">資料夾</button>
+      <button type="button" id="lib-tab-mistakes" class="lib-tab" role="tab" aria-selected="false">⚠ 錯題本</button>
+    </div>
     <div id="deck-list"></div>
   </div>
 </div>
@@ -395,6 +400,14 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
       <button id="haptics-toggle" class="more-row" data-icon="vibrate" role="switch" aria-checked="true">觸感回饋 <svg class="svg-icon btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 12.5l5 5L20 6.5"/></svg></button>
       <p class="folder-hint" data-i18n="hapticsHint">答對／答錯時手機輕震一下；不支援震動的手機（例如 iPhone 瀏覽器）開了也沒效果。</p>
       <button id="theme-open" class="more-row" data-icon="theme" aria-haspopup="dialog" aria-expanded="false"><span data-i18n="themeMore">更多主題</span><span id="theme-current" class="theme-current"></span></button>
+      <p class="folder-hint">朗讀語速（離線發音，自動分英文／繁中／日文）</p>
+      <div id="tts-rate-row" class="lib-tabs" role="group" aria-label="朗讀語速">
+        <button type="button" class="lib-tab" data-rate="0.6" aria-pressed="false">0.6x</button>
+        <button type="button" class="lib-tab" data-rate="0.8" aria-pressed="false">0.8x</button>
+        <button type="button" class="lib-tab on" data-rate="1" aria-pressed="true">1x</button>
+        <button type="button" class="lib-tab" data-rate="1.25" aria-pressed="false">1.25x</button>
+        <button type="button" class="lib-tab" data-rate="1.5" aria-pressed="false">1.5x</button>
+      </div>
       <label class="gemini-key-row" for="gemini-key" data-i18n="geminiKey">Gemini 連結（拍照自動做卡；鑰匙加密存在這台裝置，不用打字）</label><input id="gemini-key" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-i18n-aria="geminiKey">
       <button id="gemini-link" class="more-row" data-icon="geminilink" data-i18n="geminiLink">一鍵連結自己的 Gemini</button>
       <button id="gemini-paste" class="more-row" data-icon="geminipaste" data-i18n="geminiPaste">貼上並連結</button>

@@ -4793,3 +4793,9 @@ h1{font-weight:600;letter-spacing:-.01em} h2{font-weight:600;letter-spacing:0}
 .sheet-card{border-radius:28px}
 button{font-weight:500}
 .pill.black{font-weight:600}
+
+/* v3.10.652 library tabs + rate row: calm, roomy, 8px grid */
+.lib-tabs{display:flex;gap:8px;padding:16px 24px 8px;flex-wrap:wrap}
+.lib-tab{flex:1;min-height:44px;padding:8px 16px;border-radius:999px;border:1px solid var(--hair,var(--border,#ddd));background:transparent;color:inherit;font:inherit;font-size:15px;letter-spacing:.01em}
+.lib-tab.on{background:var(--accent,#333);color:var(--accent-fg,#fff);border-color:transparent}
+#tts-rate-row{padding:8px 0 16px}

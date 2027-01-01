@@ -5782,7 +5782,7 @@ function cleanSpeechRate(rate) {
   let [n, percent] = parsed;
   if (percent) n /= 100;
   if (n <= 0) return 1;
-  return Math.min(1.5, Math.max(0.5, n));
+  return Math.min(1.5, Math.max(0.6, n));
 }
 function dictationPlan(card) {
   const question = speechText(card.q);
@@ -7593,7 +7593,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.651",
+    app_version: "3.10.652",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -12485,7 +12485,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   const cleanName = shareSingleLine(name);
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.651",
+    share_version: SHARE_VERSION, app_version: "3.10.652",
     name: [...cleanName].slice(0, 120).join("") ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -22204,6 +22204,14 @@ if (typeof document !== "undefined") {
       return false;
     }
     const token = ++ttsSpeakToken;
+    // v3.10.652: never overlap — stop the previous reading
+    // first, even while voices are still loading.
+    try { speechSynthesis.cancel(); } catch (e) { /* ok */ }
+    if (rate === 1) {
+      try { rate = cleanSpeechRate(
+        localStorage.getItem("cardmark-tts-rate") || 1);
+      } catch (e) { rate = 1; }
+    }
     try {
       const utter = new SpeechSynthesisUtterance(text);
       utter.rate = cleanSpeechRate(rate);
@@ -30095,4 +30103,27 @@ if (typeof document !== "undefined") {
   document.getElementById("undo-toast-btn")?.addEventListener("click",()=>{
     document.getElementById("undo-grade")?.click(); if(toast) toast.hidden=true;
   });
+})();
+
+/* v3.10.652: library tabs (decks / folders / mistakes) +
+   read-aloud speed 0.6-1.5, saved on this device. */
+(function(){
+  if(typeof document==="undefined") return;
+  document.getElementById("lib-tab-folders")?.addEventListener("click",()=>{
+    document.getElementById("deck-close")?.click();
+    document.getElementById("folders-open")?.click(); });
+  document.getElementById("lib-tab-mistakes")?.addEventListener("click",()=>{
+    document.getElementById("deck-close")?.click();
+    document.getElementById("mistakes-practice")?.click(); });
+  const row=document.getElementById("tts-rate-row"); if(!row) return;
+  const paint=()=>{ let cur="1";
+    try{cur=String(cleanSpeechRate(localStorage.getItem("cardmark-tts-rate")||1));}catch(e){}
+    row.querySelectorAll("[data-rate]").forEach(b=>{
+      const on=b.dataset.rate===cur;
+      b.classList.toggle("on",on); b.setAttribute("aria-pressed",on?"true":"false"); }); };
+  row.addEventListener("click",(e)=>{
+    const b=e.target.closest("[data-rate]"); if(!b) return;
+    try{localStorage.setItem("cardmark-tts-rate",b.dataset.rate);}catch(err){}
+    paint(); });
+  paint();
 })();
