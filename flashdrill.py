@@ -123,7 +123,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import unquote as _url_unquote
 
-__version__ = "3.10.660"
+__version__ = "3.10.661"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 
@@ -2631,18 +2631,21 @@ def ocr_text_cards(lines, typed_q: str = "",
     photo is stuffed into these cards.
     """
     def clean(v):
-        return " ".join(str(v or "").split())[:1000]
+        # v3.10.661: join CJK chars OCR split with spaces.
+        return re.sub(r"([㐀-鿿]) (?=[㐀-鿿])", r"\1",
+                      " ".join(str(v or "").split()))[:1000]
     rows, seen = [], set()
     for raw in lines or []:
         line = clean(re.sub(r"^\s*(?:[-*•·]|\d+[.)、])\s*", "",
                             str(raw or "")))
         if line and line not in seen:
             seen.add(line); rows.append(line)
-    cards = []
+    cards, card_seen = [], set()
 
     def push(q, a):
         q, a = clean(q), clean(a)
-        if q and a and q != a:
+        if q and a and q != a and (q, a) not in card_seen:
+            card_seen.add((q, a))
             cards.append({"q": q, "a": a, "hint": "",
                           "tags": [], "cloze": False})
     pending = ""
