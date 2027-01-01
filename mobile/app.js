@@ -7620,7 +7620,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.666",
+    app_version: "3.10.667",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -12563,7 +12563,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   const cleanName = shareSingleLine(name);
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.666",
+    share_version: SHARE_VERSION, app_version: "3.10.667",
     name: [...cleanName].slice(0, 120).join("") ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -26480,6 +26480,29 @@ if (typeof document !== "undefined") {
     switchDeck(i);
   });
   // add card (text + photo)
+  // v3.10.667: OCR state lives here so every way of
+  // leaving this sheet can cancel a running on-device
+  // read.  Only the photo-back button used to cancel;
+  // the Cancel button (and Esc/back via closeSheet)
+  // left OCR running with the button stuck disabled.
+  let ocrWorkerPromise = null; let ocrWorkerRef = null;
+  let ocrCancelled = false; let ocrRunning = false;
+  let ocrRunId = 0;
+  const cancelOcr = () => {
+    if (!ocrRunning) return;
+    ocrRunning = false; ocrCancelled = true; ocrRunId++;
+    const btn = document.getElementById("photo-local");
+    if (btn) { btn.disabled = false;
+      btn.textContent = t("localCard"); }
+    // A worker still loading is left to finish and stay
+    // cached for the next tap; a live one is stopped.
+    if (ocrWorkerRef) {
+      const worker = ocrWorkerRef;
+      ocrWorkerRef = null; ocrWorkerPromise = null;
+      try { Promise.resolve(worker.terminate())
+        .catch(() => {}); } catch (e) {}
+    }
+  };
   function openSheet(photo) {
     dupWarned = null;
     pendingPhoto = photo || null;
@@ -26515,6 +26538,7 @@ if (typeof document !== "undefined") {
     setPlaceholder($("f-tags"), t("tagsPh"));
   }
   function closeSheet() {
+    cancelOcr();
     // v3.10.434: cancelling an edit used to leave that
     // card's text in the form, so the next "add card"
     // opened prefilled with the old card (desktop dialogs
@@ -26539,7 +26563,7 @@ if (typeof document !== "undefined") {
   });
   $("sheet-cancel").addEventListener("click", closeSheet);
   // v3.10.665: photo/draw page always has a way home.
-  $("photo-back").addEventListener("click", async () => { ocrCancelled = true; if (ocrWorkerRef) { try { await ocrWorkerRef.terminate(); } catch(e){} ocrWorkerRef=null; ocrWorkerPromise=null; } closeSheet(); });
+  $("photo-back").addEventListener("click", closeSheet);
   // Photo editor: occlusion boxes, freehand drawing baked
   // into the image on save, and crop. Strokes are stored in
   // normalised coordinates so undo/clear/crop stay exact.
@@ -26818,7 +26842,6 @@ if (typeof document !== "undefined") {
   // v3.10.647: bundled offline OCR (Tesseract.js).  The
   // engine assets live in ocr/ beside the app (CI copies
   // them in; see build-apk.yml) and load only on this tap.
-  let ocrWorkerPromise = null; let ocrWorkerRef = null; let ocrCancelled = false;
   const loadOcrEngine = (onProgress) => {
     if (ocrWorkerPromise) return ocrWorkerPromise;
     ocrWorkerPromise = (async () => {
@@ -26870,17 +26893,20 @@ if (typeof document !== "undefined") {
     }
     return c;
   };
-  const builtinOcrBlocks = async (img, typed, onProgress) => {
+  const builtinOcrBlocks = async (img, typed, onProgress, runId) => {
     const worker = await loadOcrEngine(onProgress);
     let best = [];
     for (const variant of ocrVariantPlan(
         img.naturalWidth, img.naturalHeight)) {
-      if (ocrCancelled) throw new Error("ocr-cancelled"); const canvas = await ocrVariantCanvas(img, variant);
+      if (ocrCancelled || runId !== ocrRunId)
+        throw new Error("ocr-cancelled");
+      const canvas = await ocrVariantCanvas(img, variant);
       const { data } = await Promise.race([
         worker.recognize(canvas),
         new Promise((_, rej) => setTimeout(
           () => rej(new Error("ocr-timeout")), 45000))]);
-      if (ocrCancelled) throw new Error("ocr-cancelled");
+      if (ocrCancelled || runId !== ocrRunId)
+        throw new Error("ocr-cancelled");
       const blocks = tesseractBlocks(
         data, variant.width, variant.height);
       // v3.10.666: yield between variants, UI stays alive.
@@ -26906,7 +26932,9 @@ if (typeof document !== "undefined") {
       toast(t("photoBad")); return;
     }
     const btn = $("photo-local");
+    const runId = ++ocrRunId;
     btn.disabled = true; ocrCancelled = false;
+    ocrRunning = true;
     const btnLabel = btn.textContent;
     try {
       let blocks = [];
@@ -26924,6 +26952,7 @@ if (typeof document !== "undefined") {
           });
         }
       } catch (e) { blocks = []; }
+      if (runId !== ocrRunId) return;
       const typed = { q: $("f-q").value, a: $("f-a").value };
       let engineFailed = false;
       if (ocrEnginePlan(supported,
@@ -26935,8 +26964,9 @@ if (typeof document !== "undefined") {
         btn.textContent = t("localWorking", { pct: 0 });
         try {
           blocks = await builtinOcrBlocks(img, typed,
-            (pct) => { btn.textContent =
-              t("localWorking", { pct }); });
+            (pct) => { if (runId === ocrRunId)
+              btn.textContent =
+                t("localWorking", { pct }); }, runId);
         } catch (e) { engineFailed = true; blocks = []; }
       }
       if (pendingPhoto !== localPhoto ||
@@ -26989,8 +27019,12 @@ if (typeof document !== "undefined") {
       $("local-preview-check").hidden =
         !localPreviewNeedsCheck(cards);
       showSheet("local-preview-sheet");
-    } finally { btn.disabled = false;
-      btn.textContent = btnLabel; }
+    } finally {
+      // v3.10.667: a cancelled run must not re-enable or
+      // relabel the button of a newer run.
+      if (runId === ocrRunId) { ocrRunning = false;
+        btn.disabled = false; btn.textContent = btnLabel; }
+    }
   });
   $("photo-auto").addEventListener("click", async () => {
     // v3.10.450: editing an existing photo card shows this
