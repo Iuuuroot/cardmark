@@ -11599,3 +11599,19 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (vers.size !== 1) throw new Error("v661 docs versions " + [...vers]);
   console.log("mobile v3.10.661 ocr-clean/docs tests OK");
 }
+
+// v3.10.662: OCR CJK punctuation spaces; docs one version
+{
+  const cards = m.ocrTextCards(
+    ["apple： 蘋 果 ， 好 吃 。", "banana （ 香 蕉 ）"], {});
+  if (cards[0].a !== "蘋果，好吃。")
+    throw new Error("v662 punct " + cards[0].a);
+  if ((cards[1].q + cards[1].a).includes("（ ") ||
+      (cards[1].q + cards[1].a).includes(" ）"))
+    throw new Error("v662 bracket spaces");
+  const docs = _rfsRaw(new URL("../docs/index.html",
+    import.meta.url), "utf8");
+  const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
+  if (vers.size !== 1) throw new Error("v662 docs versions " + [...vers]);
+  console.log("mobile v3.10.662 ocr-punct/docs tests OK");
+}
