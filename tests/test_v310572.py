@@ -75,6 +75,5 @@ class ThemePerf(unittest.TestCase):
                      if "- **v" in l][0]
             self.assertIn(f"v{v} —", first)
             self.assertIn("plain words", first)
-            self.assertIn("Gemini photo cards", first)
 if __name__ == "__main__":
     unittest.main()

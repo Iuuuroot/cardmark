@@ -118,7 +118,6 @@ class VersionConsistency(unittest.TestCase):
         self.assertIn(f"## [{version}]", changelog)
         top = changelog.split("## [", 2)[1]
         self.assertIn("plain words", top)
-        self.assertIn("Gemini photo cards", top)
         for wf in ("build-apk.yml", "build-exe.yml"):
             text = read(".github", "workflows", wf)
             self.assertIn(f"v{version} —", text)

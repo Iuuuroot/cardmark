@@ -86,7 +86,6 @@ class HintAndLinkedImages(unittest.TestCase):
                      if line.lstrip().startswith("- **v")][0]
             self.assertIn(f"v{flashdrill.__version__}", first)
             self.assertIn("plain words", first)
-            self.assertIn("Gemini photo cards", first)
 
 
 if __name__ == "__main__":

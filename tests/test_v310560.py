@@ -314,7 +314,6 @@ class V310560PwaUpdate(unittest.TestCase):
                    if "- **v" in line][0]
             self.assertIn(f"v{f.__version__} —", top)
             self.assertIn("plain words", top)
-            self.assertIn("Gemini photo cards", top)
             self.assertNotIn("v3.10.555 —", notes)
 
 

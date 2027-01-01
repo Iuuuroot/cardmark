@@ -132,7 +132,6 @@ class VersionTest(unittest.TestCase):
                    if "- **v" in line][0]
             self.assertIn("v%s —" % version, top)
             self.assertIn("plain words", top)
-            self.assertIn("Gemini photo cards", top)
 
 
 if __name__ == "__main__":

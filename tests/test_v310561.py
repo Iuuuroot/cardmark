@@ -101,7 +101,7 @@ class Wiring(unittest.TestCase):
         self.assertEqual(
             self.app.count("syncModalIsolation(id);"), 2)
         at = self.app.index("function deactivateFocusTrap")
-        body = self.app[at:at + 900]
+        body = self.app[at:at + 1600]  # v649: v648 focus guard lengthened this fn
         self.assertLess(body.index("syncModalIsolation();"),
                         body.index("back.focus"))
 
@@ -179,7 +179,6 @@ class VersionConsistency(unittest.TestCase):
         self.assertIn(f"## [{version}]", changelog)
         top = changelog.split("## [", 2)[1]
         self.assertIn("plain words", top)
-        self.assertIn("Gemini photo cards", top)
         for wf in ("build-apk.yml", "build-exe.yml"):
             notes = [line for line in
                      read(".github", "workflows", wf)
@@ -188,7 +187,6 @@ class VersionConsistency(unittest.TestCase):
             self.assertEqual(len(notes), 5, wf)
             self.assertIn(f"v{version}", notes[0])
             self.assertIn("plain words", notes[0])
-            self.assertIn("Gemini photo cards", notes[0])
 
 
 if __name__ == "__main__":
