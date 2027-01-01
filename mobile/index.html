@@ -420,7 +420,7 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
       <button type="button" id="photo-auto" class="pill black" data-i18n="autoCard">Gemini 自動做卡（需 Key）</button>
       <p class="folder-hint" data-i18n="geminiCardHint">照片會上傳給 Gemini（需要網路和 Key），自動填好題目與意思。下方「本機做卡」永遠只在這台裝置讀字、不上傳。</p>
       <button type="button" id="photo-local" class="pill ghost" data-i18n="localCard">本機做卡（不上傳）</button>
-      <p class="folder-hint" data-i18n="localCardHint">只在這台裝置讀照片裡的文字做卡，照片不會上傳，也不用網路或 Key。辨識出的題目和答案會先給你預覽確認、可以改，確認後才建立並開始測驗。想用 Gemini，就按上面「Gemini 自動做卡」，只有那個按鈕會上傳照片。</p>
+      <p class="folder-hint" data-i18n="localCardHint">只在這台裝置讀照片裡的文字做卡，照片不會上傳，也不用網路或 Key。辨識出的題目面（先看到）和答案面（翻面看到）會先給你預覽確認、可以改、不要的可以刪掉，確認後才建立並開始測驗。想用 Gemini，就按上面「Gemini 自動做卡」，只有那個按鈕會上傳照片。</p>
     </div>
     <div class="photo-tools" role="group" data-i18n-aria="ariaPhotoTools">
       <button type="button" class="pill ghost on" data-photo-mode="occ" aria-pressed="true" data-i18n="toolOcc">遮擋</button>
@@ -748,6 +748,7 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
     <h2 data-i18n="localFallbackTitle">這台裝置讀不了照片裡的字</h2>
     <p class="folder-hint" id="local-fallback-hint" data-i18n="localUnsupported">這台裝置（例如 iPhone／iPad 的瀏覽器）沒有內建讀字功能，所以本機做卡讀不了這張照片，照片沒有上傳、也沒有做成假卡。選一個方法繼續：</p>
     <div class="photo-methods">
+      <button type="button" id="local-fallback-retry" class="pill ghost" data-i18n="localFallbackRetry">再試一次本機做卡（不上傳）</button>
       <button type="button" id="local-fallback-paste" class="pill black" data-i18n="localFallbackPaste">貼上文字，自動切成字卡</button>
       <button type="button" id="local-fallback-box" class="pill ghost" data-i18n="localFallbackBox">自己在照片上框住答案</button>
       <button type="button" id="local-fallback-gemini" class="pill ghost" data-i18n="localFallbackGemini">改用 Gemini 自動做卡（會上傳）</button>

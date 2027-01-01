@@ -4659,6 +4659,9 @@ body:not(.sheet-open):not(.stats-open){overflow-y:auto}
 /* v3.10.642 local OCR editable preview */
 .local-preview-row{display:grid;gap:8px;margin:12px 0}
 .local-preview-row textarea{width:100%;box-sizing:border-box;resize:vertical}
+/* v3.10.649: visible question/answer side labels in local preview */
+.local-preview-label{display:grid;gap:4px;font-size:13px;color:var(--muted)}
+.local-preview-remove{justify-self:start}
 
 /* v3.10.644 design tokens learned, not installed: Apple/Linear
    restraint (one accent, hairlines over decoration), Hallmark
