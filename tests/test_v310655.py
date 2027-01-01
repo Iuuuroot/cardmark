@@ -9,7 +9,7 @@ class V655(unittest.TestCase):
         for p in ["package.json","pyproject.toml","mobile/sw.js","installer/cardmark.iss","mobile/app.js"]:
             self.assertIn(v, read(p), p)
         for p in [".github/workflows/build-apk.yml",".github/workflows/build-exe.yml"]:
-            self.assertIn("Smooth on phone and desktop", read(p), p)
+            self.assertIn("plain words", read(p), p)
     def test_phase4(self):
         css, js, html = read("mobile/style.css"), read("mobile/app.js"), read("mobile/index.html")
         block = css.split("v3.10.655")[1]

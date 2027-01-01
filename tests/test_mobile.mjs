@@ -11473,7 +11473,7 @@ console.log("mobile v3.10.642 local preview tests OK");
 {
   const html = _rfsRaw(new URL("../mobile/index.html", import.meta.url), "utf8");
   const css = _rfsRaw(new URL("../mobile/style.css", import.meta.url), "utf8");
-  for (const k of ['data-nav="home"','data-nav="create"','data-nav="library"','id="undo-toast"','id="reveal"'])
+  for (const k of ['id="undo-toast"','id="reveal"']) // v656: bottom nav removed by user
     if (!html.includes(k)) throw new Error("v651 missing " + k);
   if (!css.includes("prefers-reduced-motion")) throw new Error("v651 reduced motion missing");
   console.log("mobile v3.10.651 bottom nav tests OK");
@@ -11536,4 +11536,16 @@ console.log("mobile v3.10.642 local preview tests OK");
   for (const k of ["refresh-in","MutationObserver","空白鍵顯示答案"])
     if (!js.includes(k)) throw new Error("v655 js missing " + k);
   console.log("mobile v3.10.655 phase4 tests OK");
+}
+
+// v3.10.656: roomier type + bottom bar hides over sheets
+{
+  const css = _rfsRaw(new URL("../mobile/style.css", import.meta.url), "utf8");
+  const block = css.split("v3.10.656")[1];
+  for (const k of ["letter-spacing:.02em","line-height:1.65","min-height:64px","body.sheet-open .bottom-nav","visibility:hidden"])
+    if (!block.includes(k)) throw new Error("v656 missing " + k);
+  if (block.includes("touch-action:")) throw new Error("v656 touched scrolling");
+  const html656 = _rfsRaw(new URL("../mobile/index.html", import.meta.url), "utf8");
+  if (html656.includes('id="bottom-nav"')) throw new Error("v656 bottom nav not removed");
+  console.log("mobile v3.10.656 roomier tests OK");
 }

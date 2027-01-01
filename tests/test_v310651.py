@@ -9,7 +9,7 @@ class V651(unittest.TestCase):
             self.assertIn(v, read(p), p)
     def test_bottom_nav_and_undo(self):
         html, src, css = read("mobile/index.html"), read("mobile/app.js"), read("mobile/style.css")
-        for k in ['data-nav="home"','data-nav="create"','data-nav="library"','id="undo-toast"','id="reveal"']:
+        for k in ['id="undo-toast"','id="reveal"']:  # v656 bottom nav removed
             self.assertIn(k, html)
         self.assertIn("bottom-nav", src); self.assertIn("undo-toast-btn", src)
         self.assertIn("--ok:", css); self.assertIn("prefers-reduced-motion", css)

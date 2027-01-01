@@ -16,6 +16,6 @@ class V654(unittest.TestCase):
                   "padding-bottom:calc(80px"]:
             self.assertIn(k, block)
         self.assertNotIn("touch-action:", block)
-        self.assertEqual(html.count('class="bottom-nav-btn'), 3)
+        self.assertEqual(html.count('class="bottom-nav-btn'), 0)  # v656 removed
 if __name__ == "__main__":
     unittest.main()
