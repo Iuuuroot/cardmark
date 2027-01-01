@@ -1,5 +1,10 @@
 # Changelog
 
+## [3.10.673] - 2027-01-02
+
+- plain words / 白話：列表滑動更輕、不跳動；網站下載同步上一版。
+- v3.10.673 — Lists scroll lighter, no scroll jumps (plain words): long lists use faster text rendering and the page no longer jumps while you scroll; website downloads point at v672. Gemini API card-making, four modes, scrolling and back unchanged. 列表滑動更輕、不跳動（白話）：長列表改用更快的文字渲染，滑動時頁面不再被拉跳。網站下載同步 v672。Gemini API 做卡、四模式、滑動、返回不變。 Local headless checks only; real-device unverified。
+
 ## [3.10.672] - 2027-01-02
 
 - plain words / 白話：照片不搶滑動；網站下載同步上一版。
