@@ -1,5 +1,10 @@
 # Changelog
 
+## [3.10.656] - 2027-01-01
+
+v3.10.656 — Roomier type, bottom bar never covers (plain words): letter spacing and line height opened up everywhere, More rows are taller with more breathing room, helper text is smaller and quieter, and the bottom Home / Create / Library bar is removed, back to the previous More / Add card navigation, so nothing covers the storage line. Card-making (Gemini API and on-device), four modes, scrolling and back layering unchanged. 字體更鬆、底部列不壓字（白話）：全域字距行高拉開，更多頁每一列更高、留白更多，說明字變小變淡，底部首頁／建立／圖書室列拿掉，改回之前的更多／新增卡，不再壓住儲存文字。做卡（Gemini API 與本機）、四模式、滑動、返回不變。 Local headless checks only; real-device unverified。牌組封面＋今日推薦。
+
+
 ## [3.10.655] - 2027-01-01
 
 v3.10.655 — Smooth on phone and desktop (plain words): card changes now ease in with a native refresh motion (transform and opacity only, off under reduced-motion), wide screens get a calm wider column and larger card text, small phones keep text inside the card, keyboard focus is clearly visible, and the shortcut sheet spells out Space, 1–4, ? and Esc in one short line. Theme painting stays flicker-free from the first frame. Card-making (Gemini API and on-device), four modes, scrolling and back layering unchanged. 手機桌機都順（白話）：換卡用原生刷新動畫輕輕進來（只動位移和透明度，減少動態時關閉），寬螢幕欄寬和字級放大一點、小手機文字不溢出，鍵盤焦點看得清楚，快捷鍵說明一列講清空白鍵、1–4、?、Esc。主題第一幀就不閃。做卡（Gemini API 與本機）、四模式、滑動、返回不變。 Local headless checks only; real-device unverified。牌組封面＋今日推薦。
