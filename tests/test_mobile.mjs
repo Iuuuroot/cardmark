@@ -11644,3 +11644,16 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (vers.size !== 1) throw new Error("v664 docs versions " + [...vers]);
   console.log("mobile v3.10.664 perf/docs tests OK");
 }
+
+// v3.10.666: instant theme, contained sheets, OCR yield
+{
+  const css = _rfsRaw(new URL("../mobile/style.css", import.meta.url), "utf8");
+  const tail = css.slice(css.indexOf("v3.10.666"));
+  for (const k of ["transition:none!important","contain:layout paint"])
+    if (!tail.includes(k)) throw new Error("v666 css " + k);
+  const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
+  const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
+  if (vers.size !== 1 || !vers.has("3.10.665"))
+    throw new Error("v666 docs " + [...vers]);
+  console.log("mobile v3.10.666 perf/docs tests OK");
+}
