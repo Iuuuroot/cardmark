@@ -5001,3 +5001,14 @@ header{contain:layout paint}
    touch-action manipulation removes tap wait, card photos
    cannot drag/select mid-scroll. */
 #card img,.deck-card img{-webkit-user-drag:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+
+/* v3.10.673 perf续修 (Gemini checked; opaque header/OCR yield
+   already done v665-667, permanent will-change rejected):
+   optimizeLegibility forces kerning/ligature shaping on every
+   row repaint in Android WebView; faster text rendering on
+   lists, and overflow-anchor off so scroll position is never
+   yanked by off-screen row height changes. */
+body{text-rendering:optimizeSpeed}
+.more-row,.deck-row,.browser-item,.result,.test-review-item{
+  overflow-anchor:none}
+html{overflow-anchor:none}
