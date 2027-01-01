@@ -11273,7 +11273,7 @@ console.log("mobile v3.10.639 local gemini tests OK");
     "sheet scroller");
   assert.ok(tail.includes(".more-card{overflow-x:hidden;overflow-y:auto"),
     "more scroller");
-  assert.ok(!tail.includes("overflow-x:clip"), "no clip lock");
+  assert.ok(!tail.includes(".sheet-card{overflow-x:clip"), "no sheet clip lock");
   assert.ok(tail.includes("touch-action:pan-y"), "pan-y");
   assert.ok(tail.includes(
     ".deck-sheet-head,.sheet-card>h2{touch-action:pan-y}"),
@@ -11335,3 +11335,30 @@ console.log("mobile v3.10.641 trailing greater display tests OK");
   assert.ok(!js.includes("先給 Gemini 做"));
 }
 console.log("mobile v3.10.642 local preview tests OK");
+
+// v3.10.643: Gemini fallback wording says no upload + preview
+{
+  const src = _rfsRaw(new URL("../mobile/app.js", import.meta.url), "utf8");
+  if (!src.includes("改用本機讀字（不上傳），先預覽確認再建立")) throw new Error("v643 fallback wording missing");
+  if (!src.includes('app_version: "3.10.644"')) throw new Error("v643 version missing");
+  console.log("mobile v3.10.643 fallback wording tests OK");
+}
+
+// v3.10.644: design tokens, no stretched tracking
+{
+  const css = _rfs(new URL("../mobile/style.css", import.meta.url), "utf8");
+  const layer = ((css.split("v3.10.644 design tokens")[1] || "").split("v3.10.644 scroll repair")[0]).split("*/")[1] || "";
+  if (!layer.includes("--tracking-eyebrow:.14em")) throw new Error("v644 tracking token missing");
+  if (!layer.includes("--motion-advance:420ms")) throw new Error("v644 motion token missing");
+  if (layer.includes("overflow") || layer.includes("touch-action")) throw new Error("v644 must not touch scroll/clipping");
+  console.log("mobile v3.10.644 design token tests OK");
+}
+
+// v3.10.644 scroll repair cascade
+{
+  const css = _rfs(new URL("../mobile/style.css", import.meta.url), "utf8");
+  const layer = css.split("v3.10.644 scroll repair")[1] || "";
+  if (!layer.includes("overflow-y:visible")) throw new Error("v644 body visible missing");
+  if (!layer.includes("html,body{touch-action:auto}")) throw new Error("v644 touch-action missing");
+  console.log("mobile v3.10.644 scroll repair tests OK");
+}

@@ -42,8 +42,10 @@ console.log("ok");
                              capture_output=True, text=True)
         self.assertEqual(out.returncode, 0, out.stderr)
     def test_desktop_tesseract_path(self):
-        self.assertIn('shutil.which("tesseract")', APP)
-        self.assertIn("flashdrill.ocr_text_cards(", APP)
+        # v3.10.643: desktop OCR moved to cardmark_ocr
+        # (bundled engine first, then PATH).
+        self.assertIn("cardmark_ocr.available_engine()", APP)
+        self.assertIn("cardmark_ocr.recognize_image(", APP)
         self.assertIn("def _finish_text_cards(self", APP)
         self.assertIn("format_text_card(", APP)
 

@@ -55,7 +55,7 @@ class LocalNeverUploadsTest(unittest.TestCase):
         with mock.patch.object(appmod.shutil, "which",
                                lambda _n: None):
             appmod.FlashdrillApp._local_photo_cards(fake)
-        self.assertEqual(toasts, ["photo_local_none"])
+        self.assertEqual(toasts, ["photo_local_no_engine"])
         self.assertEqual(previews, [])
 
     def test_copy_plain_both_platforms(self):
