@@ -1,5 +1,9 @@
 # Changelog
 
+## [3.10.657] - 2027-01-01
+
+v3.10.657 — Local card-making in three short steps (plain words): the on-device entry now says it in a short list — tap, check the question and answer sides, confirm to create and quiz; still no upload, no network or key. More page helper text no longer touches the edge (24px sides). Version spots now checked against one source so a bump cannot miss a file. Gemini API card-making, four modes, scrolling and back layering unchanged. 本機做卡三步講清（白話）：入口說明改短條列——按本機做卡、檢查題目面和答案面、確認建立並測驗；一樣不上傳、不用網路和 Key。更多頁說明文字不貼邊（左右至少24）。版號各處改對照單一來源檢查，bump 不漏檔。Gemini API 做卡、四模式、滑動、返回不變。 Local headless checks only; real-device unverified。
+
 ## [3.10.656] - 2027-01-01
 
 v3.10.656 — Roomier type, bottom bar never covers (plain words): letter spacing and line height opened up everywhere, More rows are taller with more breathing room, helper text is smaller and quieter, and the bottom Home / Create / Library bar is removed, back to the previous More / Add card navigation, so nothing covers the storage line. Card-making (Gemini API and on-device), four modes, scrolling and back layering unchanged. 字體更鬆、底部列不壓字（白話）：全域字距行高拉開，更多頁每一列更高、留白更多，說明字變小變淡，底部首頁／建立／圖書室列拿掉，改回之前的更多／新增卡，不再壓住儲存文字。做卡（Gemini API 與本機）、四模式、滑動、返回不變。 Local headless checks only; real-device unverified。牌組封面＋今日推薦。
