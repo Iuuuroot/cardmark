@@ -1,5 +1,9 @@
 # Changelog
 
+## [3.10.664] - 2027-01-02
+
+v3.10.664 — Smoother on real phones, no grey tap box (plain words): removed full-screen blur and heavy shadows that made theme switching, sheets and the More page stutter; theme changes only swap colours with no repaint animation, sheets move with transform/opacity only, long lists skip off-screen rendering, and tapping no longer flashes a grey box (keyboard focus ring stays). Website downloads point at the verified previous release. Gemini API card-making, four modes, scrolling and back layering unchanged. 真機更順、點按不再閃灰框（白話）：拿掉讓主題切換、彈窗和更多頁卡頓的全螢幕模糊與大陰影；換主題只換顏色不重繪動畫，彈窗只用位移與淡入淡出，長列表不畫畫面外的列，點按不再出現灰色框框（鍵盤焦點框保留）。網站下載指向已驗證的上一版。Gemini API 做卡、四模式、滑動、返回不變。 Local headless checks only; real-device unverified。
+
 ## [3.10.663] - 2027-01-01
 
 v3.10.663 — Website downloads point at v662, on-device cards read cleaner (plain words): the public website download area now points at the verified previous release (APK 13.9 MB, Windows Setup 96.5 MB, portable EXE 96 MB); on-device card-making drops invisible junk characters and turns full-width letters and digits OCR leaves into normal ones, still no upload. Gemini API card-making, four modes, scrolling and back layering unchanged. 網站下載同步 v662、本機做卡讀得更乾淨（白話）：公開網站下載區指向已驗證的上一版（APK 13.9 MB、Windows Setup 96.5 MB、免安裝 EXE 96 MB）；本機做卡會拿掉看不見的雜字元，全形英文字母和數字變回正常寫法，一樣不上傳。Gemini API 做卡、四模式、滑動、返回不變。 Local headless checks only; real-device unverified。
