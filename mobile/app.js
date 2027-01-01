@@ -408,7 +408,7 @@ function clozeAnswerWord(content) {
 }
 function clozeFormAnswer(question) {
   return clozeSpans(String(question || ""))
-    .filter((m) => !/^occ:/i.test(m.content.trim()))
+    .filter((m) => !/^(occ|pin):/i.test(m.content.trim()))
     .map((m) => clozeAnswerWord(m.content))
     .filter(Boolean).join("; ");
 }
@@ -416,7 +416,8 @@ function cardFormAnswer(question, answer) {
   const typed = String(answer || "").trim();
   if (typed) return typed;
   return clozeFormAnswer(question) ||
-    parseOcclusions(String(question || ""))
+    [...parseOcclusions(String(question || "")),
+     ...parsePins(String(question || ""))]
       .map((o) => o.label).filter(Boolean).join("; ");
 }
 const CARD_FIELD_MAX = 100000;
@@ -515,7 +516,7 @@ function parseDeck(text) {
     let question = q.join("\n").trim();
     let answer = (a || []).join("\n").trim();
     const cloze = clozeSpans(question)
-      .filter((m) => !/^occ:/i.test(m.content.trim()));
+      .filter((m) => !/^(occ|pin):/i.test(m.content.trim()));
     if (cloze.length) {
       question = maskCloze(question);
       if (!answer) {
@@ -526,7 +527,8 @@ function parseDeck(text) {
       }
     }
     if (!answer) {
-      const labels = parseOcclusions(question)
+      const labels = [...parseOcclusions(question),
+        ...parsePins(question)]
         .map((o) => o.label).filter(Boolean);
       if (labels.length) answer = labels.join("; ");
     }
@@ -7618,7 +7620,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.657",
+    app_version: "3.10.658",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -10780,7 +10782,7 @@ function parseImportText(text, fmt, existing) {
     let question = clozeConvert(cleanImportField(fields.q, htmlFields));
     let answer = clozeConvert(cleanImportField(fields.a, htmlFields));
     const clozeContents = clozeSpans(question)
-      .filter((m) => !/^occ:/i.test(m.content.trim()))
+      .filter((m) => !/^(occ|pin):/i.test(m.content.trim()))
       .map((m) => m.content.trim());
     if (clozeContents.length) {
       // v3.10.598: an answer that is exactly the cloze
@@ -11084,7 +11086,7 @@ function stripOcclusions(text) {
   // v3.10.500 perf: see parseOcclusions — skip the regex
   // scan over a photo data URI when no cover can exist.
   if (!raw.includes("{{")) return raw.trim();
-  return raw.replace(OCCLUSION_RE, "").trim();
+  return raw.replace(OCCLUSION_RE, "").replace(PIN_RE, "").trim();
 }
 // v3.10.411: editors keep occlusion syntax out of the
 // question box (it read as gibberish and could be deleted
@@ -11092,7 +11094,8 @@ function stripOcclusions(text) {
 // the syntax is re-attached on save.
 function extractOcclusions(text) {
   const syntax = String(text || "").includes("{{")
-    ? [...String(text || "").matchAll(OCCLUSION_RE)]
+    ? [...String(text || "").matchAll(OCCLUSION_RE),
+       ...String(text || "").matchAll(PIN_RE)]
         .map((m) => m[0]) : [];
   return { text: stripOcclusions(text)
              .replace(/[ \t]{2,}/g, " ").trim(), syntax };
@@ -11115,6 +11118,38 @@ function occlusionHtml(html, occlusions) {
     `top:${o.y}%;width:${o.w}%;height:${o.h}%"></span>`).join("");
   return html.replace(/(<img class="card-img"[^>]*>)/,
     `<span class="occ-wrap">$1${covers}</span>`);
+}
+// v3.10.658 diagram labels: {{pin:x,y:label}} a point on
+// the image; quiz shows "?" there, reveal shows the label.
+const PIN_RE =
+  /\{\{pin:\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)(?:\s*:\s*([^{}]*?))?\s*\}\}/g;
+function parsePins(text) {
+  const out = [];
+  if (!String(text || "").includes("{{")) return out;
+  for (const m of String(text || "").matchAll(PIN_RE)) {
+    out.push({ x: Math.min(100, Math.max(0, Number(m[1]))),
+               y: Math.min(100, Math.max(0, Number(m[2]))),
+               label: (m[3] || "").trim() });
+  }
+  return out;
+}
+function pinSyntax(x, y, label) {
+  const r = (v) => Math.round(Math.min(100, Math.max(0, v)) * 10) / 10;
+  const clean = String(label || "").replace(/[{}]/g, "")
+    .replace(/\s+/g, " ").trim();
+  return "{{pin:" + r(x) + "," + r(y) +
+    (clean ? ":" + clean : "") + "}}";
+}
+function diagramHtml(html, occlusions, pins, revealed) {
+  let out = occlusionHtml(html, occlusions);
+  if (!pins.length || !out.includes('class="card-img"')) return out;
+  const marks = pins.map((p) =>
+    `<span class="pin-mark${revealed ? " shown" : ""}" style="left:${p.x}%;top:${p.y}%">` +
+    esc(revealed && p.label ? p.label : "?") + "</span>").join("");
+  if (out.includes('class="occ-wrap"'))
+    return out.replace("</span>", marks + "</span>");
+  return out.replace(/(<img class="card-img"[^>]*>)/,
+    `<span class="occ-wrap">$1${marks}</span>`);
 }
 function safeImageSrc(src) {
   // v3.10.569: mirror of desktop _safe_image_src — one
@@ -12510,7 +12545,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   const cleanName = shareSingleLine(name);
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.657",
+    share_version: SHARE_VERSION, app_version: "3.10.658",
     name: [...cleanName].slice(0, 120).join("") ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -16554,6 +16589,7 @@ if (typeof module !== "undefined" && module.exports) {
                      clozeAnswerWord, clozeFormAnswer, cardFormAnswer,
                      cardFormTooLong, CARD_FIELD_MAX, fitsChars, capChars, capImport, IMPORT_MAX_CARDS,
                      occlusionHtml, occlusionSyntax, cropOcclusionSyntax,
+                     parsePins, pinSyntax, diagramHtml,
                      extractCardImages,
                      fsrsOptimize, cleanFsrsScale, textToCards, splitPreviewState, SPLIT_MAX_CARDS,
                      searchCards, searchTokens, searchText, searchFold,
@@ -16890,7 +16926,7 @@ if (typeof document !== "undefined") {
       retentionBad: "「想記住多少」還沒填好 — 請填 80 到 97 的整數（90 是一般建議），原本的設定沒有改。",
       schedulerSaved: "✓ 排程已設為 {algorithm}",
       fsrsOptimize: "依我的紀錄調整複習間隔",
-      occHint: "在照片上拖曳框住答案，測驗時會先蓋住，翻面才看得到。", drawCard: "繪製字卡", autoCard: "Gemini 自動做卡（需 Key）", geminiKey: "Gemini 連結（拍照自動做卡；鑰匙加密存在這台裝置，不用打字）", geminiKeyPh: "已連結就不用再貼", geminiLink: "一鍵連結自己的 Gemini", geminiPaste: "貼上並連結", geminiLinkHint: "這是貼 Key，不是登入。\n1. 開 Google AI Studio 登入\n2. Create API key 並複製\n3. 回來貼上（加密存在這台裝置）", geminiGuide: "怎麼取得 Key", geminiGuideTitle: "取得 Gemini Key", geminiGuideStep1: "1. 開 Google AI Studio 登入", geminiGuideStep2: "2. Create API key 並複製", geminiGuideStep3: "3. 回來貼上（加密存在這台裝置）", geminiGuideStep4: "完成，拍照做卡。", geminiGuideOpen: "開啟 Google AI Studio", geminiGuidePaste: "我複製好了，貼上並連結", geminiGuideClose: "先不用", localWorking: "本機讀字中… {pct}%", localEngineFail: "內建離線讀字這次沒啟動成功，照片沒有上傳。再試一次，或選下面的方法繼續。", geminiLinked: "✓ Gemini 已連結，拍照就能自動做卡", geminiPasteFail: "剪貼簿裡找不到 Gemini 鑰匙 — 先按「一鍵連結」在 Google 頁面複製鑰匙，再回來貼上；或直接用本機做卡", geminiKeyMemoryOnly: "⚠ 這台裝置不支援加密保存，鑰匙只記在這次開啟期間，關掉 App 要重新連結；不想重連就用本機做卡", geminiFallbackLocal: "Gemini 這次沒做成，改用本機讀字（不上傳），先預覽確認再建立", geminiEditCard: "這張卡已經做好了，Gemini 自動做卡是給新照片用的 — 這張直接改題目與意思就好；想自動做新卡，先取消編輯，再拍照新增", geminiNeedKey: "還沒貼 Gemini Key — 貼上才能自動做卡；不想用 Key 就回上一頁按「本機做卡」", geminiWorking: "Gemini 辨識中…", geminiKeySaveFail: "⚠ Key 沒存下來 — 這台裝置空間不足。先匯出備份、刪掉不用的牌組或照片卡清出空間，再貼一次 Key；不想清也可以改用「本機做卡」", geminiQuota: "Gemini 額度用完了，已停止，不會自動付費。換一支 Key，或改用下方「本機做卡」", geminiFail: "Gemini 沒做成卡，照片還在。可以再試一次，或改用下方「本機做卡」自己做", geminiBusy: "Gemini 現在忙不過來（不是你的照片或 Key 的問題），照片還在。等一下再試，或改用下方「本機做卡」", geminiTimeout: "等 Gemini 等太久了，照片還在。可以再試一次，或改用下方「本機做卡」自己做", geminiOffline: "現在沒有網路，Gemini 用不了。改用本機做卡（不用網路），或連上網路再試。", geminiAuth: "Gemini Key 不能用（打錯或沒權限），已停止。檢查 Key，或改用下方「本機做卡」", autoDone: "✓ 已自動做成 {n} 張卡，開始測驗", autoNone: "這張照片找不到可以切成卡的內容。換一張清楚一點的，或改用「本機做卡」自己遮", photoCardTitle: "照片卡", photoFront: "照片放題目面", photoBack: "照片放答案面", photoSideHintFront: "測驗時會先看到這張照片，再想答案。", photoSideHintBack: "測驗時先看題目，翻面才會看到這張照片。", localCard: "本機做卡（不上傳）", localCardHint: "在這台裝置讀照片做卡，不上傳、不用網路和 Key。\n1. 按本機做卡\n2. 檢查題目面和答案面，可改可刪\n3. 確認後建立並測驗", localNoText: "這台裝置讀不到這張照片裡的文字，所以沒有做卡，也不會拿圖片條冒充。換一張清楚一點的照片、改用 Gemini 自動做卡，或自己在照片上框住答案再儲存。", localPreviewTitle: "先確認辨識結果", localPreviewHint: "這是這台裝置從照片讀到的題目和答案，照片沒有上傳。可以直接改，確認後才建立字卡並開始測驗。", localPreviewCheck: "⚠ 有些文字可能讀錯，請特別檢查再確認。", localPreviewConfirm: "確認建立並測驗", localPreviewQ: "題目面（測驗時先看到）", localPreviewA: "答案面（翻面才看到）", localPreviewRemove: "刪掉這張", localPreviewEmpty: "每一張都空了，沒有建立字卡。補上一張的題目面和答案面，或按取消。", localFallbackRetry: "再試一次本機做卡（不上傳）", localFallbackTitle: "這台裝置讀不了照片裡的字", localUnsupported: "這台裝置沒有內建讀字功能，App 內建的離線讀字這次也沒讀成功，所以沒有做卡，照片沒有上傳、也沒有做成假卡。選一個方法繼續：", localFallbackNoText: "這台裝置讀不到這張照片裡的文字，所以沒有做卡，照片沒有上傳。換一張清楚一點的照片，或選一個方法繼續：", localFallbackPaste: "貼上文字，自動切成字卡", localFallbackBox: "自己在照片上框住答案", localFallbackGemini: "改用 Gemini 自動做卡（會上傳）", geminiCardHint: "照片會上傳給 Gemini（需要網路和 Key），自動填好題目與意思。下方「本機做卡」永遠只在這台裝置讀字、不上傳。", toolOcc: "遮擋", toolDraw: "繪製", toolCrop: "裁切", ariaPhotoTools: "照片工具", ariaDrawTools: "畫筆工具", ariaPhotoPreview: "你選的照片", cropApply: "套用裁切", undoDraw: "復原一筆", clearDraw: "清除繪製", drawHint: "在照片上直接畫（圈重點、寫字都可以），儲存後會跟照片一起存。", cropHint: "拖曳框出要保留的部分，再按「套用裁切」；框外會被切掉。", cropNone: "還沒框選範圍 — 先在照片上拖曳框出要保留的部分，再按套用裁切", drawNone: "還沒畫任何東西", drawColorRed: "紅色筆", drawColorBlack: "黑色筆", drawColorBlue: "藍色筆",
+      occHint: "在照片上拖曳框住答案，測驗時會先蓋住，翻面才看得到。", drawCard: "繪製字卡", autoCard: "Gemini 自動做卡（需 Key）", geminiKey: "Gemini 連結（拍照自動做卡；鑰匙加密存在這台裝置，不用打字）", geminiKeyPh: "已連結就不用再貼", geminiLink: "一鍵連結自己的 Gemini", geminiPaste: "貼上並連結", geminiLinkHint: "這是貼 Key，不是登入。\n1. 開 Google AI Studio 登入\n2. Create API key 並複製\n3. 回來貼上（加密存在這台裝置）", geminiGuide: "怎麼取得 Key", geminiGuideTitle: "取得 Gemini Key", geminiGuideStep1: "1. 開 Google AI Studio 登入", geminiGuideStep2: "2. Create API key 並複製", geminiGuideStep3: "3. 回來貼上（加密存在這台裝置）", geminiGuideStep4: "完成，拍照做卡。", geminiGuideOpen: "開啟 Google AI Studio", geminiGuidePaste: "我複製好了，貼上並連結", geminiGuideClose: "先不用", localWorking: "本機讀字中… {pct}%", localEngineFail: "內建離線讀字這次沒啟動成功，照片沒有上傳。再試一次，或選下面的方法繼續。", geminiLinked: "✓ Gemini 已連結，拍照就能自動做卡", geminiPasteFail: "剪貼簿裡找不到 Gemini 鑰匙 — 先按「一鍵連結」在 Google 頁面複製鑰匙，再回來貼上；或直接用本機做卡", geminiKeyMemoryOnly: "⚠ 這台裝置不支援加密保存，鑰匙只記在這次開啟期間，關掉 App 要重新連結；不想重連就用本機做卡", geminiFallbackLocal: "Gemini 這次沒做成，改用本機讀字（不上傳），先預覽確認再建立", geminiEditCard: "這張卡已經做好了，Gemini 自動做卡是給新照片用的 — 這張直接改題目與意思就好；想自動做新卡，先取消編輯，再拍照新增", geminiNeedKey: "還沒貼 Gemini Key — 貼上才能自動做卡；不想用 Key 就回上一頁按「本機做卡」", geminiWorking: "Gemini 辨識中…", geminiKeySaveFail: "⚠ Key 沒存下來 — 這台裝置空間不足。先匯出備份、刪掉不用的牌組或照片卡清出空間，再貼一次 Key；不想清也可以改用「本機做卡」", geminiQuota: "Gemini 額度用完了，已停止，不會自動付費。換一支 Key，或改用下方「本機做卡」", geminiFail: "Gemini 沒做成卡，照片還在。可以再試一次，或改用下方「本機做卡」自己做", geminiBusy: "Gemini 現在忙不過來（不是你的照片或 Key 的問題），照片還在。等一下再試，或改用下方「本機做卡」", geminiTimeout: "等 Gemini 等太久了，照片還在。可以再試一次，或改用下方「本機做卡」自己做", geminiOffline: "現在沒有網路，Gemini 用不了。改用本機做卡（不用網路），或連上網路再試。", geminiAuth: "Gemini Key 不能用（打錯或沒權限），已停止。檢查 Key，或改用下方「本機做卡」", autoDone: "✓ 已自動做成 {n} 張卡，開始測驗", autoNone: "這張照片找不到可以切成卡的內容。換一張清楚一點的，或改用「本機做卡」自己遮", photoCardTitle: "照片卡", photoFront: "照片放題目面", photoBack: "照片放答案面", photoSideHintFront: "測驗時會先看到這張照片，再想答案。", photoSideHintBack: "測驗時先看題目，翻面才會看到這張照片。", localCard: "本機做卡（不上傳）", localCardHint: "在這台裝置讀照片做卡，不上傳、不用網路和 Key。\n1. 按本機做卡\n2. 檢查題目面和答案面，可改可刪\n3. 確認後建立並測驗", localNoText: "這台裝置讀不到這張照片裡的文字，所以沒有做卡，也不會拿圖片條冒充。換一張清楚一點的照片、改用 Gemini 自動做卡，或自己在照片上框住答案再儲存。", localPreviewTitle: "先確認辨識結果", localPreviewHint: "這是這台裝置從照片讀到的題目和答案，照片沒有上傳。可以直接改，確認後才建立字卡並開始測驗。", localPreviewCheck: "⚠ 有些文字可能讀錯，請特別檢查再確認。", localPreviewConfirm: "確認建立並測驗", localPreviewQ: "題目面（測驗時先看到）", localPreviewA: "答案面（翻面才看到）", localPreviewRemove: "刪掉這張", localPreviewEmpty: "每一張都空了，沒有建立字卡。補上一張的題目面和答案面，或按取消。", localFallbackRetry: "再試一次本機做卡（不上傳）", localFallbackTitle: "這台裝置讀不了照片裡的字", localUnsupported: "這台裝置沒有內建讀字功能，App 內建的離線讀字這次也沒讀成功，所以沒有做卡，照片沒有上傳、也沒有做成假卡。選一個方法繼續：", localFallbackNoText: "這台裝置讀不到這張照片裡的文字，所以沒有做卡，照片沒有上傳。換一張清楚一點的照片，或選一個方法繼續：", localFallbackPaste: "貼上文字，自動切成字卡", localFallbackBox: "自己在照片上框住答案", localFallbackGemini: "改用 Gemini 自動做卡（會上傳）", geminiCardHint: "照片會上傳給 Gemini（需要網路和 Key），自動填好題目與意思。下方「本機做卡」永遠只在這台裝置讀字、不上傳。", toolOcc: "遮擋", toolPin: "標籤", toolDraw: "繪製", toolCrop: "裁切", pinHint: "先在答案框寫名稱，再點照片上的位置加標籤；測驗時先看到 ?，翻面才看到名稱。", pinAdded: "✓ 標籤加好了", pinNeedLabel: "先在答案框寫這個位置的名稱，再點照片", ariaPhotoTools: "照片工具", ariaDrawTools: "畫筆工具", ariaPhotoPreview: "你選的照片", cropApply: "套用裁切", undoDraw: "復原一筆", clearDraw: "清除繪製", drawHint: "在照片上直接畫（圈重點、寫字都可以），儲存後會跟照片一起存。", cropHint: "拖曳框出要保留的部分，再按「套用裁切」；框外會被切掉。", cropNone: "還沒框選範圍 — 先在照片上拖曳框出要保留的部分，再按套用裁切", drawNone: "還沒畫任何東西", drawColorRed: "紅色筆", drawColorBlack: "黑色筆", drawColorBlue: "藍色筆",
       occAdded: "✓ 已加入遮蓋，儲存後生效", occClear: "清除遮蓋", occNone: "還沒有遮蓋 — 在照片上拖曳框住答案", occCleared: "✓ 遮蓋已清除，儲存後生效", occCount: "已有 {n} 個遮蓋，測驗時會先蓋住、翻面才看得到", occTooSmall: "框太小了 — 在照片上拖大一點，框住要蓋住的答案", cropTooSmall: "框太小了 — 在照片上拖大一點，框出要保留的部分",
       fsrsOptimizeNeed: "需要至少 50 筆複習紀錄（目前 {samples} 筆），先複習一陣子再來。",
       fsrsOptimizeDone: "✓ 已依 {samples} 筆紀錄調整：之後複習間隔會{dir}一點，不用再設定。",
@@ -17430,7 +17466,7 @@ if (typeof document !== "undefined") {
       retentionBad: "How much to remember is not saved — enter a whole number from 80 to 97 (90 is a good default). Your current setting is unchanged.",
       schedulerSaved: "✓ Scheduler set to {algorithm}",
       fsrsOptimize: "Tune review spacing from my history",
-      occHint: "Drag on the photo to box the answer; it stays covered until you flip the card.", drawCard: "Draw a card", autoCard: "Gemini auto-make cards (key needed)", geminiKey: "Gemini link (photo auto-cards; the key is stored encrypted on this device, no typing)", geminiKeyPh: "Already linked — nothing to paste", geminiLink: "Link your own Gemini in one tap", geminiPaste: "Paste and link", geminiLinkHint: "This is pasting a key, not signing in.\n1. Open AI Studio and sign in\n2. Create and copy a key\n3. Come back and paste", geminiGuide: "How to get a key (step by step)", geminiGuideTitle: "Get a Gemini key", geminiGuideStep1: "1. Open AI Studio and sign in", geminiGuideStep2: "2. Create and copy a key", geminiGuideStep3: "3. Come back and paste", geminiGuideStep4: "Done — make cards from photos.", geminiGuideOpen: "Open Google AI Studio", geminiGuidePaste: "Copied it — paste and link", geminiGuideClose: "Not now", localWorking: "Reading on this device… {pct}%", localEngineFail: "The built-in offline reader did not start this time; nothing was uploaded. Try again, or pick a way below.", geminiLinked: "\u2713 Gemini linked — photo auto-cards are ready", geminiPasteFail: "No Gemini key found on the clipboard — tap Link, copy the key on Google\u2019s page, then paste it here; or make the card on this device", geminiKeyMemoryOnly: "\u26a0 This device cannot store the key encrypted, so it is kept only until the app closes; relink next time, or make cards on this device", geminiFallbackLocal: "Gemini did not make cards this time; reading on this device instead (no upload) — check the preview before creating", geminiEditCard: "This card is already made — Gemini auto-make is for a new photo. Edit the question and meaning here, or cancel and add a new photo card to auto-make more", geminiNeedKey: "No Gemini key yet — paste one for auto cards, or go back and tap Make on this device", geminiWorking: "Gemini is reading the photo…", geminiKeySaveFail: "⚠ The key was not saved — this device is out of storage. Export a backup and remove unused decks or photo cards to free space, then paste the key again; or use Make on this device instead", geminiQuota: "Gemini quota is used up — stopped, no auto payment. Use another key, or make the card on this device below", geminiFail: "Gemini made no cards; your photo is still here. Retry, or make it on this device below", geminiBusy: "Gemini is busy right now (not your photo or key); your photo is still here. Wait and retry, or make it on this device below", geminiTimeout: "Gemini took too long; your photo is still here. Retry, or make it on this device below", geminiOffline: "No network right now, so Gemini cannot run. Make the card on this device instead, or reconnect and retry.", geminiAuth: "That Gemini key does not work (typo or no permission) — stopped. Check the key, or make the card on this device below", autoDone: "✓ Made {n} cards — quiz starts now", autoNone: "Nothing in this photo could be split into cards. Try a clearer photo, or cover it yourself on this device", photoCardTitle: "Photo card", photoFront: "Photo on question side", photoBack: "Photo on answer side", photoSideHintFront: "You see this photo first, then recall the answer.", photoSideHintBack: "You see the question first; the photo appears on reveal.", localCard: "Make on this device (no upload)", localCardHint: "Reads the photo on this device only — no upload, no network or key.\n1. Tap Make on this device\n2. Check question and answer sides; edit or remove\n3. Confirm to create and quiz", localNoText: "This device could not read words in this photo, so no card was made — no image strip pretending to be one. Try a clearer photo, use Gemini auto-make, or box the answer on the photo yourself and save.", localPreviewTitle: "Check the recognised text first", localPreviewHint: "These questions and answers were read from the photo on this device; the photo was not uploaded. Edit anything, then confirm to create the cards and start the quiz.", localPreviewCheck: "\u26a0 Some text may have been misread — please check it before confirming.", localPreviewConfirm: "Create cards and start quiz", localPreviewQ: "Question side (seen first)", localPreviewA: "Answer side (seen on flip)", localPreviewRemove: "Remove this card", localPreviewEmpty: "Every card is empty, so nothing was created. Fill in a question side and answer side, or cancel.", localFallbackRetry: "Try making on this device again (no upload)", localFallbackTitle: "This device cannot read words in photos", localUnsupported: "This device has no built-in word reading, and the app\u2019s built-in offline reader did not succeed this time, so no card was made. Nothing was uploaded and no fake card was made. Pick a way to continue:", localFallbackNoText: "This device could not read words in this photo, so no card was made and nothing was uploaded. Try a clearer photo, or pick a way to continue:", localFallbackPaste: "Paste text, split into cards", localFallbackBox: "Box the answer on the photo myself", localFallbackGemini: "Use Gemini auto-make instead (uploads)", geminiCardHint: "The photo is uploaded to Gemini (network and key needed); it fills in question and meaning. Make on this device below always reads words only on this device, with no upload.", toolOcc: "Cover", toolDraw: "Draw", toolCrop: "Crop", ariaPhotoTools: "Photo tools", ariaDrawTools: "Pen tools", ariaPhotoPreview: "The photo you picked", cropApply: "Apply crop", undoDraw: "Undo stroke", clearDraw: "Clear drawing", drawHint: "Draw right on the photo (circle, underline, write); it saves with the photo.", cropHint: "Drag to box the part to keep, then tap Apply crop; the rest is cut away.", cropNone: "Nothing boxed yet — drag on the photo to box the part to keep, then Apply crop", drawNone: "Nothing drawn yet", drawColorRed: "Red pen", drawColorBlack: "Black pen", drawColorBlue: "Blue pen",
+      occHint: "Drag on the photo to box the answer; it stays covered until you flip the card.", drawCard: "Draw a card", autoCard: "Gemini auto-make cards (key needed)", geminiKey: "Gemini link (photo auto-cards; the key is stored encrypted on this device, no typing)", geminiKeyPh: "Already linked — nothing to paste", geminiLink: "Link your own Gemini in one tap", geminiPaste: "Paste and link", geminiLinkHint: "This is pasting a key, not signing in.\n1. Open AI Studio and sign in\n2. Create and copy a key\n3. Come back and paste", geminiGuide: "How to get a key (step by step)", geminiGuideTitle: "Get a Gemini key", geminiGuideStep1: "1. Open AI Studio and sign in", geminiGuideStep2: "2. Create and copy a key", geminiGuideStep3: "3. Come back and paste", geminiGuideStep4: "Done — make cards from photos.", geminiGuideOpen: "Open Google AI Studio", geminiGuidePaste: "Copied it — paste and link", geminiGuideClose: "Not now", localWorking: "Reading on this device… {pct}%", localEngineFail: "The built-in offline reader did not start this time; nothing was uploaded. Try again, or pick a way below.", geminiLinked: "\u2713 Gemini linked — photo auto-cards are ready", geminiPasteFail: "No Gemini key found on the clipboard — tap Link, copy the key on Google\u2019s page, then paste it here; or make the card on this device", geminiKeyMemoryOnly: "\u26a0 This device cannot store the key encrypted, so it is kept only until the app closes; relink next time, or make cards on this device", geminiFallbackLocal: "Gemini did not make cards this time; reading on this device instead (no upload) — check the preview before creating", geminiEditCard: "This card is already made — Gemini auto-make is for a new photo. Edit the question and meaning here, or cancel and add a new photo card to auto-make more", geminiNeedKey: "No Gemini key yet — paste one for auto cards, or go back and tap Make on this device", geminiWorking: "Gemini is reading the photo…", geminiKeySaveFail: "⚠ The key was not saved — this device is out of storage. Export a backup and remove unused decks or photo cards to free space, then paste the key again; or use Make on this device instead", geminiQuota: "Gemini quota is used up — stopped, no auto payment. Use another key, or make the card on this device below", geminiFail: "Gemini made no cards; your photo is still here. Retry, or make it on this device below", geminiBusy: "Gemini is busy right now (not your photo or key); your photo is still here. Wait and retry, or make it on this device below", geminiTimeout: "Gemini took too long; your photo is still here. Retry, or make it on this device below", geminiOffline: "No network right now, so Gemini cannot run. Make the card on this device instead, or reconnect and retry.", geminiAuth: "That Gemini key does not work (typo or no permission) — stopped. Check the key, or make the card on this device below", autoDone: "✓ Made {n} cards — quiz starts now", autoNone: "Nothing in this photo could be split into cards. Try a clearer photo, or cover it yourself on this device", photoCardTitle: "Photo card", photoFront: "Photo on question side", photoBack: "Photo on answer side", photoSideHintFront: "You see this photo first, then recall the answer.", photoSideHintBack: "You see the question first; the photo appears on reveal.", localCard: "Make on this device (no upload)", localCardHint: "Reads the photo on this device only — no upload, no network or key.\n1. Tap Make on this device\n2. Check question and answer sides; edit or remove\n3. Confirm to create and quiz", localNoText: "This device could not read words in this photo, so no card was made — no image strip pretending to be one. Try a clearer photo, use Gemini auto-make, or box the answer on the photo yourself and save.", localPreviewTitle: "Check the recognised text first", localPreviewHint: "These questions and answers were read from the photo on this device; the photo was not uploaded. Edit anything, then confirm to create the cards and start the quiz.", localPreviewCheck: "\u26a0 Some text may have been misread — please check it before confirming.", localPreviewConfirm: "Create cards and start quiz", localPreviewQ: "Question side (seen first)", localPreviewA: "Answer side (seen on flip)", localPreviewRemove: "Remove this card", localPreviewEmpty: "Every card is empty, so nothing was created. Fill in a question side and answer side, or cancel.", localFallbackRetry: "Try making on this device again (no upload)", localFallbackTitle: "This device cannot read words in photos", localUnsupported: "This device has no built-in word reading, and the app\u2019s built-in offline reader did not succeed this time, so no card was made. Nothing was uploaded and no fake card was made. Pick a way to continue:", localFallbackNoText: "This device could not read words in this photo, so no card was made and nothing was uploaded. Try a clearer photo, or pick a way to continue:", localFallbackPaste: "Paste text, split into cards", localFallbackBox: "Box the answer on the photo myself", localFallbackGemini: "Use Gemini auto-make instead (uploads)", geminiCardHint: "The photo is uploaded to Gemini (network and key needed); it fills in question and meaning. Make on this device below always reads words only on this device, with no upload.", toolOcc: "Cover", toolPin: "Label", toolDraw: "Draw", toolCrop: "Crop", pinHint: "Write the name in the answer box, then tap its spot on the photo; quiz shows ? first, the name on reveal.", pinAdded: "✓ Label added", pinNeedLabel: "Write this spot\u2019s name in the answer box first, then tap the photo", ariaPhotoTools: "Photo tools", ariaDrawTools: "Pen tools", ariaPhotoPreview: "The photo you picked", cropApply: "Apply crop", undoDraw: "Undo stroke", clearDraw: "Clear drawing", drawHint: "Draw right on the photo (circle, underline, write); it saves with the photo.", cropHint: "Drag to box the part to keep, then tap Apply crop; the rest is cut away.", cropNone: "Nothing boxed yet — drag on the photo to box the part to keep, then Apply crop", drawNone: "Nothing drawn yet", drawColorRed: "Red pen", drawColorBlack: "Black pen", drawColorBlue: "Blue pen",
       occAdded: "✓ Cover added; applies after saving", occClear: "Clear covers", occNone: "No covers yet — drag on the photo to box the answer", occCleared: "✓ Covers cleared; applies after saving", occCount: "You have {n} cover(s); hidden until you flip the card", occTooSmall: "That box is too small — drag a bigger box over the answer", cropTooSmall: "That box is too small — drag a bigger box over the part to keep",
       fsrsOptimizeNeed: "Needs at least 50 review records first (have {samples}); review for a while, then come back.",
       fsrsOptimizeDone: "✓ Adjusted from {samples} reviews: gaps between reviews will get a bit {dir}. Nothing else to set.",
@@ -21073,9 +21109,9 @@ if (typeof document !== "undefined") {
         `<div class="label">${learnQ && learnQ.reverse
           ? t("learnReverse") : t("question")}</div>` +
         `<div class="q${qTier ? " " + qTier : ""}" dir="auto">${
-          revealed ? renderRich(promptText)
-            : occlusionHtml(renderRich(promptText),
-                            parseOcclusions(promptText))}</div>` +
+          diagramHtml(renderRich(promptText),
+            revealed ? [] : parseOcclusions(promptText),
+            parsePins(promptText), revealed)}</div>` +
         pips + typedChip + dictationFirst + testChip +
         (shownTags.length
           ? `<div class="tags">${shownTags.map((x) => "#" + esc(x.toUpperCase())).join("  ")}</div>` : "") +
@@ -26470,10 +26506,11 @@ if (typeof document !== "undefined") {
     });
     $("draw-tools").hidden = mode !== "draw";
     $("crop-tools").hidden = mode !== "crop";
-    if ($("occ-tools")) $("occ-tools").hidden = mode !== "occ";
+    if ($("occ-tools")) $("occ-tools").hidden = mode !== "occ" && mode !== "pin";
     $("photo-hint").textContent = t(
       mode === "draw" ? "drawHint" :
-      mode === "crop" ? "cropHint" : "occHint");
+      mode === "crop" ? "cropHint" :
+      mode === "pin" ? "pinHint" : "occHint");
   }
   function redrawStrokes() {
     const c = $("photo-canvas"), ctx = c.getContext("2d");
@@ -26518,7 +26555,14 @@ if (typeof document !== "undefined") {
   function renderOccCovers() {
     const stage = $("photo-stage");
     if (!stage) return;
-    stage.querySelectorAll(".occ-saved").forEach((el) => el.remove());
+    stage.querySelectorAll(".occ-saved,.pin-saved").forEach((el) => el.remove());
+    for (const p of parsePins(pendingOcc.join(" "))) {
+      const mark = document.createElement("span");
+      mark.className = "pin-mark shown pin-saved";
+      mark.textContent = p.label || "?";
+      mark.style.left = p.x + "%"; mark.style.top = p.y + "%";
+      stage.appendChild(mark);
+    }
     for (const o of parseOcclusions(pendingOcc.join(" "))) {
       const cover = document.createElement("span");
       cover.className = "occ-cover occ-saved";
@@ -26533,7 +26577,7 @@ if (typeof document !== "undefined") {
         ? t("occCount", { n: pendingOcc.length }) : "";
     }
     const tools = $("occ-tools");
-    if (tools) tools.hidden = photoMode !== "occ";
+    if (tools) tools.hidden = photoMode !== "occ" && photoMode !== "pin";
   }
   $("occ-clear").addEventListener("click", () => {
     if (!pendingOcc.length) { toast(t("occNone")); return; }
@@ -27148,6 +27192,12 @@ if (typeof document !== "undefined") {
       start = null; stroke = null;
       if (box) { box.remove(); box = null; }
       if (photoMode === "draw") return;
+      if (photoMode === "pin") {
+        const label = $("f-a").value.trim();
+        if (!label) { toast(t("pinNeedLabel")); return; }
+        pendingOcc.push(pinSyntax(now.x, now.y, label));
+        renderOccCovers(); toast(t("pinAdded")); return;
+      }
       if (w < 3 || h < 3) {
         // v3.10.411: a too-small drag used to vanish silently.
         toast(t(photoMode === "crop"

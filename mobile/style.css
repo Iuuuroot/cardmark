@@ -4888,3 +4888,7 @@ body{padding-bottom:calc(24px + env(safe-area-inset-bottom))}
 .more-group>.more-row{padding-left:0;padding-right:0}
 .more-card .folder-hint{padding:8px 0}
 .more-card .storage{margin-left:0;margin-right:0;padding:8px 0}
+
+/* v3.10.658 diagram label pins */
+.pin-mark{position:absolute;transform:translate(-50%,-50%);min-width:28px;height:28px;padding:0 8px;border-radius:999px;background:var(--accent);color:var(--on-accent,#fff);font-size:14px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;box-shadow:0 2px 8px rgba(0,0,0,.25);pointer-events:none;white-space:nowrap}
+.pin-mark.shown{background:var(--panel);color:var(--text);border:1.5px solid var(--accent)}
