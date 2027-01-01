@@ -7620,7 +7620,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.660",
+    app_version: "3.10.661",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -12563,7 +12563,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   const cleanName = shareSingleLine(name);
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.660",
+    share_version: SHARE_VERSION, app_version: "3.10.661",
     name: [...cleanName].slice(0, 120).join("") ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -16253,18 +16253,25 @@ function ocrLinePair(line) {
   return null;
 }
 function ocrTextCards(lines, typed) {
+  // v3.10.661: OCR often splits Chinese with spaces
+  // (蘋 果); join CJK neighbours back before splitting.
   const clean = (v) => capChars(
-    String(v || "").replace(/\s+/g, " ").trim(), 1000);
+    String(v || "").replace(/\s+/g, " ").trim()
+      .replace(/([\u3400-\u9fff]) (?=[\u3400-\u9fff])/g,
+               "$1"), 1000);
   const seen = new Set(), rows = [];
   for (const raw of lines || []) {
     const line = clean(String(raw || "")
       .replace(/^\s*(?:[-*•·]|\d+[.)、])\s*/, ""));
     if (line && !seen.has(line)) { seen.add(line); rows.push(line); }
   }
-  const cards = [], push = (q, a) => {
+  const cards = [], cardSeen = new Set(), push = (q, a) => {
     q = clean(q); a = clean(a);
-    if (q && a && q !== a) cards.push(
-      { q, a, hint: "", tags: [], cloze: false });
+    const key = q + "\u0000" + a;
+    if (q && a && q !== a && !cardSeen.has(key)) {
+      cardSeen.add(key);
+      cards.push({ q, a, hint: "", tags: [], cloze: false });
+    }
   };
   let pendingQ = "";
   for (let i = 0; i < rows.length && cards.length < 20; i++) {
