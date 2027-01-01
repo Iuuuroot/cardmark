@@ -123,7 +123,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import unquote as _url_unquote
 
-__version__ = "3.10.658"
+__version__ = "3.10.659"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 
@@ -458,7 +458,7 @@ def _is_occlusion_content(content: str) -> bool:
     return content.strip().lower().startswith(("occ:", "pin:"))
 
 
-# --- Diagram labels (v3.10.658) --------------------------------
+# --- Diagram labels (v3.10.659) --------------------------------
 # {{pin:x,y:label}} a point on the image; quiz shows "?"
 # there and the label on reveal (mobile parsePins parity).
 _PIN_RE = re.compile(
@@ -19401,6 +19401,13 @@ def text_to_cards(text: str) -> tuple[list[Card], int]:
     cards: list[Card] = []
     seen: set[str] = set()
     skipped = 0
+    # v3.10.659 study-guide notes (mirrors mobile): a
+    # "# section" heading tags cards under it, and
+    # definition sentences split on their own.
+    section = ""
+
+    def section_tags():
+        return [section] if section else []
 
     def add(question: str, answer: str, tags=None,
             hint: str = "", cloze: bool = False) -> bool:
@@ -19457,8 +19464,8 @@ def text_to_cards(text: str) -> tuple[list[Card], int]:
                         "\n".join(segment))
                     for card in parsed:
                         if not add(card.question, card.answer,
-                                   card.tags, card.hint,
-                                   card.cloze):
+                                   list(card.tags) + section_tags(),
+                                   card.hint, card.cloze):
                             skipped += 1
                     segment.clear()
 
@@ -19524,7 +19531,8 @@ def text_to_cards(text: str) -> tuple[list[Card], int]:
                     continue
                 if not add(_paste_unwrap(cells[0]),
                            " | ".join(_paste_unwrap(c)
-                                      for c in cells[1:])):
+                                      for c in cells[1:]),
+                           section_tags()):
                     skipped += 1
                 continue
             heading = bool(_SPLIT_HEADING_RE.match(line))
@@ -19539,7 +19547,8 @@ def text_to_cards(text: str) -> tuple[list[Card], int]:
                         or _paste_unwrap(right) != right.strip()
                         or not _SPLIT_BOLD_RE.search(line)):
                     if not add(_paste_unwrap(left),
-                               _paste_unwrap(right)):
+                               _paste_unwrap(right),
+                               section_tags()):
                         skipped += 1
                     continue
             bold = [a or b for a, b in
@@ -19547,11 +19556,24 @@ def text_to_cards(text: str) -> tuple[list[Card], int]:
             if bold:
                 question = _SPLIT_BOLD_RE.sub("[...]", line)
                 if not add(question, "; ".join(
-                        b.strip() for b in bold), cloze=True):
+                        b.strip() for b in bold),
+                        section_tags(), cloze=True):
+                    skipped += 1
+                continue
+            definition = None if heading else (
+                re.match(r"^(.{1,40}?)(?:是指|定義為|意思是|指的是)"
+                         r"\s*(.+)$", line) or
+                re.match(r"(?i)^(.{1,40}?)\s+"
+                         r"(?:is defined as|means)\s+(.+)$", line))
+            if definition:
+                if not add(_paste_unwrap(definition.group(1)),
+                           definition.group(2).strip(),
+                           section_tags()):
                     skipped += 1
                 continue
             if heading:
-                continue  # a pasted heading is furniture
+                section = _paste_unwrap(line)[:40]
+                continue  # heading tags the cards below it
             skipped += 1
     return cards, skipped
 

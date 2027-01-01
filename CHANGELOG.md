@@ -1,5 +1,9 @@
 # Changelog
 
+## [3.10.659] - 2027-01-01
+
+v3.10.659 — Notes become a study guide on this device (plain words): paste notes or PDF text and definition sentences split into cards by themselves, # headings become tags for the cards under them; still parsed locally, no upload, Gemini stays optional for photos. Four modes, scrolling and back layering unchanged. 筆記在本機變學習指南（白話）：貼上筆記或 PDF 文字，定義句自己切成卡，# 標題變成下方卡片的標籤；一樣在本機切、不上傳，Gemini 照片做卡維持可選。四模式、滑動、返回不變。 Local headless checks only; real-device unverified。
+
 ## [3.10.658] - 2027-01-01
 
 v3.10.658 — Diagram labels (plain words): in the photo editor tap Label, write the name in the answer box, tap its spot on the image; quiz shows ? there and the name on reveal. Covers, Gemini API card-making, local card-making, four modes, scrolling and back layering unchanged. 圖表標籤（白話）：照片編輯按「標籤」，先在答案框寫名稱，再點圖片上的位置；測驗先看到 ?，翻面才看到名稱。遮擋、Gemini API 做卡、本機做卡、四模式、滑動、返回不變。 Local headless checks only; real-device unverified。
