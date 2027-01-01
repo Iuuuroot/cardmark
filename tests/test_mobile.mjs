@@ -11615,3 +11615,17 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (vers.size !== 1) throw new Error("v662 docs versions " + [...vers]);
   console.log("mobile v3.10.662 ocr-punct/docs tests OK");
 }
+
+// v3.10.663: OCR zero-width/full-width cleanup; docs one version
+{
+  const cards = m.ocrTextCards(
+    ["ａｐｐｌｅ： 蘋\u200b果 １２３"], {});
+  if (cards[0].q !== "apple") throw new Error("v663 fullwidth " + cards[0].q);
+  if (cards[0].a.includes("\u200b") || !cards[0].a.includes("123"))
+    throw new Error("v663 cleanup " + cards[0].a);
+  const docs = _rfsRaw(new URL("../docs/index.html",
+    import.meta.url), "utf8");
+  const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
+  if (vers.size !== 1) throw new Error("v663 docs versions " + [...vers]);
+  console.log("mobile v3.10.663 ocr-clean/docs tests OK");
+}
