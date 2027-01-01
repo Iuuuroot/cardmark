@@ -7620,7 +7620,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.664",
+    app_version: "3.10.665",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -12563,7 +12563,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   const cleanName = shareSingleLine(name);
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.664",
+    share_version: SHARE_VERSION, app_version: "3.10.665",
     name: [...cleanName].slice(0, 120).join("") ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -16256,7 +16256,7 @@ function ocrTextCards(lines, typed) {
   // v3.10.661: OCR often splits Chinese with spaces
   // (蘋 果); join CJK neighbours back before splitting.
   const clean = (v) => capChars(
-    // v3.10.664: drop zero-width junk, full-width
+    // v3.10.665: drop zero-width junk, full-width
     // letters/digits OCR leaves become normal ones.
     String(v || "").replace(/[\u200b-\u200d\ufeff]/g, "")
       .replace(/[Ａ-Ｚａ-ｚ０-９]/g,
@@ -16328,7 +16328,7 @@ function localPhotoCards(photo, blocks, bands, typed) {
   // pretending to be one; typed question+answer still
   // make one normal text card.
   const clean = (v) => capChars(
-    // v3.10.664: drop zero-width junk, full-width
+    // v3.10.665: drop zero-width junk, full-width
     // letters/digits OCR leaves become normal ones.
     String(v || "").replace(/[\u200b-\u200d\ufeff]/g, "")
       .replace(/[Ａ-Ｚａ-ｚ０-９]/g,
@@ -17966,7 +17966,7 @@ if (typeof document !== "undefined") {
     state.theme = cleanTheme(state.theme);
     if (state.theme === appliedTheme) return;
     appliedTheme = state.theme;
-    // v3.10.664: smooth theme, no lag: brief class limits
+    // v3.10.665: smooth theme, no lag: brief class limits
     // transitions to compositor + large-surface colours.
     document.documentElement.classList.add("theme-switching");
     requestAnimationFrame(() => requestAnimationFrame(() =>
@@ -26538,8 +26538,8 @@ if (typeof document !== "undefined") {
     openSheet(null);
   });
   $("sheet-cancel").addEventListener("click", closeSheet);
-  // v3.10.664: photo/draw page always has a way home.
-  $("photo-back").addEventListener("click", closeSheet);
+  // v3.10.665: photo/draw page always has a way home.
+  $("photo-back").addEventListener("click", async () => { ocrCancelled = true; if (ocrWorkerRef) { try { await ocrWorkerRef.terminate(); } catch(e){} ocrWorkerRef=null; ocrWorkerPromise=null; } closeSheet(); });
   // Photo editor: occlusion boxes, freehand drawing baked
   // into the image on save, and crop. Strokes are stored in
   // normalised coordinates so undo/clear/crop stay exact.
@@ -26818,7 +26818,7 @@ if (typeof document !== "undefined") {
   // v3.10.647: bundled offline OCR (Tesseract.js).  The
   // engine assets live in ocr/ beside the app (CI copies
   // them in; see build-apk.yml) and load only on this tap.
-  let ocrWorkerPromise = null;
+  let ocrWorkerPromise = null; let ocrWorkerRef = null; let ocrCancelled = false;
   const loadOcrEngine = (onProgress) => {
     if (ocrWorkerPromise) return ocrWorkerPromise;
     ocrWorkerPromise = (async () => {
@@ -26842,7 +26842,7 @@ if (typeof document !== "undefined") {
           } });
       await worker.setParameters(
         { tessedit_pageseg_mode: "6" });
-      return worker;
+      ocrWorkerRef = worker; return worker;
     })().catch((e) => { ocrWorkerPromise = null; throw e; });
     return ocrWorkerPromise;
   };
@@ -26856,7 +26856,7 @@ if (typeof document !== "undefined") {
     if (variant.mode !== "plain") {
       const data = ctx.getImageData(0, 0, c.width, c.height);
       const px = data.data;
-      // v3.10.664: chunk pixels + yield so UI never freezes.
+      // v3.10.665: chunk pixels + yield so UI never freezes.
       for (let i = 0; i < px.length; i += 4) {
         if (i && i % (c.width * 4 * 120) === 0)
           await new Promise((r) => requestAnimationFrame(r));
@@ -26875,11 +26875,11 @@ if (typeof document !== "undefined") {
     let best = [];
     for (const variant of ocrVariantPlan(
         img.naturalWidth, img.naturalHeight)) {
-      const canvas = await ocrVariantCanvas(img, variant);
+      if (ocrCancelled) throw new Error("ocr-cancelled"); const canvas = await ocrVariantCanvas(img, variant);
       const { data } = await Promise.race([
         worker.recognize(canvas),
         new Promise((_, rej) => setTimeout(
-          () => rej(new Error("ocr-timeout")), 90000))]);
+          () => rej(new Error("ocr-timeout")), 45000))]);
       const blocks = tesseractBlocks(
         data, variant.width, variant.height);
       if (blocks.length > best.length) best = blocks;
@@ -26903,7 +26903,7 @@ if (typeof document !== "undefined") {
       toast(t("photoBad")); return;
     }
     const btn = $("photo-local");
-    btn.disabled = true;
+    btn.disabled = true; ocrCancelled = false;
     const btnLabel = btn.textContent;
     try {
       let blocks = [];
@@ -26950,7 +26950,7 @@ if (typeof document !== "undefined") {
         return;
       }
       // Editable preview before anything is saved.
-      pendingLocalPreview = { deckId: localDeckId, cards };
+      await new Promise((r)=>requestAnimationFrame(r)); pendingLocalPreview = { deckId: localDeckId, cards };
       const list = $("local-preview-list");
       list.textContent = "";
       cards.forEach((c, idx) => {

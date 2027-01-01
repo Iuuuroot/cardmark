@@ -4954,3 +4954,10 @@ header{background:var(--bg)}
   border-radius:999px;background:var(--bg)}
 #photo-stage{max-width:100%}
 #photo-preview{max-width:100%;height:auto}
+
+/* v3.10.665 perf/OCR freeze续修 (Gemini checked): opaque sticky header, closed sheets never block touch, no theme repaint storm. */
+header{position:sticky;top:0;z-index:40;background:var(--bg)!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+[id$="-sheet"][hidden],#sheet[hidden]{pointer-events:none!important;display:none!important}
+[id$="-sheet"].closing,#sheet.closing{pointer-events:none!important}
+.sheet-card{background:var(--bg)!important}
+html.theme-switching .more-row,html.theme-switching .deck-row{transition:none!important}
