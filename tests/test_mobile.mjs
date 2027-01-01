@@ -11478,3 +11478,17 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (!css.includes("prefers-reduced-motion")) throw new Error("v651 reduced motion missing");
   console.log("mobile v3.10.651 bottom nav tests OK");
 }
+
+// v3.10.652: TTS rate clamp + language detect + library tabs
+{
+  assert.equal(m.cleanSpeechRate(0.2), 0.6);
+  assert.equal(m.cleanSpeechRate(9), 1.5);
+  assert.equal(m.cleanSpeechRate(1.25), 1.25);
+  assert.equal(m.detectSpeechLanguage("apple"), "en-US");
+  assert.equal(m.detectSpeechLanguage("蘋果"), "zh-TW");
+  assert.equal(m.detectSpeechLanguage("りんご"), "ja-JP");
+  const html = _rfsRaw(new URL("../mobile/index.html", import.meta.url), "utf8");
+  for (const k of ['id="lib-tab-mistakes"','id="tts-rate-row"'])
+    if (!html.includes(k)) throw new Error("v652 missing " + k);
+  console.log("mobile v3.10.652 tts/library tests OK");
+}

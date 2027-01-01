@@ -147,7 +147,7 @@ class DictationCoreTests(unittest.TestCase):
     def test_speech_rate_cleaning(self):
         self.assertEqual(flashdrill.clean_speech_rate(0.65), 0.65)
         self.assertEqual(flashdrill.clean_speech_rate(99), 1.5)
-        self.assertEqual(flashdrill.clean_speech_rate(0.01), 0.5)
+        self.assertEqual(flashdrill.clean_speech_rate(0.01), 0.6)
         for junk in (True, "fast", float("nan"), None):
             self.assertEqual(
                 flashdrill.clean_speech_rate(junk), 1.0)

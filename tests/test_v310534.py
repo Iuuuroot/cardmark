@@ -40,7 +40,7 @@ class V310534ReadAloudSettings(unittest.TestCase):
         self.assertEqual(f.clean_speech_rate("正常"), 1.0)
         # Bare numbers still clamp like before.
         self.assertEqual(f.clean_speech_rate(99), 1.5)
-        self.assertEqual(f.clean_speech_rate(0.01), 0.5)
+        self.assertEqual(f.clean_speech_rate(0.01), 0.6)
 
     def test_rate_junk_is_normal_both_ends(self):
         for junk in (True, "fast", float("nan"),
