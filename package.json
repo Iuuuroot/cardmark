@@ -1,6 +1,6 @@
 {
   "name": "cardmark",
-  "version": "3.10.647",
+  "version": "3.10.648",
   "private": true,
   "description": "CardMark mobile (PWA + Capacitor Android APK)",
   "scripts": {

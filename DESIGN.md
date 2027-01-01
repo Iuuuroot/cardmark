@@ -47,3 +47,7 @@ rhythm studies); principles only, no copied assets or code.
   sign-in -> create+copy key -> paste and link (encrypted on
   device) -> photo auto-make (uploads, labelled). Puter cancelled
   by the user; do not reintroduce third-party login card-making.
+
+## Theme layer (v3.10.648)
+
+Design-tool principles applied natively, nothing installed: restraint (ThinkUI), one accent + clear surface hierarchy (Taste/Impeccable), motion stays on existing tokens (Emil). All 24 themes derive `--card/--hair/--track/--mode/--badge/--shadow` from their single `--accent` via color-mix; fg/card contrast >= 7 and accent-fg/accent >= 4.5 verified for every theme in tests. Colour-only layer: no layout/overflow/touch changes, scrolling repair untouched.
