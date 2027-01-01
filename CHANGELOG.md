@@ -1,5 +1,9 @@
 # Changelog
 
+## [3.10.653] - 2027-01-01
+
+v3.10.653 — Exam your way, match weak cards first, backup explained (plain words): the timed exam sheet now asks scope (current / all / mistakes / starred), question type (multiple choice / true-false / mixed), count and minutes, and finishing still offers retry wrong-and-unanswered only. Match now deals your weakest cards first and shows the best time while you play. Import/export says plainly: backup JSON holds all decks and progress for switching phones, CSV/Anki/.md holds only the current deck, and importing a backup asks merge or overwrite. Card-making (Gemini API and on-device), four modes, scrolling and back layering unchanged. 考試自己選、配對弱卡優先、備份講清楚（白話）：計時考試現在可以選範圍（目前範圍／全部／錯題／收藏）、題型（選擇題／是非題／混合）、題數和分鐘，考完照樣可以只重考答錯和沒答的。配對現在先出最弱的卡，玩的時候就看得到最佳時間。匯入匯出白話說明：備份 JSON 含全部牌組和進度、換手機用這個，CSV／Anki／.md 只有目前牌組，匯入備份會問合併或覆蓋、不會直接蓋掉。做卡（Gemini API 與本機）、四模式、滑動、返回不變。 Local headless checks only; real-device unverified。牌組封面＋今日推薦。
+
 ## [3.10.652] - 2027-01-01
 
 v3.10.652 — Offline read-aloud you can tune, library with three clear tabs (plain words): tapping the speaker again now stops the last reading first so voices never overlap, speed can be set from 0.6x to 1.5x and is remembered on this device, and the language is still detected automatically (English, Traditional Chinese, Japanese and more) with a plain note when the device has no voice for it. The Library sheet now opens with three clear tabs — decks, folders, mistakes — so the mistake book is one tap away. Card-making (Gemini API and on-device), four modes, scrolling and back layering unchanged. 離線朗讀可調速、圖書室三個分頁講清楚（白話）：再按一次喇叭會先停掉上一段，聲音不會疊在一起；語速可選 0.6x 到 1.5x，會記在這台裝置；語言照樣自動分（英文、繁體中文、日文等），裝置沒那個語言的語音會白話說明。圖書室一打開就是字卡集、資料夾、錯題本三個分頁，錯題本一按就到。做卡（Gemini API 與本機）、四模式、滑動、返回不變。 Local headless checks only; real-device unverified。牌組封面＋今日推薦。

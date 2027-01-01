@@ -123,7 +123,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import unquote as _url_unquote
 
-__version__ = "3.10.652"
+__version__ = "3.10.653"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 
@@ -6556,7 +6556,7 @@ def clean_fsrs_scale(value) -> float:
     number, percent = parsed
     if percent:
         number /= 100.0
-    return min(2.0, max(0.6, number))
+    return min(2.0, max(0.5, number))
 
 
 def fsrs_update(rec: dict, grade: int, today: date | None = None,
