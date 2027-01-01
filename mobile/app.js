@@ -7620,7 +7620,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.661",
+    app_version: "3.10.662",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -12563,7 +12563,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   const cleanName = shareSingleLine(name);
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.661",
+    share_version: SHARE_VERSION, app_version: "3.10.662",
     name: [...cleanName].slice(0, 120).join("") ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -16258,7 +16258,11 @@ function ocrTextCards(lines, typed) {
   const clean = (v) => capChars(
     String(v || "").replace(/\s+/g, " ").trim()
       .replace(/([\u3400-\u9fff]) (?=[\u3400-\u9fff])/g,
-               "$1"), 1000);
+               "$1")
+      // v3.10.662: drop spaces OCR leaves by CJK punctuation.
+      .replace(/ ([，。！？；：、）】」』])/g, "$1")
+      .replace(/([（【「『]) /g, "$1")
+      .replace(/([，。！？；：、）】」』]) (?=[\u3400-\u9fff])/g, "$1"), 1000);
   const seen = new Set(), rows = [];
   for (const raw of lines || []) {
     const line = clean(String(raw || "")
