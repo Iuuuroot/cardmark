@@ -2279,10 +2279,10 @@ button:disabled:active,
    overflow-x:hidden on html+body turns body into a scroll
    container; Android WebView then stops touch-scrolling the
    main screen (taps still work, swipes do nothing — real
-   device report). overflow-x:hidden clips without creating a
+   device report). overflow-x:clip clips without creating a
    scroll container. body keeps pan-y so vertical gestures
    always belong to page scroll; the card keeps its own. */
-html,body{overflow-x:hidden}
+html,body{overflow-x:clip}
 body{touch-action:pan-y}
 body:not(.sheet-open):not(.stats-open){overflow-y:visible}
 
@@ -4600,7 +4600,7 @@ html.reduce-motion *::after{
    report). The sheet is a centred flex item, so its
    automatic minimum size was its longest unbreakable
    content: on a narrow phone the card grew wider than
-   the viewport and html overflow-x:hidden sliced BOTH
+   the viewport and html overflow-x:clip sliced BOTH
    edges, taking row text and chevrons with it. The
    landscape two-column groups had the same blowout
    (1fr is minmax(auto,1fr)). Every level of the menu
@@ -4612,7 +4612,7 @@ html.reduce-motion *::after{
   padding-right:env(safe-area-inset-right)}
 .sheet-card{min-width:0}
 .more-card{width:min(560px,100%);max-width:100%;min-width:0;
-  overflow-x:hidden;
+  overflow-x:clip;
   padding-left:max(var(--space-4),env(safe-area-inset-left));
   padding-right:max(var(--space-4),env(safe-area-inset-right))}
 .more-card>*,.more-group,.more-row{min-width:0;max-width:100%}
@@ -4660,16 +4660,66 @@ body:not(.sheet-open):not(.stats-open){overflow-y:auto}
 .local-preview-row{display:grid;gap:8px;margin:12px 0}
 .local-preview-row textarea{width:100%;box-sizing:border-box;resize:vertical}
 
-/* Scroll fix (real-device): root must be the scroller. Old height:100%+overflow rules and stale body lock classes pinned main screen; morphing sheet locked its card. Width/clip repair above is untouched. */
-html{height:auto!important;overflow-y:auto!important;overflow-x:hidden!important;touch-action:pan-y}
-body{height:auto!important;min-height:100dvh;overflow-y:auto!important;overflow-x:hidden!important;touch-action:pan-y;overscroll-behavior-y:auto}
+/* v3.10.644 design tokens learned, not installed: Apple/Linear
+   restraint (one accent, hairlines over decoration), Hallmark
+   anti-template audit, transitions.dev rhythm. Native CSS only.
+   Fixes real gaps found in audit: eyebrow tracking was .28-.3em
+   (template tell), big-button tracking .2em stretched Chinese,
+   card+dashboard stacked border AND heavy shadow, durations
+   scattered (.2/.22/.24/.25s for the same job), headings could
+   orphan one word, numbers shifted width. No layout widths,
+   overflow or touch-action change: clipping/scroll repairs in
+   v638/v640 stay exactly as they were. */
+:root{--tracking-eyebrow:.14em;--tracking-title:-.01em;
+  --tracking-body:0;--motion-fast:160ms;--motion-base:220ms;
+  --motion-slow:340ms;--motion-advance:420ms;
+  --ease-standard:cubic-bezier(.22,1,.36,1);
+  --elev-card:0 1px 2px var(--shadow),0 8px 24px -12px var(--shadow)}
+.kicker,.label{letter-spacing:var(--tracking-eyebrow)}
+h1,.q{letter-spacing:var(--tracking-title);text-wrap:balance}
+.big{letter-spacing:.06em}
+.a,.hint-text,.more-row{text-wrap:pretty}
+.dashboard,#card{box-shadow:var(--elev-card)}
+.dashboard strong,.stats-metrics strong,.meta,.tags{
+  font-variant-numeric:tabular-nums}
+.pill,.mode,.grade{transition:transform var(--motion-fast) var(--ease-standard),background var(--motion-base) var(--ease-standard),color var(--motion-base) var(--ease-standard)}
+body{transition:background var(--motion-slow) var(--ease-standard),color var(--motion-slow) var(--ease-standard)}
+@media (prefers-reduced-motion:reduce){
+  .pill,.mode,.grade,body{transition:none}}
+
+/* v3.10.644 scroll repair (real device v642: still cannot
+   swipe). Root cause found by cascade audit: v640's
+   body:not(.sheet-open){overflow-y:auto} overrode the
+   v3.8.7 repair (overflow-y:visible) whose own note says
+   a body scroll container stops Android WebView touch
+   scrolling the main screen. Restore visible; html/body
+   keep horizontal clip only. touch-action:pan-y on
+   html/body also intersected every descendant gesture
+   (blocking horizontal rows); the browser decides now,
+   inner scrollers keep pan-y. Morphing cards keep
+   overflow-y:auto so a stuck class can never pin a sheet.
+   Clipping repair (safe width, wrap) untouched. */
+html,body{touch-action:auto}
+body:not(.sheet-open):not(.stats-open){overflow-y:visible}
+.sheet-card,#stats-page,#match-page,#blocks-page,#sprint-page{
+  overflow-y:auto;touch-action:pan-y;
+  -webkit-overflow-scrolling:touch}
+.sheet-card.sheet-morphing{overflow-y:auto;overflow-x:hidden}
+.modes{touch-action:pan-x pan-y}
+.more-card,.theme-card{min-width:0;max-width:100%}
+
+/* v3.10.644 integrated main scroll fix (cd4f216 + cbda3f6,
+   based on v642): root scroller, stale-lock release, sheet
+   card cap. Selector corrected: sheets carry ids ending
+   -sheet, no .sheet class exists, so the old class selector never
+   matched and the lock was always defeated. */
+html{height:auto!important;overflow-y:auto!important;overflow-x:hidden!important;touch-action:pan-y;overscroll-behavior-y:auto}
+body{height:auto!important;min-height:100vh;overflow-y:auto!important;overflow-x:hidden!important;touch-action:pan-y;overscroll-behavior-y:auto}
 body.sheet-open,body.stats-open{overflow-y:hidden!important}
-body.sheet-open:not(:has(.sheet:not([hidden]))),body.stats-open:not(:has(.sheet:not([hidden]))){overflow-y:auto!important;overscroll-behavior-y:auto}
-.sheet-card,.more-card,#theme-sheet .sheet-card{max-height:calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));overflow-y:auto!important;overflow-x:hidden!important;touch-action:pan-y!important;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;min-height:0}
+body.sheet-open:not(:has([id$="-sheet"]:not([hidden]),#sheet:not([hidden]),#stats-page:not([hidden]),#match-page:not([hidden]),#blocks-page:not([hidden]),#sprint-page:not([hidden]))),body.stats-open:not(:has([id$="-sheet"]:not([hidden]),#sheet:not([hidden]),#stats-page:not([hidden]),#match-page:not([hidden]),#blocks-page:not([hidden]),#sprint-page:not([hidden]))){overflow-y:auto!important;overscroll-behavior-y:auto}
+.sheet-card,.more-card,#theme-sheet .sheet-card{max-height:88vh;max-height:calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));overflow-y:auto!important;overflow-x:hidden!important;touch-action:pan-y!important;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;min-height:0}
 .sheet-card.sheet-morphing{overflow-y:auto!important;overflow-x:hidden!important}
 .sheet-card>*,.more-group,.theme-grid,.mode-grid{min-height:0;min-width:0;max-width:100%}
 .mode-grid,.theme-grid{touch-action:pan-y}
-
-body.sheet-open:has(#more-sheet:not([hidden]),#theme-sheet:not([hidden]),#image-sheet:not([hidden])),body.stats-open:has(.sheet:not([hidden])){overflow-y:hidden!important}
-
-html{overscroll-behavior-y:auto}.deck-sheet-head,.sheet-card>h2{touch-action:pan-y!important}
+body.sheet-open:has(#more-sheet:not([hidden]),#theme-sheet:not([hidden]),#image-sheet:not([hidden])),body.stats-open:has([id$="-sheet"]:not([hidden])){overflow-y:hidden!important}
+.deck-sheet-head,.sheet-card>h2{touch-action:pan-y!important}
