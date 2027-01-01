@@ -4,11 +4,11 @@ ROOT=pathlib.Path(__file__).resolve().parent.parent
 def read(p): return (ROOT/p).read_text(encoding="utf-8")
 class V674(unittest.TestCase):
     def test_perf(self):
-        css=read("mobile/style.css"); tail=css[css.index("v3.10.674"):]
+        css=read("mobile/style.css"); tail=css[css.index("v3.10.675"):]
         self.assertIn("content-visibility:auto",tail)
         self.assertIn(".occ-wrap .card-img{content-visibility:visible}",tail)
         docs=set(re.findall(r"3\.10\.\d+",read("docs/index.html")))
-        self.assertEqual(docs,{"3.10.674"})
+        self.assertEqual(docs,{"3.10.675"})
         ver=json.loads(read("package.json"))["version"]
         self.assertIn(ver,read("CHANGELOG.md").split("## [")[1])
     def test_release_note_plain_words(self):
