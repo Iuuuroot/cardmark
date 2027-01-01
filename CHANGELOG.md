@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.10.665] - 2027-01-02
+
+- plain words / 白話：本機做卡可以取消、不會卡死；頂欄不透明、關閉的面板不擋觸控；換主題更順。
+- Smoother theme, opaque header, cancellable on-device OCR.
+
+
 ## [3.10.664] - 2027-01-02
 
 v3.10.664 — Smoother on real phones, no grey tap box (plain words): removed full-screen blur and heavy shadows that made theme switching, sheets and the More page stutter; theme changes only swap colours with no repaint animation, sheets move with transform/opacity only, long lists skip off-screen rendering, and tapping no longer flashes a grey box (keyboard focus ring stays). Website downloads point at the verified previous release. Gemini API card-making, four modes, scrolling and back layering unchanged. 真機更順、點按不再閃灰框（白話）：拿掉讓主題切換、彈窗和更多頁卡頓的全螢幕模糊與大陰影；換主題只換顏色不重繪動畫，彈窗只用位移與淡入淡出，長列表不畫畫面外的列，點按不再出現灰色框框（鍵盤焦點框保留）。網站下載指向已驗證的上一版。Gemini API 做卡、四模式、滑動、返回不變。 Local headless checks only; real-device unverified。

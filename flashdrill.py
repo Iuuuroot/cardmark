@@ -123,7 +123,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import unquote as _url_unquote
 
-__version__ = "3.10.664"
+__version__ = "3.10.665"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 
@@ -2631,7 +2631,7 @@ def ocr_text_cards(lines, typed_q: str = "",
     photo is stuffed into these cards.
     """
     def clean(v):
-        # v3.10.664: drop zero-width junk, full-width
+        # v3.10.665: drop zero-width junk, full-width
         # letters/digits OCR leaves become normal ones.
         raw = re.sub(r"[\u200b-\u200d\ufeff]", "",
                      str(v or ""))
