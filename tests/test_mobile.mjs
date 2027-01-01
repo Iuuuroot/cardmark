@@ -11584,3 +11584,18 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (r.cards[2].tags[0] !== "物理") throw new Error("v659 section switch");
   console.log("mobile v3.10.659 notes guide tests OK");
 }
+
+// v3.10.661: OCR CJK space-join + duplicate drop; docs one version
+{
+  const cards = m.ocrTextCards(
+    ["apple 蘋 果", "Q: apple", "A: 蘋果", "banana: 香 蕉"], {});
+  if (cards.length !== 2) throw new Error("v661 dedupe " + cards.length);
+  if (cards[0].q !== "apple" || cards[0].a !== "蘋果")
+    throw new Error("v661 cjk join");
+  if (cards[1].a !== "香蕉") throw new Error("v661 cjk join 2");
+  const docs = _rfsRaw(new URL("../docs/index.html",
+    import.meta.url), "utf8");
+  const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
+  if (vers.size !== 1) throw new Error("v661 docs versions " + [...vers]);
+  console.log("mobile v3.10.661 ocr-clean/docs tests OK");
+}
