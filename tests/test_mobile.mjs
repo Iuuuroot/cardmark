@@ -7861,7 +7861,8 @@ console.log("mobile v3.10.511 theme page tests OK");
     import.meta.url), "utf8");
   const handler = js.slice(js.indexOf('$("photo-local")'),
                            js.indexOf('$("photo-auto")'));
-  assert.ok(handler.includes("start(cards[0])"));
+  assert.ok(js.includes("start(cards[0])")); // v642: after preview confirm
+  assert.ok(handler.includes("pendingLocalPreview"));
   assert.ok(js.includes("if (!a && frontPhoto)"));
 }
 console.log("mobile v3.10.512 local photo tests OK");
@@ -8858,7 +8859,7 @@ console.log("mobile v3.10.548 performance tests OK");
   assert.ok(src.includes("folders and covers stay either way"));
   const html = _rfs(new URL("../mobile/index.html",
                     import.meta.url), "utf8");
-  assert.ok(html.includes("成果跟「Gemini 自動做卡」一模一樣"));
+  assert.ok(html.includes("只有那個按鈕會上傳照片"));
   assert.ok(!html.includes("意思可以自己補，也可以先留空"));
   assert.ok(html.includes("翻卡自己評：不會／有點難／記得／很熟"));
 }
@@ -11245,31 +11246,19 @@ console.log("mobile v3.10.637 tilde display tests OK");
 }
 console.log("mobile v3.10.638 more menu fit tests OK");
 
-// v3.10.639: local making kept, handed to Gemini first
-// when linked — the local button clicks the auto button
-// (identical pipeline/result); the Gemini fallback sets
-// the bypass flag so it reads on this device, no loop.
+// v3.10.639 behaviour superseded by v3.10.642: the local
+// button no longer hands the photo to Gemini.
 {
   const js = _rfs(new URL(
     "../mobile/app.js", import.meta.url), "utf8");
   const local = js.slice(js.indexOf('$("photo-local")'),
     js.indexOf('$("photo-auto")'));
   assert.ok(local.includes("TextDetector"), "ocr kept");
-  assert.ok(local.includes("loadGeminiKeySecure()"),
-    "linked check");
-  assert.ok(local.includes("navigator.onLine === false"),
-    "offline stays local");
-  assert.ok(local.includes('getElementById("photo-auto")'),
-    "same gemini pipeline");
-  const auto = js.slice(js.indexOf('$("photo-auto")'));
-  const fb = auto.slice(auto.indexOf("const fallbackLocal"));
-  assert.ok(fb.indexOf("localBypassGeminiOnce = true") >= 0 &&
-    fb.indexOf("localBypassGeminiOnce = true") <
-    fb.indexOf("localBtn.click()"), "fallback bypass");
-  assert.ok(js.includes("成果跟「Gemini 自動做卡」一模一樣"),
-    "honest zh copy");
-  assert.ok(!js.includes("照片不會傳出去"),
-    "no false no-upload claim");
+  assert.ok(!local.includes("loadGeminiKeySecure"),
+    "local never checks gemini link");
+  assert.ok(!local.includes('getElementById("photo-auto")'),
+    "local never delegates to gemini");
+  assert.ok(js.includes("本機做卡（不上傳）"), "honest zh copy");
 }
 console.log("mobile v3.10.639 local gemini tests OK");
 
@@ -11321,3 +11310,28 @@ console.log("mobile v3.10.640 scroll unlock tests OK");
   }
 }
 console.log("mobile v3.10.641 trailing greater display tests OK");
+
+// v3.10.642: local never uploads; editable preview first;
+// low-confidence warning is plain, no invented percentage.
+{
+  assert.equal(m.localPreviewNeedsCheck(
+    [{ q: "apple", a: "蘋果" }]), false);
+  assert.equal(m.localPreviewNeedsCheck(
+    [{ q: "____", a: "蘋果" }]), true);
+  assert.equal(m.localPreviewNeedsCheck(
+    [{ q: "a", a: "蘋果" }]), true);
+  assert.equal(m.localPreviewNeedsCheck(
+    [{ q: "###", a: "蘋果" }]), true);
+  assert.equal(m.localPreviewNeedsCheck([]), false);
+  const js = _rfs(new URL(
+    "../mobile/app.js", import.meta.url), "utf8");
+  const html = _rfs(new URL(
+    "../mobile/index.html", import.meta.url), "utf8");
+  assert.ok(html.includes('id="local-preview-sheet"'));
+  assert.ok(html.includes('id="local-preview-confirm"'));
+  assert.ok(js.includes("pendingLocalPreview"));
+  assert.ok(js.includes("先確認辨識結果"));
+  assert.ok(js.includes("只有那個按鈕會上傳照片"));
+  assert.ok(!js.includes("先給 Gemini 做"));
+}
+console.log("mobile v3.10.642 local preview tests OK");

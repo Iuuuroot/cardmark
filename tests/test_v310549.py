@@ -133,7 +133,7 @@ console.log(JSON.stringify({
 
     def test_defaults_and_readme_match_the_app(self):
         html = read("mobile", "index.html")
-        self.assertIn("成果跟「Gemini 自動做卡」一模一樣", html)
+        self.assertIn("只有那個按鈕會上傳照片", html)
         self.assertNotIn("意思可以自己補，也可以先留空", html)
         self.assertIn("翻卡自己評：不會／有點難／記得／很熟",
                       html)

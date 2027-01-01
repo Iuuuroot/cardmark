@@ -26,8 +26,8 @@ class V310400DocsMatchApp(unittest.TestCase):
                        "no suspend/pause-card feature",
                        "沒有暫停字卡",
                        "Gemini auto cards", "Gemini 自動做卡",
-                       "on this device (Gemini first when linked)",
-                       "本機做卡（已連結 Gemini 時先給 Gemini 做）",
+                       "on this device (no upload)",
+                       "本機做卡（不上傳）",
                        "Four focused modes",
                        "只有四個專注模式"):
             self.assertIn(needle, readme)

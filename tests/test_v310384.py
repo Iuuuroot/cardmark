@@ -49,13 +49,13 @@ class T(unittest.TestCase):
         # the remembered colour pick for that side.
         self.assertIn("toggleThemeChoice(state)", js)
         for needle in ("照片放題目面", "照片放答案面",
-                       "本機做卡（已連結 Gemini 時先給 Gemini 做）",
+                       "本機做卡（不上傳）",
                        "Gemini 自動做卡（需 Key）",
                        "測驗時會先看到這張照片"):
             self.assertIn(needle, html + js)
         self.assertNotIn("照片在正面", html + js)
         app_src = read("flashdrill_app.py")
-        self.assertIn("本機做卡（已連結 Gemini 時先給 Gemini 做）", app_src)
+        self.assertIn("本機做卡（不上傳）", app_src)
         self.assertIn('"image_in_question": "題目面"', app_src)
     def test_version(self):
         self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")

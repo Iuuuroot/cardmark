@@ -22,9 +22,9 @@ class LocalPhotoCards(unittest.TestCase):
         self.assertNotIn("contentBands(rowDark)", JS)  # v587
         handler = JS[JS.index('$("photo-local")'):
                      JS.index('$("photo-auto")')]
-        self.assertIn("localPhotoCards(photo, blocks, bands",
-                      handler)
-        self.assertIn("start(cards[0])", handler)
+        self.assertIn("localPhotoCards(\"\", blocks, []",
+                      handler)  # v642 preview first
+        self.assertIn("start(cards[0])", JS)  # v642 after preview confirm
         self.assertIn("不用自己打", JS)
         # Blank typed side filled by the photo itself.
         self.assertIn("if (!a && frontPhoto)", JS)

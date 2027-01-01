@@ -1,5 +1,5 @@
 """v3.10.629: white app icon everywhere; website
-downloads point at the verified v3.10.618 release."""
+downloads point at the verified v3.10.641 release."""
 import pathlib
 import struct
 import subprocess
@@ -81,11 +81,11 @@ class WhiteIconTest(unittest.TestCase):
         self.assertEqual(im.mode, "RGBA")
         self.assertEqual(im.getpixel((0, 0))[3], 0)
 
-    def test_website_downloads_v618(self):
+    def test_website_downloads_v641(self):
         html = read("docs", "index.html")
-        self.assertIn("v3.10.618", html)
+        self.assertIn("v3.10.641", html)
         self.assertNotIn("v3.10.616", html)
-        for size in ("5.68 MB", "12.7 MB", "18.1 MB"):
+        for size in ("5.53 MB", "25.4 MB", "23.8 MB"):
             self.assertIn(size, html)
 
     def test_mobile_mirror(self):

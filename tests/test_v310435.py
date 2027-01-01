@@ -80,10 +80,10 @@ class V310435PhotoCards(unittest.TestCase):
         html = read("mobile", "index.html")
         for needle in (
                 "照片會上傳給 Gemini（需要網路和 Key）",
-                "本機做卡已連結時也會先給 Gemini 做",
-                "成果跟「Gemini 自動做卡」一模一樣",
+                "本機做卡」永遠只在這台裝置讀字、不上傳",
+                "只有那個按鈕會上傳照片",
                 "The photo is uploaded to Gemini",
-                "exactly the same as Gemini auto-make",
+                "that is the only button that uploads the photo",
                 "Gemini 現在忙不過來",
                 "等 Gemini 等太久了",
                 "Gemini is busy right now",
@@ -96,13 +96,13 @@ class V310435PhotoCards(unittest.TestCase):
                 "Math.max(x, y, w, h) <= 1"):
             self.assertIn(needle, js)
         self.assertIn("照片會上傳給 Gemini", html)
-        self.assertIn("成果跟「Gemini 自動做卡」一模一樣", html)
+        self.assertIn("只有那個按鈕會上傳照片", html)
         for needle in (
                 "照片會上傳給 Gemini（需要網路和 Key）",
-                "本機做卡已連結時也會先給 Gemini 做",
-                "成果跟「Gemini 自動做卡」一模一樣",
+                "本機做卡」永遠只在這台裝置讀字、不上傳",
+                "只有那個按鈕會上傳照片",
                 "The photo is uploaded to Gemini",
-                "exactly the same as Gemini auto-make",
+                "that is the only button that uploads the photo",
                 "Gemini 現在忙不過來",
                 "等 Gemini 等太久了",
                 "卡片還沒存下來，照片還在這裡",
