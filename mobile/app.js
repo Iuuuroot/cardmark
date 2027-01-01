@@ -7620,7 +7620,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.658",
+    app_version: "3.10.659",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -10848,6 +10848,11 @@ function escapeHtml(s) {
 function textToCards(text) {
   const cards = [], seen = new Set();
   let skipped = 0;
+  // v3.10.659 study-guide notes: a "# section" heading
+  // tags the cards under it, and definition sentences
+  // ("光合作用是指…", "X means Y") split on their own.
+  let section = "";
+  const sectionTags = () => section ? [section] : [];
   const add = (q, a, extra = {}) => {
     q = String(q || "").trim(); a = String(a || "").trim();
     if (!q || !a || !fitsChars(q, 500)) return false;
@@ -10912,7 +10917,9 @@ function textToCards(text) {
       const flush = () => {
         if (!segment.length) return;
         for (const card of parseDeck(segment.join("\n"))) {
-          if (!add(card.q, card.a, card)) skipped++;
+          if (!add(card.q, card.a, { ...card,
+              tags: [...(card.tags || []), ...sectionTags()] }))
+            skipped++;
         }
         segment = [];
       };
@@ -10966,7 +10973,8 @@ function textToCards(text) {
           : null;
         if (nxt && tableSep(nxt)) continue;
         if (!add(unwrap(cells[0]),
-                 cells.slice(1).map(unwrap).join(" | "))) {
+                 cells.slice(1).map(unwrap).join(" | "),
+                 { tags: sectionTags() })) {
           skipped++;
         }
         continue;
@@ -10979,7 +10987,8 @@ function textToCards(text) {
         if (unwrap(left) !== left.trim() ||
             unwrap(right) !== right.trim() ||
             !/(?:\*\*[^*]{1,80}\*\*|＊＊[^＊]{1,80}＊＊)/.test(line)) {
-          if (!add(unwrap(left), unwrap(right))) skipped++;
+          if (!add(unwrap(left), unwrap(right),
+                   { tags: sectionTags() })) skipped++;
           continue;
         }
       }
@@ -10988,10 +10997,19 @@ function textToCards(text) {
       if (bold.length) {
         const q = line.replace(boldRe, () => "[...]");
         if (!add(q, bold.map((b) => b.trim()).join("; "),
-                 { cloze: true })) skipped++;
+                 { cloze: true, tags: sectionTags() }))
+          skipped++;
         continue;
       }
-      if (heading) continue;
+      const def = line.match(
+        /^(.{1,40}?)(?:是指|定義為|意思是|指的是)\s*(.+)$/) ||
+        line.match(/^(.{1,40}?)\s+(?:is defined as|means)\s+(.+)$/i);
+      if (def && !heading) {
+        if (!add(unwrap(def[1]), def[2].trim(),
+                 { tags: sectionTags() })) skipped++;
+        continue;
+      }
+      if (heading) { section = unwrap(line).slice(0, 40); continue; }
       skipped++;
     }
   }
@@ -12545,7 +12563,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   const cleanName = shareSingleLine(name);
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.658",
+    share_version: SHARE_VERSION, app_version: "3.10.659",
     name: [...cleanName].slice(0, 120).join("") ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -17089,7 +17107,7 @@ if (typeof document !== "undefined") {
       masteryLine: "還沒學 {unseen} · 學習中 {learning} · 已學會 {mastered} · 熟練度 {percent}%",
       importQuizlet: "匯入 Quizlet", importSplit: "貼上文字切卡",
       splitTitle: "貼上文字自動切卡",
-      splitHint: "貼上筆記：每行「詞彙 - 定義」、Q:/A: 區塊，或 **粗體** 變填空卡。在這台裝置上切卡，不連網。",
+      splitHint: "貼上筆記或 PDF 文字：每行「詞彙 - 定義」、定義句（光合作用是指…）、Q:/A:，或 **粗體** 變填空卡；# 標題會變成標籤。在這台裝置上切卡，不連網、不上傳。",
       splitPreview: "可切出 {n} 張卡（跳過 {s} 行，可能是重複或看不懂的行）",
       splitEmpty: "先貼上筆記，這裡會先給你看切出來的卡。例如一行寫「apple - 蘋果」，或 Q: 題目／A: 答案。",
       splitNone: "切不出卡片。試試一行一張：「apple - 蘋果」，或 Q: 題目／A: 答案；原本的牌組沒有被改動。",
@@ -17636,7 +17654,7 @@ if (typeof document !== "undefined") {
       masteryLine: "Not started {unseen} · Learning {learning} · Learned {mastered} · {percent}% there",
       importQuizlet: "Import Quizlet", importSplit: "Paste text to cards",
       splitTitle: "Paste text, auto-split cards",
-      splitHint: "Paste notes: one \"term - definition\" per line, Q:/A: blocks, or **bold** for cloze. Parsed locally, no network.",
+      splitHint: "Paste notes or PDF text: \"term - definition\" lines, definition sentences, Q:/A:, or **bold** for cloze; # headings become tags. Parsed on this device, no upload.",
       splitPreview: "{n} card(s) found ({s} line(s) skipped — duplicates or lines we could not read)",
       splitEmpty: "Paste your notes first — you will see the cards here before saving. Try one per line, like \"apple - 蘋果\", or Q: question / A: answer.",
       splitNone: "No cards found. Try one per line, like \"apple - 蘋果\", or Q: question / A: answer. Your decks were not changed.",
