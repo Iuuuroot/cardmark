@@ -11690,7 +11690,7 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (css.includes("box-shadow:0 14px 30px var(--shadow);will-change")) throw new Error("v668 permanent will-change");
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.668")) throw new Error("v668 docs " + [...vers]);
+  if (vers.size !== 1 || !vers.has("3.10.669")) throw new Error("v668 docs " + [...vers]);
   console.log("mobile v3.10.668 perf/docs tests OK");
 }
 
@@ -11702,6 +11702,18 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (!tail.includes("backdrop-filter:none!important")) throw new Error("v669 blur off");
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.668")) throw new Error("v669 docs " + [...vers]);
+  if (vers.size !== 1 || !vers.has("3.10.669")) throw new Error("v669 docs " + [...vers]);
   console.log("mobile v3.10.669 blur/docs tests OK");
+}
+
+// v3.10.670: sheet scroll chaining, docs sync previous
+{
+  const css = _rfsRaw(new URL("../mobile/style.css", import.meta.url), "utf8");
+  const tail = css.slice(css.indexOf("v3.10.670"));
+  if (!tail.includes("overscroll-behavior:contain")) throw new Error("v670 overscroll");
+  if (!tail.includes("contain-intrinsic-size:auto 64px")) throw new Error("v670 intrinsic");
+  const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
+  const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
+  if (vers.size !== 1 || !vers.has("3.10.669")) throw new Error("v670 docs " + [...vers]);
+  console.log("mobile v3.10.670 perf/docs tests OK");
 }
