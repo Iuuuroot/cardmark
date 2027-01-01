@@ -1,5 +1,10 @@
 # Changelog
 
+## [3.10.675] - 2027-01-02
+
+- plain words / 白話：列表每列自己更新；網站下載同步上一版。
+- v3.10.675 — List rows update on their own (plain words): each list row now updates by itself, so one row changing no longer makes the phone redo the whole list; website downloads point at v674. Gemini API card-making, four modes, scrolling and back unchanged. 列表每列自己更新（白話）：每一列自己更新，一列變動時手機不用重算整個列表，滑動更輕。網站下載同步 v674。Gemini API 做卡、四模式、滑動、返回不變。 Local headless checks only; real-device unverified。
+
 ## [3.10.674] - 2027-01-02
 
 - plain words / 白話：卡片照片靠近才繪製；網站下載同步上一版。
