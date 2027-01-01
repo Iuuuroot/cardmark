@@ -34,7 +34,7 @@ class V31014(unittest.TestCase):
             self.assertEqual(notes[0], _V, wf)
             self.assertLessEqual(len(notes), 8, wf)
             first = body.split("- **v", 1)[1].split("\n")[0]
-            self.assertIn("牌組封面＋今日推薦", first, wf)
+            self.assertIn("白話", first, wf)
 
     def test_icon_evidence(self):
         self.assertEqual(len(app.ICONS), 56)

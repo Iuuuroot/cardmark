@@ -139,7 +139,7 @@ class V396Tests(unittest.TestCase):
                              f"{name} release notes stalled")
             line = next(ln for ln in body.splitlines()
                         if f"- **v{version} —" in ln)
-            self.assertIn("牌組封面＋今日推薦", line)
+            self.assertIn("白話", line)
             # bilingual: CJK present in the same line
             self.assertTrue(app.contains_cjk(line), name)
 

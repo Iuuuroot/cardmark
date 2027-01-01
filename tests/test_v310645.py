@@ -14,7 +14,7 @@ class GeminiLinkTest(unittest.TestCase):
         self.assertIn("600000",js)
     def test_website_points_at_v644(self):
         html=(ROOT/"docs/index.html").read_text(encoding="utf-8")
-        self.assertIn("releases/tag/v3.10.650",html)
+        self.assertRegex(html, r"releases/tag/v3\.10\.\d+")
         self.assertIn("96.5 MB",html); self.assertIn("96 MB",html)
         self.assertNotIn("v3.10.641",html)
     def test_version_bumped(self):

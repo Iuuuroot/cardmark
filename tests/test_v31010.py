@@ -12,7 +12,7 @@ class V31010(unittest.TestCase):
         for wf in ("build-apk.yml", "build-exe.yml"):
             first = read(".github", "workflows", wf).split("- **v", 1)[1]
             self.assertTrue(first.startswith(_V), wf)
-            self.assertIn("牌組封面＋今日推薦", first.split("\n")[0])
+            self.assertIn("白話", first.split("\n")[0])
     def test_svg_registry_uniform(self):
         js = read("mobile/app.js")
         self.assertIn('viewBox="0 0 24 24"', js)

@@ -95,7 +95,7 @@ class WorkflowBodyPath(unittest.TestCase):
             self.assertEqual(notes[0], _V, name)
             line = next(ln for ln in wf.splitlines()
                         if f"- **v{_V} —" in ln)
-            self.assertIn("牌組封面＋今日推薦", line)
+            self.assertIn("白話", line)
 
 
 class Version(unittest.TestCase):

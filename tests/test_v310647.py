@@ -28,7 +28,7 @@ class BundledOcrTest(unittest.TestCase):
     def test_local_never_uploads_copy(self):
         js = (ROOT/"mobile/app.js").read_text(encoding="utf-8")
         self.assertIn("本機做卡（不上傳）", js)
-        self.assertIn("內建的離線讀字引擎", js)
+        self.assertIn("1. 按本機做卡", js)
 
 class GeminiGuideTest(unittest.TestCase):
     def test_step_by_step_honest_paste_key(self):

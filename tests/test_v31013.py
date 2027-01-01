@@ -18,7 +18,7 @@ class V31013(unittest.TestCase):
             self.assertLessEqual(len(notes), 8, wf)
             self.assertIn("CHANGELOG.md", body)
             first = body.split("- **v", 1)[1].split("\n")[0]
-            self.assertIn("牌組封面＋今日推薦", first)
+            self.assertIn("白話", first)
 
     def _two_decks(self, d):
         a = d / "a.md"; b = d / "b.md"

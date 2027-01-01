@@ -9,7 +9,7 @@ class V656(unittest.TestCase):
         for p in ["package.json","pyproject.toml","mobile/sw.js","installer/cardmark.iss","mobile/app.js"]:
             self.assertIn(v, read(p), p)
         for p in [".github/workflows/build-apk.yml",".github/workflows/build-exe.yml"]:
-            self.assertIn("Roomier type", read(p), p)
+            self.assertIn("v"+v, read(p), p)
     def test_roomier(self):
         block = read("mobile/style.css").split("v3.10.656")[1]
         for k in ["letter-spacing:.02em","line-height:1.65","min-height:64px",

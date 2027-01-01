@@ -8859,7 +8859,7 @@ console.log("mobile v3.10.548 performance tests OK");
   assert.ok(src.includes("folders and covers stay either way"));
   const html = _rfs(new URL("../mobile/index.html",
                     import.meta.url), "utf8");
-  assert.ok(html.includes("只有那個按鈕會上傳照片"));
+  assert.ok(html.includes("1. 按本機做卡"));
   assert.ok(!html.includes("意思可以自己補，也可以先留空"));
   assert.ok(html.includes("翻卡自己評：不會／有點難／記得／很熟"));
 }
@@ -11332,7 +11332,7 @@ console.log("mobile v3.10.641 trailing greater display tests OK");
   assert.ok(html.includes('id="local-preview-confirm"'));
   assert.ok(js.includes("pendingLocalPreview"));
   assert.ok(js.includes("先確認辨識結果"));
-  assert.ok(js.includes("只有那個按鈕會上傳照片"));
+  assert.ok(js.includes("1. 按本機做卡"));
   assert.ok(!js.includes("先給 Gemini 做"));
 }
 console.log("mobile v3.10.642 local preview tests OK");
@@ -11548,4 +11548,18 @@ console.log("mobile v3.10.642 local preview tests OK");
   const html656 = _rfsRaw(new URL("../mobile/index.html", import.meta.url), "utf8");
   if (html656.includes('id="bottom-nav"')) throw new Error("v656 bottom nav not removed");
   console.log("mobile v3.10.656 roomier tests OK");
+}
+
+// v3.10.657: local card-making short steps
+{
+  const js = _rfsRaw(new URL("../mobile/app.js", import.meta.url), "utf8");
+  for (const k of ["1. 按本機做卡","3. 確認後建立並測驗","1. Tap Make on this device"])
+    if (!js.includes(k)) throw new Error("v657 missing " + k);
+  if (js.includes("離線讀字引擎在這台裝置")) throw new Error("v657 long hint remains");
+  const css657 = _rfsRaw(new URL("../mobile/style.css", import.meta.url), "utf8");
+  const block657 = css657.split("v3.10.657")[1];
+  for (const k of ["max(24px",".more-group{padding:8px 24px}"])
+    if (!block657.includes(k)) throw new Error("v657 css missing " + k);
+  if (block657.includes("touch-action:")) throw new Error("v657 touched scrolling");
+  console.log("mobile v3.10.657 local steps tests OK");
 }

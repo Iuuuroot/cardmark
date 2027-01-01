@@ -13,7 +13,7 @@ class V31012(unittest.TestCase):
         for wf in ("build-apk.yml", "build-exe.yml"):
             first = read(".github", "workflows", wf).split("- **v", 1)[1]
             self.assertTrue(first.startswith(_V), wf)
-            self.assertIn("牌組封面＋今日推薦", first.split("\n")[0])
+            self.assertIn("白話", first.split("\n")[0])
 
     def test_debounce_reload_keeps_progress(self):
         with tempfile.TemporaryDirectory() as d:

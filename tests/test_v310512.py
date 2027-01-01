@@ -25,7 +25,7 @@ class LocalPhotoCards(unittest.TestCase):
         self.assertIn("localPhotoCards(\"\", blocks, []",
                       handler)  # v642 preview first
         self.assertIn("start(cards[0])", JS)  # v642 after preview confirm
-        self.assertIn("不用自己打", JS)
+        self.assertIn("確認後建立並測驗", JS)
         # Blank typed side filled by the photo itself.
         self.assertIn("if (!a && frontPhoto)", JS)
         self.assertIn(
@@ -60,7 +60,7 @@ console.log("ok");
         self.assertIn("def _local_photo_cards(self,", APP)
         self.assertIn("command=self._local_photo_cards", APP)
         self.assertIn('entries["photo_answer"].insert(', APP)
-        self.assertIn("不用自己打", APP)
+        self.assertIn("確認後建立並測驗", APP)
 
     def test_version_consistent(self):
         version = flashdrill.__version__
