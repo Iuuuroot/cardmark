@@ -5012,3 +5012,12 @@ body{text-rendering:optimizeSpeed}
 .more-row,.deck-row,.browser-item,.result,.test-review-item{
   overflow-anchor:none}
 html{overflow-anchor:none}
+
+/* v3.10.674 perf续修 (Gemini checked; global img rule
+   narrowed locally): off-screen card photos skip decode/
+   paint until near viewport. Occlusion images excluded
+   (pins are positioned over them, size must stay exact);
+   photo editor preview untouched. */
+.card-img{content-visibility:auto;
+  contain-intrinsic-size:auto 240px}
+.occ-wrap .card-img{content-visibility:visible}
