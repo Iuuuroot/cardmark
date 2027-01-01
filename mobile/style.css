@@ -4804,3 +4804,19 @@ button{font-weight:500}
 .exam-chip-row{padding:8px 0 16px}
 .exam-statement{font-size:17px;line-height:1.55;font-weight:500;padding:16px 24px;margin:0;text-align:center}
 .backup-hint{padding:8px 0 16px}
+
+
+/* v3.10.654 slim bottom nav: one horizontal row, never fat,
+   never covers content. Real-device shot showed a tall pill
+   with vertical text over More / Add card. */
+.bottom-nav{width:min(calc(100vw - 32px),420px);height:56px;
+  box-sizing:border-box;padding:4px;gap:4px;flex-direction:row;
+  flex-wrap:nowrap;align-items:stretch;justify-content:space-between;
+  bottom:calc(8px + env(safe-area-inset-bottom))}
+.bottom-nav-btn{flex:1 1 0;min-width:0;min-height:0;height:48px;
+  box-sizing:border-box;padding:0 8px;flex-direction:row;flex-wrap:nowrap;
+  justify-content:center;white-space:nowrap;font-size:13px;line-height:1}
+.bottom-nav-btn span{white-space:nowrap;flex:0 0 auto}
+.bottom-nav-btn span:first-child{font-size:17px;line-height:1}
+body{padding-bottom:calc(80px + env(safe-area-inset-bottom))}
+.undo-toast{bottom:calc(72px + env(safe-area-inset-bottom))}
