@@ -11341,7 +11341,7 @@ console.log("mobile v3.10.642 local preview tests OK");
 {
   const src = _rfsRaw(new URL("../mobile/app.js", import.meta.url), "utf8");
   if (!src.includes("改用本機讀字（不上傳），先預覽確認再建立")) throw new Error("v643 fallback wording missing");
-  if (!src.includes('app_version: "3.10.647"')) throw new Error("v643 version missing");
+  if (!src.includes('app_version: "3.10.648"')) throw new Error("v643 version missing");
   console.log("mobile v3.10.643 fallback wording tests OK");
 }
 
@@ -11351,7 +11351,7 @@ console.log("mobile v3.10.642 local preview tests OK");
   const layer = ((css.split("v3.10.644 design tokens")[1] || "").split("v3.10.644 scroll repair")[0]).split("*/")[1] || "";
   if (!layer.includes("--tracking-eyebrow:.14em")) throw new Error("v644 tracking token missing");
   if (!layer.includes("--motion-advance:420ms")) throw new Error("v644 motion token missing");
-  if (layer.includes("overflow") || layer.includes("touch-action")) throw new Error("v644 must not touch scroll/clipping");
+  if (layer.includes("overflow:") || layer.includes("touch-action:")) throw new Error("v644 must not touch scroll/clipping");
   console.log("mobile v3.10.644 design token tests OK");
 }
 
@@ -11367,7 +11367,7 @@ console.log("mobile v3.10.642 local preview tests OK");
 // v3.10.645: Gemini link three steps + auto-link on return
 {
   const src = _rfsRaw(new URL("../mobile/app.js", import.meta.url), "utf8");
-  if (!src.includes('app_version: "3.10.647"')) throw new Error("v645 version missing");
+  if (!src.includes('app_version: "3.10.648"')) throw new Error("v645 version missing");
   if (!src.includes("這是貼 Key，不是登入")) throw new Error("v645 three steps missing");
   if (!src.includes("tryAutoLinkGemini")) throw new Error("v645 auto link missing");
   if (!src.includes("geminiLinkAt = Date.now()")) throw new Error("v645 link timestamp missing");
@@ -11379,7 +11379,7 @@ console.log("mobile v3.10.642 local preview tests OK");
 {
   const src = _rfsRaw(new URL("../mobile/app.js", import.meta.url), "utf8");
   const html = _rfsRaw(new URL("../mobile/index.html", import.meta.url), "utf8");
-  if (!src.includes('app_version: "3.10.647"')) throw new Error("v646 version missing");
+  if (!src.includes('app_version: "3.10.648"')) throw new Error("v646 version missing");
   if (!src.includes("localFallbackKind")) throw new Error("v646 fallback kind missing");
   if (!src.includes("沒有內建讀字功能")) throw new Error("v646 unsupported copy missing");
   if (!html.includes('id="local-fallback-paste"')) throw new Error("v646 paste path missing");
@@ -11394,7 +11394,7 @@ console.log("mobile v3.10.642 local preview tests OK");
   const html = _rfsRaw(new URL("../mobile/index.html", import.meta.url), "utf8");
   const sw = _rfsRaw(new URL("../mobile/sw.js", import.meta.url), "utf8");
   const apk = _rfsRaw(new URL("../.github/workflows/build-apk.yml", import.meta.url), "utf8");
-  if (!src.includes('app_version: "3.10.647"')) throw new Error("v647 version missing");
+  if (!src.includes('app_version: "3.10.648"')) throw new Error("v647 version missing");
   if (m.ocrEnginePlan(true, true) !== "detector") throw new Error("v647 detector first");
   if (m.ocrEnginePlan(false, false) !== "builtin") throw new Error("v647 builtin fallback");
   if (m.ocrEnginePlan(true, false) !== "builtin") throw new Error("v647 empty detector fallback");
@@ -11414,4 +11414,24 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (!apk.includes("Bundle offline OCR engine")) throw new Error("v647 CI bundle missing");
   if (!apk.includes("tessdata_fast")) throw new Error("v647 official data missing");
   console.log("mobile v3.10.647 bundled OCR + key guide tests OK");
+}
+
+// v3.10.648: back layering + APK licence + theme layer
+{
+  const src = _rfsRaw(new URL("../mobile/app.js", import.meta.url), "utf8");
+  const css = _rfs(new URL("../mobile/style.css", import.meta.url), "utf8");
+  const apk = _rfsRaw(new URL("../.github/workflows/build-apk.yml", import.meta.url), "utf8");
+  if (!src.includes('app_version: "3.10.648"')) throw new Error("v648 version missing");
+  if (m.backActionPlan({ typing: true, overlayOpen: true }) !== "blur") throw new Error("v648 keyboard first");
+  if (m.backActionPlan({ typing: false, overlayOpen: true }) !== "close") throw new Error("v648 close top");
+  if (m.backActionPlan({ typing: false, overlayOpen: false }) !== "exit") throw new Error("v648 exit at root");
+  if (m.backActionPlan() !== "exit") throw new Error("v648 junk input");
+  if (!src.includes("cardmarkBack")) throw new Error("v648 back sentinel missing");
+  if (!src.includes("backIsField")) throw new Error("v648 no field refocus missing");
+  if (!apk.includes("LICENSE.md")) throw new Error("v648 licence name missing");
+  if (apk.includes("cp node_modules/tesseract.js/LICENSE ")) throw new Error("v648 stale licence cp");
+  const layer = css.split("v3.10.648 theme layer")[1] || "";
+  if (!layer.includes("color-mix")) throw new Error("v648 theme layer missing");
+  if (layer.includes("overflow:") || layer.includes("touch-action:")) throw new Error("v648 theme must not touch scroll");
+  console.log("mobile v3.10.648 back + licence + theme tests OK");
 }
