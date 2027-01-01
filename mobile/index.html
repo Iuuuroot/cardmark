@@ -299,6 +299,7 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
     <button id="again" class="pill black" data-i18n="again">再練一次</button>
   </div>
   <button id="reveal" class="pill black big" data-i18n="reveal">顯示答案</button>
+  <p id="exam-statement" class="exam-statement" hidden></p>
   <div id="mc-options" role="group" data-i18n-aria="ariaMcOptions" hidden></div>
   <p id="mc-feedback" class="mc-feedback" aria-live="polite" hidden></p>
   <div id="typed-panel" class="typed-panel" hidden>
@@ -392,6 +393,7 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
       <button id="backup-export" class="more-row" data-icon="drive" data-i18n="backupExport">匯出備份</button>
       <label class="more-row" tabindex="0" role="button" for="backup-file" data-icon="restore" data-i18n="backupImport">匯入備份</label>
       <input id="backup-file" type="file" accept=".json,application/json" hidden>
+      <p class="folder-hint backup-hint" data-i18n="backupHint">備份（JSON）：含全部牌組和進度，換手機用這個。匯出 CSV／Anki／.md：只有目前牌組的卡片。匯入備份時可選合併或覆蓋，不會直接蓋掉。</p>
       <button id="share-open" class="more-row" data-icon="link" data-i18n="share">分享包</button>
       <button id="print-export" class="more-row" data-icon="printer" data-i18n="printExport">列印／存成 PDF</button>
     </div>
@@ -480,6 +482,19 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
   <div class="sheet-card" role="dialog" aria-modal="true" aria-labelledby="exam-title">
     <div class="sheet-grabber" aria-hidden="true"></div>
     <h2 id="exam-title"></h2>
+    <p class="folder-hint" data-i18n="examScope">範圍</p>
+    <div id="exam-scope-row" class="lib-tabs exam-chip-row" role="group" aria-label="exam scope">
+      <button type="button" class="lib-tab on" data-exam-scope="current" aria-pressed="true" data-i18n="examScopeCurrent">目前範圍</button>
+      <button type="button" class="lib-tab" data-exam-scope="all" aria-pressed="false" data-i18n="examScopeAll">全部</button>
+      <button type="button" class="lib-tab" data-exam-scope="mistakes" aria-pressed="false" data-i18n="examScopeMistakes">⚠ 錯題</button>
+      <button type="button" class="lib-tab" data-exam-scope="favorites" aria-pressed="false" data-i18n="examScopeFav">收藏</button>
+    </div>
+    <p class="folder-hint" data-i18n="examKind">題型</p>
+    <div id="exam-kind-row" class="lib-tabs exam-chip-row" role="group" aria-label="exam kind">
+      <button type="button" class="lib-tab on" data-exam-kind="choice" aria-pressed="true" data-i18n="examKindChoice">選擇題</button>
+      <button type="button" class="lib-tab" data-exam-kind="truefalse" aria-pressed="false" data-i18n="examKindTf">是非題</button>
+      <button type="button" class="lib-tab" data-exam-kind="mixed" aria-pressed="false" data-i18n="examKindMixed">混合</button>
+    </div>
     <label id="exam-count-label" for="exam-count"></label>
     <input id="exam-count" type="number" min="1" step="1" value="20" enterkeyhint="go" aria-describedby="exam-hint">
     <label id="exam-minutes-label" for="exam-minutes"></label>

@@ -4799,3 +4799,8 @@ button{font-weight:500}
 .lib-tab{flex:1;min-height:44px;padding:8px 16px;border-radius:999px;border:1px solid var(--hair,var(--border,#ddd));background:transparent;color:inherit;font:inherit;font-size:15px;letter-spacing:.01em}
 .lib-tab.on{background:var(--accent,#333);color:var(--accent-fg,#fff);border-color:transparent}
 #tts-rate-row{padding:8px 0 16px}
+
+/* v3.10.653 exam chips + statement + backup hint: roomy, 8px grid */
+.exam-chip-row{padding:8px 0 16px}
+.exam-statement{font-size:17px;line-height:1.55;font-weight:500;padding:16px 24px;margin:0;text-align:center}
+.backup-hint{padding:8px 0 16px}

@@ -3765,6 +3765,28 @@ function mistakeSummary(cards, stats) {
   return { total, mistakes,
            fraction: total ? mistakes / total : 0 };
 }
+/* v3.10.653: Phase 3 — exam scope/kind, weak-first match.
+   Pure helpers, exported for tests. */
+const EXAM_SCOPES = ["current", "all", "mistakes", "favorites"];
+const EXAM_KINDS = ["choice", "truefalse", "mixed"];
+function cleanExamScope(v){ return EXAM_SCOPES.includes(v)?v:"current"; }
+function cleanExamKind(v){ return EXAM_KINDS.includes(v)?v:"choice"; }
+function examScopeCards(cards, stats, scope, currentScope){
+  const s = cleanExamScope(scope);
+  if (s === "current") return practiceScopeCards(cards, stats, currentScope);
+  if (s === "all") return (cards||[]).slice();
+  return practiceScopeCards(cards, stats, s);
+}
+function examKindList(kind){
+  const k = cleanExamKind(kind);
+  return k === "mixed" ? ["choice","truefalse"] : [k];
+}
+function weakFirstCards(cards, stats){
+  return (cards||[]).map((card,i)=>({card,i,
+    score: mistakeScore((stats||{})[cardId(card)])}))
+    .sort((a,b)=> b.score-a.score || a.i-b.i)
+    .map(x=>x.card);
+}
 // Static shell the service worker must precache for full offline
 // use; tests cross-check this list against mobile/ on disk and
 // sw.js so a new asset can never silently miss the cache.
@@ -5601,7 +5623,7 @@ function matchPairsCount(pairs) {
   // "1_0" / "＋６" as the 6 / 10 / 6 desktop reads.
   return cleanCount(pairs, MATCH_PAIRS, 0, 1000);
 }
-function matchBoard(cards, pairs = MATCH_PAIRS, rng = Math.random) {
+function matchBoard(cards, pairs = MATCH_PAIRS, rng = Math.random, opts = null) {
   const want = matchPairsCount(pairs);
   const collect = (source) => {
     const seenIds = new Set(), eligible = [];
@@ -5639,7 +5661,8 @@ function matchBoard(cards, pairs = MATCH_PAIRS, rng = Math.random) {
   const batchSize = Math.min(entries.length,
                              Math.max(128, want * 16));
   let chosen = null;
-  if (want && batchSize < entries.length) {
+  const weakFirst = !!(opts && opts.weakFirst);
+  if (want && !weakFirst && batchSize < entries.length) {
     const batchChosen = matchSelect(
       collect(sampleBatch(entries, batchSize, rng).batch),
       want);
@@ -5647,7 +5670,9 @@ function matchBoard(cards, pairs = MATCH_PAIRS, rng = Math.random) {
   }
   if (!chosen) {
     const eligible = collect(entries);
-    for (let i = eligible.length - 1; i > 0; i--) {
+    // v3.10.653: weak-first keeps the caller's order
+    // (weakest first); matchSelect is greedy in order.
+    for (let i = weakFirst ? -1 : eligible.length - 1; i > 0; i--) {
       const j = Math.floor(rng() * (i + 1));
       [eligible[i], eligible[j]] = [eligible[j], eligible[i]];
     }
@@ -5670,8 +5695,8 @@ function matchBoard(cards, pairs = MATCH_PAIRS, rng = Math.random) {
 }
 
 function createMatchGame(cards, pairs = MATCH_PAIRS, rng = Math.random,
-                         clock = () => Date.now() / 1000) {
-  const board = matchBoard(cards, pairs, rng);
+                         clock = () => Date.now() / 1000, opts = null) {
+  const board = matchBoard(cards, pairs, rng, opts);
   const byTile = new Map(board.tiles.map((t) => [t.tileId, t]));
   const matched = new Set();
   // v3.10.516: a junk/endless clock reading heals to 0.
@@ -7593,7 +7618,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.652",
+    app_version: "3.10.653",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -12485,7 +12510,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   const cleanName = shareSingleLine(name);
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.652",
+    share_version: SHARE_VERSION, app_version: "3.10.653",
     name: [...cleanName].slice(0, 120).join("") ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -16556,7 +16581,7 @@ if (typeof module !== "undefined" && module.exports) {
                      csvUnescapeCell, escapeHtml, markdownToHtml,
                      printableHtml, printText, printLinkedImages, printProse,
                      printLinkUrls, printSideVisible, parseTagInput, tagList, cardTagList, masteryLevel, learnQueue, cleanTagName,
-                     createLearnSession, matchBoard, createMatchGame,
+                     createLearnSession, matchBoard, createMatchGame, weakFirstCards, examScopeCards, examKindList, cleanExamScope, cleanExamKind,
                      LEARN_TARGET, LEARN_ROUND_SIZE, MATCH_PAIRS,
                      stripBom, normalizeTypedAnswer, editDistance,
                      checkTypedAnswer, spellHint, typedQueue,
@@ -16833,7 +16858,7 @@ if (typeof document !== "undefined") {
       blocksHint: "方塊落地前打出答案消除它，速度會越來越快。",
       mcCorrect: "✓ 答對了", mcWrong: "✗ 正確答案：{a}",
       mcNo: "湊不出選項：需要至少兩張答案不一樣的卡，照片答案要先補上文字意思。先新增幾張卡，或先用學習模式練習。",
-      examTitle: "計時考試", examCount: "題數", examMinutes: "時間（分鐘）",
+      examTitle: "計時考試", examCount: "題數", examMinutes: "時間（分鐘）", examScope: "範圍", examScopeCurrent: "目前範圍", examScopeAll: "全部", examScopeMistakes: "⚠ 錯題", examScopeFav: "★ 收藏", examKind: "題型", examKindChoice: "選擇題", examKindTf: "是非題", examKindMixed: "混合", examScopeEmpty: "這個範圍沒有可出題的卡，換一個範圍試試。", backupHint: "備份（JSON）：含全部牌組和進度，換手機用這個。匯出 CSV／Anki／.md：只有目前牌組的卡片。匯入備份時可選合併或覆蓋，不會直接蓋掉。", matchWeakFirst: "弱卡優先",
       examStart: "開始考試", examBar: "⏱ 剩 {time} · 第 {i}/{n} 題",
       examDone: "考試成績單：{score} 分（滿分 100）· 答對 {c}/{n} 題（{acc}）· 用了 {time}",
       examTimeUp: "時間到，自動交卷。", examMissed: "答錯或沒作答 {n} 張", examMissedMore: "…還有 {n} 張（重練會全部練到）",
@@ -17372,7 +17397,7 @@ if (typeof document !== "undefined") {
       blocksHint: "Type the answer before the block lands — it keeps speeding up.",
       mcCorrect: "✓ Correct", mcWrong: "✗ Correct answer: {a}",
       mcNo: "Cannot build options: you need at least two cards with different answers, and photo answers need a written meaning first. Add a few cards, or practise in Learn mode.",
-      examTitle: "Timed exam", examCount: "Questions",
+      examTitle: "Timed exam", examCount: "Questions", examScope: "Scope", examScopeCurrent: "Current scope", examScopeAll: "All", examScopeMistakes: "⚠ Mistakes", examScopeFav: "★ Starred", examKind: "Question type", examKindChoice: "Multiple choice", examKindTf: "True / false", examKindMixed: "Mixed", examScopeEmpty: "No cards can be tested in this scope — try another scope.", backupHint: "Backup (JSON): all decks + progress — use this when switching phones. CSV / Anki / .md export: only the current deck\u2019s cards. Importing a backup asks merge or overwrite; nothing is replaced silently.", matchWeakFirst: "Weak cards first",
       examMinutes: "Time (minutes)", examStart: "Start exam",
       examBar: "⏱ {time} left · Q {i}/{n}",
       examDone: "Exam report: {score} points (out of 100) · {c}/{n} correct ({acc}) · took {time}",
@@ -22276,6 +22301,7 @@ if (typeof document !== "undefined") {
         TYPED_MODES.includes(practiceKind) || !card) {
       setHidden(box, true);
       setHidden($("mc-feedback"), true);
+      setHidden($("exam-statement"), true);
       if (!card) mcCurrent = null;
       return;
     }
@@ -22297,6 +22323,17 @@ if (typeof document !== "undefined") {
                     correct: item.kind === "truefalse"
                       ? options[item.correctIndex] : item.correct,
                     testKind: item.kind };
+    } else if (practiceKind === "exam" && exam && exam.items &&
+               exam.items[cardId(card)]) {
+      const item = exam.items[cardId(card)];
+      const options = item.kind === "truefalse"
+        ? [t("testTrue"), t("testFalse")] : item.options.slice();
+      mcCurrent = { cardId: cardId(card), options,
+                    correctIndex: item.correctIndex,
+                    correct: item.kind === "truefalse"
+                      ? options[item.correctIndex] : item.correct,
+                    testKind: item.kind,
+                    statement: item.statement || "" };
     } else if (practiceKind === "learn") {
       // v3.10.53: Learn is flip + self-grade, NOT multiple
       // choice (that is MC mode).  No options panel here;
@@ -22332,6 +22369,14 @@ if (typeof document !== "undefined") {
       currentAssessmentLock().showAnswers,
       ...mcCurrent.options];
     setHidden(box, false);
+    const stmt = $("exam-statement");
+    if (stmt) {
+      const showStmt = mcCurrent.testKind === "truefalse" &&
+        mcCurrent.statement;
+      setHidden(stmt, !showStmt);
+      if (showStmt) setText(stmt,
+        t("testStatement", { a: mcCurrent.statement }));
+    }
     if (!memoKeyHit(lastMcOptionsKey, mcKey)) {
       lastMcOptionsKey = mcKey;
       // Rebuilding must not lose keyboard focus: remember the
@@ -22604,9 +22649,15 @@ if (typeof document !== "undefined") {
   function renderMatchStatus() {
     if (!match) return;
     const report = match.report();
+    const bestKey = matchBestKey(report.pairs);
+    const best = typeof state[bestKey] === "number" &&
+        state[bestKey] > 0 ? state[bestKey] : null;
     setText($("match-status"), t("matchStatus", {
       time: report.elapsedText, m: report.matched,
-      n: report.pairs, x: report.mistakes }));
+      n: report.pairs, x: report.mistakes }) +
+      " · " + t("matchWeakFirst") +
+      (best ? " · " + t("matchBest",
+        { time: formatClockTenths(best) }) : ""));
   }
   function openMatch() {
     if (gameEntryBlocked()) return;
@@ -22622,7 +22673,8 @@ if (typeof document !== "undefined") {
       if (wasOpen) closeMatch();
       scopeEmptyToast(); return;
     }
-    match = createMatchGame(matchCards, MATCH_PAIRS);
+    const weakMatchCards = weakFirstCards(matchCards, state.stats);
+    match = createMatchGame(weakMatchCards, MATCH_PAIRS, Math.random, undefined, { weakFirst: true });
     if (match.pairs < 2) {
       const pairsFound = match.pairs;
       match = null;
@@ -23768,12 +23820,13 @@ if (typeof document !== "undefined") {
       $("sprint-restart").focus({ preventScroll: true });
     }
   }
-  function startExam(count, minutes) {
+  function startExam(count, minutes, scope, kind) {
     if (currentAssessmentLock().remote) {
       toast(t("examLocked")); return;
     }
-    let cards = practiceCards();
-    if (!cards.length) { scopeEmptyToast(); return; }
+    let cards = examScopeCards(state.cards, state.stats,
+      scope, state.mode);
+    if (!cards.length) { toast(t("examScopeEmpty")); return; }
     // v3.10.14: de-dupe identical cards — results key by
     // cardId, so duplicates made a perfect score impossible.
     const seenIds = new Set();
@@ -23795,11 +23848,14 @@ if (typeof document !== "undefined") {
     collectLearnMissed();
     bumpSession();
     resetAgain();
-    for (let i = cards.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [cards[i], cards[j]] = [cards[j], cards[i]];
-    }
-    queue = cards.slice(0, Math.max(1, count));
+    // v3.10.653: kind choice reuses the test paper builder
+    // (choice / true-false / mixed); items keyed by card.
+    const paper = buildTestPaper(cards, Math.max(1, count),
+      examKindList(kind), state.cards);
+    if (!paper.length) { toast(t("mcNo")); return; }
+    queue = paper.map((item) => item.card);
+    const examItems = {};
+    for (const item of paper) examItems[cardId(item.card)] = item;
     index = 0; revealed = false; reviewed = 0; correct = 0;
     hintShown = false; mcCurrent = null; mcAnswered = false; mcAnsweredIndex = null;
     mcFeedback = "";
@@ -23808,7 +23864,7 @@ if (typeof document !== "undefined") {
     test = null; testBusy = false; setHidden($("test-bar"), true);
     learn = null; learnQuestion = null;
     setHidden($("learn-bar"), true);
-    exam = { results: {}, startedAt: Date.now(),
+    exam = { results: {}, items: examItems, startedAt: Date.now(),
              limitSeconds: Math.max(60, minutes * 60),
              total: queue.length, missed: [] };
     lastExamBarKey = null;
@@ -24534,6 +24590,34 @@ if (typeof document !== "undefined") {
     if (mcSkipped) toast(t("mcSkipped", { n: mcSkipped }));
   });
   let examAvailable = null;
+  let examScopePick = "current", examKindPick = "choice";
+  function examPoolCards() {
+    return examScopeCards(state.cards, state.stats,
+      examScopePick, state.mode);
+  }
+  document.querySelectorAll("[data-exam-scope]").forEach((btn) =>
+    btn.addEventListener("click", () => {
+      examScopePick = cleanExamScope(btn.dataset.examScope);
+      document.querySelectorAll("[data-exam-scope]").forEach((b) => {
+        const on = b === btn;
+        b.classList.toggle("on", on);
+        b.setAttribute("aria-pressed", String(on));
+      });
+      examAvailable = examAvailableCount(examPoolCards(),
+        state.cards);
+      $("exam-count").max = String(Math.max(1, examAvailable));
+      refreshExamHint();
+    }));
+  document.querySelectorAll("[data-exam-kind]").forEach((btn) =>
+    btn.addEventListener("click", () => {
+      examKindPick = cleanExamKind(btn.dataset.examKind);
+      document.querySelectorAll("[data-exam-kind]").forEach((b) => {
+        const on = b === btn;
+        b.classList.toggle("on", on);
+        b.setAttribute("aria-pressed", String(on));
+      });
+      refreshExamHint();
+    }));
   function refreshExamHint() {
     // Cached at sheet open: typing in count/minutes used to
     // re-filter the whole deck per keystroke for a hint.
@@ -24543,7 +24627,7 @@ if (typeof document !== "undefined") {
     // practice card.
     if (examAvailable == null) {
       examAvailable = examAvailableCount(
-        practiceCards(), state.cards);
+        examPoolCards(), state.cards);
     }
     const available = examAvailable;
     // v3.10.515: the hint tells the truth about the fields
@@ -24585,7 +24669,7 @@ if (typeof document !== "undefined") {
   $("exam-count").addEventListener("input", refreshExamHint);
   $("exam-minutes").addEventListener("input", refreshExamHint);
   $("exam-mode").addEventListener("click", () => {
-    const examPool = practiceCards();
+    const examPool = examPoolCards();
     examAvailable = examAvailableCount(examPool, state.cards);
     if (!examAvailable) {
       if (examPool.length) toast(t("mcNo"));
@@ -24622,7 +24706,7 @@ if (typeof document !== "undefined") {
     // or a 9999-minute exam.
     if (examAvailable == null) {
       examAvailable = examAvailableCount(
-        practiceCards(), state.cards);
+        examPoolCards(), state.cards);
     }
     const parsed = parseExamConfig($("exam-count").value,
       $("exam-minutes").value, examAvailable);
@@ -24633,7 +24717,7 @@ if (typeof document !== "undefined") {
       return;
     }
     hideSheet("exam-sheet");
-    startExam(parsed.count, parsed.minutes);
+    startExam(parsed.count, parsed.minutes, examScopePick, examKindPick);
   });
   $("learn-path-start").addEventListener("click", (e) => {
     if (e.currentTarget.dataset.next === "exam") {
