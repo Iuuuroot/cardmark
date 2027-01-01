@@ -11400,7 +11400,7 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (m.ocrEnginePlan(true, false) !== "builtin") throw new Error("v647 empty detector fallback");
   const plan = m.ocrVariantPlan(800, 600);
   if (plan.map((v) => v.mode).join() !== "threshold,plain,invert") throw new Error("v647 variants");
-  if (plan[0].width !== 2400) throw new Error("v647 upscale");
+  if (plan[0].width !== 1600) throw new Error("v647 upscale");
   const blocks = m.tesseractBlocks({ lines: [
     { text: "蘋果 apple", confidence: 90, bbox: { x0: 0, y0: 0, x1: 100, y1: 20 } },
     { text: "junk", confidence: 5, bbox: { x0: 0, y0: 30, x1: 50, y1: 50 } }] }, 200, 100);
@@ -11628,4 +11628,19 @@ console.log("mobile v3.10.642 local preview tests OK");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
   if (vers.size !== 1) throw new Error("v663 docs versions " + [...vers]);
   console.log("mobile v3.10.663 ocr-clean/docs tests OK");
+}
+
+// v3.10.664: perf layer, no tap grey box; docs one version
+{
+  const css = _rfsRaw(new URL("../mobile/style.css", import.meta.url), "utf8");
+  const tail = css.slice(css.indexOf("v3.10.664"));
+  for (const k of ["-webkit-tap-highlight-color:transparent",
+    "backdrop-filter:none!important", ":focus:not(:focus-visible)",
+    "content-visibility:auto", "will-change:auto",
+    "border-radius:16px", "theme-switching"])
+    if (!tail.includes(k)) throw new Error("v664 css " + k);
+  const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
+  const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
+  if (vers.size !== 1) throw new Error("v664 docs versions " + [...vers]);
+  console.log("mobile v3.10.664 perf/docs tests OK");
 }
