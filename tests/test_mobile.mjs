@@ -11575,3 +11575,12 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (!css.includes(".pin-mark")) throw new Error("v658 pin css missing");
   console.log("mobile v3.10.658 diagram label tests OK");
 }
+
+// v3.10.659: notes/PDF study-guide split
+{
+  const r = m.textToCards("# 生物\n光合作用是指植物利用陽光製造養分。\napple - 蘋果\n## 物理\nEnergy means the ability to do work.");
+  if (r.cards.length !== 3 || r.skipped !== 0) throw new Error("v659 split count");
+  if (r.cards[0].q !== "光合作用" || r.cards[0].tags[0] !== "生物") throw new Error("v659 definition/tag");
+  if (r.cards[2].tags[0] !== "物理") throw new Error("v659 section switch");
+  console.log("mobile v3.10.659 notes guide tests OK");
+}
