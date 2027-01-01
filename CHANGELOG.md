@@ -1,5 +1,10 @@
 # Changelog
 
+## [3.10.668] - 2027-01-02
+
+- plain words / 白話：快速換主題只畫最後一個、面板不永久占用記憶體。
+- v3.10.668 — Faster theme taps, lighter sheets (plain words): tapping themes quickly now paints only the last one in each frame instead of repainting every tap, and sheets only reserve GPU memory while they are open/animating, not forever. Website downloads point at v667. Gemini API card-making, four modes, scrolling and back unchanged. 換主題更快、面板更輕（白話）：快速點主題時每幀只畫最後一個，不再每個都重繪；面板只在打開／動畫時占用顯示記憶體，不再永久占用。網站下載同步 v667。Gemini API 做卡、四模式、滑動、返回不變。 Local headless checks only; real-device unverified。
+
 ## [3.10.667] - 2027-01-02
 
 - plain words / 白話：本機讀照片時按取消真的會停、按鈕馬上恢復，不再卡住。
