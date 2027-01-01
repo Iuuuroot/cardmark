@@ -1,5 +1,10 @@
 # Changelog
 
+## [3.10.670] - 2027-01-02
+
+- plain words / 白話：面板滑到底不拖動後面、列表快速滑動不跳；網站下載同步上一版。
+- v3.10.670 — Sheets stop at their edge, rows keep their height (plain words): scrolling inside a sheet no longer drags the page behind it, and long lists reserve row height so fast scrolling does not jump; website downloads point at v669. Gemini API card-making, four modes, scrolling and back unchanged. 面板滑到底不拖動後面、列表不跳（白話）：面板內滑動不再拉動後面的頁面，長列表先留好每列高度，快速滑動不跳動。網站下載同步 v669。Gemini API 做卡、四模式、滑動、返回不變。 Local headless checks only; real-device unverified。
+
 ## [3.10.669] - 2027-01-02
 
 - plain words / 白話：拿掉毛玻璃模糊，面板實色、滑動換主題更輕；網站下載同步上一版。
