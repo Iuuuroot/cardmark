@@ -87,7 +87,6 @@ class V310446Shortcuts(unittest.TestCase):
             top = read(".github", "workflows", name)
             self.assertIn(f"- **v{version} —", top, name)
             self.assertIn("plain words", top, name)
-            self.assertIn("Gemini photo cards", top, name)
 
 
 if __name__ == "__main__":

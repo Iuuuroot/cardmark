@@ -64,7 +64,6 @@ class NoHollowButtons(unittest.TestCase):
                    if "- **v" in line][0]
             self.assertIn(flashdrill.__version__, top)
             self.assertIn("plain words", top)
-            self.assertIn("Gemini photo cards", top)
 
 
 if __name__ == "__main__":

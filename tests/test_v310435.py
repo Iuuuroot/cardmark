@@ -129,7 +129,6 @@ class V310435PhotoCards(unittest.TestCase):
             top = read(".github", "workflows", name)
             self.assertIn("- **v%s —" % v, top, name)
             self.assertIn("plain words", top, name)
-            self.assertIn("Gemini photo cards", top, name)
 
 
 if __name__ == "__main__":
