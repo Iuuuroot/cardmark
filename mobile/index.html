@@ -417,9 +417,9 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
     <div id="photo-wrap" hidden>
     <div class="photo-methods">
       <button type="button" id="photo-auto" class="pill black" data-i18n="autoCard">Gemini 自動做卡（需 Key）</button>
-      <p class="folder-hint" data-i18n="geminiCardHint">照片會上傳給 Gemini（需要網路和 Key），自動填好題目與意思。本機做卡已連結時也會先給 Gemini 做，成果一樣；沒連結才只在本機讀字、不上傳。</p>
-      <button type="button" id="photo-local" class="pill ghost" data-i18n="localCard">本機做卡（已連結 Gemini 時先給 Gemini 做）</button>
-      <p class="folder-hint" data-i18n="localCardHint">已連結 Gemini 又有網路時，按下去會把照片丟給 Gemini 做，成果跟「Gemini 自動做卡」一模一樣（照片會上傳）。沒連結、沒網路，或 Gemini 這次沒做成，才改在本機讀字做成一般文字卡（不上傳），題目和答案先填好、可改，馬上開始測驗，不用自己打。</p>
+      <p class="folder-hint" data-i18n="geminiCardHint">照片會上傳給 Gemini（需要網路和 Key），自動填好題目與意思。下方「本機做卡」永遠只在這台裝置讀字、不上傳。</p>
+      <button type="button" id="photo-local" class="pill ghost" data-i18n="localCard">本機做卡（不上傳）</button>
+      <p class="folder-hint" data-i18n="localCardHint">只在這台裝置讀照片裡的文字做卡，照片不會上傳，也不用網路或 Key。辨識出的題目和答案會先給你預覽確認、可以改，確認後才建立並開始測驗。想用 Gemini，就按上面「Gemini 自動做卡」，只有那個按鈕會上傳照片。</p>
     </div>
     <div class="photo-tools" role="group" data-i18n-aria="ariaPhotoTools">
       <button type="button" class="pill ghost on" data-photo-mode="occ" aria-pressed="true" data-i18n="toolOcc">遮擋</button>
@@ -725,6 +725,19 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
     <div class="sheet-actions">
       <button id="split-cancel" class="pill ghost" data-i18n="cancel">取消</button>
       <button id="split-confirm" class="pill black" data-i18n="save">儲存</button>
+    </div>
+  </div>
+</div>
+<div id="local-preview-sheet" hidden>
+  <div class="sheet-card quizlet-card" role="dialog" aria-modal="true" data-i18n-aria="localPreviewTitle">
+    <div class="sheet-grabber" aria-hidden="true"></div>
+    <h2 data-i18n="localPreviewTitle">先確認辨識結果</h2>
+    <p class="folder-hint" data-i18n="localPreviewHint">這是這台裝置從照片讀到的題目和答案，照片沒有上傳。可以直接改，確認後才建立字卡並開始測驗。</p>
+    <p id="local-preview-check" class="folder-hint" data-i18n="localPreviewCheck" hidden>⚠ 有些文字可能讀錯，請特別檢查再確認。</p>
+    <div id="local-preview-list"></div>
+    <div class="sheet-actions">
+      <button id="local-preview-cancel" class="pill ghost" data-i18n="cancel">取消</button>
+      <button id="local-preview-confirm" class="pill black" data-i18n="localPreviewConfirm">確認建立並測驗</button>
     </div>
   </div>
 </div>
