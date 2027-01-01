@@ -7620,7 +7620,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.671",
+    app_version: "3.10.672",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -12563,7 +12563,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   const cleanName = shareSingleLine(name);
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.671",
+    share_version: SHARE_VERSION, app_version: "3.10.672",
     name: [...cleanName].slice(0, 120).join("") ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -24475,7 +24475,7 @@ if (typeof document !== "undefined") {
   }
   let themeSwitchTimer = 0;
   function beginThemeSwitch() {
-    // v3.10.671: no forced reflow on theme tap.  The old
+    // v3.10.672: no forced reflow on theme tap.  The old
     // void offsetHeight read existed to start the v384
     // crossfade, but theme-switching has disabled every
     // transition since v666, so the read only forced a

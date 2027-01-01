@@ -4996,3 +4996,8 @@ header{contain:layout paint}
    surfaces only, never list rows (layer limit). */
 .sheet-card,header,#card{backface-visibility:hidden;
   -webkit-backface-visibility:hidden}
+
+/* v3.10.672 perf续修 (Gemini checked; DOM flatten rejected as too big):
+   touch-action manipulation removes tap wait, card photos
+   cannot drag/select mid-scroll. */
+#card img,.deck-card img{-webkit-user-drag:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
