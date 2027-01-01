@@ -4672,3 +4672,4 @@ body.sheet-open:not(:has(.sheet:not([hidden]))),body.stats-open:not(:has(.sheet:
 
 body.sheet-open:has(#more-sheet:not([hidden]),#theme-sheet:not([hidden]),#image-sheet:not([hidden])),body.stats-open:has(.sheet:not([hidden])){overflow-y:hidden!important}
 
+html{overscroll-behavior-y:auto}.deck-sheet-head,.sheet-card>h2{touch-action:pan-y!important}
