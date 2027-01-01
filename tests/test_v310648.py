@@ -17,8 +17,8 @@ class V648(unittest.TestCase):
     def test_version_sync(self):
         for p in ["flashdrill.py", "package.json", "pyproject.toml",
                   "mobile/sw.js", "installer/cardmark.iss"]:
-            self.assertIn("3.10.648", read(p), p)
-        self.assertIn('app_version: "3.10.648"', read("mobile/app.js"))
+            self.assertIn(__import__("flashdrill").__version__, read(p), p)
+        self.assertIn('app_version: "%s"' % __import__("flashdrill").__version__, read("mobile/app.js"))
     def test_apk_licence(self):
         apk = read(".github/workflows/build-apk.yml")
         self.assertIn("node_modules/tesseract.js/LICENSE.md", apk)

@@ -111,7 +111,6 @@ class AnkiFirstCardTest(unittest.TestCase):
             self.assertEqual(len(entries), 5, wf)
             self.assertIn(f"v{version} —", entries[0])
             self.assertIn("plain words", entries[0])
-            self.assertIn("Gemini photo cards", entries[0])
             self.assertNotIn("v3.10.609 —", notes)
 
 

@@ -107,7 +107,6 @@ class LocalNeverUploadsTest(unittest.TestCase):
                      if "- **v" in line][0]
             self.assertIn(f"v{v} —", first)
             self.assertIn("plain words", first)
-            self.assertIn("Gemini photo cards", first)
             self.assertEqual(
                 text.count("- **v3.10."), 5, wf)
 

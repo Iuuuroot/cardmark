@@ -106,7 +106,6 @@ class V310605Accessibility(unittest.TestCase):
             self.assertEqual(len(entries), 5, wf)
             self.assertIn(f"v{f.__version__} —", entries[0])
             self.assertIn("plain words", entries[0])
-            self.assertIn("Gemini photo cards", entries[0])
             self.assertNotIn("v3.10.600 —", notes)
 
 

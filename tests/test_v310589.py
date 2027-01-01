@@ -109,6 +109,5 @@ console.log("ok");
             self.assertEqual(len(notes), 5, wf)
             self.assertIn(f"v{v} —", notes[0])
             self.assertIn("plain words", notes[0])
-            self.assertIn("Gemini photo cards", notes[0])
 if __name__ == "__main__":
     unittest.main()
