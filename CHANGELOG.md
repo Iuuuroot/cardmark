@@ -1,5 +1,9 @@
 # Changelog
 
+## [3.10.660] - 2027-01-01
+
+v3.10.660 — Version checks no longer break on every release (plain words): tests now read the current version instead of hard-coding it, so bumping the version stops failing old tests. Four modes, card-making, scrolling and back layering unchanged. 版號檢查不再每版爆掉（白話）：測試改讀目前版號、不再寫死，升版不會再讓舊測試失敗。四模式、做卡、滑動、返回不變。 Local headless checks only; real-device unverified。
+
 ## [3.10.659] - 2027-01-01
 
 v3.10.659 — Notes become a study guide on this device (plain words): paste notes or PDF text and definition sentences split into cards by themselves, # headings become tags for the cards under them; still parsed locally, no upload, Gemini stays optional for photos. Four modes, scrolling and back layering unchanged. 筆記在本機變學習指南（白話）：貼上筆記或 PDF 文字，定義句自己切成卡，# 標題變成下方卡片的標籤；一樣在本機切、不上傳，Gemini 照片做卡維持可選。四模式、滑動、返回不變。 Local headless checks only; real-device unverified。
