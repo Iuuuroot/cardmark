@@ -4877,3 +4877,14 @@ body.sheet-open .bottom-nav,body.stats-open .bottom-nav{
 body{padding-bottom:calc(24px + env(safe-area-inset-bottom))}
 .undo-toast{bottom:calc(24px + env(safe-area-inset-bottom))}
 .more-card{padding-bottom:calc(32px + env(safe-area-inset-bottom))}
+
+/* v3.10.657 More page breathing room: real-device shot showed
+   helper text flush against the group edge. Card keeps at
+   least 24px sides, groups get inner padding, rows keep
+   their height without double indent. No scroll rules. */
+.more-card{padding-left:max(24px,env(safe-area-inset-left));
+  padding-right:max(24px,env(safe-area-inset-right))}
+.more-group{padding:8px 24px}
+.more-group>.more-row{padding-left:0;padding-right:0}
+.more-card .folder-hint{padding:8px 0}
+.more-card .storage{margin-left:0;margin-right:0;padding:8px 0}
