@@ -2,7 +2,7 @@
 ;
 ; Build (CI does this in .github/workflows/build-exe.yml,
 ; right after PyInstaller makes dist\cardmark.exe):
-;   ISCC.exe /DMyAppVersion=3.10.664 installer\cardmark.iss
+;   ISCC.exe /DMyAppVersion=3.10.665 installer\cardmark.iss
 ; Output: dist\cardmark-setup-v3.10.636.exe
 ;
 ; What the user gets, in plain words:
@@ -22,7 +22,7 @@
 ;     [UninstallDelete] entry for that folder.
 
 #ifndef MyAppVersion
-  #define MyAppVersion "3.10.664"
+  #define MyAppVersion "3.10.665"
 #endif
 #ifndef SourceDir
   #define SourceDir "..\dist"
