@@ -1,5 +1,10 @@
 # Changelog
 
+## [3.10.669] - 2027-01-02
+
+- plain words / 白話：拿掉毛玻璃模糊，面板實色、滑動換主題更輕；網站下載同步上一版。
+- v3.10.669 — No more frosted blur, sheets stay solid (plain words): removed the full-screen backdrop blur that made Android repaint everything under every sheet and page; surfaces were already solid, so nothing shows through and scrolling/theme taps get lighter. Website downloads point at v668. Gemini API card-making, four modes, scrolling and back unchanged. 拿掉毛玻璃模糊、面板維持實色（白話）：移除讓 Android 每個面板底下都要重繪的 backdrop blur；表面本來就是實色，不會透出後面，滑動與換主題更輕。網站下載同步 v668。Gemini API 做卡、四模式、滑動、返回不變。 Local headless checks only; real-device unverified。
+
 ## [3.10.668] - 2027-01-02
 
 - plain words / 白話：快速換主題只畫最後一個、面板不永久占用記憶體。
