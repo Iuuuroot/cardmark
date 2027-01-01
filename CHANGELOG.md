@@ -1,5 +1,10 @@
 # Changelog
 
+## [3.10.666] - 2027-01-02
+
+- plain words / 白話：換主題瞬間切換不卡、面板不重疊、本機做卡每輪讓出畫面可取消；網站下載同步上一版。
+- v3.10.666 — Smoother theme and OCR (plain words): theme swaps instantly with no repaint storm, sheets are paint-contained, on-device OCR yields between passes and honours cancel; website downloads point at v665. Gemini API card-making, four modes, scrolling and back unchanged. 換主題更順、本機做卡不卡死（白話）：主題瞬間切換不重繪、面板不互相干擾、本機辨識每輪讓出畫面且可取消；網站下載同步 v665。Gemini API 做卡、四模式、滑動、返回不變。 Local headless checks only; real-device unverified。
+
 ## [3.10.665] - 2027-01-02
 
 - plain words / 白話：本機做卡可以取消、不會卡死；頂欄不透明、關閉的面板不擋觸控；換主題更順。
