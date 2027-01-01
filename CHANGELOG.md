@@ -1,5 +1,9 @@
 # Changelog
 
+## [3.10.650] - 2027-01-01
+
+v3.10.650 — Guided Learn path, one next step (plain words): the practice sheet now opens with Just follow the path — meet new cards first, then practise the shaky ones, then prove it in the timed exam — with a mastery bar (new / learning / learned and percent) and one button that starts the right round, so nobody has to pick a mode first. It reuses the existing Learn round (weakest first, reversed last step, review schedule on mastery), stays free with no account and progress on this device, and changes nothing about scrolling, back layering, themes or the four modes. 照著學就好，一個下一步（白話）：練習選單一打開先看到路徑——先學沒學過的，再練還不熟的，全部學會就去計時考試驗收——有掌握度進度條（還沒學／學習中／已學會和百分比），按一顆按鈕就開始對的那一輪，不用先選模式。用的是既有學習輪（最不熟的先、最後反過來問、學會後照複習排程回來），免費、不用帳號、進度只存在這台裝置；滑動、返回層級、主題與四個模式不變。 Local headless checks only; real-device unverified。牌組封面＋今日推薦。
+
 ## [3.10.649] - 2027-01-01
 
 v3.10.649 — On-device card-making says the sides plainly (plain words): the preview now labels the question side (seen first) and answer side (seen on flip) in visible text, a misread card can be removed before saving, emptying every card says so instead of blaming the photo, and when on-device reading fails there is now a real try-again button (still no upload) beside paste-text, box-the-answer and Gemini (uploads). Scrolling, back layering, themes and the four modes are unchanged. 本機做卡把兩面講清楚（白話）：預覽現在用看得見的文字標題目面（先看到）和答案面（翻面看到），讀錯的卡儲存前可以刪掉，全部清空會老實說、不再怪照片；本機讀字失敗時多了真的「再試一次」按鈕（一樣不上傳），旁邊還有貼文字、框答案、Gemini（會上傳）三條路。滑動、返回層級、主題與四個模式不變。 Local headless checks only; real-device unverified。牌組封面＋今日推薦。
