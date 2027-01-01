@@ -123,7 +123,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import unquote as _url_unquote
 
-__version__ = "3.10.641"
+__version__ = "3.10.642"
 
 STATS_FILE = Path(".flashdrill_stats.json")
 
@@ -2661,6 +2661,22 @@ def ocr_text_cards(lines, typed_q: str = "",
         cards[0]["a"] = a0
     return cards[:20]
 
+
+
+def local_preview_needs_check(cards) -> bool:
+    """v3.10.642: plain confidence check for on-device OCR
+    preview.  No engine score exists, so flag placeholder,
+    very short, or mostly-symbol sides for a human check
+    instead of inventing a percentage."""
+    for card in cards or []:
+        for side in (card.get("q") or "", card.get("a") or ""):
+            value = str(side).strip()
+            if not value or value == "____":
+                return True
+            letters = sum(ch.isalnum() for ch in value)
+            if letters < 2 or letters / len(value) < 0.4:
+                return True
+    return False
 
 def format_photo_card(image_reference: str, question: str, answer: str,
                       tags: list[str] | None = None,
