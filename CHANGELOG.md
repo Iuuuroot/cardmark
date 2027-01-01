@@ -1,5 +1,10 @@
 # Changelog
 
+## [3.10.672] - 2027-01-02
+
+- plain words / 白話：照片不搶滑動；網站下載同步上一版。
+- v3.10.672 — Photos stop fighting scroll (plain words): card photos cannot be dragged or long-press selected while scrolling, so swipes stay smooth; website downloads point at v671. Gemini API card-making, four modes, scrolling and back unchanged. 照片不搶滑動（白話）：卡片照片滑動時不會被拖走或長按選取，滑起來更順。網站下載同步 v671。Gemini API 做卡、四模式、滑動、返回不變。 Local headless checks only; real-device unverified。
+
 ## [3.10.671] - 2027-01-02
 
 - plain words / 白話：換主題不再卡一下、面板不閃；網站下載同步上一版。
