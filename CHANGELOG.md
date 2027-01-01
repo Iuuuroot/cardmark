@@ -1,5 +1,10 @@
 # Changelog
 
+## [3.10.671] - 2027-01-02
+
+- plain words / 白話：換主題不再卡一下、面板不閃；網站下載同步上一版。
+- v3.10.671 — Theme taps stop forcing layout, sheets stop flickering (plain words): tapping a theme no longer makes the phone redo the whole page layout before colours swap, and sheets, header and card no longer flicker or leave ghosts while they move; website downloads point at v670. Gemini API card-making, four modes, scrolling and back unchanged. 換主題不再卡一下、面板不閃（白話）：點主題時手機不再先把整頁排版重算一次才換顏色，面板、頂欄和卡片移動時不再閃爍或留殘影。網站下載同步 v670。Gemini API 做卡、四模式、滑動、返回不變。 Local headless checks only; real-device unverified。
+
 ## [3.10.670] - 2027-01-02
 
 - plain words / 白話：面板滑到底不拖動後面、列表快速滑動不跳；網站下載同步上一版。
