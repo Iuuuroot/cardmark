@@ -11430,7 +11430,7 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (!src.includes("backIsField")) throw new Error("v648 no field refocus missing");
   if (!apk.includes("LICENSE.md")) throw new Error("v648 licence name missing");
   if (apk.includes("cp node_modules/tesseract.js/LICENSE ")) throw new Error("v648 stale licence cp");
-  const layer = css.split("v3.10.648 theme layer")[1] || "";
+  const layer = (css.split("v3.10.648 theme layer")[1] || "").split("v3.10.657")[0];
   if (!layer.includes("color-mix")) throw new Error("v648 theme layer missing");
   if (layer.includes("overflow:") || layer.includes("touch-action:")) throw new Error("v648 theme must not touch scroll");
   console.log("mobile v3.10.648 back + licence + theme tests OK");
@@ -11690,7 +11690,7 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (css.includes("box-shadow:0 14px 30px var(--shadow);will-change")) throw new Error("v668 permanent will-change");
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.670")) throw new Error("v668 docs " + [...vers]);
+  if (vers.size !== 1 || !vers.has("3.10.671")) throw new Error("v668 docs " + [...vers]);
   console.log("mobile v3.10.668 perf/docs tests OK");
 }
 
@@ -11702,7 +11702,7 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (!tail.includes("backdrop-filter:none!important")) throw new Error("v669 blur off");
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.670")) throw new Error("v669 docs " + [...vers]);
+  if (vers.size !== 1 || !vers.has("3.10.671")) throw new Error("v669 docs " + [...vers]);
   console.log("mobile v3.10.669 blur/docs tests OK");
 }
 
@@ -11714,7 +11714,7 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (!tail.includes("contain-intrinsic-size:auto 64px")) throw new Error("v670 intrinsic");
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.670")) throw new Error("v670 docs " + [...vers]);
+  if (vers.size !== 1 || !vers.has("3.10.671")) throw new Error("v670 docs " + [...vers]);
   console.log("mobile v3.10.670 perf/docs tests OK");
 }
 
@@ -11731,6 +11731,18 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (tail.includes("perspective:")) throw new Error("v671 perspective rejected");
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.670")) throw new Error("v671 docs " + [...vers]);
+  if (vers.size !== 1 || !vers.has("3.10.671")) throw new Error("v671 docs " + [...vers]);
   console.log("mobile v3.10.671 perf/docs tests OK");
+}
+
+// v3.10.672: tap wait removed, photo drag off, docs sync previous
+{
+  const css = _rfsRaw(new URL("../mobile/style.css", import.meta.url), "utf8");
+  const tail = css.slice(css.indexOf("v3.10.672"));
+  if (!tail.includes("user-select:none")) throw new Error("v672 select");
+  if (!tail.includes("-webkit-user-drag:none")) throw new Error("v672 drag");
+  const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
+  const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
+  if (vers.size !== 1 || !vers.has("3.10.671")) throw new Error("v672 docs " + [...vers]);
+  console.log("mobile v3.10.672 perf/docs tests OK");
 }
