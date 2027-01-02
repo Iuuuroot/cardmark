@@ -5142,3 +5142,9 @@ html{overflow-anchor:none}
    area around it. No paint side, so its border is never
    clipped. Same pattern as .learn-chip (v690). */
 .typed-chip{contain:layout style}
+
+/* v3.10.693 perf: layout+style containment isolates each
+   separator chip so tapping one does not relayout the
+   row around it. No paint side, so its border/scale are
+   never clipped. Same pattern as .pill (v691). */
+.sep-chip{contain:layout style}
