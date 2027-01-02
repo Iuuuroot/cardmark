@@ -5060,3 +5060,9 @@ html{overflow-anchor:none}
    options around it. No paint side, so the pressed scale
    and focus outline are never clipped. */
 .mc-option{contain:layout style}
+
+/* v3.10.680 perf续修: layout+style containment isolates
+   each stats metric tile so updating one number does not
+   relayout the stats grid around it. No paint side, so
+   tile shadows are never clipped. */
+.stats-metrics div{contain:layout style}
