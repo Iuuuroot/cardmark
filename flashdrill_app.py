@@ -55,10 +55,6 @@ from pathlib import Path
 from typing import Callable, Optional, Sequence
 
 import flashdrill
-try:
-    import cardmark_ocr
-except Exception:  # pragma: no cover
-    cardmark_ocr = None
 from flashdrill import Card
 
 try:  # tkinter is part of the standard library but may be absent on
@@ -1571,8 +1567,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "bulk_partial": "只完成一部分：{done}／{total} 張已改動，"
                         "其餘牌組寫入失敗（{error}）。畫面已重新"
                         "載入，請確認後再試。",
-        "photo_saved": "✓ 已加入圖片卡", "photo_auto": "Gemini 自動做卡（需 Key）", "photo_local": "本機做卡（不上傳）", "photo_local_hint": "在這台電腦讀照片做卡，不上傳、不用網路和 Key。\n1. 按本機做卡\n2. 檢查題目和答案，可改\n3. 確認後建立並測驗", "photo_local_none": "這台電腦讀不到這張照片裡的文字，所以沒有做卡，也不會拿圖片條冒充。換一張清楚一點的照片、改用 Gemini 自動做卡，或自己填題目與意思再儲存。", "photo_local_preview_title": "先確認辨識結果", "photo_local_preview_hint": "這是這台電腦從照片讀到的題目和答案，照片沒有上傳。可以直接改，確認後才建立字卡並開始測驗。", "photo_local_preview_check": "⚠ 有些文字可能讀錯，請特別檢查再確認。", "photo_local_preview_confirm": "確認建立並測驗", "photo_local_working": "本機讀字中…照片不會上傳", "photo_local_cancelled": "已取消本機讀字，沒有做卡，照片還在。", "photo_local_no_engine": "這台電腦沒有本機讀字引擎，所以讀不了照片，也不會上傳。請安裝官方 Tesseract 後再試，或自己填題目與意思。", "photo_local_download": "開啟官方 Tesseract 下載頁", "photo_local_low_conf": "⚠ 這張可能讀錯（信心 {n}%），請檢查", "photo_local_icon": "已附上照片裡的圖示裁切，確認後會放在題目面", "photo_gemini_hint": "照片會上傳給 Gemini（需要網路和 Key），自動填好題目與意思。下方「本機做卡」永遠只在這台裝置讀字、不上傳。", "photo_save_fail": "卡片還沒存下來，照片還在這裡。清出磁碟空間或檢查檔案權限，再按一次儲存。", "photo_auto_save_fail": "Gemini 做好的卡還沒存下來，照片還在這裡。清出磁碟空間或檢查檔案權限，再按一次「Gemini 自動做卡」（會再辨識一次），或改用本機做卡自己填。", "photo_side_hint_q": "測驗時會先看到這張照片，再想答案。", "photo_side_hint_a": "測驗時先看題目，翻面才會看到這張照片。", "photo_auto_done": "✓ 已自動做成 {n} 張卡，開始測驗", "photo_auto_none": "這張照片找不到可以切成卡的內容。換一張清楚一點的，或自己填題目與意思",
-        "gemini_key": "Gemini 連結（拍照自動做卡；鑰匙加密存在這台裝置，不用打字）", "gemini_key_ph": "已連結就不用再貼", "gemini_link": "一鍵連結自己的 Gemini", "gemini_paste": "貼上並連結", "gemini_linked": "✓ Gemini 已連結，拍照就能自動做卡", "gemini_paste_fail": "剪貼簿裡找不到 Gemini 鑰匙 — 先按「一鍵連結」在 Google 頁面複製鑰匙，再回來貼上；或直接用本機做卡", "gemini_need_key": "還沒貼 Gemini Key — 貼上才能自動做卡；不想用 Key 就自己填題目與意思", "gemini_working": "Gemini 辨識中…", "gemini_fallback_local": "Gemini 這次沒做成，已改用本機讀字做卡", "gemini_quota": "Gemini 額度用完了，已停止，不會自動付費。換一支 Key，或自己填題目與意思", "gemini_fail": "Gemini 沒做成卡，照片還在。可以再試一次，或自己填題目與意思", "gemini_busy": "Gemini 現在忙不過來（不是你的照片或 Key 的問題），照片還在。等一下再試，或自己填題目與意思", "gemini_timeout": "等 Gemini 等太久了，照片還在。可以再試一次，或自己填題目與意思", "gemini_offline": "連不上網路，Gemini 用不了。改用本機做卡（不用網路），或連上網路再試。", "gemini_auth": "Gemini Key 不能用（打錯或沒權限），已停止。檢查 Key，或自己填題目與意思",
+        "photo_saved": "✓ 已加入圖片卡", "photo_auto": "Gemini 自動做卡（需 Key）", "photo_gemini_hint": "照片會上傳給 Gemini（需要網路和 Key），自動填好題目與意思。不想上傳就自己填題目與意思，照片一樣可以放卡上。", "photo_save_fail": "卡片還沒存下來，照片還在這裡。清出磁碟空間或檢查檔案權限，再按一次儲存。", "photo_auto_save_fail": "Gemini 做好的卡還沒存下來，照片還在這裡。清出磁碟空間或檢查檔案權限，再按一次「Gemini 自動做卡」（會再辨識一次），或自己填。", "photo_side_hint_q": "測驗時會先看到這張照片，再想答案。", "photo_side_hint_a": "測驗時先看題目，翻面才會看到這張照片。", "photo_auto_done": "✓ 已自動做成 {n} 張卡，開始測驗", "photo_auto_none": "這張照片找不到可以切成卡的內容。換一張清楚一點的，或自己填題目與意思",
+        "gemini_key": "Gemini 連結（拍照自動做卡；鑰匙加密存在這台裝置，不用打字）", "gemini_key_ph": "已連結就不用再貼", "gemini_link": "一鍵連結自己的 Gemini", "gemini_paste": "貼上並連結", "gemini_linked": "✓ Gemini 已連結，拍照就能自動做卡", "gemini_paste_fail": "剪貼簿裡找不到 Gemini 鑰匙 — 先按「一鍵連結」在 Google 頁面複製鑰匙，再回來貼上", "gemini_need_key": "還沒貼 Gemini Key — 貼上才能自動做卡；不想用 Key 就自己填題目與意思", "gemini_working": "Gemini 辨識中…", "gemini_quota": "Gemini 額度用完了，已停止，不會自動付費。換一支 Key，或自己填題目與意思", "gemini_fail": "Gemini 沒做成卡，照片還在。可以再試一次，或自己填題目與意思", "gemini_busy": "Gemini 現在忙不過來（不是你的照片或 Key 的問題），照片還在。等一下再試，或自己填題目與意思", "gemini_timeout": "等 Gemini 等太久了，照片還在。可以再試一次，或自己填題目與意思", "gemini_offline": "連不上網路，Gemini 用不了。連上網路再試，或自己填題目與意思。", "gemini_auth": "Gemini Key 不能用（打錯或沒權限），已停止。檢查 Key，或自己填題目與意思",
         "images_saved": "✓ 已加入 {count} 張圖片卡",
         "photo_answer_required": "請先填寫答案",
         "photo_question_required_hint": "圖片放在答案時，請先填寫題目",
@@ -2197,8 +2193,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "bulk_partial": "Only part finished: {done} of {total} cards "
                         "changed, the rest failed to write ({error}). "
                         "The view has reloaded — check and try again.",
-        "photo_saved": "✓ Image card added", "photo_auto": "Gemini auto-make cards (key needed)", "photo_local": "Make on this device (no upload)", "photo_local_hint": "Reads the photo on this computer only — no upload, no network or key.\n1. Tap Make on this device\n2. Check question and answer; edit if needed\n3. Confirm to create and quiz", "photo_local_none": "This computer could not read words in this photo, so no card was made — no image strip pretending to be one. Try a clearer photo, use Gemini auto-make, or fill in the question and meaning yourself and save.", "photo_local_preview_title": "Check the recognised text first", "photo_local_preview_hint": "These questions and answers were read from the photo on this computer; the photo was not uploaded. Edit anything, then confirm to create the cards and start the quiz.", "photo_local_preview_check": "⚠ Some text may have been misread — please check it before confirming.", "photo_local_preview_confirm": "Create cards and start quiz", "photo_local_working": "Reading on this computer… the photo is not uploaded", "photo_local_cancelled": "On-device reading cancelled; no card was made and your photo is still here.", "photo_local_no_engine": "This computer has no on-device reading engine, so the photo cannot be read here and will not be uploaded. Install the official Tesseract, or fill in the question and meaning yourself.", "photo_local_download": "Open the official Tesseract download page", "photo_local_low_conf": "⚠ This one may be misread (confidence {n}%) — please check", "photo_local_icon": "Icon crop from the photo attached; it goes on the question side when you confirm", "photo_gemini_hint": "The photo is uploaded to Gemini (network and key needed); it fills in question and meaning. Make on this device below always reads words only on this computer, with no upload.", "photo_save_fail": "The card was not saved yet; your photo is still here. Free disk space or check file permissions, then save again.", "photo_auto_save_fail": "The cards Gemini made were not saved yet; your photo is still here. Free disk space or check file permissions, then tap Gemini auto-make again (it reads the photo again), or fill in the card yourself.", "photo_side_hint_q": "You see this photo first, then recall the answer.", "photo_side_hint_a": "You see the question first; the photo appears on reveal.", "photo_auto_done": "✓ Made {n} cards — quiz starts now", "photo_auto_none": "Nothing in this photo could be split into cards. Try a clearer photo, or fill in the card yourself",
-        "gemini_key": "Gemini link (photo auto-cards; the key is stored encrypted on this device, no typing)", "gemini_key_ph": "Already linked — nothing to paste", "gemini_link": "Link your own Gemini in one tap", "gemini_paste": "Paste and link", "gemini_linked": "✓ Gemini linked — photo auto-cards are ready", "gemini_paste_fail": "No Gemini key found on the clipboard — tap Link, copy the key on Google’s page, then paste it here; or make the card on this device", "gemini_need_key": "No Gemini key yet — paste one for auto cards, or fill in the card yourself", "gemini_working": "Gemini is reading the photo…", "gemini_fallback_local": "Gemini did not make cards this time, so the words were read on this computer instead", "gemini_quota": "Gemini quota is used up — stopped, no auto payment. Use another key, or fill in the card yourself", "gemini_fail": "Gemini made no cards; your photo is still here. Retry, or fill in the card yourself", "gemini_busy": "Gemini is busy right now (not your photo or key); your photo is still here. Wait and retry, or fill in the card yourself", "gemini_timeout": "Gemini took too long; your photo is still here. Retry, or fill in the card yourself", "gemini_offline": "Cannot reach the network, so Gemini cannot run. Make the card on this device instead, or reconnect and retry.", "gemini_auth": "That Gemini key does not work (typo or no permission) — stopped. Check the key, or fill in the card yourself",
+        "photo_saved": "✓ Image card added", "photo_auto": "Gemini auto-make cards (key needed)", "photo_gemini_hint": "The photo is uploaded to Gemini (network and key needed); it fills in question and meaning. If you do not want to upload, fill in the card yourself — the photo can still go on the card.", "photo_save_fail": "The card was not saved yet; your photo is still here. Free disk space or check file permissions, then save again.", "photo_auto_save_fail": "The cards Gemini made were not saved yet; your photo is still here. Free disk space or check file permissions, then tap Gemini auto-make again (it reads the photo again), or fill in the card yourself.", "photo_side_hint_q": "You see this photo first, then recall the answer.", "photo_side_hint_a": "You see the question first; the photo appears on reveal.", "photo_auto_done": "✓ Made {n} cards — quiz starts now", "photo_auto_none": "Nothing in this photo could be split into cards. Try a clearer photo, or fill in the card yourself",
+        "gemini_key": "Gemini link (photo auto-cards; the key is stored encrypted on this device, no typing)", "gemini_key_ph": "Already linked — nothing to paste", "gemini_link": "Link your own Gemini in one tap", "gemini_paste": "Paste and link", "gemini_linked": "✓ Gemini linked — photo auto-cards are ready", "gemini_paste_fail": "No Gemini key found on the clipboard — tap Link, copy the key on Google’s page, then paste it here", "gemini_need_key": "No Gemini key yet — paste one for auto cards, or fill in the card yourself", "gemini_working": "Gemini is reading the photo…", "gemini_quota": "Gemini quota is used up — stopped, no auto payment. Use another key, or fill in the card yourself", "gemini_fail": "Gemini made no cards; your photo is still here. Retry, or fill in the card yourself", "gemini_busy": "Gemini is busy right now (not your photo or key); your photo is still here. Wait and retry, or fill in the card yourself", "gemini_timeout": "Gemini took too long; your photo is still here. Retry, or fill in the card yourself", "gemini_offline": "Cannot reach the network, so Gemini cannot run. Reconnect and retry, or fill in the card yourself.", "gemini_auth": "That Gemini key does not work (typo or no permission) — stopped. Check the key, or fill in the card yourself",
         "images_saved": "✓ {count} image cards added",
         "photo_answer_required": "Please fill in the answer first",
         "photo_question_required_hint":
@@ -13292,22 +13288,12 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 bg=COLORS["panel"], icon=CONTROL_ICONS["image_upload_many"])
             quick.pack(fill="x", pady=(4, 0))
 
-        for _key in ("photo_gemini_hint", "photo_local_hint"):
-            _txt = self._t(_key)
-            tk.Label(body, text=_txt, bg=COLORS["panel"],
-                     fg=COLORS["fg"] if _key == "photo_local"
-                     else COLORS["faint"], wraplength=460,
-                     justify="left",
-                     font=self._ui_font(_txt, 11,
-                                        semibold=_key == "photo_local")
-                     ).pack(anchor="w", pady=(8, 0))
-        btn_local = AnimatedButton(
-            body, self.animator, text=self._t("photo_local"),
-            command=self._local_photo_cards, height=44,
-            radius=RADIUS["pill"], fill=COLORS["badge"],
-            bg=COLORS["panel"])
-        btn_local.pack(fill="x", pady=(10, 0))
-        self._photo_local_btn = btn_local
+        _txt = self._t("photo_gemini_hint")
+        tk.Label(body, text=_txt, bg=COLORS["panel"],
+                 fg=COLORS["faint"], wraplength=460,
+                 justify="left",
+                 font=self._ui_font(_txt, 11)
+                 ).pack(anchor="w", pady=(8, 0))
         btn_auto = AnimatedButton(
             body, self.animator, text=self._t("photo_auto"),
             command=self._auto_photo_cards, height=44,
@@ -13351,242 +13337,17 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
     def _gemini_key(self) -> str:
         return load_gemini_key(gemini_key_path(self.settings_file))
 
-    def _local_photo_cards(self,
-                           _bypass_gemini: bool = False) -> None:
-        """v3.10.642/643: on-device making NEVER uploads.
-
-        v643 runs cardmark_ocr (bundled Tesseract in the
-        Windows EXE/Setup, else a system Tesseract) in a
-        background thread with progress + cancel, so the
-        window no longer freezes.  Results open the v642
-        editable preview, low-confidence cards marked.
-        No engine: plain words + official download page,
-        never a silent upload or a fake card.
-        """
-        if getattr(self, "_local_ocr_busy", False):
-            return
-        image_path = Path(self._photo_image_path)
-        question = " ".join(self._photo_entries[
-            "photo_question"].get().split())[:1000]
-        typed_answer = " ".join(self._photo_entries[
-            "photo_answer"].get().split())[:1000]
-        if cardmark_ocr is None or \
-                not cardmark_ocr.available_engine():
-            if question and typed_answer:
-                self._preview_local_cards([{
-                    "q": question, "a": typed_answer, "hint": "",
-                    "tags": [], "cloze": False}])
-                return
-            self._show_toast(self._t("photo_local_no_engine"))
-            return
-        self._local_ocr_busy = True
-        cancel = threading.Event()
-        result: dict = {}
-        dialog = getattr(self, "_photo_dialog", None)
-        progress = tk.Toplevel(self)
-        progress.title(self._t("photo_local"))
-        progress.configure(bg=COLORS["bg"])
-        progress.transient(self)
-        label = tk.Label(
-            progress, text=self._t("photo_local_working"),
-            bg=COLORS["bg"], fg=COLORS["fg"],
-            font=(FONT_CJK, 13))
-        label.pack(padx=24, pady=(20, 8))
-        bar = tk.Canvas(progress, width=320, height=8,
-                        bg=COLORS["badge"],
-                        highlightthickness=0)
-        bar.pack(padx=24, pady=(0, 12))
-        fill = bar.create_rectangle(
-            0, 0, 0, 8, fill=COLORS["accent"], outline="")
-
-        def on_cancel():
-            cancel.set()
-
-        AnimatedButton(
-            progress, self.animator, text=self._t("cancel"),
-            command=on_cancel, height=44,
-            radius=RADIUS["pill"], fill=COLORS["badge"],
-            bg=COLORS["bg"]).pack(padx=24, pady=(0, 20),
-                                  fill="x")
-        progress.protocol("WM_DELETE_WINDOW", on_cancel)
-        progress.grab_set()
-
-        def work():
-            try:
-                import tempfile as _tf
-                found = cardmark_ocr.recognize_image(
-                    image_path,
-                    output_dir=Path(_tf.gettempdir()) / "cardmark-icon-crops",
-                    typed_question=question,
-                    typed_answer=typed_answer, cancel=cancel,
-                    progress=lambda pct, _msg:
-                        result.__setitem__("pct", pct))
-                result["cards"] = cardmark_ocr.card_dicts(found)
-            except cardmark_ocr.OCRCancelled:
-                result["cancelled"] = True
-            except Exception as error:
-                result["error"] = str(error)
-
-        threading.Thread(target=work, daemon=True,
-                         name="cardmark-local-ocr").start()
-
-        def poll():
-            pct = result.get("pct", 0)
-            try:
-                bar.coords(fill, 0, 0, 320 * pct / 100, 8)
-            except Exception:
-                pass
-            if not any(k in result for k in
-                       ("cards", "cancelled", "error")):
-                self.after(100, poll)
-                return
-            self._local_ocr_busy = False
-            try:
-                progress.grab_release()
-                progress.destroy()
-            except Exception:
-                pass
-            if result.get("cancelled"):
-                self._show_toast(
-                    self._t("photo_local_cancelled"))
-                return
-            cards = result.get("cards") or []
-            if cards:
-                self._preview_local_cards(cards)
-                return
-            if question and typed_answer:
-                self._preview_local_cards([{
-                    "q": question, "a": typed_answer, "hint": "",
-                    "tags": [], "cloze": False}])
-                return
-            self._show_toast(self._t(
-                "photo_local_no_engine" if result.get("error")
-                else "photo_local_none"))
-
-        self.after(100, poll)
-
-    def _preview_local_cards(self, cards: list) -> None:
-        """v3.10.642: editable preview of on-device OCR
-        cards.  Nothing is saved until Confirm; Cancel
-        returns to the photo dialog with the photo intact."""
-        window = tk.Toplevel(self)
-        window.title(self._t("photo_local_preview_title"))
-        window.configure(bg=COLORS["bg"])
-        window.transient(self)
-        body = tk.Frame(window, bg=COLORS["panel"])
-        body.pack(fill="both", expand=True, padx=20, pady=16)
-        tk.Label(body, text=self._t(
-            "photo_local_preview_title"), bg=COLORS["panel"],
-            fg=COLORS["fg"], font=(FONT_CJK, 15, "bold")
-            ).pack(anchor="w")
-        hint = self._t("photo_local_preview_hint")
-        tk.Label(body, text=hint, bg=COLORS["panel"],
-                 fg=COLORS["faint"], wraplength=460,
-                 justify="left",
-                 font=self._ui_font(hint, 11)
-                 ).pack(anchor="w", pady=(6, 0))
-        if flashdrill.local_preview_needs_check(cards):
-            warn = self._t("photo_local_preview_check")
-            tk.Label(body, text=warn, bg=COLORS["panel"],
-                     fg=COLORS["red"], wraplength=460,
-                     justify="left",
-                     font=self._ui_font(warn, 11)
-                     ).pack(anchor="w", pady=(6, 0))
-        canvas = tk.Canvas(body, bg=COLORS["panel"],
-                           highlightthickness=0, height=320)
-        scroll = tk.Scrollbar(body, orient="vertical",
-                              takefocus=0,
-                              command=canvas.yview)
-        rows = tk.Frame(canvas, bg=COLORS["panel"])
-        rows.bind("<Configure>", lambda _e: canvas.configure(
-            scrollregion=canvas.bbox("all")))
-        canvas.create_window((0, 0), window=rows, anchor="nw",
-                             width=460)
-        canvas.configure(yscrollcommand=scroll.set)
-        canvas.pack(side="left", fill="both", expand=True,
-                    pady=(10, 0))
-        scroll.pack(side="right", fill="y", pady=(10, 0))
-        entries = []
-        for card in cards:
-            if card.get("low_confidence") or (
-                    isinstance(card.get("confidence"), (int, float))
-                    and card["confidence"] < 35):
-                warn = self._t(
-                    "photo_local_low_conf",
-                    n=round(float(card.get("confidence") or 0)))
-                tk.Label(rows, text=warn, bg=COLORS["panel"],
-                         fg=COLORS["red"], wraplength=440,
-                         justify="left",
-                         font=self._ui_font(warn, 11)
-                         ).pack(anchor="w", pady=(6, 0))
-            if card.get("icon_data"):
-                icon_hint = self._t("photo_local_icon")
-                tk.Label(rows, text=icon_hint, bg=COLORS["panel"],
-                         fg=COLORS["faint"], wraplength=440,
-                         justify="left",
-                         font=self._ui_font(icon_hint, 11)
-                         ).pack(anchor="w", pady=(6, 0))
-            pair = []
-            for key in ("q", "a"):
-                entry = tk.Entry(rows, font=(FONT_CJK, 13),
-                                 width=44)
-                entry.insert(0, str(card.get(key) or ""))
-                entry.pack(fill="x", pady=(2, 2))
-                pair.append(entry)
-            entries.append(pair)
-
-        def confirm():
-            edited = []
-            for card, (q_entry, a_entry) in zip(cards, entries):
-                q = q_entry.get().strip()[:1000]
-                a = a_entry.get().strip()[:1000]
-                if q and a:
-                    if card.get("icon_data"):
-                        q = f"![photo]({card['icon_data']})\n" + q
-                    edited.append({**card, "q": q, "a": a})
-            if not edited:
-                self._show_toast(self._t("photo_local_none"))
-                return
-            window.destroy()
-            self._finish_text_cards(edited)
-
-        actions = tk.Frame(window, bg=COLORS["bg"])
-        actions.pack(fill="x", padx=20, pady=(0, 16))
-        AnimatedButton(
-            actions, self.animator, text=self._t("cancel"),
-            command=window.destroy, height=44,
-            radius=RADIUS["pill"], fill=COLORS["badge"],
-            bg=COLORS["bg"]).pack(side="left", padx=(0, 10))
-        AnimatedButton(
-            actions, self.animator,
-            text=self._t("photo_local_preview_confirm"),
-            command=confirm, height=44, bold=True,
-            radius=RADIUS["pill"], fill=COLORS["accent"],
-            fg=COLORS["accent_fg"], bg=COLORS["bg"]
-            ).pack(side="left", fill="x", expand=True)
-        window.grab_set()
-
-
-    def _auto_photo_cards(self,
-                          from_local: bool = False) -> None:
+    def _auto_photo_cards(self) -> None:
         """Gemini full-auto cards (mobile v3.10.384 parity):
         the photo goes to Gemini with the user's own key;
         meaning + occlusion come back as normal editable
         cards and the quiz starts.  No key -> More sheet key
         field (photo sheet resumes after).  Quota/auth/failure
         stops and notifies — no fake fallback cards, no
-        account switch, no payment.  On failure it falls back once
-        to on-computer reading (which never uploads and
-        previews first), said plainly."""
+        account switch, no payment."""
         if getattr(self, "_gemini_busy", False):
             return
         if not self._gemini_key():
-            if from_local:
-                # v3.10.639: linked when checked, gone now —
-                # read on this computer, do not detour to
-                # the key field from the local button.
-                self._local_photo_cards(_bypass_gemini=True)
-                return
             self._show_toast(self._t("gemini_need_key"))
             self._gemini_resume_photo = True
             self._close_photo_dialog()
@@ -13633,14 +13394,6 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                               text=self._t("photo_auto"))
             if "error" in result:
                 kind = result["error"]
-                if from_local:
-                    # v3.10.639: Gemini did not make cards —
-                    # fall back to on-computer reading once.
-                    self._photo_hint.configure(text=self._t(
-                        "gemini_fallback_local"))
-                    self._local_photo_cards(
-                        _bypass_gemini=True)
-                    return
                 self._photo_hint.configure(text=self._t(
                     "gemini_quota" if kind == "quota" else
                     "gemini_auth" if kind == "auth" else
@@ -13651,12 +13404,6 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 return
             cards = result.get("cards") or []
             if not cards:
-                if from_local:
-                    self._photo_hint.configure(text=self._t(
-                        "gemini_fallback_local"))
-                    self._local_photo_cards(
-                        _bypass_gemini=True)
-                    return
                 self._photo_hint.configure(
                     text=self._t("photo_auto_none"))
                 return

@@ -1,5 +1,10 @@
 # Changelog
 
+## [3.10.701] - 2027-01-02
+
+- plain words / 白話：本機做卡刪掉只留 Gemini，更多頁標題不透底；網站下載同步上一版。
+- v3.10.701 — On-device card-making removed, Gemini only; More title no longer see-through, menu icons follow the theme in low saturation, Apple type (plain words): the Make on this device button, its preview and fallback sheets, the bundled offline reading engine and the desktop on-device flow are gone, so photo auto-cards are Gemini only (key tutorial kept, failures say the plain reason and keep the photo); website downloads point at v700. The More sheet title bar is now always solid, so the one-tap start button underneath no longer shows through; menu icon chips are one muted theme family instead of rainbow colours, and type is the Apple system stack (SF Pro / PingFang TC). Four modes, scrolling and back unchanged. 本機做卡刪掉、只留 Gemini；更多頁標題不透底、選單圖示跟主題低飽和、蘋果字體（白話）：「本機做卡」按鈕、預覽與失敗頁、內建離線讀字引擎、桌面本機流程全部移除，拍照自動做卡只剩 Gemini（Key 教學保留，失敗白話講原因、照片還在）；網站下載同步 v700。更多頁標題列改成永遠不透明，底層的一鍵開始不再透出來；選單圖示改成跟主題走的低飽和同一色系，不再彩虹色，字體用蘋果系統字（SF Pro／PingFang TC）。四模式、滑動、返回不變。 Local headless checks only; real-device unverified。
+
 ## [3.10.700] - 2027-01-02
 
 - plain words / 白話：本機做卡第七瓶頸，亮度直接比大小；網站下載同步上一版。
