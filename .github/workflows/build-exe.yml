@@ -5,16 +5,19 @@ name: Build Windows EXE
 #   * tag push (v*)     -> release for that exact tag
 #   * push to main      -> release v<version> read from flashdrill.py
 #   * manual dispatch   -> same as push to main
+# Pull requests and cursor/** branches still build and upload
+# cardmark.exe as an artifact, but they never publish a release.
 on:
   workflow_dispatch:
+  pull_request:
   push:
     branches:
       - main
+      - "cursor/**"
     tags:
       - "v*"
     paths-ignore:
       - "**.md"
-      - "tests/**"
       - "store/**"
       - "examples/**"
 
@@ -72,6 +75,7 @@ jobs:
             --add-data "examples;examples" \
             --add-data "fonts;fonts" \
             flashdrill_app.py
+          test -f dist/cardmark.exe
 
       # v3.10.616: Setup installer beside the portable
       # exe.  Inno Setup ships on the windows runner
@@ -102,12 +106,14 @@ jobs:
           path: |
             dist/cardmark.exe
             dist/cardmark-setup-*.exe
+          if-no-files-found: error
           retention-days: 30
 
       # v3.10.4: notes are generated to a file and passed via
       # body_path — inlining the bilingual history in body:
       # crossed GitHub's 21,000-char expression limit.
       - name: Write release notes
+        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/'))
         env:
           TAG: ${{ steps.version.outputs.tag }}
           GH_TOKEN: ${{ github.token }}
@@ -183,6 +189,7 @@ jobs:
           fi
 
       - name: Publish GitHub Release
+        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/'))
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.version.outputs.tag }}
