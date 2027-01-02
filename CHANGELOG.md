@@ -1,5 +1,10 @@
 # Changelog
 
+## [3.10.699] - 2027-01-02
+
+- plain words / 白話：本機做卡第六瓶頸，每列選一次方向；網站下載同步上一版。
+- v3.10.699 — Local card-making sixth bottleneck (plain words): reading a big table now picks the reading direction once per row instead of asking for every single pixel, so the phone does less heavy lifting while it reads; website downloads point at v698. Gemini API card-making, four modes, scrolling and back unchanged. 本機做卡第六瓶頸（白話）：讀大表格時每一列只選一次讀取方向，不再每個像素都問一次，讀的時候手機少做重工。網站下載同步 v698。Gemini API 做卡、四模式、滑動、返回不變。 Local headless checks only; real-device unverified。
+
 ## [3.10.698] - 2027-01-02
 
 - plain words / 白話：本機做卡第五瓶頸，行數夠才重查；網站下載同步上一版。
