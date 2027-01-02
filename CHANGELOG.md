@@ -1,5 +1,10 @@
 # Changelog
 
+## [3.10.700] - 2027-01-02
+
+- plain words / 白話：本機做卡第七瓶頸，亮度直接比大小；網站下載同步上一版。
+- v3.10.700 — Local card-making seventh bottleneck (plain words): reading a big table now compares each pixel's brightness sum directly instead of dividing it down first, so the phone does less heavy lifting while it reads and the black-or-white result is exactly the same; website downloads point at v699. Gemini API card-making, four modes, scrolling and back unchanged. 本機做卡第七瓶頸（白話）：讀大表格時每個像素的亮度直接比大小，不再先除小一次，讀的時候手機少做重工，黑白結果完全一樣。網站下載同步 v699。Gemini API 做卡、四模式、滑動、返回不變。 Local headless checks only; real-device unverified。
+
 ## [3.10.699] - 2027-01-02
 
 - plain words / 白話：本機做卡第六瓶頸，每列選一次方向；網站下載同步上一版。
