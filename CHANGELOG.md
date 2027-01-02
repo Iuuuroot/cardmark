@@ -1,5 +1,10 @@
 # Changelog
 
+## [3.10.690] - 2027-01-02
+
+- plain words / 白話：學習標籤自己更新；網站下載同步上一版。
+- v3.10.690 — Learn label updates on its own (plain words): the learn label now updates by itself, so changing it no longer makes the phone redo the area around it; website downloads point at v689. Gemini API card-making, four modes, scrolling and back unchanged. 學習標籤自己更新（白話）：學習標籤自己更新，變動時手機不用重算周圍的區域，更輕。網站下載同步 v689。Gemini API 做卡、四模式、滑動、返回不變。 Local headless checks only; real-device unverified。
+
 ## [3.10.689] - 2027-01-02
 
 - plain words / 白話：牌組資訊小段自己更新；網站下載同步上一版。
