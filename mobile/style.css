@@ -5066,3 +5066,10 @@ html{overflow-anchor:none}
    relayout the stats grid around it. No paint side, so
    tile shadows are never clipped. */
 .stats-metrics div{contain:layout style}
+
+
+/* v3.10.681 perf: layout+style containment isolates each
+   achievement badge cell so unlocking/recolouring one does
+   not relayout the badge grid around it. No paint side, so
+   cell borders/shadows are never clipped. */
+.badge-cell{contain:layout style}
