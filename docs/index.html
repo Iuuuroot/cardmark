@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>CardMark 字卡 — 拍照自動做字卡 | Photo Flashcards with Gemini &amp; Offline OCR</title>
-<meta name="description" content="CardMark 是小而精的字卡程式：拍照自動做成字卡（Gemini 線上＋本機離線 OCR）、學習／選擇題／計時考試／配對四種模式、SM-2 與 FSRS 排程、24 套柔和主題。Android APK、Windows Setup 與 iOS 網頁版免費下載。CardMark turns photos into flashcards automatically.">
-<meta name="keywords" content="CardMark,字卡,flashcards,拍照做卡,Anki alternative,FSRS,SM-2,Gemini,OCR,背單字">
+<title>CardMark 字卡 — 拍照自動做字卡 | Photo Flashcards with Gemini</title>
+<meta name="description" content="CardMark 是小而精的字卡程式：拍照自動做成字卡（Gemini 線上）、學習／選擇題／計時考試／配對四種模式、SM-2 與 FSRS 排程、24 套柔和主題。Android APK、Windows Setup 與 iOS 網頁版免費下載。CardMark turns photos into flashcards automatically.">
+<meta name="keywords" content="CardMark,字卡,flashcards,拍照做卡,Anki alternative,FSRS,SM-2,Gemini,背單字">
 <meta name="robots" content="index,follow">
 <link rel="canonical" href="https://iuuuroot.github.io/cardmark/">
 <link rel="alternate" hreflang="zh-Hant" href="https://iuuuroot.github.io/cardmark/">
@@ -16,12 +16,12 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="CardMark">
 <meta property="og:title" content="CardMark 字卡 — 拍照自動做字卡">
-<meta property="og:description" content="拍照就自己做成字卡，不用一個一個打字。Gemini 線上＋本機離線、FSRS 排程、24 套主題，Android／Windows／iOS 都能用。">
+<meta property="og:description" content="拍照就自己做成字卡，不用一個一個打字。Gemini 線上、FSRS 排程、24 套主題，Android／Windows／iOS 都能用。">
 <meta property="og:url" content="https://iuuuroot.github.io/cardmark/">
 <meta property="og:image" content="https://iuuuroot.github.io/cardmark/assets/icon-512.png">
 <meta name="twitter:card" content="summary">
 <script type="application/ld+json">
-{"@context":"https://schema.org","@type":"SoftwareApplication","name":"CardMark","applicationCategory":"EducationApplication","operatingSystem":"Android, Windows, iOS (web)","offers":{"@type":"Offer","price":"0","priceCurrency":"TWD"},"downloadUrl":"https://github.com/Iuuuroot/cardmark/releases/tag/v3.10.699","softwareVersion":"3.10.699","description":"Photo flashcards: turn photos into cards automatically with Gemini or offline OCR, SM-2/FSRS scheduling, four study modes, 24 soft themes."}
+{"@context":"https://schema.org","@type":"SoftwareApplication","name":"CardMark","applicationCategory":"EducationApplication","operatingSystem":"Android, Windows, iOS (web)","offers":{"@type":"Offer","price":"0","priceCurrency":"TWD"},"downloadUrl":"https://github.com/Iuuuroot/cardmark/releases/tag/v3.10.700","softwareVersion":"3.10.700","description":"Photo flashcards: turn photos into cards automatically with Gemini, SM-2/FSRS scheduling, four study modes, 24 soft themes."}
 </script>
 <style>
 :root{--bg:#f5f5f7;--surface:#fff;--text:#1d1d1f;--muted:#6e6e73;--accent:#0071e3;--accent-bg:#0071e3;--on-accent:#fff;--navbg:rgba(245,245,247,.78);--selbg:#e8f1fd;--border:rgba(0,0,0,.08);--radius:28px}
@@ -157,8 +157,8 @@ try{
         <details open>
           <summary>做卡：拍照／貼上文字／自己打</summary>
           <div class="row">
-            <label class="row"><input type="file" id="photoIn" accept="image/*" hidden><button type="button" id="photoBtn">📷 拍照或選照片做卡</button></label>
-            <span class="saved" id="photoNote">照片會先在這台裝置辨識文字，拆成題目和答案給你確認。</span>
+            <label class="row"><input type="file" id="photoIn" accept="image/*" hidden><button type="button" id="photoBtn">📷 選照片放卡上</button></label>
+            <span class="saved" id="photoNote">照片會放在答案面，你填題目和答案就好。自動做卡請用 App 的 Gemini。</span>
           </div>
           <div id="photoPreview"></div>
           <textarea id="pasteIn" rows="4" placeholder="貼上筆記，一行一張卡。例：&#10;apple 蘋果&#10;banana：香蕉&#10;water&#9;水"></textarea>
@@ -187,10 +187,9 @@ try{
 
   <section id="features" class="reveal">
     <h2 data-zh="小而精，該有的都有。" data-en="Small, refined, complete.">小而精，該有的都有。</h2>
-    <p class="lead" data-zh="兩種拍照做卡方式，線上離線都能用；四種學習模式，每個都真的能用。" data-en="Two ways to make cards from photos, online or offline; four study modes that all really work.">兩種拍照做卡方式，線上離線都能用；四種學習模式，每個都真的能用。</p>
+    <p class="lead" data-zh="拍照用 Gemini 自動做卡；四種學習模式，每個都真的能用。" data-en="Gemini makes cards from photos; four study modes that all really work.">拍照用 Gemini 自動做卡；四種學習模式，每個都真的能用。</p>
     <div class="grid">
       <div class="card"><h3 data-zh="Gemini 線上做卡" data-en="Gemini online cards">Gemini 線上做卡</h3><p data-zh="一鍵連結你自己的 Gemini，不用打字輸入鑰匙，鑰匙加密存在這台裝置。自動拆題答、挖空、例句、發音和標籤。" data-en="One-tap link to your own Gemini — no typing a key, and it stays encrypted on your device. Questions, cloze, examples, pronunciation and tags, automatically.">一鍵連結你自己的 Gemini，不用打字輸入鑰匙，鑰匙加密存在這台裝置。自動拆題答、挖空、例句、發音和標籤。</p></div>
-      <div class="card"><h3 data-zh="本機離線做卡" data-en="Offline on-device cards">本機離線做卡</h3><p data-zh="沒有網路也能做：本機辨識照片文字，做成一般文字卡，跟手打的卡一模一樣。讀不出來就老實說，不拿圖片條冒充。" data-en="Works without a network: on-device text recognition makes normal text cards, just like typed ones. If it can't read the photo, it says so — never a fake image strip.">沒有網路也能做：本機辨識照片文字，做成一般文字卡，跟手打的卡一模一樣。讀不出來就老實說，不拿圖片條冒充。</p></div>
       <div class="card"><h3 data-zh="四種學習模式" data-en="Four study modes">四種學習模式</h3><p data-zh="學習（翻卡自評）、選擇題、計時考試、配對。節奏像 iOS 一樣連貫，不割裂。" data-en="Learn (flip &amp; rate), multiple choice, timed exam, and matching — with a smooth, iOS-like rhythm.">學習（翻卡自評）、選擇題、計時考試、配對。節奏像 iOS 一樣連貫，不割裂。</p></div>
       <div class="card"><h3 data-zh="SM-2 與 FSRS 排程" data-en="SM-2 &amp; FSRS scheduling">SM-2 與 FSRS 排程</h3><p data-zh="預設 SM-2，可切換 FSRS。該複習的卡自己浮上來，不用自己記。" data-en="SM-2 by default, FSRS if you prefer. Cards due for review surface on their own.">預設 SM-2，可切換 FSRS。該複習的卡自己浮上來，不用自己記。</p></div>
     </div>
@@ -209,11 +208,11 @@ try{
 
   <section id="download" class="reveal">
     <h2 data-zh="下載 CardMark" data-en="Download CardMark">下載 CardMark</h2>
-    <p class="lead"><span data-zh="最新版" data-en="Latest version">最新版</span> v3.10.699</p>
+    <p class="lead"><span data-zh="最新版" data-en="Latest version">最新版</span> v3.10.700</p>
     <div class="grid">
-      <div class="card"><h3>Android APK</h3><p data-zh="手機直接安裝使用。" data-en="Install directly on your phone.">手機直接安裝使用。</p><div class="size">13.9 MB</div><a class="dl" href="https://github.com/Iuuuroot/cardmark/releases/download/v3.10.699/cardmark-v3.10.699.apk" data-zh="前往下載 →" data-en="Download →">前往下載 →</a></div>
-      <div class="card"><span class="badge" data-zh="推薦" data-en="Recommended">推薦</span><h3>Windows Setup</h3><p data-zh="安裝版：可選安裝資料夾、桌面與開始捷徑、真正的解除安裝；升級不動你的牌組和進度。" data-en="Installer: choose the folder, desktop &amp; Start shortcuts, real uninstall; upgrades never touch your decks or progress.">安裝版：可選安裝資料夾、桌面與開始捷徑、真正的解除安裝；升級不動你的牌組和進度。</p><div class="size">96.5 MB</div><a class="dl" href="https://github.com/Iuuuroot/cardmark/releases/download/v3.10.699/cardmark-setup-v3.10.699.exe" data-zh="前往下載 →" data-en="Download →">前往下載 →</a></div>
-      <div class="card"><h3 data-zh="Windows 免安裝版" data-en="Windows portable">Windows 免安裝版</h3><p data-zh="單一 EXE，點開就用。" data-en="A single EXE — just open it.">單一 EXE，點開就用。</p><div class="size">96 MB</div><a class="dl" href="https://github.com/Iuuuroot/cardmark/releases/download/v3.10.699/cardmark.exe" data-zh="前往下載 →" data-en="Download →">前往下載 →</a></div>
+      <div class="card"><h3>Android APK</h3><p data-zh="手機直接安裝使用。" data-en="Install directly on your phone.">手機直接安裝使用。</p><div class="size">13.9 MB</div><a class="dl" href="https://github.com/Iuuuroot/cardmark/releases/download/v3.10.700/cardmark-v3.10.700.apk" data-zh="前往下載 →" data-en="Download →">前往下載 →</a></div>
+      <div class="card"><span class="badge" data-zh="推薦" data-en="Recommended">推薦</span><h3>Windows Setup</h3><p data-zh="安裝版：可選安裝資料夾、桌面與開始捷徑、真正的解除安裝；升級不動你的牌組和進度。" data-en="Installer: choose the folder, desktop &amp; Start shortcuts, real uninstall; upgrades never touch your decks or progress.">安裝版：可選安裝資料夾、桌面與開始捷徑、真正的解除安裝；升級不動你的牌組和進度。</p><div class="size">96.5 MB</div><a class="dl" href="https://github.com/Iuuuroot/cardmark/releases/download/v3.10.700/cardmark-setup-v3.10.700.exe" data-zh="前往下載 →" data-en="Download →">前往下載 →</a></div>
+      <div class="card"><h3 data-zh="Windows 免安裝版" data-en="Windows portable">Windows 免安裝版</h3><p data-zh="單一 EXE，點開就用。" data-en="A single EXE — just open it.">單一 EXE，點開就用。</p><div class="size">96 MB</div><a class="dl" href="https://github.com/Iuuuroot/cardmark/releases/download/v3.10.700/cardmark.exe" data-zh="前往下載 →" data-en="Download →">前往下載 →</a></div>
       <div class="card"><h3 data-zh="iOS 網頁版" data-en="iOS web version">iOS 網頁版</h3><p data-zh="不用安裝，Safari 打開就能用，資料自動保存在這台裝置。" data-en="No install: open in Safari and study; data auto-saves on this device.">不用安裝，Safari 打開就能用，資料自動保存在這台裝置。</p><div class="size" aria-hidden="true">&nbsp;</div><a class="dl" href="#app" data-zh="直接開始用 →" data-en="Start now →">直接開始用 →</a></div>
     </div>
   </section>
@@ -534,7 +533,7 @@ $("addCardBtn").onclick=function(){
   $("newQ").value="";$("newA").value="";photoImg="";$("photoPreview").innerHTML="";
   startMode();toast(n?"卡加好了":"這張卡已經有了");
 };
-/* 拍照做卡：本機辨識，讀不出來老實說 */
+/* 選照片放卡上：自己填題目和答案（自動做卡用 App 的 Gemini） */
 $("photoBtn").onclick=function(){$("photoIn").click();};
 $("photoIn").onchange=function(){
   var file=$("photoIn").files[0];if(!file)return;
@@ -542,27 +541,10 @@ $("photoIn").onchange=function(){
   reader.onload=function(){
     photoImg=reader.result;
     $("photoPreview").innerHTML='<img src="'+photoImg+'" alt="你選的照片" style="max-width:100%;max-height:260px;border-radius:16px;margin-top:12px">';
-    var note=$("photoNote");
-    function manual(msg){
-      note.textContent=msg+" 照片會放在答案面，你填題目和答案就好。";
-      $("newQ").focus();
-    }
-    if(!("TextDetector" in window)){manual("這台裝置的瀏覽器不能在本機辨識照片文字。");return;}
-    note.textContent="正在辨識照片文字…";
-    var img=new Image();
-    img.onload=function(){
-      new window.TextDetector().detect(img).then(function(blocks){
-        var lines=blocks.map(function(b){return (b.rawValue||"").trim();}).filter(Boolean);
-        var pairs=lines.map(splitLine).filter(function(p){return p&&p[1]!=="____";});
-        if(!pairs.length){manual("這張照片讀不出可以拆成題目和答案的文字，沒有做成卡。換一張清楚一點的，或自己填。");photoImg="";return;}
-        var n=addCards(pairs);photoImg="";$("photoPreview").innerHTML="";
-        note.textContent="辨識完成。";
-        startMode();toast("從照片做好 "+n+" 張一般文字卡");
-      }).catch(function(){manual("辨識失敗，沒有做成卡。");photoImg="";});
-    };
-    img.onerror=function(){manual("照片打不開。");photoImg="";};
-    img.src=photoImg;
+    $("photoNote").textContent="照片會放在答案面，你填題目和答案就好。";
+    $("newQ").focus();
   };
+  reader.onerror=function(){$("photoNote").textContent="照片打不開，換一張再試。";};
   reader.readAsDataURL(file);
   $("photoIn").value="";
 };
