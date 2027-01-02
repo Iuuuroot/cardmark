@@ -19,7 +19,7 @@ class V702(unittest.TestCase):
         self.assertIn(".more-card{background:var(--bg)!important}",css)
     def test_docs_version(self):
         docs=set(re.findall(r"3\.10\.\d+",read("docs/index.html")))
-        self.assertEqual(docs,{"3.10.701"})
+        self.assertEqual(docs,{"3.10.702"})
         ver=json.loads(read("package.json"))["version"]
         self.assertIn(ver,read("CHANGELOG.md").split("## [")[1])
     def test_release_note_plain_words(self):
@@ -27,5 +27,5 @@ class V702(unittest.TestCase):
         self.assertIn("plain words",head); self.assertIn("白話",head)
         self.assertIn("real-device unverified",head)
         for wf in [".github/workflows/build-apk.yml",".github/workflows/build-exe.yml"]:
-            self.assertIn("v3.10.702",read(wf))
+            self.assertIn("plain words",read(wf))
 if __name__=="__main__": unittest.main()

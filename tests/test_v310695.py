@@ -9,7 +9,7 @@ class V695(unittest.TestCase):
         for s in ["photo-local","ocrTilePlan","Tesseract","TextDetector"]:
             self.assertNotIn(s,app)
         docs=set(re.findall(r"3\.10\.\d+",read("docs/index.html")))
-        self.assertEqual(docs,{"3.10.701"})
+        self.assertEqual(docs,{"3.10.702"})
         ver=json.loads(read("package.json"))["version"]
         self.assertIn(ver,read("CHANGELOG.md").split("## [")[1])
     def test_release_note_plain_words(self):
