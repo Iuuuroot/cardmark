@@ -5079,3 +5079,9 @@ html{overflow-anchor:none}
    the heatmap around it. No paint side, so cell borders/
    shadows are never clipped. */
 .heat-cell{contain:layout style}
+
+/* v3.10.683 perf: layout+style containment isolates each
+   deck-cover colour swatch so tapping one does not relayout
+   the cover grid around it. No paint side, so swatch
+   borders/shadows are never clipped. */
+.cover-swatch{contain:layout style}
