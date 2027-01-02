@@ -5118,3 +5118,9 @@ html{overflow-anchor:none}
    the dot row around it. No paint side, so the lit dot's
    scale is never clipped. */
 .learn-pip{contain:layout style}
+
+/* v3.10.689 perf: layout+style containment isolates each
+   deck meta segment so changing one does not relayout
+   the meta line around it. No paint side, so nothing
+   is clipped. */
+.meta-seg{contain:layout style}
