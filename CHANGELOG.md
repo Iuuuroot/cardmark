@@ -1,5 +1,10 @@
 # Changelog
 
+## [3.10.689] - 2027-01-02
+
+- plain words / 白話：牌組資訊小段自己更新；網站下載同步上一版。
+- v3.10.689 — Deck info bits update on their own (plain words): each small deck info bit now updates by itself, so changing one no longer makes the phone redo the info line around it; website downloads point at v688. Gemini API card-making, four modes, scrolling and back unchanged. 牌組資訊小段自己更新（白話）：每一個牌組資訊小段自己更新，變動一個時手機不用重算周圍的資訊列，更輕。網站下載同步 v688。Gemini API 做卡、四模式、滑動、返回不變。 Local headless checks only; real-device unverified。
+
 ## [3.10.688] - 2027-01-02
 
 - plain words / 白話：學習進度點自己更新；網站下載同步上一版。
