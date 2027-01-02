@@ -1,5 +1,10 @@
 # Changelog
 
+## [3.10.692] - 2027-01-02
+
+- plain words / 白話：打字答案標籤自己更新；網站下載同步上一版。
+- v3.10.692 — Typed-answer label updates on its own (plain words): the typed-answer label now updates by itself, so changing it no longer makes the phone redo the area around it; website downloads point at v691. Gemini API card-making, four modes, scrolling and back unchanged. 打字答案標籤自己更新（白話）：打字答案標籤自己更新，變動時手機不用重算周圍的區域，更輕。網站下載同步 v691。Gemini API 做卡、四模式、滑動、返回不變。 Local headless checks only; real-device unverified。
+
 ## [3.10.691] - 2027-01-02
 
 - plain words / 白話：小按鈕自己更新；網站下載同步上一版。
