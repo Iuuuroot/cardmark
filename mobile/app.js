@@ -18840,6 +18840,10 @@ if (typeof document !== "undefined") {
                       el.getAttribute("aria-hidden") !== "true");
     const open = openEls.length > 0;
     document.body.classList.toggle("sheet-open", open);
+    // v3.10.704: html is the real page scroller on Android
+    // WebView; locking only body left the home screen free
+    // to slide under an open sheet.
+    document.documentElement.classList.toggle("sheet-open", open);
     if (!open) document.body.classList.remove("stats-open");
     // v3.10.384: stacked sheets each blur the full screen;
     // the top sheet's backdrop already blurs everything

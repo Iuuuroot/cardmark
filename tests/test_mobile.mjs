@@ -12000,3 +12000,24 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (!tail.includes("height:100dvh")) throw new Error("v703 theme fullscreen");
   console.log("mobile v3.10.703 sheet-above-header tests OK");
 }
+
+// v3.10.704: sheet covers the status-bar gap; docs sync previous
+{
+  const css = _rfsRaw(new URL("../mobile/style.css", import.meta.url), "utf8");
+  const tail = css.slice(css.indexOf("v3.10.704"));
+  if (!tail.includes("contain:none!important"))
+    throw new Error("v704 overlay paint containment");
+  if (!tail.includes("min-height:100dvh"))
+    throw new Error("v704 overlay full viewport");
+  if (!tail.includes("visibility:hidden!important"))
+    throw new Error("v704 hide page behind sheet");
+  if (!tail.includes("--sheet-z:70"))
+    throw new Error("v704 sheet above toast");
+  const app = _rfsRaw(new URL("../mobile/app.js", import.meta.url), "utf8");
+  if (!app.includes('document.documentElement.classList.toggle("sheet-open", open)'))
+    throw new Error("v704 html scroll lock");
+  const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
+  const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
+  if (vers.size !== 1 || !vers.has("3.10.702")) throw new Error("v704 docs " + [...vers]);
+  console.log("mobile v3.10.704 sheet-status-gap tests OK");
+}
