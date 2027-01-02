@@ -5099,3 +5099,10 @@ html{overflow-anchor:none}
    tab row around it. No paint side, so selected borders/
    scale are never clipped. */
 .lib-tab{contain:layout style}
+
+
+/* v3.10.686 perf: layout+style containment isolates each
+   exam option chip so tapping one does not relayout the
+   chip row around it. No paint side, so selected borders/
+   scale are never clipped. */
+.exam-chip{contain:layout style}
