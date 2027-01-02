@@ -9,7 +9,7 @@ class V665(unittest.TestCase):
         self.assertIn("position:sticky",tail)
         app=read("mobile/app.js")
         self.assertIn("ocr-cancelled",app); self.assertIn("terminate()",app)
-        self.assertIn("45000",app)
+        self.assertIn("20000",app)  # v694 per-tile timeout
         self.assertRegex(read("docs/index.html"),r"3\.10\.\d+")
     def test_release_note_plain_words(self):
         head=read("CHANGELOG.md").split("## [")[1]
