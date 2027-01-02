@@ -5073,3 +5073,9 @@ html{overflow-anchor:none}
    not relayout the badge grid around it. No paint side, so
    cell borders/shadows are never clipped. */
 .badge-cell{contain:layout style}
+
+/* v3.10.682 perf: layout+style containment isolates each
+   study heatmap cell so colouring one day does not relayout
+   the heatmap around it. No paint side, so cell borders/
+   shadows are never clipped. */
+.heat-cell{contain:layout style}
