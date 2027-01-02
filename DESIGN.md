@@ -28,25 +28,18 @@ rhythm studies); principles only, no copied assets or code.
   clip), touch-action pan-y, momentum; only the grabber drag-dismisses.
 - Local tests passing is not real-device proof; mark unverified honestly.
 
-## On-device reading decision (v3.10.647, reverses v646)
-- Desktop: bundled Tesseract (chi_tra+eng) in EXE/Setup; icon-like
-  non-text regions detected with Pillow connected components only,
-  cropped and attached to the question side after preview confirm.
-- Phone/PWA: real-device proof (v644) that TextDetector-only is a
-  dead button in Android WebView / iOS. The bundled offline engine
-  is now mandatory: CI copies Tesseract.js 6.0.1 + core WASM
-  (Apache-2.0) and official tessdata_fast chi_tra/eng (Apache-2.0)
-  into mobile/ocr (~20 MB raw, ~8.4 MB compressed in the APK). It lazy-loads only when
-  Make on this device is tapped (instant open/scrolling untouched),
-  TextDetector runs first where present, missing/empty falls to the
-  bundled engine with threshold/plain/invert preprocessing variants;
-  partial text opens the editable preview. OCR assets cache in a
-  dedicated service-worker cache after first use. Never uploads.
+## Photo cards (v3.10.701: Gemini only)
+- The shipping apps make photo cards with Gemini only. The unused
+  `cardmark_ocr.py` module is kept until the owner decides whether
+  to delete it.
+- Photo auto-cards use only the Gemini API with a key the user
+  pastes. The photo is uploaded to Google for that request.
 - Gemini: paste-key honestly (no direct sign-in exists for apps;
   no OAuth borrowing). First use walks step by step: AI Studio
   sign-in -> create+copy key -> paste and link (encrypted on
   device) -> photo auto-make (uploads, labelled). Puter cancelled
   by the user; do not reintroduce third-party login card-making.
+- Core learning stays fully offline. No ads, no paywall.
 
 ## Theme layer (v3.10.648)
 

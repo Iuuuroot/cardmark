@@ -28,7 +28,7 @@ verification at <https://play.google.com/console>).
 5. 填商店資訊：貼 `listing.md` 文案、上傳 `icon-512.png`、
    依 `screenshots.md` 上傳截圖、填隱私政策網址（見下）。
 6. 填內容分級（`content-rating.md`）、目標對象、資料安全表單
-   （不收集任何資料 — 與 `privacy.html` 一致）。
+   （Gemini 拍照做卡會把照片傳到 Google — 與 `privacy.html` 一致）。
 7. 新個人帳號先做封閉測試：`closed-testing.md`（至少 12 位
    測試人員、連續 14 天），通過後申請正式發布。
 8. 上傳 AAB 到封閉測試軌道 → 審核 → 正式版發布。

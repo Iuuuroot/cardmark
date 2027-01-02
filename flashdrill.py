@@ -99,6 +99,8 @@ from __future__ import annotations
 import argparse
 import base64
 import bisect
+import contextlib
+import copy
 import csv
 import errno
 import hashlib
@@ -4257,11 +4259,14 @@ def _read_stats_payload(path: Path, *,
     v2/v3 wrapped) load exactly as before, with no backup."""
     path = Path(path)
     try:
-        if not path.exists():
-            return {}
+        # Read directly: Path.exists() returns False on a
+        # permission error, which used to look like a first run
+        # and let the next save wipe real progress.
         raw = path.read_bytes()
-    except OSError:
+    except FileNotFoundError:
         return {}
+    except OSError:
+        raise
     cache_key = (str(path), hashlib.sha256(raw).digest())
     if _STATS_PAYLOAD_CACHE.get("key") == cache_key:
         return _STATS_PAYLOAD_CACHE["payload"]
@@ -4945,11 +4950,145 @@ def merge_settings_external(local, existing, base):
     return merged
 
 
+# CLI writes every few grades so a crash or a second process
+# does not lose a whole session.  Desktop already debounces.
+STATS_SAVE_EVERY = 5
+
+
+@contextlib.contextmanager
+def stats_file_lock(path: Path):
+    """Exclusive cross-process lock beside the stats file.
+
+    POSIX uses ``fcntl.flock``; Windows uses ``msvcrt.locking``.
+    The lock file is separate so an atomic replace of the stats
+    file cannot drop the lock.
+    """
+    path = Path(path)
+    # Do not create a missing parent: save_stats historically
+    # raised FileNotFoundError and left the tree untouched.
+    lock_path = path.with_name(path.name + ".lock")
+    fd = os.open(str(lock_path), os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        if os.name == "nt":
+            import msvcrt
+            try:
+                if os.fstat(fd).st_size < 1:
+                    os.write(fd, b"\0")
+            except OSError:
+                pass
+            while True:
+                try:
+                    os.lseek(fd, 0, os.SEEK_SET)
+                    msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
+                    break
+                except OSError:
+                    time.sleep(0.05)
+        else:
+            import fcntl
+            fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        try:
+            if os.name == "nt":
+                import msvcrt
+                os.lseek(fd, 0, os.SEEK_SET)
+                msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(fd, fcntl.LOCK_UN)
+        except OSError:
+            pass
+        os.close(fd)
+
+
+def stats_records_from_payload(payload: dict, path: Path,
+                               cards: list[Card] | None = None
+                               ) -> dict[str, dict]:
+    """Per-card records from an already-parsed stats payload."""
+    if not payload:
+        return {}
+    if payload.get("version") in (2, 3) \
+            and isinstance(payload.get("cards"), dict):
+        return _clean_stats(payload["cards"])
+    return load_stats(path, cards)
+
+
+def persist_stats_merged(local_stats, local_daily, path: Path, *,
+                         base_stats, base_daily,
+                         cards: list[Card] | None = None):
+    """Lock, three-way merge with the on-disk file, then save.
+
+    Returns ``(stats, daily)`` cleaned copies.  A read error
+    other than a missing file aborts the write.
+    """
+    path = Path(path)
+    with stats_file_lock(path):
+        payload = _read_stats_payload(path, strict_backup=True)
+        file_stats = stats_records_from_payload(
+            payload, path, cards)
+        file_daily = _clean_daily(payload.get("daily"))
+        stats = local_stats
+        daily = local_daily if local_daily is not None else {}
+        if file_stats != (base_stats or {}) \
+                or file_daily != (base_daily or {}):
+            stats, daily = merge_stats_external(
+                local_stats, daily,
+                file_stats, file_daily,
+                base_stats or {}, base_daily or {})
+        _save_stats_unlocked(stats, path, daily=daily)
+        # Always return fresh top-level dicts: callers clear()
+        # their live maps and update from the return value.
+        return dict(stats), dict(daily or {})
+
+
+def migrate_stats_after_edit(stats: dict, old_id: str, new_id: str,
+                             *, still_referenced: bool) -> None:
+    """Move progress to a new card id, or copy if the old id lives.
+
+    Card.id hashes question+answer, so two identical cards share
+    one record.  Editing one of them must not strip the other.
+    """
+    if old_id == new_id or old_id not in stats:
+        return
+    if still_referenced:
+        old_rec = copy.deepcopy(stats[old_id])
+    else:
+        old_rec = stats.pop(old_id)
+    new_rec = stats.get(new_id)
+    if new_rec is None:
+        stats[new_id] = old_rec
+        return
+    if _record_favorite(old_rec):
+        _pop_favorite_keys(new_rec)
+        new_rec["favorite"] = True
+    if _clean_bool(old_rec.get("suspended")):
+        new_rec["suspended"] = True
+    if _record_strength(old_rec) > _record_strength(new_rec):
+        keep_fav = _record_favorite(new_rec) or _record_favorite(
+            old_rec)
+        keep_susp = _clean_bool(new_rec.get("suspended"))
+        stats[new_id] = old_rec
+        _pop_favorite_keys(old_rec)
+        if keep_fav:
+            old_rec["favorite"] = True
+        if keep_susp:
+            old_rec["suspended"] = True
+
+
 def save_stats(stats: dict[str, dict], path: Path = STATS_FILE,
                daily: dict[str, dict] | None = None) -> None:
     """Write v3 stats atomically.  ``daily=None`` preserves any
     daily counts already in the file, so older callers never
     erase the streak."""
+    path = Path(path)
+    with stats_file_lock(path):
+        _save_stats_unlocked(stats, path, daily=daily)
+
+
+def _save_stats_unlocked(stats: dict[str, dict], path: Path,
+                         daily: dict[str, dict] | None = None
+                         ) -> None:
+    """Write stats; caller holds ``stats_file_lock``."""
     # Rebuilding over a corrupt / future-version file backs
     # the original up first, even if this process never
     # loaded it (v3.7.5); a known-format file is untouched.
@@ -19606,7 +19745,8 @@ def run_drill(cards: list[Card], stats: dict[str, dict], *,
               daily: dict[str, dict] | None = None,
               algorithm: str = "sm2",
               retention: float = DEFAULT_RETENTION,
-              input_fn=input, print_fn=print) -> dict:
+              input_fn=input, print_fn=print,
+              on_grade=None) -> dict:
     palette = palette or Palette(False)
     total = len(cards)
     reviewed = correct = streak = best_streak = 0
@@ -19672,6 +19812,8 @@ def run_drill(cards: list[Card], stats: dict[str, dict], *,
                 record_review_day(daily, grade)
             grade_counts[grade] += 1
             reviewed += 1
+            if on_grade is not None:
+                on_grade(reviewed)
             if grade >= 2:
                 correct += 1
                 streak += 1
@@ -20022,8 +20164,15 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     cards, issues = load_decks(files)
-    stats = load_stats(args.stats_file, cards)
-    daily = load_daily(args.stats_file)
+    try:
+        stats = load_stats(args.stats_file, cards)
+        daily = load_daily(args.stats_file)
+    except OSError as exc:
+        return _cli_error(
+            f"cannot read stats file {args.stats_file}: {exc}"
+            "（無法讀取進度檔，已停止，以免覆蓋既有進度）")
+    stats_base = copy.deepcopy(stats)
+    daily_base = copy.deepcopy(daily)
 
     if args.check:
         problems = check_cards(cards, issues)
@@ -20186,17 +20335,47 @@ def main(argv: list[str] | None = None) -> int:
 
     color_enabled = (sys.stdout.isatty() and not args.no_color
                      and "NO_COLOR" not in os.environ)
+
+    def _cli_persist_stats() -> None:
+        nonlocal stats_base, daily_base
+        merged_stats, merged_daily = persist_stats_merged(
+            stats, daily, args.stats_file,
+            base_stats=stats_base, base_daily=daily_base,
+            cards=cards)
+        stats.clear()
+        stats.update(merged_stats)
+        daily.clear()
+        daily.update(merged_daily)
+        stats_base = copy.deepcopy(stats)
+        daily_base = copy.deepcopy(daily)
+
+    def _cli_on_grade(reviewed: int) -> None:
+        if reviewed % STATS_SAVE_EVERY != 0:
+            return
+        try:
+            _cli_persist_stats()
+        except OSError as exc:
+            _cli_warning(
+                f"could not save progress: {exc}"
+                "（這次進度還沒寫入，稍後會再試）")
+
     result = run_drill(selected, stats, reverse=args.reverse,
                        type_mode=args.type_mode,
                        palette=Palette(color_enabled), daily=daily,
                        algorithm=args.scheduler,
-                       retention=args.retention)
+                       retention=args.retention,
+                       on_grade=_cli_on_grade)
     # Only a session that actually reviewed something may rewrite
     # the stats file (v3.7.5): quitting at the first card used to
     # overwrite a corrupt / future-version file with the healed
     # empty payload, silently clearing it.
     if result["reviewed"] > 0:
-        save_stats(stats, args.stats_file, daily=daily)
+        try:
+            _cli_persist_stats()
+        except OSError as exc:
+            return _cli_error(
+                f"cannot write stats file {args.stats_file}: {exc}"
+                "（無法寫入進度檔，既有進度未覆蓋）")
 
     if result["reviewed"]:
         accuracy = result["correct"] / result["reviewed"] * 100

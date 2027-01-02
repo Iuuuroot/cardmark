@@ -26,7 +26,7 @@ CardMark 把純 Markdown 的 Q:/A: 筆記直接變成字卡練習，不用帳號
 • 搜尋與星號收藏：找題目、答案、標籤，只練收藏卡
 • 到期／錯題／收藏模式、洗牌、左右滑評分
 • 純白淺色與夜晚主題，繁體中文／English 介面
-• 完全離線、資料只存在你的手機，不收集、不追蹤
+• 核心練習完全離線、進度只存在你的手機；Gemini 拍照做卡會上傳照片到 Google
 
 同一套牌組也能在電腦上用：CardMark 有 Windows 版與命令列工具，
 Markdown 檔案就是共同格式。匯出 .md 隨時帶走你的卡片。
@@ -60,8 +60,8 @@ Features:
 • Search and star favourites; drill starred-only
 • Due / missed / starred modes, shuffle, swipe to grade
 • Pure-white light and night themes, English / 繁體中文 UI
-• Fully offline; your data never leaves your phone — no
-  collection, no tracking
+• Core study is fully offline and stays on your phone; Gemini
+  photo cards upload the photo to Google
 
 The same decks work on desktop: CardMark ships a Windows app
 and a CLI, with Markdown as the shared format. Export your

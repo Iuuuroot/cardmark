@@ -12021,3 +12021,32 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (vers.size !== 1 || !vers.has("3.10.702")) throw new Error("v704 docs " + [...vers]);
   console.log("mobile v3.10.704 sheet-status-gap tests OK");
 }
+
+// Review fixes: diagram labels must survive $ replacement tokens.
+{
+  const html = '<img class="card-img" src="x.png" alt="">';
+  const revealed = m.diagramHtml(html, [],
+    [{ x: 10, y: 20, label: "cost $& more $1 $$" }], true);
+  if (!revealed.includes("cost $&amp; more $1 $$"))
+    throw new Error("diagramHtml lost $ tokens: " + revealed);
+  if ((revealed.match(/pin-mark/g) || []).length !== 1)
+    throw new Error("diagramHtml broke markup: " + revealed);
+  const covered = m.diagramHtml(html,
+    [{ x: 1, y: 2, w: 3, h: 4 }],
+    [{ x: 10, y: 20, label: "$'" }], true);
+  if (!covered.includes("$&#39;"))
+    throw new Error("diagramHtml occ path lost $': " + covered);
+  const js = _rfs(new URL("../mobile/app.js", import.meta.url), "utf8");
+  if (!js.includes("geminiKeyLoad"))
+    throw new Error("gemini key load is not shared across callers");
+  if (!js.includes("tx.oncomplete = () => resolve()"))
+    throw new Error("idbPut does not wait for transaction complete");
+  if (!js.includes("if (!stillUsed) delete state.stats[oldId]"))
+    throw new Error("card edit still always moves shared progress");
+  const page = _rfs(new URL("../mobile/index.html", import.meta.url), "utf8");
+  if (!page.includes("Content-Security-Policy"))
+    throw new Error("missing CSP");
+  if (!page.includes("https://generativelanguage.googleapis.com"))
+    throw new Error("CSP must allow Gemini");
+  console.log("mobile review-fix tests OK");
+}

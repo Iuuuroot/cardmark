@@ -11163,11 +11163,11 @@ function diagramHtml(html, occlusions, pins, revealed) {
   if (!pins.length || !out.includes('class="card-img"')) return out;
   const marks = pins.map((p) =>
     `<span class="pin-mark${revealed ? " shown" : ""}" style="left:${p.x}%;top:${p.y}%">` +
-    esc(revealed && p.label ? p.label : "?") + "</span>").join("");
+    escapeHtml(revealed && p.label ? p.label : "?") + "</span>").join("");
   if (out.includes('class="occ-wrap"'))
-    return out.replace("</span>", marks + "</span>");
+    return out.replace("</span>", () => marks + "</span>");
   return out.replace(/(<img class="card-img"[^>]*>)/,
-    `<span class="occ-wrap">$1${marks}</span>`);
+    (_m, img) => `<span class="occ-wrap">${img}${marks}</span>`);
 }
 function safeImageSrc(src) {
   // v3.10.569: mirror of desktop _safe_image_src — one
@@ -19643,42 +19643,53 @@ if (typeof document !== "undefined") {
   }
   function idbPut(db, name, value) {
     return new Promise((resolve, reject) => {
-      const r = db.transaction("keys", "readwrite")
-        .objectStore("keys").put(value, name);
-      r.onsuccess = () => resolve();
-      r.onerror = () => reject(r.error);
+      const tx = db.transaction("keys", "readwrite");
+      tx.objectStore("keys").put(value, name);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error || new Error("aborted"));
     });
   }
+  let geminiKeyLoad = null;
   async function loadGeminiKeySecure() {
     if (geminiKeyCache !== null) return geminiKeyCache;
-    geminiKeyCache = "";
+    if (geminiKeyLoad) return geminiKeyLoad;
+    geminiKeyLoad = (async () => {
+      let loaded = "";
+      try {
+        const db = await geminiIdb();
+        const rec = await idbGet(db, "gemini");
+        if (rec && rec.key && rec.iv && rec.ct) {
+          const plain = await crypto.subtle.decrypt(
+            { name: "AES-GCM", iv: rec.iv }, rec.key, rec.ct);
+          loaded = new TextDecoder().decode(plain).trim();
+        }
+      } catch (e) {}
+      if (!loaded) {
+        // Migrate a legacy plaintext key, then erase it.
+        let legacy = "";
+        try {
+          legacy = (localStorage.getItem(
+            "cardmark.gemini.key.v1") || "").trim();
+        } catch (e) {}
+        if (legacy) {
+          loaded = legacy;
+          geminiKeyCache = legacy;
+          await saveGeminiKeySecure(legacy);
+        }
+      } else {
+        try {
+          localStorage.removeItem("cardmark.gemini.key.v1");
+        } catch (e) {}
+      }
+      geminiKeyCache = loaded;
+      return geminiKeyCache;
+    })();
     try {
-      const db = await geminiIdb();
-      const rec = await idbGet(db, "gemini");
-      if (rec && rec.key && rec.iv && rec.ct) {
-        const plain = await crypto.subtle.decrypt(
-          { name: "AES-GCM", iv: rec.iv }, rec.key, rec.ct);
-        geminiKeyCache =
-          new TextDecoder().decode(plain).trim();
-      }
-    } catch (e) {}
-    if (!geminiKeyCache) {
-      // Migrate a legacy plaintext key, then erase it.
-      let legacy = "";
-      try {
-        legacy = (localStorage.getItem(
-          "cardmark.gemini.key.v1") || "").trim();
-      } catch (e) {}
-      if (legacy) {
-        geminiKeyCache = legacy;
-        await saveGeminiKeySecure(legacy);
-      }
-    } else {
-      try {
-        localStorage.removeItem("cardmark.gemini.key.v1");
-      } catch (e) {}
+      return await geminiKeyLoad;
+    } finally {
+      geminiKeyLoad = null;
     }
-    return geminiKeyCache;
   }
   async function saveGeminiKeySecure(value) {
     const key = extractGeminiKey(value) ||
@@ -19691,8 +19702,10 @@ if (typeof document !== "undefined") {
       try {
         const db = await geminiIdb();
         await idbPut(db, "gemini", null);
-      } catch (e) {}
-      return true;
+        return true;
+      } catch (e) {
+        return false;
+      }
     }
     try {
       const db = await geminiIdb();
@@ -26966,8 +26979,13 @@ if (typeof document !== "undefined") {
         // Never clobber a stronger record at the new id;
         // keepStronger compares numerically (array > would
         // compare as strings) and ORs favourite/suspended.
-        keepStronger(state.stats, newId, state.stats[oldId]);
-        delete state.stats[oldId];
+        // Identical cards share an id: copy the record when
+        // another card still hashes to the old id.
+        const stillUsed = (state.decks || []).some((d) =>
+          (d.cards || []).some((c) => cardId(c) === oldId));
+        const moved = JSON.parse(JSON.stringify(state.stats[oldId]));
+        keepStronger(state.stats, newId, moved);
+        if (!stillUsed) delete state.stats[oldId];
       }
       if (deck === state.decks[state.activeDeck]) {
         state.cards = deck.cards;
