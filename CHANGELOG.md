@@ -1,5 +1,10 @@
 # Changelog
 
+## [3.10.687] - 2027-01-02
+
+- plain words / 白話：每週統計欄自己更新；網站下載同步上一版。
+- v3.10.687 — Week columns update on their own (plain words): each stats week column now updates by itself, so recolouring one day no longer makes the phone redo the week chart around it; website downloads point at v686. Gemini API card-making, four modes, scrolling and back unchanged. 每週統計欄自己更新（白話）：每一個統計週欄自己更新，某一天變色時手機不用重算周圍的週圖表，更輕。網站下載同步 v686。Gemini API 做卡、四模式、滑動、返回不變。 Local headless checks only; real-device unverified。
+
 ## [3.10.686] - 2027-01-02
 
 - plain words / 白話：考試選項標籤自己更新；網站下載同步上一版。
