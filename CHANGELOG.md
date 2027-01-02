@@ -1,5 +1,10 @@
 # Changelog
 
+## [3.10.686] - 2027-01-02
+
+- plain words / 白話：考試選項標籤自己更新；網站下載同步上一版。
+- v3.10.686 — Exam option chips update on their own (plain words): each exam option chip now updates by itself, so tapping one no longer makes the phone redo the chip row around it; website downloads point at v685. Gemini API card-making, four modes, scrolling and back unchanged. 考試選項標籤自己更新（白話）：每一個考試選項標籤自己更新，點一個時手機不用重算周圍的標籤列，更輕。網站下載同步 v685。Gemini API 做卡、四模式、滑動、返回不變。 Local headless checks only; real-device unverified。
+
 ## [3.10.685] - 2027-01-02
 
 - plain words / 白話：分頁標籤自己更新；網站下載同步上一版。
