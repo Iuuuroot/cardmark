@@ -7620,7 +7620,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.698",
+    app_version: "3.10.699",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -12563,7 +12563,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   const cleanName = shareSingleLine(name);
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.698",
+    share_version: SHARE_VERSION, app_version: "3.10.699",
     name: [...cleanName].slice(0, 120).join("") ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -26949,15 +26949,27 @@ if (typeof document !== "undefined") {
           lastYield = performance.now();
         }
         const base = y * rowBytes;
-        for (let i = base; i < base + rowBytes; i += 4) {
-          // v3.10.695: integer luminance (weights sum to
-          // 256, same 0-255 scale/threshold) — no float
-          // maths per pixel on a 1.7MP tile.
-          const v0 = (77 * px[i] + 150 * px[i + 1] +
-                   29 * px[i + 2]) >> 8;
-          const v = (invert ? v0 > 95 : v0 < 160)
-            ? 0 : 255;
-          px[i] = px[i + 1] = px[i + 2] = v;
+        // v3.10.699: pick the direction once per row, not
+        // per pixel — the ternary inside the 1.7MP loop
+        // cost ~30% locally (8.3ms -> 5.8ms a tile).
+        // Thresholds unchanged: invert v0>95, else v0<160.
+        // v3.10.695: integer luminance (weights sum to
+        // 256, same 0-255 scale/threshold) — no float
+        // maths per pixel on a 1.7MP tile.
+        if (invert) {
+          for (let i = base; i < base + rowBytes; i += 4) {
+            const v0 = (77 * px[i] + 150 * px[i + 1] +
+                     29 * px[i + 2]) >> 8;
+            const v = v0 > 95 ? 0 : 255;
+            px[i] = px[i + 1] = px[i + 2] = v;
+          }
+        } else {
+          for (let i = base; i < base + rowBytes; i += 4) {
+            const v0 = (77 * px[i] + 150 * px[i + 1] +
+                     29 * px[i + 2]) >> 8;
+            const v = v0 < 160 ? 0 : 255;
+            px[i] = px[i + 1] = px[i + 2] = v;
+          }
         }
       }
       ctx.putImageData(data, 0, 0);
