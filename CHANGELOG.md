@@ -1,5 +1,10 @@
 # Changelog
 
+## [3.10.698] - 2027-01-02
+
+- plain words / 白話：本機做卡第五瓶頸，行數夠才重查；網站下載同步上一版。
+- v3.10.698 — Local card-making fifth bottleneck (plain words): reading a big table no longer re-checks every word read so far after each slice until enough lines could fill 20 cards, so the phone does less heavy lifting while it reads; website downloads point at v697. Gemini API card-making, four modes, scrolling and back unchanged. 本機做卡第五瓶頸（白話）：讀大表格時不再每一片都把已讀到的字全部重查一次，等行數夠做滿 20 張才查，讀的時候手機少做重工。網站下載同步 v697。Gemini API 做卡、四模式、滑動、返回不變。 Local headless checks only; real-device unverified。
+
 ## [3.10.697] - 2027-01-02
 
 - plain words / 白話：本機做卡第四瓶頸，模式只判斷一次；網站下載同步上一版。
