@@ -1,5 +1,10 @@
 # Changelog
 
+## [3.10.682] - 2027-01-02
+
+- plain words / 白話：熱力圖格自己更新；網站下載同步上一版。
+- v3.10.682 — Heatmap cells update on their own (plain words): each study heatmap cell now updates by itself, so colouring one day no longer makes the phone redo the heatmap around it; website downloads point at v681. Gemini API card-making, four modes, scrolling and back unchanged. 熱力圖格自己更新（白話）：每一格學習熱力圖自己更新，某一天變色時手機不用重算周圍的熱力圖，更輕。網站下載同步 v681。Gemini API 做卡、四模式、滑動、返回不變。 Local headless checks only; real-device unverified。
+
 ## [3.10.681] - 2027-01-02
 
 - plain words / 白話：徽章格自己更新；網站下載同步上一版。
