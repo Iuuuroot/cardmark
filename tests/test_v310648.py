@@ -20,12 +20,11 @@ class V648(unittest.TestCase):
             self.assertIn(__import__("flashdrill").__version__, read(p), p)
         self.assertIn('app_version: "%s"' % __import__("flashdrill").__version__, read("mobile/app.js"))
     def test_apk_licence(self):
-        apk = read(".github/workflows/build-apk.yml")
-        self.assertIn("node_modules/tesseract.js/LICENSE.md", apk)
-        self.assertNotIn("cp node_modules/tesseract.js/LICENSE ", apk)
-        self.assertIn("licence not found", apk)  # still fails hard
-        self.assertIn("LICENSE-tesseract.js.txt", apk)
-        self.assertIn("missing OCR asset", apk)
+        # superseded by v701: on-device OCR removed, Gemini only
+        app=(pathlib.Path(__file__).resolve().parent.parent
+             /"mobile"/"app.js").read_text(encoding="utf-8")
+        self.assertNotIn("photo-local",app)
+        self.assertIn('$("photo-auto")',app)
     def test_back_layering(self):
         src = read("mobile/app.js")
         self.assertIn("function backActionPlan", src)

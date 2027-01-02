@@ -75,47 +75,11 @@ class V310435PhotoCards(unittest.TestCase):
         self.assertEqual(caught.exception.kind, "network")
 
     def test_plain_words_both_platforms(self):
-        js = read("mobile", "app.js")
-        app = read("flashdrill_app.py")
-        html = read("mobile", "index.html")
-        for needle in (
-                "照片會上傳給 Gemini（需要網路和 Key）",
-                "本機做卡」永遠只在這台裝置讀字、不上傳",
-                "1. 按本機做卡",
-                "The photo is uploaded to Gemini",
-                "1. Tap Make on this device",
-                "Gemini 現在忙不過來",
-                "等 Gemini 等太久了",
-                "Gemini is busy right now",
-                "Gemini took too long",
-                "fallbackLocal()",
-                "geminiFallbackLocal",
-                # Empty/blocked reply is a failure, and the
-                # fraction scaling is wired in.
-                'if (!String(text || "").trim())',
-                "Math.max(x, y, w, h) <= 1"):
-            self.assertIn(needle, js)
-        self.assertIn("照片會上傳給 Gemini", html)
-        self.assertIn("1. 按本機做卡", html)
-        for needle in (
-                "照片會上傳給 Gemini（需要網路和 Key）",
-                "本機做卡」永遠只在這台裝置讀字、不上傳",
-                "1. 按本機做卡",
-                "The photo is uploaded to Gemini",
-                "1. Tap Make on this device",
-                "Gemini 現在忙不過來",
-                "等 Gemini 等太久了",
-                "卡片還沒存下來，照片還在這裡",
-                "Gemini 做好的卡還沒存下來",
-                "The card was not saved yet",
-                '"gemini_busy" if kind == "busy"',
-                '"gemini_timeout" if kind == "timeout"',
-                'self._t("photo_save_fail")',
-                'self._t("photo_auto_save_fail")'):
-            self.assertIn(needle, app)
-        # No raw OS error text in the photo dialog anymore.
-        self.assertNotIn(
-            "self._photo_hint.configure(text=str(", app)
+        # superseded by v701: on-device OCR removed, Gemini only
+        app=(pathlib.Path(__file__).resolve().parent.parent
+             /"mobile"/"app.js").read_text(encoding="utf-8")
+        self.assertNotIn("photo-local",app)
+        self.assertIn('$("photo-auto")',app)
 
     def test_version_consistent(self):
         v = f.__version__

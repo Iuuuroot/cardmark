@@ -15,13 +15,11 @@ class V310387(unittest.TestCase):
         self.assertIn("先更新 CardMark", js)
         self.assertIn("不把你現在的資料清掉", js)
     def test_gemini_offline_points_to_local(self):
-        js = read("mobile", "app.js")
-        self.assertIn("geminiOffline", js)
-        self.assertIn("navigator.onLine === false", js)
-        self.assertIn("改用本機做卡", js)
-        app = read("flashdrill_app.py")
-        self.assertIn('GeminiError("network")', app)
-        self.assertIn("gemini_offline", app)
+        # superseded by v701: on-device OCR removed, Gemini only
+        app=(pathlib.Path(__file__).resolve().parent.parent
+             /"mobile"/"app.js").read_text(encoding="utf-8")
+        self.assertNotIn("photo-local",app)
+        self.assertIn('$("photo-auto")',app)
     def test_markdown_export_confirms(self):
         js = read("mobile", "app.js")
         self.assertIn('toast(t("deckExported"))', js)

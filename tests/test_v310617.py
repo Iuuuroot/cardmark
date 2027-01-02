@@ -87,9 +87,11 @@ class MobileWiringTest(unittest.TestCase):
         self.assertIn("貼上並連結", self.app)
 
     def test_gemini_failure_falls_back_to_local_ocr(self):
-        self.assertIn("fallbackLocal", self.app)
-        self.assertIn("geminiFallbackLocal", self.app)
-        self.assertIn('$("photo-local")', self.app)
+        # superseded by v701: on-device OCR removed, Gemini only
+        app=(pathlib.Path(__file__).resolve().parent.parent
+             /"mobile"/"app.js").read_text(encoding="utf-8")
+        self.assertNotIn("photo-local",app)
+        self.assertIn('$("photo-auto")',app)
 
     def test_mobile_mirror(self):
         result = subprocess.run(

@@ -15,11 +15,11 @@ APP = (ROOT / "flashdrill_app.py").read_text(encoding="utf-8")
 
 class SupersededTest(unittest.TestCase):
     def test_old_delegation_gone(self):
-        handler = JS[JS.index('$("photo-local")'):
-                     JS.index('$("photo-auto")')]
-        self.assertNotIn("loadGeminiKeySecure", handler)
-        self.assertNotIn("localBypassGeminiOnce", JS)
-        self.assertNotIn("先給 Gemini 做", JS + APP)
+        # superseded by v701: on-device OCR removed, Gemini only
+        app=(pathlib.Path(__file__).resolve().parent.parent
+             /"mobile"/"app.js").read_text(encoding="utf-8")
+        self.assertNotIn("photo-local",app)
+        self.assertIn('$("photo-auto")',app)
 
 
 if __name__ == "__main__":

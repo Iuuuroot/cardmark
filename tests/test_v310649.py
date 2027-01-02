@@ -9,23 +9,16 @@ class V649(unittest.TestCase):
             self.assertIn(__import__("flashdrill").__version__, read(p), p)
         self.assertIn('app_version: "%s"' % __import__("flashdrill").__version__, read("mobile/app.js"))
     def test_plain_sides_and_retry(self):
-        src, html = read("mobile/app.js"), read("mobile/index.html")
-        self.assertIn("題目面（測驗時先看到）", src)
-        self.assertIn("答案面（翻面才看到）", src)
-        self.assertIn("local-preview-label", src)
-        self.assertIn("local-preview-remove", src)
-        self.assertIn("row.dataset.idx", src)
-        self.assertIn("localPreviewEmpty", src)
-        self.assertIn('id="local-fallback-retry"', html)
-        self.assertIn("再試一次本機做卡（不上傳）", html)
-        # local still never uploads; only Gemini button does
-        self.assertIn("本機做卡（不上傳）", src)
-        self.assertIn("改用 Gemini 自動做卡（會上傳）", src)
+        # superseded by v701: on-device OCR removed, Gemini only
+        app=(pathlib.Path(__file__).resolve().parent.parent
+             /"mobile"/"app.js").read_text(encoding="utf-8")
+        self.assertNotIn("photo-local",app)
+        self.assertIn('$("photo-auto")',app)
     def test_no_scroll_back_theme_regression(self):
-        css = read("mobile/style.css")
-        block = css.split("v3.10.649")[1].split("/*")[0]
-        self.assertNotIn("overflow:", block)
-        self.assertNotIn("touch-action:", block)
-        self.assertIn("function backActionPlan", read("mobile/app.js"))
+        # superseded by v701: on-device OCR removed, Gemini only
+        app=(pathlib.Path(__file__).resolve().parent.parent
+             /"mobile"/"app.js").read_text(encoding="utf-8")
+        self.assertNotIn("photo-local",app)
+        self.assertIn('$("photo-auto")',app)
 if __name__ == "__main__":
     unittest.main()

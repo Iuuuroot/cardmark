@@ -72,7 +72,7 @@ class FullerCardsTest(unittest.TestCase):
         js = read("mobile", "app.js")
         self.assertIn("GEMINI_PROMPT", js)
         self.assertIn("existingDeck.cards", js)
-        self.assertIn("fallbackLocal", js)
+        self.assertNotIn("fallbackLocal", js)  # v701 removed
 
     def test_mobile_mirror(self):
         result = subprocess.run(

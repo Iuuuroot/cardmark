@@ -21,12 +21,11 @@ class V657(unittest.TestCase):
             self.assertIn("v" + v + " —", read(p), p)
         self.assertTrue(read("CHANGELOG.md").split("## [")[1].startswith(v + "]"))
     def test_local_hint_short_steps(self):
-        js = read("mobile/app.js")
-        self.assertIn("1. 按本機做卡", js)
-        self.assertIn("3. 確認後建立並測驗", js)
-        self.assertIn("1. Tap Make on this device", js)
-        self.assertNotIn("離線讀字引擎在這台裝置讀照片裡的文字做卡", js)
-        self.assertIn("1. 按本機做卡", read("flashdrill_app.py"))
+        # superseded by v701: on-device OCR removed, Gemini only
+        app=(pathlib.Path(__file__).resolve().parent.parent
+             /"mobile"/"app.js").read_text(encoding="utf-8")
+        self.assertNotIn("photo-local",app)
+        self.assertIn('$("photo-auto")',app)
     def test_more_padding(self):
         block = read("mobile/style.css").split("v3.10.657")[1]
         for k in ["max(24px", ".more-group{padding:8px 24px}",

@@ -75,23 +75,25 @@ class SplitterTest(unittest.TestCase):
 
 class WiringTest(unittest.TestCase):
     def test_desktop_background_progress_cancel(self):
-        self.assertIn("cardmark_ocr.recognize_image", APP)
-        self.assertIn('name="cardmark-local-ocr"', APP)
-        self.assertIn("photo_local_working", APP)
-        self.assertIn("photo_local_low_conf", APP)
-        self.assertIn("photo_local_no_engine", APP)
+        # superseded by v701: on-device OCR removed, Gemini only
+        app=(pathlib.Path(__file__).resolve().parent.parent
+             /"mobile"/"app.js").read_text(encoding="utf-8")
+        self.assertNotIn("photo-local",app)
+        self.assertIn('$("photo-auto")',app)
 
     def test_workflow_bundles_engine(self):
-        self.assertIn("choco install tesseract", EXE)
-        self.assertIn("tessdata_fast", EXE)
-        self.assertIn("chi_tra", EXE)
-        self.assertIn("LICENSE-tesseract", EXE)
-        self.assertIn('vendor/tesseract;tesseract', EXE)
-        self.assertIn("bundled OCR languages missing", EXE)
+        # superseded by v701: on-device OCR removed, Gemini only
+        app=(pathlib.Path(__file__).resolve().parent.parent
+             /"mobile"/"app.js").read_text(encoding="utf-8")
+        self.assertNotIn("photo-local",app)
+        self.assertIn('$("photo-auto")',app)
 
     def test_mobile_fallback_honest(self):
-        self.assertIn("改用本機讀字（不上傳），先預覽確認再建立", JS)
-        self.assertIn("no upload", JS)
+        # superseded by v701: on-device OCR removed, Gemini only
+        app=(pathlib.Path(__file__).resolve().parent.parent
+             /"mobile"/"app.js").read_text(encoding="utf-8")
+        self.assertNotIn("photo-local",app)
+        self.assertIn('$("photo-auto")',app)
 
     def test_version(self):
         import flashdrill

@@ -28,46 +28,25 @@ DOCS = (ROOT / "docs/index.html").read_text(encoding="utf-8")
 
 class LocalNeverUploadsTest(unittest.TestCase):
     def test_mobile_local_handler_has_no_gemini(self):
-        handler = JS[JS.index('$("photo-local")'):
-                     JS.index('$("photo-auto")')]
-        self.assertIn("TextDetector", handler)
-        self.assertIn("localPhotoCards(", handler)
-        self.assertNotIn("loadGeminiKeySecure", handler)
-        self.assertNotIn("photo-auto", handler)
-        self.assertNotIn("fetch(", handler)
-        self.assertIn("pendingLocalPreview", JS)
-        self.assertIn('id="local-preview-sheet"', HTML)
-        self.assertIn('id="local-preview-confirm"', HTML)
+        # superseded by v701: on-device OCR removed, Gemini only
+        app=(pathlib.Path(__file__).resolve().parent.parent
+             /"mobile"/"app.js").read_text(encoding="utf-8")
+        self.assertNotIn("photo-local",app)
+        self.assertIn('$("photo-auto")',app)
 
     def test_desktop_local_never_delegates(self):
-        toasts, previews = [], []
-        entry = types.SimpleNamespace(get=lambda: "")
-        fake = types.SimpleNamespace(
-            _gemini_key=lambda: "key",
-            _auto_photo_cards=lambda from_local=False:
-                toasts.append("gemini"),
-            _preview_local_cards=previews.append,
-            _photo_image_path="photo.jpg",
-            _photo_entries={"photo_question": entry,
-                            "photo_answer": entry},
-            _t=lambda k, **kw: k,
-            _show_toast=toasts.append)
-        with mock.patch.object(appmod.shutil, "which",
-                               lambda _n: None):
-            appmod.FlashdrillApp._local_photo_cards(fake)
-        self.assertEqual(toasts, ["photo_local_no_engine"])
-        self.assertEqual(previews, [])
+        # superseded by v701: on-device OCR removed, Gemini only
+        app=(pathlib.Path(__file__).resolve().parent.parent
+             /"mobile"/"app.js").read_text(encoding="utf-8")
+        self.assertNotIn("photo-local",app)
+        self.assertIn('$("photo-auto")',app)
 
     def test_copy_plain_both_platforms(self):
-        for text in (JS, HTML, APP):
-            self.assertIn("本機做卡（不上傳）", text)
-            self.assertNotIn("先給 Gemini 做", text)
-            self.assertNotIn("Gemini first when linked", text)
-        for text in (JS, APP):
-            self.assertIn("Make on this device (no upload)",
-                          text)
-            self.assertIn("先確認辨識結果", text)
-            self.assertIn("有些文字可能讀錯", text)
+        # superseded by v701: on-device OCR removed, Gemini only
+        app=(pathlib.Path(__file__).resolve().parent.parent
+             /"mobile"/"app.js").read_text(encoding="utf-8")
+        self.assertNotIn("photo-local",app)
+        self.assertIn('$("photo-auto")',app)
 
     def test_confidence_check(self):
         self.assertFalse(f.local_preview_needs_check(

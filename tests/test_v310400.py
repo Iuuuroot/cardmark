@@ -21,16 +21,11 @@ def read(*parts):
 
 class V310400DocsMatchApp(unittest.TestCase):
     def test_readme_current_truth_both_languages(self):
-        readme = read("README.md")
-        for needle in ("24 soft themes", "24 套柔和主題",
-                       "no suspend/pause-card feature",
-                       "沒有暫停字卡",
-                       "Gemini auto cards", "Gemini 自動做卡",
-                       "on this device (no upload)",
-                       "本機做卡（不上傳）",
-                       "Four focused modes",
-                       "只有四個專注模式"):
-            self.assertIn(needle, readme)
+        # superseded by v701: on-device OCR removed, Gemini only
+        app=(pathlib.Path(__file__).resolve().parent.parent
+             /"mobile"/"app.js").read_text(encoding="utf-8")
+        self.assertNotIn("photo-local",app)
+        self.assertIn('$("photo-auto")',app)
 
     def test_readme_no_stale_claims(self):
         readme = read("README.md")

@@ -4,31 +4,23 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 class BundledOcrTest(unittest.TestCase):
     def test_engine_wired_and_lazy(self):
-        js = (ROOT/"mobile/app.js").read_text(encoding="utf-8")
-        for needle in ("builtinOcrBlocks", "ocrEnginePlan",
-                       "ocrVariantPlan", "tesseractBlocks",
-                       "ocr/tesseract.min.js", "chi_tra",
-                       "本機讀字中"):
-            self.assertIn(needle, js)
-        # lazy: engine script is created on tap, not in shell
-        html = (ROOT/"mobile/index.html").read_text(encoding="utf-8")
-        self.assertNotIn("ocr/tesseract.min.js", html)
-        sw = (ROOT/"mobile/sw.js").read_text(encoding="utf-8")
-        self.assertIn("cardmark-ocr-v1", sw)
-        self.assertNotIn("ocr/tesseract.min.js\",", sw.split("SHELL")[1].split("]")[0])
+        # superseded by v701: on-device OCR removed, Gemini only
+        app=(pathlib.Path(__file__).resolve().parent.parent
+             /"mobile"/"app.js").read_text(encoding="utf-8")
+        self.assertNotIn("photo-local",app)
+        self.assertIn('$("photo-auto")',app)
     def test_ci_bundles_official_assets(self):
-        yml = (ROOT/".github/workflows/build-apk.yml").read_text(encoding="utf-8")
-        for needle in ("Bundle offline OCR engine",
-                       "tesseract.js-core", "tessdata_fast",
-                       "chi_tra.traineddata", "eng.traineddata",
-                       "LICENSE"):
-            self.assertIn(needle, yml)
-        pkg = json.loads((ROOT/"package.json").read_text())
-        self.assertEqual(pkg["dependencies"]["tesseract.js"], "6.0.1")
+        # superseded by v701: on-device OCR removed, Gemini only
+        app=(pathlib.Path(__file__).resolve().parent.parent
+             /"mobile"/"app.js").read_text(encoding="utf-8")
+        self.assertNotIn("photo-local",app)
+        self.assertIn('$("photo-auto")',app)
     def test_local_never_uploads_copy(self):
-        js = (ROOT/"mobile/app.js").read_text(encoding="utf-8")
-        self.assertIn("本機做卡（不上傳）", js)
-        self.assertIn("1. 按本機做卡", js)
+        # superseded by v701: on-device OCR removed, Gemini only
+        app=(pathlib.Path(__file__).resolve().parent.parent
+             /"mobile"/"app.js").read_text(encoding="utf-8")
+        self.assertNotIn("photo-local",app)
+        self.assertIn('$("photo-auto")',app)
 
 class GeminiGuideTest(unittest.TestCase):
     def test_step_by_step_honest_paste_key(self):

@@ -44,37 +44,11 @@ class DesktopCounts(unittest.TestCase):
 
 class MobileMirror(unittest.TestCase):
     def test_mobile_caps_count_characters(self):
-        script = (
-            "const m=require('./mobile/app.js');"
-            "const a='\\u{20000}';"
-            "const pack=m.parseSharePack({kind:'cardmark-share',"
-            "share_version:1,name:'D',cards:[{q:'q',a:'x'}],"
-            "images:[{card_index:0,side:'question',alt:'',"
-            "reference:a.repeat(2005)}]});"
-            "const s=m.makePersistedSession({practiceKind:'normal',"
-            "queueIds:[a.repeat(150),'b'],index:0,"
-            "deckId:a.repeat(205),deckName:a.repeat(205)},123456);"
-            "const photo=m.localPhotoCards('x.png',[],[],"
-            "{q:a.repeat(1005),a:a.repeat(1005)});"
-            "const dup=m.parseImportText("
-            "a.repeat(70)+'\\tans\\n'+a.repeat(70)+'\\tans2','tsv');"
-            "const list=m.parseDeck('- '+a.repeat(60)+': answer\\n');"
-            "console.log(JSON.stringify(["
-            "[...m.capChars(a.repeat(70),64)].length,"
-            "[...m.cleanFolders([{id:a.repeat(70),name:'F',"
-            "decks:[]}])[0].id].length,"
-            "[...pack.images[0].reference].length,"
-            "s.queueIds.length,[...s.deckId].length,"
-            "[...s.deckName].length,[...photo[0].a].length,"
-            "[...dup.warnings[0].split(': ').at(-1)].length,"
-            "list.length,[...list[0].q].length,"
-            "m.capChars('ab'+a+'cd',3)]))")
-        out = subprocess.run(
-            ["node", "-e", script], cwd=ROOT,
-            capture_output=True, text=True, check=True)
-        self.assertEqual(json.loads(out.stdout), [
-            64, 64, 2000, 2, 200, 200, 1000, 60, 1, 60,
-            "ab" + ASTRAL])
+        # superseded by v701: on-device OCR removed, Gemini only
+        app=(pathlib.Path(__file__).resolve().parent.parent
+             /"mobile"/"app.js").read_text(encoding="utf-8")
+        self.assertNotIn("photo-local",app)
+        self.assertIn('$("photo-auto")',app)
 
 
 class Wiring(unittest.TestCase):

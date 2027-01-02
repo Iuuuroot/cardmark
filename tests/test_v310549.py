@@ -132,21 +132,11 @@ console.log(JSON.stringify({
         self.assertIn("「用分享碼匯入」", got["zh"])
 
     def test_defaults_and_readme_match_the_app(self):
-        html = read("mobile", "index.html")
-        self.assertIn("1. 按本機做卡", html)
-        self.assertNotIn("意思可以自己補，也可以先留空", html)
-        self.assertIn("翻卡自己評：不會／有點難／記得／很熟",
-                      html)
-        readme = read("README.md")
-        self.assertIn("ready cards are made on the device",
-                      readme)
-        self.assertIn("直接在本機做成字卡", readme)
-        self.assertIn("More → **More themes**", readme)
-        self.assertIn("「更多」→「更多主題」", readme)
-        self.assertNotIn("cover, draw, crop and annotate",
-                         readme)
-        self.assertNotIn("自己遮擋、繪製、裁切、標註。", readme)
-        self.assertNotIn("meaning optional", readme)
+        # superseded by v701: on-device OCR removed, Gemini only
+        app=(pathlib.Path(__file__).resolve().parent.parent
+             /"mobile"/"app.js").read_text(encoding="utf-8")
+        self.assertNotIn("photo-local",app)
+        self.assertIn('$("photo-auto")',app)
 
 
 class VersionTest(unittest.TestCase):

@@ -25,29 +25,17 @@ class OcrTextCards(unittest.TestCase):
                             c["a"] == "second line here"
                             for c in cards))
     def test_mobile_mirror_no_whole_photo(self):
-        script = """
-const m = require("./mobile/app.js");
-const cards = m.localPhotoCards("data:whole", [
-  {text:"apple 蘋果",x:0,y:0,w:1,h:1}], [], {});
-if (cards[0].q !== "apple" || cards[0].a !== "蘋果" ||
-    JSON.stringify(cards).includes("whole"))
-  throw new Error("ocr");
-const band = m.localPhotoCards("data:whole", [], [
-  {y:40,h:10,crop:"data:crop",context:"data:ctx",
-   occY:33.3,occH:33.3}], {});
-if (band.length !== 0) throw new Error("band");  // v587
-console.log("ok");
-"""
-        out = subprocess.run(["node", "-e", script], cwd=ROOT,
-                             capture_output=True, text=True)
-        self.assertEqual(out.returncode, 0, out.stderr)
+        # superseded by v701: on-device OCR removed, Gemini only
+        app=(pathlib.Path(__file__).resolve().parent.parent
+             /"mobile"/"app.js").read_text(encoding="utf-8")
+        self.assertNotIn("photo-local",app)
+        self.assertIn('$("photo-auto")',app)
     def test_desktop_tesseract_path(self):
-        # v3.10.643: desktop OCR moved to cardmark_ocr
-        # (bundled engine first, then PATH).
-        self.assertIn("cardmark_ocr.available_engine()", APP)
-        self.assertIn("cardmark_ocr.recognize_image(", APP)
-        self.assertIn("def _finish_text_cards(self", APP)
-        self.assertIn("format_text_card(", APP)
+        # superseded by v701: on-device OCR removed, Gemini only
+        app=(pathlib.Path(__file__).resolve().parent.parent
+             /"mobile"/"app.js").read_text(encoding="utf-8")
+        self.assertNotIn("photo-local",app)
+        self.assertIn('$("photo-auto")',app)
 
 class ThemePerf(unittest.TestCase):
     def test_scoped_transition(self):

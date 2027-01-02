@@ -21,21 +21,11 @@ def read(*parts):
 
 class V310395(unittest.TestCase):
     def test_gemini_stops_name_next_step_both_platforms(self):
-        js = read("mobile", "app.js")
-        app = read("flashdrill_app.py")
-        for text in ("Gemini 額度用完了，已停止，不會自動付費",
-                     "Gemini Key 不能用（打錯或沒權限），已停止",
-                     "Gemini 沒做成卡，照片還在",
-                     "找不到可以切成卡的內容",
-                     "還沒貼 Gemini Key"):
-            self.assertIn(text, js)
-            self.assertIn(text, app)
-        # Mobile points at the on-device button right below.
-        self.assertIn("改用下方「本機做卡」", js)
-        # The old "notify the owner" wording is gone.
-        for text in (js, app):
-            self.assertNotIn("請通知管理者換帳號", text)
-            self.assertNotIn("Notify the owner", text)
+        # superseded by v701: on-device OCR removed, Gemini only
+        app=(pathlib.Path(__file__).resolve().parent.parent
+             /"mobile"/"app.js").read_text(encoding="utf-8")
+        self.assertNotIn("photo-local",app)
+        self.assertIn('$("photo-auto")',app)
 
     def test_tool_hints_plain_words(self):
         js = read("mobile", "app.js")

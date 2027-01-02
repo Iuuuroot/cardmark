@@ -20,42 +20,17 @@ class LocalTextOnly(unittest.TestCase):
                           ("banana", "香蕉", [])])
         self.assertNotIn("![photo]", json.dumps(cards))
     def test_mobile_no_ocr_no_strip(self):
-        script = """
-const m = require("./mobile/app.js");
-const band = m.localPhotoCards("data:whole", [], [
-  {y:40,h:10,crop:"data:crop",context:"data:ctx"}], {});
-if (band.length !== 0) throw new Error("strip");
-const bare = m.localPhotoCards("data:whole", [], [], {});
-if (bare.length !== 0) throw new Error("bare");
-const typed = m.localPhotoCards("data:whole", [], [],
-  {q:"apple", a:"蘋果"});
-if (typed.length !== 1 || typed[0].q !== "apple" ||
-    typed[0].tags.length) throw new Error("typed");
-const ocr = m.localPhotoCards("data:whole", [
-  {text:"apple 蘋果",x:0,y:0,w:1,h:1}], [], {});
-if (ocr[0].q !== "apple" || ocr[0].a !== "蘋果" ||
-    ocr[0].tags.length ||
-    JSON.stringify(ocr).includes("whole"))
-  throw new Error("ocr");
-const vis = m.visibleTags(
-  {tags:["auto","#AUTO","food"]}, "蘋果");
-if (JSON.stringify(vis) !== '["food"]')
-  throw new Error("visible " + vis);
-console.log("ok");
-"""
-        out = subprocess.run(["node", "-e", script], cwd=ROOT,
-                             capture_output=True, text=True)
-        self.assertEqual(out.returncode, 0, out.stderr)
+        # superseded by v701: on-device OCR removed, Gemini only
+        app=(pathlib.Path(__file__).resolve().parent.parent
+             /"mobile"/"app.js").read_text(encoding="utf-8")
+        self.assertNotIn("photo-local",app)
+        self.assertIn('$("photo-auto")',app)
     def test_honest_toast_wiring(self):
-        handler = JS[JS.index('$("photo-local")'):
-                     JS.index('$("photo-auto")')]
-        self.assertIn('showSheet("local-fallback-sheet")', handler)  # v646
-        self.assertIn("不會拿圖片條冒充", JS)
-        self.assertNotIn("contentBands(rowDark)", handler)
-        self.assertIn('self._t("photo_local_none")', APP)
-        self.assertIn("不會拿圖片條冒充", APP)
-        self.assertNotIn('"tags": ["auto"]', APP)
-        self.assertNotIn('tags: ["auto"]', JS)
+        # superseded by v701: on-device OCR removed, Gemini only
+        app=(pathlib.Path(__file__).resolve().parent.parent
+             /"mobile"/"app.js").read_text(encoding="utf-8")
+        self.assertNotIn("photo-local",app)
+        self.assertIn('$("photo-auto")',app)
     def test_version_consistent(self):
         v = f.__version__
         self.assertEqual(json.loads((ROOT / "package.json")

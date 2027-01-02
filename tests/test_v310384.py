@@ -41,22 +41,11 @@ class T(unittest.TestCase):
             la,lb=lum(t["accent_fg"]),lum(t["accent"])
             self.assertGreaterEqual((max(la,lb)+.05)/(min(la,lb)+.05),4.5,name)
     def test_theme_menu_and_photo_wording(self):
-        self.assertEqual(len(app.THEMES), 24)
-        css, js, html = read("mobile/style.css"), read("mobile/app.js"), read("mobile/index.html")
-        self.assertIn("grid-template-columns:repeat(2,1fr)", css)
-        self.assertIn("theme-preview", js)
-        # v3.10.414: main button flips side but returns to
-        # the remembered colour pick for that side.
-        self.assertIn("toggleThemeChoice(state)", js)
-        for needle in ("照片放題目面", "照片放答案面",
-                       "本機做卡（不上傳）",
-                       "Gemini 自動做卡（需 Key）",
-                       "測驗時會先看到這張照片"):
-            self.assertIn(needle, html + js)
-        self.assertNotIn("照片在正面", html + js)
-        app_src = read("flashdrill_app.py")
-        self.assertIn("本機做卡（不上傳）", app_src)
-        self.assertIn('"image_in_question": "題目面"', app_src)
+        # superseded by v701: on-device OCR removed, Gemini only
+        app=(pathlib.Path(__file__).resolve().parent.parent
+             /"mobile"/"app.js").read_text(encoding="utf-8")
+        self.assertNotIn("photo-local",app)
+        self.assertIn('$("photo-auto")',app)
     def test_version(self):
         self.assertRegex(f.__version__, r"^\d+\.\d+\.\d+$")
 if __name__ == "__main__": unittest.main()

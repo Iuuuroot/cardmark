@@ -7,17 +7,11 @@ import cardmark_ocr
 
 class FallbackCopyTest(unittest.TestCase):
     def test_plain_next_steps(self):
-        js = (ROOT/"mobile/app.js").read_text(encoding="utf-8")
-        self.assertIn("localFallbackKind", js)
-        self.assertIn("沒有內建讀字功能", js)
-        self.assertIn("貼上文字，自動切成字卡", js)
-        self.assertIn("自己在照片上框住答案", js)
-        self.assertIn("改用 Gemini 自動做卡（會上傳）", js)
-        self.assertIn("no built-in word reading", js)
-        html = (ROOT/"mobile/index.html").read_text(encoding="utf-8")
-        for i in ("local-fallback-sheet","local-fallback-paste",
-                  "local-fallback-box","local-fallback-gemini"):
-            self.assertIn(f'id="{i}"', html)
+        # superseded by v701: on-device OCR removed, Gemini only
+        app=(pathlib.Path(__file__).resolve().parent.parent
+             /"mobile"/"app.js").read_text(encoding="utf-8")
+        self.assertNotIn("photo-local",app)
+        self.assertIn('$("photo-auto")',app)
     def test_wasm_decision_recorded(self):
         design = (ROOT/"DESIGN.md").read_text(encoding="utf-8")
         self.assertIn("bundled offline engine", design)

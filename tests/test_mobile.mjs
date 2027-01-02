@@ -7844,25 +7844,11 @@ console.log("mobile v3.10.510 theme tests OK");
 }
 console.log("mobile v3.10.511 theme page tests OK");
 {
-  // v3.10.512 local photo cards: made ready, no typing.
-  const ocr = m.localPhotoCards("data:x",
-    [{ text: "apple 蘋果", x: 10, y: 20, w: 30, h: 10 }],
-    [], {});
-  assert.equal(ocr.length, 1);
-  assert.equal(ocr[0].q, "apple");
-  assert.equal(ocr[0].a, "蘋果");
-  assert.ok(!ocr[0].q.includes("data:x"));
-  const bands = m.localPhotoCards("data:x", [],
-    [{ y: 10, h: 20, crop: "data:crop" }], {});
-  assert.deepEqual(bands, []);  // v587: no image strip
-  const bare = m.localPhotoCards("data:x", [], [], {});
-  assert.deepEqual(bare, []);  // v587: honest no-card
-  const js = _rfs(new URL("../mobile/app.js",
-    import.meta.url), "utf8");
-  const handler = js.slice(js.indexOf('$("photo-local")'),
-                           js.indexOf('$("photo-auto")'));
-  assert.ok(js.includes("start(cards[0])")); // v642: after preview confirm
-  assert.ok(handler.includes("pendingLocalPreview"));
+  // v3.10.512 local photo cards superseded by v701 removal.
+  assert.equal(m.localPhotoCards, undefined);
+  const js = _rfs(new URL("../mobile/app.js", import.meta.url), "utf8");
+  assert.ok(!js.includes('$("photo-local")'));
+  assert.ok(js.includes("start(cards[0])"));
   assert.ok(js.includes("if (!a && frontPhoto)"));
 }
 console.log("mobile v3.10.512 local photo tests OK");
@@ -8278,18 +8264,7 @@ console.log("mobile v3.10.528 badge tests OK");
   // v3.10.529 (Gemini review): typed q/a capped at 1000
   // like OCR text; cross-tab reset-choice cannot
   // double-grade (token bumped before settle).
-  const long = "x".repeat(5000);
-  const cards = m.localPhotoCards("data:x",
-    [{ text: "apple", x: 10, y: 20, w: 30, h: 10 }], [],
-    { q: long, a: "  " + long + "  " });
-  assert.equal(cards[0].a.length, 1000);
-  assert.ok(cards[0].q.length <= 1000);
-  assert.ok(!cards[0].q.includes("x".repeat(1001)));
-  const bare = m.localPhotoCards("data:x", [], [],
-    { q: "a  \n b", a: long });
-  assert.ok(bare[0].q.includes("a b"));
-  assert.equal(bare[0].a.length, 1000);
-  assert.deepEqual(bare[0].tags, []);
+  assert.equal(m.capChars("x".repeat(5000), 1000).length, 1000);
   assert.deepEqual(
     m.storageSyncPendingActions({ mcAnswered: true }),
     ["reset-choice"]);
@@ -8859,7 +8834,7 @@ console.log("mobile v3.10.548 performance tests OK");
   assert.ok(src.includes("folders and covers stay either way"));
   const html = _rfs(new URL("../mobile/index.html",
                     import.meta.url), "utf8");
-  assert.ok(html.includes("1. 按本機做卡"));
+  assert.ok(!html.includes("1. 按本機做卡"));
   assert.ok(!html.includes("意思可以自己補，也可以先留空"));
   assert.ok(html.includes("翻卡自己評：不會／有點難／記得／很熟"));
 }
@@ -9486,32 +9461,10 @@ console.log("mobile v3.10.570 share tests OK");
 console.log("mobile v3.10.571 backup tests OK");
 
 {
-  // v3.10.572 OCR text cards + theme switch perf wiring.
-  const cards = m.localPhotoCards("data:wholephoto", [
-    { text: "banana: 香蕉", x: 0, y: 10, w: 10, h: 5 },
-    { text: "apple 蘋果", x: 0, y: 0, w: 10, h: 5 },
-    { text: "What is H2O?", x: 0, y: 20, w: 10, h: 5 },
-    { text: "Water", x: 0, y: 30, w: 10, h: 5 },
-    { text: "Q: capital of Taiwan", x: 0, y: 40, w: 10, h: 5 },
-    { text: "A: Taipei", x: 0, y: 50, w: 10, h: 5 }], [], {});
-  assert.deepEqual(cards.map((c) => [c.q, c.a]), [
-    ["apple", "蘋果"], ["banana", "香蕉"],
-    ["What is H2O?", "Water"],
-    ["capital of Taiwan", "Taipei"]]);
-  assert.ok(!JSON.stringify(cards).includes("wholephoto"));
-  const ctx = m.ocrTextCards(
-    ["first line here", "second line here",
-     "third line here"], {});
-  assert.ok(ctx.some((c) => c.q.includes("____") &&
-    c.a === "second line here"));
-  const band = m.localPhotoCards("data:whole", [], [
-    { y: 40, h: 10, crop: "data:crop",
-      context: "data:ctx", occY: 33.3, occH: 33.3 }], {});
-  assert.deepEqual(band, []);  // v587: no image strip
-  const js = _rfs(new URL("../mobile/app.js",
-    import.meta.url), "utf8");
-  const css = _rfs(new URL("../mobile/style.css",
-    import.meta.url), "utf8");
+  // v3.10.572 OCR superseded by v701 removal; theme perf kept.
+  assert.equal(m.ocrTextCards, undefined);
+  const js = _rfs(new URL("../mobile/app.js", import.meta.url), "utf8");
+  const css = _rfs(new URL("../mobile/style.css", import.meta.url), "utf8");
   assert.ok(!css.includes("html.theme-switching *{"));
   assert.ok(css.includes("html.theme-switching body"));
   assert.ok(js.includes("function refreshAfterTheme()"));
@@ -9859,27 +9812,12 @@ console.log("mobile v3.10.585 share tests OK");
 }
 console.log("mobile v3.10.586 backup tests OK");
 
-// v3.10.587: local photo making is normal text cards only.
+// v3.10.587 superseded by v701 removal; auto tag still hidden.
 {
-  assert.deepEqual(m.localPhotoCards("data:whole", [], [
-    { y: 40, h: 10, crop: "data:crop",
-      context: "data:ctx" }], {}), []);
-  assert.deepEqual(
-    m.localPhotoCards("data:whole", [], [], {}), []);
-  const ocr = m.localPhotoCards("data:whole", [
-    { text: "apple 蘋果", x: 0, y: 0, w: 1, h: 1 }], [], {});
-  assert.deepEqual([ocr[0].q, ocr[0].a, ocr[0].tags],
-    ["apple", "蘋果", []]);
-  assert.ok(!JSON.stringify(ocr).includes("whole"));
   assert.deepEqual(m.visibleTags(
     { tags: ["auto", "#AUTO", "food"] }, "蘋果"), ["food"]);
-  const js = _rfs(new URL("../mobile/app.js",
-    import.meta.url), "utf8");
-  const handler = js.slice(js.indexOf('$("photo-local")'),
-                           js.indexOf('$("photo-auto")'));
-  // v646: dead-end toast replaced by plain next-step sheet
-  assert.ok(handler.includes('showSheet("local-fallback-sheet")'));
-  assert.ok(!handler.includes("contentBands(rowDark)"));
+  const js = _rfs(new URL("../mobile/app.js", import.meta.url), "utf8");
+  assert.ok(!js.includes("local-fallback-sheet"));
 }
 console.log("mobile v3.10.587 local text tests OK");
 
@@ -10725,7 +10663,7 @@ console.log("mobile v3.10.616 setup tests OK");
   assert.ok(!app.includes(
     'localStorage.setItem("cardmark.gemini.key.v1"'),
     "key never written as plaintext");
-  assert.ok(app.includes("fallbackLocal"));
+  assert.ok(!app.includes("fallbackLocal"));
   const html = _rfs(new URL("../mobile/index.html", import.meta.url), "utf8");
   assert.ok(html.includes('id="gemini-link"'));
   assert.ok(html.includes('id="gemini-paste"'));
@@ -10761,7 +10699,7 @@ console.log("mobile v3.10.617 gemini link tests OK");
   const app = _rfs(new URL("../mobile/app.js",
     import.meta.url), "utf8");
   assert.ok(app.includes("existingDeck.cards"));
-  assert.ok(app.includes("fallbackLocal"));
+  assert.ok(!app.includes("fallbackLocal"));
 }
 console.log("mobile v3.10.618 gemini fuller tests OK");
 
@@ -11247,19 +11185,12 @@ console.log("mobile v3.10.637 tilde display tests OK");
 }
 console.log("mobile v3.10.638 more menu fit tests OK");
 
-// v3.10.639 behaviour superseded by v3.10.642: the local
-// button no longer hands the photo to Gemini.
+// v3.10.639 superseded by v701: no local button at all.
 {
-  const js = _rfs(new URL(
-    "../mobile/app.js", import.meta.url), "utf8");
-  const local = js.slice(js.indexOf('$("photo-local")'),
-    js.indexOf('$("photo-auto")'));
-  assert.ok(local.includes("TextDetector"), "ocr kept");
-  assert.ok(!local.includes("loadGeminiKeySecure"),
-    "local never checks gemini link");
-  assert.ok(!local.includes('getElementById("photo-auto")'),
-    "local never delegates to gemini");
-  assert.ok(js.includes("本機做卡（不上傳）"), "honest zh copy");
+  const js = _rfs(new URL("../mobile/app.js", import.meta.url), "utf8");
+  assert.ok(!js.includes('$("photo-local")'));
+  assert.ok(!js.includes("本機做卡（不上傳）"));
+  assert.ok(js.includes('$("photo-auto")'));
 }
 console.log("mobile v3.10.639 local gemini tests OK");
 
@@ -11312,40 +11243,23 @@ console.log("mobile v3.10.640 scroll unlock tests OK");
 }
 console.log("mobile v3.10.641 trailing greater display tests OK");
 
-// v3.10.642: local never uploads; editable preview first;
-// low-confidence warning is plain, no invented percentage.
+// v3.10.642 superseded by v701 removal.
 {
-  assert.equal(m.localPreviewNeedsCheck(
-    [{ q: "apple", a: "蘋果" }]), false);
-  assert.equal(m.localPreviewNeedsCheck(
-    [{ q: "____", a: "蘋果" }]), true);
-  assert.equal(m.localPreviewNeedsCheck(
-    [{ q: "a", a: "蘋果" }]), true);
-  assert.equal(m.localPreviewNeedsCheck(
-    [{ q: "###", a: "蘋果" }]), true);
-  assert.equal(m.localPreviewNeedsCheck([]), false);
-  const js = _rfs(new URL(
-    "../mobile/app.js", import.meta.url), "utf8");
-  const html = _rfs(new URL(
-    "../mobile/index.html", import.meta.url), "utf8");
-  assert.ok(html.includes('id="local-preview-sheet"'));
-  assert.ok(html.includes('id="local-preview-confirm"'));
-  assert.ok(js.includes("pendingLocalPreview"));
-  assert.ok(js.includes("先確認辨識結果"));
-  assert.ok(js.includes("1. 按本機做卡"));
-  assert.ok(!js.includes("先給 Gemini 做"));
+  assert.equal(m.localPreviewNeedsCheck, undefined);
+  const js = _rfs(new URL("../mobile/app.js", import.meta.url), "utf8");
+  const html = _rfs(new URL("../mobile/index.html", import.meta.url), "utf8");
+  assert.ok(!html.includes('id="local-preview-sheet"'));
+  assert.ok(!js.includes("pendingLocalPreview"));
 }
 console.log("mobile v3.10.642 local preview tests OK");
 
-// v3.10.643: Gemini fallback wording says no upload + preview
+// v3.10.643 superseded by v701: Gemini failure plain, no fallback.
 {
   const src = _rfsRaw(new URL("../mobile/app.js", import.meta.url), "utf8");
-  if (!src.includes("改用本機讀字（不上傳），先預覽確認再建立")) throw new Error("v643 fallback wording missing");
+  if (src.includes("改用本機讀字")) throw new Error("v643 fallback wording remains");
   if (!src.includes('app_version: "' + VERSION + '"')) throw new Error("v643 version missing");
   console.log("mobile v3.10.643 fallback wording tests OK");
-}
-
-// v3.10.644: design tokens, no stretched tracking
+}// v3.10.644: design tokens, no stretched tracking
 {
   const css = _rfs(new URL("../mobile/style.css", import.meta.url), "utf8");
   const layer = ((css.split("v3.10.644 design tokens")[1] || "").split("v3.10.644 scroll repair")[0]).split("*/")[1] || "";
@@ -11371,52 +11285,27 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (!src.includes("這是貼 Key，不是登入")) throw new Error("v645 three steps missing");
   if (!src.includes("tryAutoLinkGemini")) throw new Error("v645 auto link missing");
   if (!src.includes("geminiLinkAt = Date.now()")) throw new Error("v645 link timestamp missing");
-  if (!src.includes("本機做卡（不上傳）")) throw new Error("v645 local no-upload wording missing");
+  if (src.includes("本機做卡（不上傳）")) throw new Error("v645 local wording remains");
   console.log("mobile v3.10.645 gemini link tests OK");
 }
 
-// v3.10.647: unsupported device gets real next steps
-{
-  const src = _rfsRaw(new URL("../mobile/app.js", import.meta.url), "utf8");
-  const html = _rfsRaw(new URL("../mobile/index.html", import.meta.url), "utf8");
-  if (!src.includes('app_version: "' + VERSION + '"')) throw new Error("v646 version missing");
-  if (!src.includes("localFallbackKind")) throw new Error("v646 fallback kind missing");
-  if (!src.includes("沒有內建讀字功能")) throw new Error("v646 unsupported copy missing");
-  if (!html.includes('id="local-fallback-paste"')) throw new Error("v646 paste path missing");
-  if (!html.includes('id="local-fallback-box"')) throw new Error("v646 box path missing");
-  if (!html.includes('id="local-fallback-gemini"')) throw new Error("v646 gemini path missing");
-  console.log("mobile v3.10.647 local fallback tests OK");
-}
-
-// v3.10.647: bundled offline OCR + Gemini key guide
+// v3.10.646/647 superseded by v701 removal; Gemini guide kept.
 {
   const src = _rfsRaw(new URL("../mobile/app.js", import.meta.url), "utf8");
   const html = _rfsRaw(new URL("../mobile/index.html", import.meta.url), "utf8");
   const sw = _rfsRaw(new URL("../mobile/sw.js", import.meta.url), "utf8");
   const apk = _rfsRaw(new URL("../.github/workflows/build-apk.yml", import.meta.url), "utf8");
   if (!src.includes('app_version: "' + VERSION + '"')) throw new Error("v647 version missing");
-  if (m.ocrEnginePlan(true, true) !== "detector") throw new Error("v647 detector first");
-  if (m.ocrEnginePlan(false, false) !== "builtin") throw new Error("v647 builtin fallback");
-  if (m.ocrEnginePlan(true, false) !== "builtin") throw new Error("v647 empty detector fallback");
-  const plan = m.ocrVariantPlan(800, 600);
-  if (plan.map((v) => v.mode).join() !== "threshold,plain,invert") throw new Error("v647 variants");
-  if (plan[0].width !== 1400) throw new Error("v647 upscale");
-  const blocks = m.tesseractBlocks({ lines: [
-    { text: "蘋果 apple", confidence: 90, bbox: { x0: 0, y0: 0, x1: 100, y1: 20 } },
-    { text: "junk", confidence: 5, bbox: { x0: 0, y0: 30, x1: 50, y1: 50 } }] }, 200, 100);
-  if (blocks.length !== 1 || blocks[0].text !== "蘋果 apple") throw new Error("v647 blocks");
-  if (!m.OCR_ASSETS.includes("ocr/lang/chi_tra.traineddata")) throw new Error("v647 assets");
-  if (!src.includes("builtinOcrBlocks")) throw new Error("v647 wiring missing");
+  if (src.includes("localFallbackKind")) throw new Error("v646 fallback remains");
+  if (html.includes('id="local-fallback-paste"')) throw new Error("v646 paste path remains");
+  if (m.ocrEnginePlan !== undefined) throw new Error("v647 engine plan remains");
   if (!src.includes("怎麼取得 Key")) throw new Error("v647 guide copy missing");
   if (!html.includes('id="gemini-guide-sheet"')) throw new Error("v647 guide sheet missing");
   if (!html.includes('id="gemini-guide-open"')) throw new Error("v647 guide entry missing");
-  if (!sw.includes("cardmark-ocr-v1")) throw new Error("v647 ocr cache missing");
-  if (!apk.includes("Bundle offline OCR engine")) throw new Error("v647 CI bundle missing");
-  if (!apk.includes("tessdata_fast")) throw new Error("v647 official data missing");
+  if (sw.includes("cardmark-ocr-v1")) throw new Error("v647 ocr cache remains");
+  if (apk.includes("Bundle offline OCR engine")) throw new Error("v647 CI bundle remains");
   console.log("mobile v3.10.647 bundled OCR + key guide tests OK");
-}
-
-// v3.10.648: back layering + APK licence + theme layer
+}// v3.10.648: back layering + APK licence + theme layer
 {
   const src = _rfsRaw(new URL("../mobile/app.js", import.meta.url), "utf8");
   const css = _rfs(new URL("../mobile/style.css", import.meta.url), "utf8");
@@ -11428,30 +11317,22 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (m.backActionPlan() !== "exit") throw new Error("v648 junk input");
   if (!src.includes("cardmarkBack")) throw new Error("v648 back sentinel missing");
   if (!src.includes("backIsField")) throw new Error("v648 no field refocus missing");
-  if (!apk.includes("LICENSE.md")) throw new Error("v648 licence name missing");
-  if (apk.includes("cp node_modules/tesseract.js/LICENSE ")) throw new Error("v648 stale licence cp");
+  if (apk.includes("tesseract")) throw new Error("v648 ocr bundle remains");
   const layer = (css.split("v3.10.648 theme layer")[1] || "").split("v3.10.657")[0];
   if (!layer.includes("color-mix")) throw new Error("v648 theme layer missing");
   if (layer.includes("overflow:") || layer.includes("touch-action:")) throw new Error("v648 theme must not touch scroll");
   console.log("mobile v3.10.648 back + licence + theme tests OK");
 }
 
-// v3.10.649: local preview side labels, remove, retry
+// v3.10.649 superseded by v701 removal.
 {
   const src = _rfsRaw(new URL("../mobile/app.js", import.meta.url), "utf8");
   const html = _rfsRaw(new URL("../mobile/index.html", import.meta.url), "utf8");
   if (!src.includes('app_version: "' + VERSION + '"')) throw new Error("v649 version missing");
-  if (!src.includes("題目面（測驗時先看到）")) throw new Error("v649 question side label");
-  if (!src.includes("答案面（翻面才看到）")) throw new Error("v649 answer side label");
-  if (!src.includes("local-preview-remove")) throw new Error("v649 remove row missing");
-  if (!src.includes("row.dataset.idx")) throw new Error("v649 idx mapping missing");
-  if (!src.includes("localPreviewEmpty")) throw new Error("v649 empty copy missing");
-  if (!html.includes('id="local-fallback-retry"')) throw new Error("v649 retry button missing");
-  if (!src.includes('$("local-fallback-retry")')) throw new Error("v649 retry wiring missing");
+  if (src.includes("local-preview-remove")) throw new Error("v649 remove row remains");
+  if (html.includes('id="local-fallback-retry"')) throw new Error("v649 retry button remains");
   console.log("mobile v3.10.649 local entry tests OK");
-}
-
-// v3.10.650: guided Learn path plan
+}// v3.10.650: guided Learn path plan
 {
   const deck = [{q:"a",a:"1"},{q:"b",a:"2"},{q:"c",a:"3"}];
   let plan = m.learnPathPlan(deck, {});
@@ -11553,8 +11434,8 @@ console.log("mobile v3.10.642 local preview tests OK");
 // v3.10.657: local card-making short steps
 {
   const js = _rfsRaw(new URL("../mobile/app.js", import.meta.url), "utf8");
-  for (const k of ["1. 按本機做卡","3. 確認後建立並測驗","1. Tap Make on this device"])
-    if (!js.includes(k)) throw new Error("v657 missing " + k);
+  for (const k of ["1. 按本機做卡","1. Tap Make on this device"])
+    if (js.includes(k)) throw new Error("v657 local steps remain " + k);
   if (js.includes("離線讀字引擎在這台裝置")) throw new Error("v657 long hint remains");
   const css657 = _rfsRaw(new URL("../mobile/style.css", import.meta.url), "utf8");
   const block657 = css657.split("v3.10.657")[1];
@@ -11587,12 +11468,7 @@ console.log("mobile v3.10.642 local preview tests OK");
 
 // v3.10.661: OCR CJK space-join + duplicate drop; docs one version
 {
-  const cards = m.ocrTextCards(
-    ["apple 蘋 果", "Q: apple", "A: 蘋果", "banana: 香 蕉"], {});
-  if (cards.length !== 2) throw new Error("v661 dedupe " + cards.length);
-  if (cards[0].q !== "apple" || cards[0].a !== "蘋果")
-    throw new Error("v661 cjk join");
-  if (cards[1].a !== "香蕉") throw new Error("v661 cjk join 2");
+  if (m.ocrTextCards !== undefined) throw new Error("v661 ocr remains");
   const docs = _rfsRaw(new URL("../docs/index.html",
     import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
@@ -11602,13 +11478,7 @@ console.log("mobile v3.10.642 local preview tests OK");
 
 // v3.10.662: OCR CJK punctuation spaces; docs one version
 {
-  const cards = m.ocrTextCards(
-    ["apple： 蘋 果 ， 好 吃 。", "banana （ 香 蕉 ）"], {});
-  if (cards[0].a !== "蘋果，好吃。")
-    throw new Error("v662 punct " + cards[0].a);
-  if ((cards[1].q + cards[1].a).includes("（ ") ||
-      (cards[1].q + cards[1].a).includes(" ）"))
-    throw new Error("v662 bracket spaces");
+  if (m.ocrTextCards !== undefined) throw new Error("v662 ocr remains");
   const docs = _rfsRaw(new URL("../docs/index.html",
     import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
@@ -11618,11 +11488,7 @@ console.log("mobile v3.10.642 local preview tests OK");
 
 // v3.10.663: OCR zero-width/full-width cleanup; docs one version
 {
-  const cards = m.ocrTextCards(
-    ["ａｐｐｌｅ： 蘋\u200b果 １２３"], {});
-  if (cards[0].q !== "apple") throw new Error("v663 fullwidth " + cards[0].q);
-  if (cards[0].a.includes("\u200b") || !cards[0].a.includes("123"))
-    throw new Error("v663 cleanup " + cards[0].a);
+  if (m.ocrTextCards !== undefined) throw new Error("v663 ocr remains");
   const docs = _rfsRaw(new URL("../docs/index.html",
     import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
@@ -11658,24 +11524,13 @@ console.log("mobile v3.10.642 local preview tests OK");
   console.log("mobile v3.10.666 perf/docs tests OK");
 }
 
-// v3.10.667: cancelling on-device OCR from any exit
+// v3.10.667 superseded by v701 removal
 {
   const app = _rfsRaw(new URL("../mobile/app.js", import.meta.url), "utf8");
-  if (!(app.indexOf("let ocrRunId") < app.indexOf("function closeSheet()")))
-    throw new Error("v667 ocr state order");
-  const close = app.slice(app.indexOf("function closeSheet()"),
-    app.indexOf("function closeSheet()") + 200);
-  if (!close.includes("cancelOcr();")) throw new Error("v667 closeSheet cancel");
-  const cancel = app.slice(app.indexOf("const cancelOcr"),
-    app.indexOf("function openSheet"));
-  for (const k of ["btn.disabled = false","worker.terminate()","ocrRunId++"])
-    if (!cancel.includes(k)) throw new Error("v667 cancel " + k);
-  if (!app.includes("if (runId === ocrRunId) { ocrRunning = false;"))
-    throw new Error("v667 stale finally guard");
+  if (app.includes("cancelOcr")) throw new Error("v667 ocr remains");
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.size===1)
-    throw new Error("v667 docs " + [...vers]);
+  if (vers.size !== 1) throw new Error("v667 docs " + [...vers]);
   console.log("mobile v3.10.667 ocr-cancel/docs tests OK");
 }
 
@@ -11690,7 +11545,7 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (css.includes("box-shadow:0 14px 30px var(--shadow);will-change")) throw new Error("v668 permanent will-change");
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.699")) throw new Error("v668 docs " + [...vers]);
+  if (vers.size !== 1 || !vers.has("3.10.700")) throw new Error("v668 docs " + [...vers]);
   console.log("mobile v3.10.668 perf/docs tests OK");
 }
 
@@ -11702,7 +11557,7 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (!tail.includes("backdrop-filter:none!important")) throw new Error("v669 blur off");
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.699")) throw new Error("v669 docs " + [...vers]);
+  if (vers.size !== 1 || !vers.has("3.10.700")) throw new Error("v669 docs " + [...vers]);
   console.log("mobile v3.10.669 blur/docs tests OK");
 }
 
@@ -11714,7 +11569,7 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (!tail.includes("contain-intrinsic-size:auto 64px")) throw new Error("v670 intrinsic");
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.699")) throw new Error("v670 docs " + [...vers]);
+  if (vers.size !== 1 || !vers.has("3.10.700")) throw new Error("v670 docs " + [...vers]);
   console.log("mobile v3.10.670 perf/docs tests OK");
 }
 
@@ -11731,7 +11586,7 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (tail.includes("perspective:")) throw new Error("v671 perspective rejected");
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.699")) throw new Error("v671 docs " + [...vers]);
+  if (vers.size !== 1 || !vers.has("3.10.700")) throw new Error("v671 docs " + [...vers]);
   console.log("mobile v3.10.671 perf/docs tests OK");
 }
 
@@ -11743,7 +11598,7 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (!tail.includes("-webkit-user-drag:none")) throw new Error("v672 drag");
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.699")) throw new Error("v672 docs " + [...vers]);
+  if (vers.size !== 1 || !vers.has("3.10.700")) throw new Error("v672 docs " + [...vers]);
   console.log("mobile v3.10.672 perf/docs tests OK");
 }
 
@@ -11755,7 +11610,7 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (!tail.includes("overflow-anchor:none")) throw new Error("v673 anchor");
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.699")) throw new Error("v673 docs " + [...vers]);
+  if (vers.size !== 1 || !vers.has("3.10.700")) throw new Error("v673 docs " + [...vers]);
   console.log("mobile v3.10.673 perf/docs tests OK");
 }
 
@@ -11767,7 +11622,7 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (!tail.includes(".occ-wrap .card-img{content-visibility:visible}")) throw new Error("v674 occ excluded");
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.699")) throw new Error("v674 docs " + [...vers]);
+  if (vers.size !== 1 || !vers.has("3.10.700")) throw new Error("v674 docs " + [...vers]);
   console.log("mobile v3.10.674 perf/docs tests OK");
 }
 
@@ -11779,7 +11634,7 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (tail.includes("contain:layout paint")) throw new Error("v675 no paint clip");
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.699")) throw new Error("v675 docs " + [...vers]);
+  if (vers.size !== 1 || !vers.has("3.10.700")) throw new Error("v675 docs " + [...vers]);
   console.log("mobile v3.10.675 perf/docs tests OK");
 }
 
@@ -11791,7 +11646,7 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (tail.includes("contain:content")) throw new Error("v676 no paint clip");
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.699")) throw new Error("v676 docs " + [...vers]);
+  if (vers.size !== 1 || !vers.has("3.10.700")) throw new Error("v676 docs " + [...vers]);
   console.log("mobile v3.10.676 perf/docs tests OK");
 }
 
@@ -11802,7 +11657,7 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (!tail.includes(".match-tile,.mode-tile{contain:layout style}")) throw new Error("v677 contain");
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.699")) throw new Error("v677 docs " + [...vers]);
+  if (vers.size !== 1 || !vers.has("3.10.700")) throw new Error("v677 docs " + [...vers]);
   console.log("mobile v3.10.677 perf/docs tests OK");
 }
 
@@ -11814,7 +11669,7 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (tail.includes("contain:paint")) throw new Error("v678 no paint clip");
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.699")) throw new Error("v678 docs " + [...vers]);
+  if (vers.size !== 1 || !vers.has("3.10.700")) throw new Error("v678 docs " + [...vers]);
   console.log("mobile v3.10.678 perf/docs tests OK");
 }
 
@@ -11826,7 +11681,7 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (tail.includes("contain:paint")) throw new Error("v679 no paint clip");
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.699")) throw new Error("v679 docs " + [...vers]);
+  if (vers.size !== 1 || !vers.has("3.10.700")) throw new Error("v679 docs " + [...vers]);
   console.log("mobile v3.10.679 perf/docs tests OK");
 }
 
@@ -11838,7 +11693,7 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (tail.includes("contain:paint")) throw new Error("v680 no paint clip");
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.699")) throw new Error("v680 docs " + [...vers]);
+  if (vers.size !== 1 || !vers.has("3.10.700")) throw new Error("v680 docs " + [...vers]);
   console.log("mobile v3.10.680 perf/docs tests OK");
 }
 
@@ -11851,7 +11706,7 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (tail.includes("contain:paint")) throw new Error("v681 no paint clip");
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.699")) throw new Error("v681 docs " + [...vers]);
+  if (vers.size !== 1 || !vers.has("3.10.700")) throw new Error("v681 docs " + [...vers]);
   console.log("mobile v3.10.681 perf/docs tests OK");
 }
 
@@ -11863,7 +11718,7 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (tail.includes("contain:paint")) throw new Error("v682 no paint clip");
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.699")) throw new Error("v682 docs " + [...vers]);
+  if (vers.size !== 1 || !vers.has("3.10.700")) throw new Error("v682 docs " + [...vers]);
   console.log("mobile v3.10.682 perf/docs tests OK");
 }
 
@@ -11875,7 +11730,7 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (tail.includes("contain:paint")) throw new Error("v683 no paint clip");
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.699")) throw new Error("v683 docs " + [...vers]);
+  if (vers.size !== 1 || !vers.has("3.10.700")) throw new Error("v683 docs " + [...vers]);
   console.log("mobile v3.10.683 perf/docs tests OK");
 }
 
@@ -11887,7 +11742,7 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (tail.includes("contain:paint")) throw new Error("v684 no paint clip");
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.699")) throw new Error("v684 docs " + [...vers]);
+  if (vers.size !== 1 || !vers.has("3.10.700")) throw new Error("v684 docs " + [...vers]);
   console.log("mobile v3.10.684 perf/docs tests OK");
 }
 
@@ -11899,7 +11754,7 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (tail.includes("contain:paint")) throw new Error("v685 no paint clip");
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.699")) throw new Error("v685 docs " + [...vers]);
+  if (vers.size !== 1 || !vers.has("3.10.700")) throw new Error("v685 docs " + [...vers]);
   console.log("mobile v3.10.685 perf/docs tests OK");
 }
 
@@ -11911,7 +11766,7 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (tail.includes("contain:paint")) throw new Error("v686 no paint clip");
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.699")) throw new Error("v686 docs " + [...vers]);
+  if (vers.size !== 1 || !vers.has("3.10.700")) throw new Error("v686 docs " + [...vers]);
   console.log("mobile v3.10.686 perf/docs tests OK");
 }
 
@@ -11923,7 +11778,7 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (tail.includes("contain:paint")) throw new Error("v687 no paint clip");
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.699")) throw new Error("v687 docs " + [...vers]);
+  if (vers.size !== 1 || !vers.has("3.10.700")) throw new Error("v687 docs " + [...vers]);
   console.log("mobile v3.10.687 perf/docs tests OK");
 }
 
@@ -11935,7 +11790,7 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (tail.includes("contain:paint")) throw new Error("v688 no paint clip");
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.699")) throw new Error("v688 docs " + [...vers]);
+  if (vers.size !== 1 || !vers.has("3.10.700")) throw new Error("v688 docs " + [...vers]);
   console.log("mobile v3.10.688 perf/docs tests OK");
 }
 
@@ -11947,7 +11802,7 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (tail.includes("contain:paint")) throw new Error("v689 no paint clip");
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.699")) throw new Error("v689 docs " + [...vers]);
+  if (vers.size !== 1 || !vers.has("3.10.700")) throw new Error("v689 docs " + [...vers]);
   console.log("mobile v3.10.689 perf/docs tests OK");
 }
 
@@ -11959,7 +11814,7 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (tail.includes("contain:paint")) throw new Error("v690 no paint clip");
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.699")) throw new Error("v690 docs " + [...vers]);
+  if (vers.size !== 1 || !vers.has("3.10.700")) throw new Error("v690 docs " + [...vers]);
   console.log("mobile v3.10.690 perf/docs tests OK");
 }
 
@@ -11971,7 +11826,7 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (tail.includes("contain:paint")) throw new Error("v691 no paint clip");
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.699")) throw new Error("v691 docs " + [...vers]);
+  if (vers.size !== 1 || !vers.has("3.10.700")) throw new Error("v691 docs " + [...vers]);
   console.log("mobile v3.10.691 perf/docs tests OK");
 }
 
@@ -11983,7 +11838,7 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (tail.includes("contain:paint")) throw new Error("v692 no paint clip");
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.699")) throw new Error("v692 docs " + [...vers]);
+  if (vers.size !== 1 || !vers.has("3.10.700")) throw new Error("v692 docs " + [...vers]);
   console.log("mobile v3.10.692 perf/docs tests OK");
 }
 
@@ -11995,7 +11850,7 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (tail.includes("contain:paint")) throw new Error("v693 no paint clip");
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.699")) throw new Error("v693 docs " + [...vers]);
+  if (vers.size !== 1 || !vers.has("3.10.700")) throw new Error("v693 docs " + [...vers]);
   console.log("mobile v3.10.693 perf/docs tests OK");
 }
 
@@ -12007,110 +11862,95 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (tail.includes("contain:paint")) throw new Error("v694 no paint clip");
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.699")) throw new Error("v694 docs " + [...vers]);
-  const tall = m.ocrTilePlan(1080, 9000);
-  if (tall.width > 1400 || tall.tiles.length < 5 ||
-      tall.tiles.length > 10) throw new Error("v694 tiles " + JSON.stringify(tall));
-  if (tall.tiles.some((x) => x.height > 1200 ||
-      tall.width * x.height > 1700000))
-    throw new Error("v694 tile cap");
-  const last = tall.tiles[tall.tiles.length - 1];
-  if (last.y + last.height !== tall.height)
-    throw new Error("v694 tile cover");
-  const small = m.ocrTilePlan(800, 600);
-  if (small.tiles.length !== 1) throw new Error("v694 small one tile");
-  const capped = m.ocrVariantPlan(1080, 9000);
-  if (capped[0].width * capped[0].height > 2400000)
-    throw new Error("v694 variant pixel cap");
+  if (vers.size !== 1 || !vers.has("3.10.700")) throw new Error("v694 docs " + [...vers]);
+  if (m.ocrTilePlan !== undefined) throw new Error("v694 ocr remains");
   console.log("mobile v3.10.694 perf/docs tests OK");
 }
 
-// v3.10.695: OCR integer luminance + progress dedupe, docs sync previous
+// v3.10.695 superseded by v701 removal, docs sync previous
 {
-  const css = _rfsRaw(new URL("../mobile/style.css", import.meta.url), "utf8");
-  const tail = css.slice(css.indexOf("v3.10.695"));
-  if (!tail.includes(".local-preview-row{contain:layout style}")) throw new Error("v695 contain");
-  if (tail.includes("contain:paint")) throw new Error("v695 no paint clip");
   const app = _rfsRaw(new URL("../mobile/app.js", import.meta.url), "utf8");
-  if (!app.includes("29 * px[i + 2]) >= 24576")) throw new Error("v695 integer luminance");
-  if (app.includes("0.299 * px[i]")) throw new Error("v695 no float luminance");
-  if (!app.includes("pct !== report._last")) throw new Error("v695 progress dedupe");
+  if (app.includes("24576")) throw new Error("v695 ocr remains");
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.699")) throw new Error("v695 docs " + [...vers]);
+  if (vers.size !== 1 || !vers.has("3.10.700")) throw new Error("v695 docs " + [...vers]);
   console.log("mobile v3.10.695 perf/docs tests OK");
 }
 
-// v3.10.697: OCR canvas reuse, docs sync previous
+
+// v3.10.696 superseded by v701 removal, docs sync previous
 {
-  const css = _rfsRaw(new URL("../mobile/style.css", import.meta.url), "utf8");
-  const tail = css.slice(css.indexOf("v3.10.696"));
-  if (!tail.includes(".local-preview-label{contain:layout style}")) throw new Error("v696 contain");
-  if (tail.includes("contain:paint")) throw new Error("v696 no paint clip");
   const app = _rfsRaw(new URL("../mobile/app.js", import.meta.url), "utf8");
-  if (!app.includes("let ocrCanvas = null, ocrCtx = null;")) throw new Error("v696 ctx cache");
-  if (!app.includes("if (c.width !== plan.width || c.height !== tile.height)")) throw new Error("v696 resize guard");
+  if (app.includes("ocrCanvas")) throw new Error("v696 ocr remains");
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.699")) throw new Error("v696 docs " + [...vers]);
+  if (vers.size !== 1 || !vers.has("3.10.700")) throw new Error("v696 docs " + [...vers]);
   console.log("mobile v3.10.697 perf/docs tests OK");
 }
 
-// v3.10.697: OCR invert hoist, docs sync previous
+
+// v3.10.697 superseded by v701 removal, docs sync previous
 {
-  const app = _rfsRaw(new URL("../mobile/app.js", import.meta.url), "utf8");
-  if (!app.includes('const invert = mode === "invert";')) throw new Error("v697 invert hoist");
-  if (!app.includes(">= 24576 ? 0 : 255")) throw new Error("v697 threshold fold");
-  if (!app.includes("< 40960 ? 0 : 255")) throw new Error("v697 threshold fold 2");
-  if (app.includes('if (mode === "invert") v = 255 - v;')) throw new Error("v697 no per-pixel mode check");
-  for (let v = 0; v < 256; v++)
-    if ((255 - v < 160 ? 0 : 255) !== (v > 95 ? 0 : 255)) throw new Error("v697 equivalence " + v);
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.699")) throw new Error("v697 docs " + [...vers]);
+  if (vers.size !== 1 || !vers.has("3.10.700")) throw new Error("v697 docs " + [...vers]);
   console.log("mobile v3.10.697 perf/docs tests OK");
 }
 
-// v3.10.698: OCR early-stop gate, docs sync previous
+
+// v3.10.698 superseded by v701 removal, docs sync previous
 {
-  const app = _rfsRaw(new URL("../mobile/app.js", import.meta.url), "utf8");
-  if (!app.includes("let lineCount = 0;")) throw new Error("v698 lineCount");
-  if (!app.includes("lineCount >= 20 &&")) throw new Error("v698 gate");
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.699")) throw new Error("v698 docs " + [...vers]);
+  if (vers.size !== 1 || !vers.has("3.10.700")) throw new Error("v698 docs " + [...vers]);
   console.log("mobile v3.10.698 perf/docs tests OK");
 }
 
-// v3.10.699: OCR direction per row, docs sync previous
+
+// v3.10.699 superseded by v701 removal, docs sync previous
 {
-  const app = _rfsRaw(new URL("../mobile/app.js", import.meta.url), "utf8");
-  if (app.includes("invert ? v0 > 95")) throw new Error("v699 no per-pixel direction");
-  if (!app.includes("if (invert) {")) throw new Error("v699 row branch");
-  if (!app.includes(">= 24576 ? 0 : 255")) throw new Error("v699 invert threshold");
-  if (!app.includes("< 40960 ? 0 : 255")) throw new Error("v699 threshold");
-  for (let v = 0; v < 256; v++) {
-    if ((v > 95 ? 0 : 255) !== (255 - v < 160 ? 0 : 255)) throw new Error("v699 invert equiv " + v);
-    if ((v < 160 ? 0 : 255) !== (v < 160 ? 0 : 255)) throw new Error("v699 equiv " + v);
-  }
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.699")) throw new Error("v699 docs " + [...vers]);
+  if (vers.size !== 1 || !vers.has("3.10.700")) throw new Error("v699 docs " + [...vers]);
   console.log("mobile v3.10.699 perf/docs tests OK");
 }
 
-// v3.10.700: OCR sum-compare, docs sync previous
+
+// v3.10.700 superseded by v701 removal, docs sync previous
 {
-  const app = _rfsRaw(new URL("../mobile/app.js", import.meta.url), "utf8");
-  if (app.includes(">> 8")) throw new Error("v700 no divide-down");
-  if (!app.includes(">= 24576 ? 0 : 255")) throw new Error("v700 invert sum");
-  if (!app.includes("< 40960 ? 0 : 255")) throw new Error("v700 sum");
-  for (let s = 0; s <= 65280; s++) {
-    if (((s >> 8) < 160) !== (s < 40960)) throw new Error("v700 equiv " + s);
-    if (((s >> 8) > 95) !== (s >= 24576)) throw new Error("v700 invert equiv " + s);
-  }
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.699")) throw new Error("v700 docs " + [...vers]);
+  if (vers.size !== 1 || !vers.has("3.10.700")) throw new Error("v700 docs " + [...vers]);
   console.log("mobile v3.10.700 perf/docs tests OK");
+}
+
+// v3.10.701: on-device card-making removed, Gemini only;
+// More title opaque; docs sync previous
+{
+  const app = _rfsRaw(new URL("../mobile/app.js", import.meta.url), "utf8");
+  const html = _rfsRaw(new URL("../mobile/index.html", import.meta.url), "utf8");
+  const css = _rfsRaw(new URL("../mobile/style.css", import.meta.url), "utf8");
+  for (const bad of ["photo-local", "local-preview", "local-fallback",
+                     "Tesseract", "TextDetector", "本機做卡"])
+    if (app.includes(bad) || html.includes(bad))
+      throw new Error("v701 local remains " + bad);
+  if (!app.includes('$("photo-auto")')) throw new Error("v701 gemini entry missing");
+  if (!app.includes("怎麼取得 Key")) throw new Error("v701 key guide missing");
+  if (!html.includes('id="gemini-guide-sheet"')) throw new Error("v701 guide sheet missing");
+  const tail = css.slice(css.indexOf("v3.10.701"));
+  if (!tail.includes(".sheet-card>.sheet-grabber{background:var(--bg)}"))
+    throw new Error("v701 grabber opaque");
+  if (!tail.includes(".more-card{background:var(--bg)!important}"))
+    throw new Error("v701 more opaque");
+  if (!tail.includes("opacity:1")) throw new Error("v701 head material always on");
+  if (!tail.includes("color-mix(in srgb,var(--accent) 58%,#3a3a3c)"))
+    throw new Error("v701 more icons theme");
+  if (!tail.includes('"SF Pro Text","PingFang TC"') ||
+      !tail.includes('"SF Pro Display","PingFang TC"'))
+    throw new Error("v701 apple type");
+  const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
+  const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
+  if (vers.size !== 1 || !vers.has("3.10.700")) throw new Error("v701 docs " + [...vers]);
+  if (docs.includes("TextDetector")) throw new Error("v701 docs ocr remains");
+  console.log("mobile v3.10.701 gemini-only/opaque-title tests OK");
 }

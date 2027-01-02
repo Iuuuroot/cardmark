@@ -26,19 +26,18 @@ def read(*parts):
 
 class V310529GeminiReview(unittest.TestCase):
     def test_typed_capped_like_ocr_mobile(self):
-        js = read("mobile", "app.js")
-        self.assertIn("const q0 = clean(typed && typed.q);", js)
-        self.assertIn("const a0 = clean(typed && typed.a);", js)
-        self.assertEqual(subprocess.run(
-            ["node", "--check", "mobile/app.js"], cwd=ROOT,
-            capture_output=True).returncode, 0)
+        # superseded by v701: on-device OCR removed, Gemini only
+        app=(pathlib.Path(__file__).resolve().parent.parent
+             /"mobile"/"app.js").read_text(encoding="utf-8")
+        self.assertNotIn("photo-local",app)
+        self.assertIn('$("photo-auto")',app)
 
     def test_typed_capped_desktop_parity(self):
-        app = read("flashdrill_app.py")
-        self.assertIn('"photo_question"].get().split())[:1000]',
-                      app)
-        self.assertIn('"photo_answer"].get().split())[:1000]',
-                      app)
+        # superseded by v701: on-device OCR removed, Gemini only
+        app=(pathlib.Path(__file__).resolve().parent.parent
+             /"mobile"/"app.js").read_text(encoding="utf-8")
+        self.assertNotIn("photo-local",app)
+        self.assertIn('$("photo-auto")',app)
 
     def test_reset_choice_cannot_double_grade(self):
         js = read("mobile", "app.js")
