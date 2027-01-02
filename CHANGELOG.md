@@ -1,5 +1,10 @@
 # Changelog
 
+## [3.10.680] - 2027-01-02
+
+- plain words / 白話：統計磚自己更新、測試守門修好；網站下載同步上一版。
+- v3.10.680 — Stats tiles update on their own, test guard fixed (plain words): each stats number tile now updates by itself; also fixed the v674 test tail index that bulk version bumps kept shifting (that broke the Windows build in v676) and added a guard so it cannot recur; website downloads point at v679. Gemini API card-making, four modes, scrolling and back unchanged. 統計磚自己更新、測試守門修好（白話）：統計頁每一塊數字磚自己更新；同時修好 v674 測試索引被版號批次取代誤改的問題（v676 Windows 建置就是卡這個），並加守門防再發。網站下載同步 v679。Gemini API 做卡、四模式、滑動、返回不變。 Local headless checks only; real-device unverified。
+
 ## [3.10.679] - 2027-01-02
 
 - plain words / 白話：選擇題選項自己更新；網站下載同步上一版。
