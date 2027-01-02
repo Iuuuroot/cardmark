@@ -13,7 +13,7 @@ class V695(unittest.TestCase):
         self.assertNotIn("0.299 * px[i]",app)
         self.assertIn("pct !== report._last",app)
         docs=set(re.findall(r"3\.10\.\d+",read("docs/index.html")))
-        self.assertEqual(docs,{"3.10.694"})
+        self.assertEqual(docs,{"3.10.695"})
         ver=json.loads(read("package.json"))["version"]
         self.assertIn(ver,read("CHANGELOG.md").split("## [")[1])
     def test_release_note_plain_words(self):

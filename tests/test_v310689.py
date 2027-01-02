@@ -8,7 +8,7 @@ class V689(unittest.TestCase):
         self.assertIn(".meta-seg{contain:layout style}",tail)
         self.assertNotIn("contain:paint",tail)
         docs=set(re.findall(r"3\.10\.\d+",read("docs/index.html")))
-        self.assertEqual(docs,{"3.10.694"})
+        self.assertEqual(docs,{"3.10.695"})
         ver=json.loads(read("package.json"))["version"]
         self.assertIn(ver,read("CHANGELOG.md").split("## [")[1])
     def test_release_note_plain_words(self):

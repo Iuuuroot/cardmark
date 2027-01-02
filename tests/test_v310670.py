@@ -8,7 +8,7 @@ class V670(unittest.TestCase):
         self.assertIn("overscroll-behavior:contain",tail)
         self.assertIn("contain-intrinsic-size:auto 64px",tail)
         docs=set(re.findall(r"3\.10\.\d+",read("docs/index.html")))
-        self.assertEqual(docs,{"3.10.694"})
+        self.assertEqual(docs,{"3.10.695"})
         ver=json.loads(read("package.json"))["version"]
         self.assertIn(ver,read("CHANGELOG.md").split("## [")[1])
     def test_release_note_plain_words(self):
