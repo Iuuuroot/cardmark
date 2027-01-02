@@ -5229,3 +5229,36 @@ h1,h2,.sheet-card h2,.deck-sheet-head h2{
 .sheet-card{position:relative;z-index:1;
   overscroll-behavior:none}
 body.sheet-open .today-start{visibility:hidden!important}
+
+/* v3.10.703 sheet above header (real-device: theme page
+   top still broken). v702 made every sheet backdrop
+   solid, but the sticky page header (z-index:40) still
+   painted ABOVE every sheet (tiers 20/30), so its
+   bottom edge and content sliced across the sheet top
+   as a broken strip. Sheet tiers now sit above the
+   header (50/58, toast/drop stay 60), relative order
+   kept via --sheet-z, the header hides while a sheet
+   is open, and the card top hairline is gone so no
+   light line can seam the card edge. */
+#mode-sheet,#deck-sheet,#image-sheet,#more-sheet,#sheet,
+#exam-sheet,#backup-sheet,#browser-sheet,#test-sheet,
+#test-report-sheet,#folder-sheet,#quizlet-sheet,#plan-sheet,
+#share-sheet,#palette-sheet,#split-sheet,#theme-sheet,
+#gemini-guide-sheet{--sheet-z:50;z-index:var(--sheet-z)}
+#confirm-sheet,#shortcuts-sheet,#cover-sheet,#folder-edit-sheet,
+#share-preview-sheet,#goal-sheet,#deck-rename-sheet{
+  --sheet-z:58;z-index:var(--sheet-z)}
+body.sheet-open header{visibility:hidden!important}
+.sheet-card{border-top:none!important}
+/* v3.10.703 theme page fullscreen (Gemini Neon): not a
+   sheet at all -- inset:0 solid page, card fills the
+   viewport, safe-area absorbed inside the card top
+   padding, no rounded top edge for anything to slice
+   across. SW cache name carries the version
+   (cardmark-v3.10.703) so a stale shell is detectable. */
+#theme-sheet{align-items:stretch;background:var(--bg)!important}
+#theme-sheet .theme-card{width:100%;max-width:none;
+  height:100dvh;max-height:none;border-radius:0;
+  background:var(--bg)!important;transform:none;
+  padding-top:calc(12px + env(safe-area-inset-top))}
+#theme-sheet .sheet-grabber{display:none}
