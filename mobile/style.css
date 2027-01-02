@@ -5136,3 +5136,9 @@ html{overflow-anchor:none}
    around it. No paint side, so its border/shadow/scale
    are never clipped. */
 .pill{contain:layout style}
+
+/* v3.10.692 perf: layout+style containment isolates the
+   typed-answer label so changing it does not relayout the
+   area around it. No paint side, so its border is never
+   clipped. Same pattern as .learn-chip (v690). */
+.typed-chip{contain:layout style}
