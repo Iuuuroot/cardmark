@@ -1,5 +1,10 @@
 # Changelog
 
+## [3.10.696] - 2027-01-02
+
+- plain words / 白話：本機做卡第三瓶頸，共用畫布不重建；網站下載同步上一版。
+- v3.10.696 — Local card-making third bottleneck (plain words): reading a big table now reuses the same drawing surface for every slice instead of rebuilding it each time, so the phone does less heavy lifting while it reads; website downloads point at v695. Gemini API card-making, four modes, scrolling and back unchanged. 本機做卡第三瓶頸（白話）：讀大表格時每一片共用同一塊畫布，不再一片重建一次，讀的時候手機少做重工。網站下載同步 v695。Gemini API 做卡、四模式、滑動、返回不變。 Local headless checks only; real-device unverified。
+
 ## [3.10.695] - 2027-01-02
 
 - plain words / 白話：本機做卡第二瓶頸，整數運算＋進度去重；網站下載同步上一版。
