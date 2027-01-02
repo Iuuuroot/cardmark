@@ -8,7 +8,7 @@ class V669(unittest.TestCase):
         self.assertIn("--glass-blur:none",tail)
         self.assertIn("backdrop-filter:none!important",tail)
         docs=set(re.findall(r"3\.10\.\d+",read("docs/index.html")))
-        self.assertEqual(docs,{"3.10.687"})
+        self.assertEqual(docs,{"3.10.688"})
         ver=json.loads(read("package.json"))["version"]
         self.assertIn(ver,read("CHANGELOG.md").split("## [")[1])
     def test_release_note_plain_words(self):
