@@ -5085,3 +5085,10 @@ html{overflow-anchor:none}
    the cover grid around it. No paint side, so swatch
    borders/shadows are never clipped. */
 .cover-swatch{contain:layout style}
+
+
+/* v3.10.684 perf: layout+style containment isolates each
+   drawing colour dot so tapping one does not relayout
+   the colour row around it. No paint side, so selected
+   borders/scale are never clipped. */
+.draw-color{contain:layout style}
