@@ -1,5 +1,10 @@
 # Changelog
 
+## [3.10.683] - 2027-01-02
+
+- plain words / 白話：封面色票自己更新；網站下載同步上一版。
+- v3.10.683 — Cover swatches update on their own (plain words): each deck-cover colour swatch now updates by itself, so tapping one no longer makes the phone redo the cover grid around it; website downloads point at v682. Gemini API card-making, four modes, scrolling and back unchanged. 封面色票自己更新（白話）：每一塊牌組封面色票自己更新，點一塊時手機不用重算周圍的封面格，更輕。網站下載同步 v682。Gemini API 做卡、四模式、滑動、返回不變。 Local headless checks only; real-device unverified。
+
 ## [3.10.682] - 2027-01-02
 
 - plain words / 白話：熱力圖格自己更新；網站下載同步上一版。
