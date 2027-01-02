@@ -1,5 +1,10 @@
 # Changelog
 
+## [3.10.702] - 2027-01-02
+
+- plain words / 白話：更多頁上方徹底不透底、不再破圖；網站下載同步上一版。
+- v3.10.702 — Sheet top fully opaque, no more broken strip (plain words): the More sheet top still showed the black one-tap start button sliced across it, because only the title bar was solid while the strip above the card and the rounded corners still let the page show through. Every sheet now sits on a solid background with an opaque top mask, so nothing underneath shows through at the top; website downloads point at v701. Gemini-only photo cards, four modes, scrolling, drag and back unchanged. 更多頁上方徹底不透底、不再破圖（白話）：更多頁最上方還是看得到底層黑色一鍵開始按鈕被切成一條，因為之前只有標題列不透明，卡片上方那條和圓角缺口還是透的。現在每個選單背後都是實色、加上方不透明遮罩，上方完全看不到底層；網站下載同步 v701。Gemini 做卡、四模式、滑動、拖曳、返回不變。 Local headless checks only; real-device unverified。
+
 ## [3.10.701] - 2027-01-02
 
 - plain words / 白話：本機做卡刪掉只留 Gemini，更多頁標題不透底；網站下載同步上一版。
