@@ -1,5 +1,10 @@
 # Changelog
 
+## [3.10.694] - 2027-01-02
+
+- plain words / 白話：大表格照片本機做卡不再卡住；網站下載同步上一版。
+- v3.10.694 — Big table photos no longer freeze local card-making (plain words): a tall dense table screenshot is now read in small overlapping slices instead of one giant image, progress moves across slices, tapping again cancels, a stuck slice stops cleanly and keeps what was already read, and reading stops once 20 cards are ready; website downloads point at v693. Gemini API card-making, four modes, scrolling and back unchanged. 大表格照片本機做卡不再卡住（白話）：又高又密的大表格截圖改成一小片一小片重疊讀，不再整張巨圖一次讀；進度會動、再點一次可取消、某一片卡住會乾淨停下並保留已讀到的、讀滿 20 張就停。網站下載同步 v693。Gemini API 做卡、四模式、滑動、返回不變。 Local headless checks only; real-device unverified。
+
 ## [3.10.693] - 2027-01-02
 
 - plain words / 白話：分隔選項自己更新；網站下載同步上一版。
