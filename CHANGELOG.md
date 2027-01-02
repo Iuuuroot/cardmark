@@ -1,5 +1,10 @@
 # Changelog
 
+## [3.10.693] - 2027-01-02
+
+- plain words / 白話：分隔選項自己更新；網站下載同步上一版。
+- v3.10.693 — Separator chips update on their own (plain words): each separator chip now updates by itself, so tapping one no longer makes the phone redo the row around it; website downloads point at v692. Gemini API card-making, four modes, scrolling and back unchanged. 分隔選項自己更新（白話）：每一個分隔選項自己更新，點一個時手機不用重算周圍那一列，更輕。網站下載同步 v692。Gemini API 做卡、四模式、滑動、返回不變。 Local headless checks only; real-device unverified。
+
 ## [3.10.692] - 2027-01-02
 
 - plain words / 白話：打字答案標籤自己更新；網站下載同步上一版。
