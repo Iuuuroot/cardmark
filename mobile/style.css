@@ -5112,3 +5112,9 @@ html{overflow-anchor:none}
    relayout the week chart around it. No paint side, so
    bar shadows/hover brightness are never clipped. */
 .week-col{contain:layout style}
+
+/* v3.10.688 perf: layout+style containment isolates each
+   learn progress dot so lighting one does not relayout
+   the dot row around it. No paint side, so the lit dot's
+   scale is never clipped. */
+.learn-pip{contain:layout style}
