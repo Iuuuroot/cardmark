@@ -7620,7 +7620,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.697",
+    app_version: "3.10.698",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -12563,7 +12563,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   const cleanName = shareSingleLine(name);
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.697",
+    share_version: SHARE_VERSION, app_version: "3.10.698",
     name: [...cleanName].slice(0, 120).join("") ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -26973,6 +26973,7 @@ if (typeof document !== "undefined") {
     let best = [];
     for (let mi = 0; mi < modes.length; mi++) {
       const blocks = [];
+      let lineCount = 0;
       for (let ti = 0; ti < plan.tiles.length; ti++) {
         if (ocrCancelled || runId !== ocrRunId)
           throw new Error("ocr-cancelled");
@@ -27015,6 +27016,9 @@ if (typeof document !== "undefined") {
           throw new Error("ocr-cancelled");
         for (const b of tesseractBlocks(
             data, plan.width, tile.height)) {
+          // v3.10.698: count only the new block's lines.
+          lineCount += String(b.text || "")
+            .split(/\r\n|[\n\r\u2028\u2029]/).length;
           blocks.push({ ...b,
             y: (tile.y + b.y / 100 * tile.height) /
                plan.height * 100,
@@ -27023,7 +27027,13 @@ if (typeof document !== "undefined") {
         await new Promise((r) => setTimeout(r, 0)); // yield between tiles/variants
         // Enough for the 20-card cap: stop early instead
         // of reading a huge table to the end.
-        if (localPhotoCards("", blocks, [], typed)
+        // v3.10.698: each line makes at most one card, so
+        // under 20 lines the cap cannot be reached — skip
+        // re-sorting/re-cleaning every block after each
+        // tile (that grew quadratically on big tables).
+        // At 20+ lines the full check runs unchanged.
+        if (lineCount >= 20 &&
+            localPhotoCards("", blocks, [], typed)
             .length >= 20) return blocks;
       }
       if (blocks.length > best.length) best = blocks;
