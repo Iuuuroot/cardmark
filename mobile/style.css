@@ -5051,3 +5051,12 @@ html{overflow-anchor:none}
    relayout the whole theme grid. No paint side, so the
    selected outline and swatch shadow are never clipped. */
 .theme-swatch{contain:layout style}
+
+
+/* v3.10.679 perf续修 (Gemini checked; paint containment on
+   rows rejected locally - it clips shadows/focus rings):
+   layout+style containment isolates each multiple-choice
+   option so tapping/recolouring one does not relayout the
+   options around it. No paint side, so the pressed scale
+   and focus outline are never clipped. */
+.mc-option{contain:layout style}
