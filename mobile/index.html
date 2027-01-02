@@ -414,7 +414,7 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
       <button id="gemini-link" class="more-row" data-icon="geminilink" data-i18n="geminiLink">一鍵連結自己的 Gemini</button>
       <button id="gemini-paste" class="more-row" data-icon="geminipaste" data-i18n="geminiPaste">貼上並連結</button>
       <button id="gemini-guide-open" class="pill ghost" data-i18n="geminiGuide">怎麼取得 Key（一步步帶你）</button>
-      <p class="folder-hint" data-i18n="geminiLinkHint">老實說：這是貼 Key，不是登入。Google 沒有開放讓 App 直接用你的 Gemini 帳號登入，所以要貼一次 Key。按「怎麼取得 Key」會一步步帶你。免費額度就夠一般使用，不會自動付費；Key 加密存在這台裝置。沒貼也能用本機做卡（不上傳）。</p>
+      <p class="folder-hint" data-i18n="geminiLinkHint">老實說：這是貼 Key，不是登入。Google 沒有開放讓 App 直接用你的 Gemini 帳號登入，所以要貼一次 Key。按「怎麼取得 Key」會一步步帶你。免費額度就夠一般使用，不會自動付費；Key 加密存在這台裝置。</p>
       <button id="palette-open" class="more-row" data-icon="palette" data-i18n="paletteTitle">快速搜尋</button>
       <button id="sample" class="more-row" data-icon="bulb" data-i18n="sample">範例</button>
       <button id="recovery-open" class="more-row" data-icon="recovery" data-i18n="recoveryOpen" hidden>損壞資料救援</button>
@@ -442,12 +442,7 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
     <button type="button" id="photo-back" class="pill ghost photo-back" data-i18n="backHome">‹ 返回主頁</button>
     <div class="photo-methods">
       <button type="button" id="photo-auto" class="pill black" data-i18n="autoCard">Gemini 自動做卡（需 Key）</button>
-      <p class="folder-hint" data-i18n="geminiCardHint">照片會上傳給 Gemini（需要網路和 Key），自動填好題目與意思。下方「本機做卡」永遠只在這台裝置讀字、不上傳。</p>
-      <button type="button" id="photo-local" class="pill ghost" data-i18n="localCard">本機做卡（不上傳）</button>
-      <p class="folder-hint" data-i18n="localCardHint">在這台裝置讀照片做卡，不上傳、不用網路和 Key。
-1. 按本機做卡
-2. 檢查題目面和答案面，可改可刪
-3. 確認後建立並測驗</p>
+      <p class="folder-hint" data-i18n="geminiCardHint">照片會上傳給 Gemini（需要網路和 Key），自動填好題目與意思。不想上傳就自己填題目與意思，照片一樣可以放卡上。</p>
     </div>
     <div class="photo-tools" role="group" data-i18n-aria="ariaPhotoTools">
       <button type="button" class="pill ghost on" data-photo-mode="occ" aria-pressed="true" data-i18n="toolOcc">遮擋</button>
@@ -770,35 +765,6 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
     </div>
   </div>
 </div>
-<div id="local-preview-sheet" hidden>
-  <div class="sheet-card quizlet-card" role="dialog" aria-modal="true" data-i18n-aria="localPreviewTitle">
-    <div class="sheet-grabber" aria-hidden="true"></div>
-    <h2 data-i18n="localPreviewTitle">先確認辨識結果</h2>
-    <p class="folder-hint" data-i18n="localPreviewHint">這是這台裝置從照片讀到的題目和答案，照片沒有上傳。可以直接改，確認後才建立字卡並開始測驗。</p>
-    <p id="local-preview-check" class="folder-hint" data-i18n="localPreviewCheck" hidden>⚠ 有些文字可能讀錯，請特別檢查再確認。</p>
-    <div id="local-preview-list"></div>
-    <div class="sheet-actions">
-      <button id="local-preview-cancel" class="pill ghost" data-i18n="cancel">取消</button>
-      <button id="local-preview-confirm" class="pill black" data-i18n="localPreviewConfirm">確認建立並測驗</button>
-    </div>
-  </div>
-</div>
-<div id="local-fallback-sheet" hidden>
-  <div class="sheet-card quizlet-card" role="dialog" aria-modal="true" data-i18n-aria="localFallbackTitle">
-    <div class="sheet-grabber" aria-hidden="true"></div>
-    <h2 data-i18n="localFallbackTitle">這台裝置讀不了照片裡的字</h2>
-    <p class="folder-hint" id="local-fallback-hint" data-i18n="localUnsupported">這台裝置（例如 iPhone／iPad 的瀏覽器）沒有內建讀字功能，所以本機做卡讀不了這張照片，照片沒有上傳、也沒有做成假卡。選一個方法繼續：</p>
-    <div class="photo-methods">
-      <button type="button" id="local-fallback-retry" class="pill ghost" data-i18n="localFallbackRetry">再試一次本機做卡（不上傳）</button>
-      <button type="button" id="local-fallback-paste" class="pill black" data-i18n="localFallbackPaste">貼上文字，自動切成字卡</button>
-      <button type="button" id="local-fallback-box" class="pill ghost" data-i18n="localFallbackBox">自己在照片上框住答案</button>
-      <button type="button" id="local-fallback-gemini" class="pill ghost" data-i18n="localFallbackGemini">改用 Gemini 自動做卡（會上傳）</button>
-    </div>
-    <div class="sheet-actions">
-      <button id="local-fallback-cancel" class="pill ghost" data-i18n="cancel">取消</button>
-    </div>
-  </div>
-</div>
 <div id="gemini-guide-sheet" hidden>
   <div class="sheet-card quizlet-card" role="dialog" aria-modal="true" data-i18n-aria="geminiGuideTitle">
     <div class="sheet-grabber" aria-hidden="true"></div>
@@ -806,7 +772,7 @@ html[data-theme="night"]{background:#0b0b0f;color-scheme:dark}</style>
     <p class="folder-hint" data-i18n="geminiGuideStep1">第 1 步：按下面按鈕，開啟 Google AI Studio，用你的 Google 帳號登入。</p>
     <p class="folder-hint" data-i18n="geminiGuideStep2">第 2 步：在那頁按「Create API key／建立 API 金鑰」，再按複製。免費建立，不用付費。</p>
     <p class="folder-hint" data-i18n="geminiGuideStep3">第 3 步：回到 CardMark，按「貼上並連結」。Key 會加密存在這台裝置，不會明文保存，也不會進備份或分享。</p>
-    <p class="folder-hint" data-i18n="geminiGuideStep4">第 4 步：連結好之後，拍照按「Gemini 自動做卡」就能做卡（照片會上傳給 Gemini）。失敗時會白話告訴你原因，可以再試，或改用本機做卡。</p>
+    <p class="folder-hint" data-i18n="geminiGuideStep4">第 4 步：連結好之後，拍照按「Gemini 自動做卡」就能做卡（照片會上傳給 Gemini）。失敗時會白話告訴你原因，可以再試，或自己填題目與意思。</p>
     <div class="photo-methods">
       <button type="button" id="gemini-guide-open-studio" class="pill black" data-i18n="geminiGuideOpen">開啟 Google AI Studio</button>
       <button type="button" id="gemini-guide-paste" class="pill ghost" data-i18n="geminiGuidePaste">我複製好了，貼上並連結</button>

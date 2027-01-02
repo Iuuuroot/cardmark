@@ -4,7 +4,7 @@
 // tests/test_v360.py + tests/test_mobile.mjs cross-check this
 // list against mobile/ on disk and OFFLINE_SHELL in app.js, so
 // a new asset can never silently miss the precache.
-const CACHE = "cardmark-v3.10.700";
+const CACHE = "cardmark-v3.10.701";
 const SHELL = ["./", "index.html", "style.css", "app.js",
                "manifest.json", "icon-180.png", "icon-192.png", "icon-512.png",
                "icon-maskable-512.png",
@@ -13,11 +13,6 @@ const SHELL = ["./", "index.html", "style.css", "app.js",
 // The shell trio the app cannot boot without.  Icons, the
 // manifest and the font degrade gracefully; these do not.
 const CORE = ["index.html", "style.css", "app.js"];
-// v3.10.647: bundled OCR engine assets (ocr/) are heavy
-// and lazy-loaded; they live in their own cache, filled
-// on first use, never precached (instant open) and never
-// deleted by a shell update.
-const OCR_CACHE = "cardmark-ocr-v1";
 // v3.10.546: only OLDER cardmark caches may lend an asset
 // or be cleaned up.  A newer cache is an update still
 // downloading: borrowing from it pairs new code with this
@@ -216,7 +211,7 @@ self.addEventListener("activate", (e) => {
         return migrateRuntime(cache).then((failed) =>
           caches.keys().then((keys) => Promise.all(
             keys.filter((k) => k.startsWith("cardmark-") &&
-                                k !== CACHE && k !== OCR_CACHE &&
+                                k !== CACHE &&
                                 cacheCmp(k) !== 1 &&
                                 failed !== null &&
                                 !failed.has(k))
@@ -324,16 +319,6 @@ self.addEventListener("fetch", (e) => {
   const rel = shellRel(url);
   if (rel === null) return;
   const isShell = SHELL.includes(rel);
-  if (rel.startsWith("ocr/")) {
-    e.respondWith(caches.open(OCR_CACHE).then((cache) =>
-      cache.match(e.request).then((hit) => hit ||
-        fetch(e.request).then((res) => {
-          if (res.ok) cache.put(e.request, res.clone())
-            .catch(() => {});
-          return res;
-        }))));
-    return;
-  }
   // v3.10.21: serve from this version's cache only — a
   // global caches.match could pair this version's app.js
   // with the previous version's style.css.  v3.10.497:

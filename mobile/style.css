@@ -4653,13 +4653,6 @@ html.reduce-motion *::after{
 html,body{touch-action:pan-y}
 body:not(.sheet-open):not(.stats-open){overflow-y:auto}
 
-/* v3.10.642 local OCR editable preview */
-.local-preview-row{display:grid;gap:8px;margin:12px 0}
-.local-preview-row textarea{width:100%;box-sizing:border-box;resize:vertical}
-/* v3.10.649: visible question/answer side labels in local preview */
-.local-preview-label{display:grid;gap:4px;font-size:13px;color:var(--muted)}
-.local-preview-remove{justify-self:start}
-
 /* v3.10.644 design tokens learned, not installed: Apple/Linear
    restraint (one accent, hairlines over decoration), Hallmark
    anti-template audit, transitions.dev rhythm. Native CSS only.
@@ -5162,14 +5155,45 @@ html{overflow-anchor:none}
 .sheet-dragging .sheet-card,.sheet-settling .sheet-card,
 [id$="-sheet"].closing .sheet-card,#sheet.closing .sheet-card{will-change:transform,opacity}
 
-/* v3.10.695 perf: layout+style containment isolates each
-   local-preview row so editing/removing one does not
-   relayout the preview list around it. No paint side, so
-   nothing is clipped. */
-.local-preview-row{contain:layout style}
+/* v3.10.701 opaque sheet title (real-device: More title
+   bar showed the one-tap start button underneath).
+   The sticky grabber/head had no background of their own
+   and the head material only faded in after scrolling
+   (.head-scrolled), so the strip above/around the title
+   was transparent.  Title zone is always solid var(--bg),
+   no blur, scrolling unchanged. */
+.sheet-card>.sheet-grabber{background:var(--bg)}
+.sheet-card>.deck-sheet-head,.sheet-card>h2{
+  background:var(--bg)}
+.sheet-card>.deck-sheet-head::before,.sheet-card>h2::before,
+.stats-head::before,.match-head::before{
+  opacity:1;transition:none}
+.sheet-card>.deck-sheet-head::before,.sheet-card>h2::before{
+  background:var(--bg)}
+.more-card{background:var(--bg)!important}
 
-/* v3.10.696 perf: layout+style containment isolates each
-   local-preview label so editing one does not relayout
-   the preview around it. No paint side, so nothing is
-   clipped. */
-.local-preview-label{contain:layout style}
+/* v3.10.701 More menu icons follow the theme (real-device:
+   rainbow chips ugly) + Apple type.  Every chip is the
+   theme accent muted with neutral grey — one low-
+   saturation family per theme, white glyph kept (Gemini
+   mask idea rejected locally: masking ::before would cut
+   the chip itself to the glyph shape).  Danger rows stay
+   a muted brick from --red.  No layout/scroll change. */
+.more-row::before{background-color:var(--muted);
+  background-color:color-mix(in srgb,var(--accent) 58%,#3a3a3c);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.18),
+    0 1px 3px rgba(0,0,0,.10)}
+.more-row.more-danger::before{background-color:var(--red);
+  background-color:color-mix(in srgb,var(--red) 62%,#3a3a3c)}
+body{font-family:-apple-system,BlinkMacSystemFont,
+  "SF Pro Text","PingFang TC","Noto Sans TC",
+  "Microsoft JhengHei UI",sans-serif;
+  font-optical-sizing:auto;-webkit-font-smoothing:antialiased;
+  text-rendering:optimizeLegibility}
+h1,h2,.sheet-card h2,.deck-sheet-head h2{
+  font-family:-apple-system,BlinkMacSystemFont,
+  "SF Pro Display","PingFang TC","Noto Sans TC",sans-serif;
+  font-weight:600;letter-spacing:-.01em}
+.more-row{font-size:16px;font-weight:400;letter-spacing:-.006em}
+.more-group-title{font-size:13px;font-weight:500;
+  letter-spacing:-.006em;text-transform:none;color:var(--muted)}

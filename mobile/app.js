@@ -7620,7 +7620,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.700",
+    app_version: "3.10.701",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -12563,7 +12563,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   const cleanName = shareSingleLine(name);
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.700",
+    share_version: SHARE_VERSION, app_version: "3.10.701",
     name: [...cleanName].slice(0, 120).join("") ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -16197,271 +16197,6 @@ function recoveryNoticeKind(input) {
   return null;
 }
 
-// Auto photo cards: content bands from per-row dark-pixel
-// fractions. Rows with ink group into bands; small gaps merge,
-// tiny noise bands drop, count caps at 12.
-function contentBands(rowDark, maxBands = 12) {
-  let rows = Array.from(rowDark || []);
-  const mean = rows.length
-    ? rows.reduce((a, b) => a + b, 0) / rows.length : 0;
-  if (mean > 0.6) rows = rows.map((v) => 1 - v);  // dark bg
-  const bands = [];
-  let start = -1, gap = 0;
-  const minGap = Math.max(4, Math.round(rows.length * 0.012));
-  for (let y = 0; y < rows.length; y++) {
-    if (rows[y] > 0.004) {
-      if (start < 0) start = y;
-      gap = 0;
-    } else if (start >= 0 && ++gap > minGap) {
-      bands.push([start, y - gap]);
-      start = -1; gap = 0;
-    }
-  }
-  if (start >= 0) bands.push([start, rows.length - 1]);
-  const minH = Math.max(6, rows.length * 0.015);
-  return bands.filter(([a, b]) => b - a >= minH)
-    .slice(0, maxBands)
-    .map(([a, b]) => ({ y: a / rows.length * 100,
-                        h: (b - a) / rows.length * 100 }));
-}
-
-// v3.10.512: on-device photo cards are made, not typed.
-// v3.10.572: OCR text becomes text cards — the whole photo
-// is no longer stuffed into every question.  A line that
-// reads term/meaning (apple 蘋果, apple: 蘋果, Q:/A:,
-// cloze) splits into question/answer; a question line
-// pairs with the next line; anything else becomes a
-// context cloze from its neighbouring OCR lines.  Only
-// when there is no OCR text do ink bands fall back to a
-// local context crop (never the whole photo per card),
-// and a photo with neither still makes one ready card.
-function ocrLinePair(line) {
-  const cloze = line.match(/\{\{([^{}]+)\}\}/);
-  if (cloze) return [line.replace(cloze[0], "____"),
-                     cloze[1].trim()];
-  let m = line.match(/^(.{1,80}?)\s*(?:[:：=]|—|–|\s-\s|\t)\s*(.+)$/);
-  if (m && /[\p{L}]/u.test(m[1]) && !/^\d+$/.test(m[1].trim()))
-    return [m[1].trim(), m[2].trim()];
-  m = line.match(/^(.+?)\s*(?:means|意思是|是|為)\s*(.+)$/i);
-  if (m && [...m[1]].length <= 40) return [m[1].trim(), m[2].trim()];
-  m = line.match(/^([A-Za-z][A-Za-z'’ .-]{0,60}?)\s+([\u3400-\u9fff].*)$/);
-  if (m) return [m[1].trim(), m[2].trim()];
-  m = line.match(/^([\u3400-\u9fff][\u3400-\u9fff·]{0,20}?)\s+([A-Za-z].*)$/);
-  if (m) return [m[1].trim(), m[2].trim()];
-  m = line.match(/^(.{1,60}?)\s*[（(]([^()（）]+)[)）]\s*$/);
-  if (m) return [m[1].trim(), m[2].trim()];
-  return null;
-}
-function ocrTextCards(lines, typed) {
-  // v3.10.661: OCR often splits Chinese with spaces
-  // (蘋 果); join CJK neighbours back before splitting.
-  const clean = (v) => capChars(
-    // v3.10.665: drop zero-width junk, full-width
-    // letters/digits OCR leaves become normal ones.
-    String(v || "").replace(/[\u200b-\u200d\ufeff]/g, "")
-      .replace(/[Ａ-Ｚａ-ｚ０-９]/g,
-        (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0))
-      .replace(/\s+/g, " ").trim()
-      .replace(/([\u3400-\u9fff]) (?=[\u3400-\u9fff])/g,
-               "$1")
-      // v3.10.662: drop spaces OCR leaves by CJK punctuation.
-      .replace(/ ([，。！？；：、）】」』])/g, "$1")
-      .replace(/([（【「『]) /g, "$1")
-      .replace(/([，。！？；：、）】」』]) (?=[\u3400-\u9fff])/g, "$1"), 1000);
-  const seen = new Set(), rows = [];
-  for (const raw of lines || []) {
-    const line = clean(String(raw || "")
-      .replace(/^\s*(?:[-*•·]|\d+[.)、])\s*/, ""));
-    if (line && !seen.has(line)) { seen.add(line); rows.push(line); }
-  }
-  const cards = [], cardSeen = new Set(), push = (q, a) => {
-    q = clean(q); a = clean(a);
-    const key = q + "\u0000" + a;
-    if (q && a && q !== a && !cardSeen.has(key)) {
-      cardSeen.add(key);
-      cards.push({ q, a, hint: "", tags: [], cloze: false });
-    }
-  };
-  let pendingQ = "";
-  for (let i = 0; i < rows.length && cards.length < 20; i++) {
-    const line = rows[i];
-    const qm = line.match(/^(?:Q|問|題目)\s*[:：]\s*(.+)$/i);
-    const am = line.match(/^(?:A|答|答案|意思)\s*[:：]\s*(.+)$/i);
-    if (qm) { pendingQ = qm[1]; continue; }
-    if (am && pendingQ) { push(pendingQ, am[1]); pendingQ = ""; continue; }
-    if (pendingQ) { push(pendingQ, line); pendingQ = ""; continue; }
-    const pair = ocrLinePair(line);
-    if (pair) { push(pair[0], pair[1]); continue; }
-    const next = rows[i + 1];
-    const nextLoose = next && !ocrLinePair(next) &&
-      !/^(?:Q|A|問|答|題目|答案|意思)\s*[:：]/i.test(next);
-    const shortTerm = [...line].length <= 32 &&
-      line.split(/\s+/).length <= 4;
-    if (nextLoose && (/[?？]$/.test(line) ||
-        (shortTerm && (/[\u3400-\u9fff]/.test(next) !==
-                       /[\u3400-\u9fff]/.test(line) ||
-                       [...next].length > [...line].length + 8)))) {
-      push(line, next); i++; continue;
-    }
-    const ctx = [rows[i - 1], "____", rows[i + 1]]
-      .filter(Boolean).join("\n");
-    if (ctx !== "____") { push(ctx, line); continue; }
-    const word = (line.match(/[A-Za-z]{4,}/g) || [])
-      .sort((a, b) => b.length - a.length)[0];
-    if (word) push(line.replace(word, "____"), word);
-    else push("____", line);
-  }
-  if (pendingQ && cards.length < 20) push("____", pendingQ);
-  const q0 = clean(typed && typed.q), a0 = clean(typed && typed.a);
-  if (cards.length && q0)
-    cards[0].q = cards[0].q === "____" ? q0
-      : capChars(q0 + "\n" + cards[0].q, 1000);
-  if (cards.length && a0) cards[0].a = a0;
-  return cards.slice(0, 20);
-}
-function localPhotoCards(photo, blocks, bands, typed) {
-  // v3.10.587: local making is text cards only, exactly like
-  // a normal card.  Real-device report: phones without
-  // TextDetector fell through to ink-band image strips
-  // tagged #AUTO.  No OCR text now makes NO card (the
-  // caller says so plainly) instead of an image strip
-  // pretending to be one; typed question+answer still
-  // make one normal text card.
-  const clean = (v) => capChars(
-    // v3.10.665: drop zero-width junk, full-width
-    // letters/digits OCR leaves become normal ones.
-    String(v || "").replace(/[\u200b-\u200d\ufeff]/g, "")
-      .replace(/[Ａ-Ｚａ-ｚ０-９]/g,
-        (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0))
-      .replace(/\s+/g, " ").trim(), 1000);
-  const ordered = [...(blocks || [])].sort((a, b) =>
-    ((a && a.y) || 0) - ((b && b.y) || 0) ||
-    ((a && a.x) || 0) - ((b && b.x) || 0));
-  const lines = ordered.flatMap((b) =>
-    String((b && b.text) || "").split(/\r\n|[\n\r\u2028\u2029]/));
-  const textCards = ocrTextCards(lines, typed);
-  if (textCards.length) return textCards;
-  const q0 = clean(typed && typed.q);
-  const a0 = clean(typed && typed.a);
-  if (q0 && a0)
-    return [{ q: q0, a: a0, hint: "", tags: [], cloze: false }];
-  return [];
-}
-
-// v3.10.642: plain confidence check for on-device OCR
-// preview.  TextDetector gives no score, so say "check
-// this" when a recognised side is a placeholder, very
-// short, or mostly symbols — never invent a percentage.
-function localPreviewNeedsCheck(cards) {
-  return (cards || []).some((c) => {
-    const sides = [String((c && c.q) || ""),
-                   String((c && c.a) || "")];
-    return sides.some((s) => {
-      const v = s.trim();
-      if (!v || v === "____") return true;
-      const letters = (v.match(/[\p{L}\p{N}]/gu) || []).length;
-      return letters < 2 || letters / [...v].length < 0.4;
-    });
-  });
-}
-
-// v3.10.646: when on-device reading cannot run (no
-// TextDetector, common on iOS Safari) or finds no words,
-// say which one it is and offer real next steps instead
-// of a dead-end toast.  Never a fake card, never upload.
-
-function localFallbackKind(supported, foundText) {
-  if (!supported) return "unsupported";
-  return foundText ? "ok" : "no-text";
-}
-// v3.10.647: phones bundle a real offline OCR engine
-// (Tesseract.js WASM + chi_tra/eng, copied into mobile/ocr
-// by CI from the pinned npm packages and the official
-// tessdata_fast data; Apache-2.0).  It lazy-loads only
-// when Make on this device is tapped, so instant open and
-// scrolling never pay for it.  TextDetector runs first
-// where the browser has it; missing or empty falls to the
-// bundled engine instead of a dead end.  Never uploads.
-const OCR_ASSETS = ["ocr/tesseract.min.js",
-  "ocr/worker.min.js", "ocr/tesseract-core-lstm.wasm.js",
-  "ocr/tesseract-core-lstm.wasm",
-  "ocr/tesseract-core-simd-lstm.wasm.js",
-  "ocr/tesseract-core-simd-lstm.wasm",
-  "ocr/lang/chi_tra.traineddata",
-  "ocr/lang/eng.traineddata"];
-function ocrEnginePlan(supported, detectorFound) {
-  if (supported && detectorFound) return "detector";
-  return "builtin";
-}
-// Preprocessing variants, best first: upscale small photos
-// (Tesseract wants ~300dpi), greyscale + hard threshold;
-// then a plain scaled copy; then inverted for dark photos.
-// A variant that yields cards stops the chain; partial text
-// still opens the editable preview.
-function ocrVariantPlan(width, height) {
-  const w = Math.max(1, width | 0), h = Math.max(1, height | 0);
-  // v3.10.694: cap height/pixels too — a tall table
-  // screenshot used to become a 1600x10000 canvas and
-  // freeze the phone.  Real reading tiles it (below).
-  const scale = Math.min(2, 1400 / w, 2400 / h,
-    Math.sqrt(2400000 / (w * h)));
-  const out = { width: Math.max(1, Math.round(w * scale)),
-                height: Math.max(1, Math.round(h * scale)) };
-  return [{ ...out, mode: "threshold" },
-          { ...out, mode: "plain" },
-          { ...out, mode: "invert" }];
-}
-// v3.10.694: tall/dense photos (big table screenshots)
-// are read in overlapping horizontal tiles, never as one
-// giant canvas: each tile <=1400x1200 (~1.7MP), 100px
-// overlap so a cut line is whole in one tile, at most
-// 10 tiles (scale drops for extreme heights).  Source
-// crop coords included so blocks map back to the photo.
-function ocrTilePlan(width, height) {
-  const w = Math.max(1, width | 0), h = Math.max(1, height | 0);
-  let scale = Math.min(2, 1400 / w);
-  const maxScaledH = 1200 + 9 * 1100;
-  if (h * scale > maxScaledH) scale = maxScaledH / h;
-  const sw = Math.max(1, Math.round(w * scale));
-  const sh = Math.max(1, Math.round(h * scale));
-  const tiles = [];
-  for (let y = 0; y < sh; y += 1100) {
-    const th = Math.min(1200, sh - y);
-    tiles.push({ y, height: th,
-      srcY: Math.round(y / scale),
-      srcHeight: Math.min(h - Math.round(y / scale),
-        Math.round(th / scale)) });
-    if (y + th >= sh) break;
-  }
-  return { width: sw, height: sh, scale, tiles };
-}
-// Tesseract.js result -> the {text,x,y,w,h} blocks
-// localPhotoCards already understands (percent coords).
-// Low-confidence lines are kept down to 20 so partial text
-// reaches the editable preview instead of vanishing.
-function tesseractBlocks(data, width, height) {
-  const lines = (data && data.lines) || [];
-  const blocks = [];
-  for (const line of lines) {
-    const text = String((line && line.text) || "").trim();
-    if (!text) continue;
-    const conf = Number(line.confidence);
-    if (Number.isFinite(conf) && conf < 20) continue;
-    const b = line.bbox || {};
-    blocks.push({ text,
-      x: width ? (b.x0 || 0) / width * 100 : 0,
-      y: height ? (b.y0 || 0) / height * 100 : 0,
-      w: width ? ((b.x1 || 0) - (b.x0 || 0)) / width * 100 : 0,
-      h: height ? ((b.y1 || 0) - (b.y0 || 0)) / height * 100 : 0 });
-  }
-  if (!blocks.length && data && String(data.text || "").trim()) {
-    for (const text of String(data.text).split(/\r?\n/)) {
-      if (text.trim()) blocks.push(
-        { text: text.trim(), x: 0, y: blocks.length, w: 100, h: 1 });
-    }
-  }
-  return blocks;
-}
 // Gemini auto photo cards (v3.10.384): the photo goes to
 // Gemini with the user's own key (stored only in this
 // device's localStorage, never in state/backup/share).
@@ -16636,7 +16371,7 @@ function geminiErrorKind(status, bodyText) {
   }
   // v3.10.435: a busy/overloaded Gemini (503 is common on
   // the free tier) is not "made no cards" — say wait and
-  // retry, or make it on this device.
+  // retry.
   if ([500, 502, 503, 504].includes(status) ||
       /UNAVAILABLE|overloaded/i.test(body)) {
     return "busy";
@@ -16662,7 +16397,7 @@ if (typeof module !== "undefined" && module.exports) {
                      searchCards, searchTokens, searchText, searchFold,
                      searchQueryBlank,
                      filterCards, formatDeck, streakDays, hintFor,
-                     visibleTags, tagLeaksAnswer, contentBands, localPhotoCards, localPreviewNeedsCheck, localFallbackKind, OCR_ASSETS, ocrEnginePlan, ocrVariantPlan, ocrTilePlan, tesseractBlocks, ocrTextCards, parseGeminiCards, geminiErrorKind,
+                     visibleTags, tagLeaksAnswer, parseGeminiCards, geminiErrorKind,
                      extractGeminiKey, geminiKeyLooksValid, GEMINI_LINK_URL, GEMINI_PROMPT, THEMES,
                      speechText, resultRowText, heatmapSummary, detectSpeechLanguage, makeMultipleChoice, sampleBatch,
                      mcEquivKey, mcContainsAnswer, normalizeChoice,
@@ -16993,7 +16728,7 @@ if (typeof document !== "undefined") {
       retentionBad: "「想記住多少」還沒填好 — 請填 80 到 97 的整數（90 是一般建議），原本的設定沒有改。",
       schedulerSaved: "✓ 排程已設為 {algorithm}",
       fsrsOptimize: "依我的紀錄調整複習間隔",
-      occHint: "在照片上拖曳框住答案，測驗時會先蓋住，翻面才看得到。", drawCard: "繪製字卡", autoCard: "Gemini 自動做卡（需 Key）", geminiKey: "Gemini 連結（拍照自動做卡；鑰匙加密存在這台裝置，不用打字）", geminiKeyPh: "已連結就不用再貼", geminiLink: "一鍵連結自己的 Gemini", geminiPaste: "貼上並連結", geminiLinkHint: "這是貼 Key，不是登入。\n1. 開 Google AI Studio 登入\n2. Create API key 並複製\n3. 回來貼上（加密存在這台裝置）", geminiGuide: "怎麼取得 Key", geminiGuideTitle: "取得 Gemini Key", geminiGuideStep1: "1. 開 Google AI Studio 登入", geminiGuideStep2: "2. Create API key 並複製", geminiGuideStep3: "3. 回來貼上（加密存在這台裝置）", geminiGuideStep4: "完成，拍照做卡。", geminiGuideOpen: "開啟 Google AI Studio", geminiGuidePaste: "我複製好了，貼上並連結", geminiGuideClose: "先不用", localWorking: "本機讀字中… {pct}%", localEngineFail: "內建離線讀字這次沒啟動成功，照片沒有上傳。再試一次，或選下面的方法繼續。", geminiLinked: "✓ Gemini 已連結，拍照就能自動做卡", geminiPasteFail: "剪貼簿裡找不到 Gemini 鑰匙 — 先按「一鍵連結」在 Google 頁面複製鑰匙，再回來貼上；或直接用本機做卡", geminiKeyMemoryOnly: "⚠ 這台裝置不支援加密保存，鑰匙只記在這次開啟期間，關掉 App 要重新連結；不想重連就用本機做卡", geminiFallbackLocal: "Gemini 這次沒做成，改用本機讀字（不上傳），先預覽確認再建立", geminiEditCard: "這張卡已經做好了，Gemini 自動做卡是給新照片用的 — 這張直接改題目與意思就好；想自動做新卡，先取消編輯，再拍照新增", geminiNeedKey: "還沒貼 Gemini Key — 貼上才能自動做卡；不想用 Key 就回上一頁按「本機做卡」", geminiWorking: "Gemini 辨識中…", geminiKeySaveFail: "⚠ Key 沒存下來 — 這台裝置空間不足。先匯出備份、刪掉不用的牌組或照片卡清出空間，再貼一次 Key；不想清也可以改用「本機做卡」", geminiQuota: "Gemini 額度用完了，已停止，不會自動付費。換一支 Key，或改用下方「本機做卡」", geminiFail: "Gemini 沒做成卡，照片還在。可以再試一次，或改用下方「本機做卡」自己做", geminiBusy: "Gemini 現在忙不過來（不是你的照片或 Key 的問題），照片還在。等一下再試，或改用下方「本機做卡」", geminiTimeout: "等 Gemini 等太久了，照片還在。可以再試一次，或改用下方「本機做卡」自己做", geminiOffline: "現在沒有網路，Gemini 用不了。改用本機做卡（不用網路），或連上網路再試。", geminiAuth: "Gemini Key 不能用（打錯或沒權限），已停止。檢查 Key，或改用下方「本機做卡」", autoDone: "✓ 已自動做成 {n} 張卡，開始測驗", autoNone: "這張照片找不到可以切成卡的內容。換一張清楚一點的，或改用「本機做卡」自己遮", photoCardTitle: "照片卡", photoFront: "照片放題目面", photoBack: "照片放答案面", photoSideHintFront: "測驗時會先看到這張照片，再想答案。", photoSideHintBack: "測驗時先看題目，翻面才會看到這張照片。", localCard: "本機做卡（不上傳）", localCardHint: "在這台裝置讀照片做卡，不上傳、不用網路和 Key。\n1. 按本機做卡\n2. 檢查題目面和答案面，可改可刪\n3. 確認後建立並測驗", localNoText: "這台裝置讀不到這張照片裡的文字，所以沒有做卡，也不會拿圖片條冒充。換一張清楚一點的照片、改用 Gemini 自動做卡，或自己在照片上框住答案再儲存。", localPreviewTitle: "先確認辨識結果", localPreviewHint: "這是這台裝置從照片讀到的題目和答案，照片沒有上傳。可以直接改，確認後才建立字卡並開始測驗。", localPreviewCheck: "⚠ 有些文字可能讀錯，請特別檢查再確認。", localPreviewConfirm: "確認建立並測驗", localPreviewQ: "題目面（測驗時先看到）", localPreviewA: "答案面（翻面才看到）", localPreviewRemove: "刪掉這張", localPreviewEmpty: "每一張都空了，沒有建立字卡。補上一張的題目面和答案面，或按取消。", localFallbackRetry: "再試一次本機做卡（不上傳）", localFallbackTitle: "這台裝置讀不了照片裡的字", localUnsupported: "這台裝置沒有內建讀字功能，App 內建的離線讀字這次也沒讀成功，所以沒有做卡，照片沒有上傳、也沒有做成假卡。選一個方法繼續：", localFallbackNoText: "這台裝置讀不到這張照片裡的文字，所以沒有做卡，照片沒有上傳。換一張清楚一點的照片，或選一個方法繼續：", localFallbackPaste: "貼上文字，自動切成字卡", localFallbackBox: "自己在照片上框住答案", localFallbackGemini: "改用 Gemini 自動做卡（會上傳）", geminiCardHint: "照片會上傳給 Gemini（需要網路和 Key），自動填好題目與意思。下方「本機做卡」永遠只在這台裝置讀字、不上傳。", toolOcc: "遮擋", toolPin: "標籤", toolDraw: "繪製", toolCrop: "裁切", pinHint: "先在答案框寫名稱，再點照片上的位置加標籤；測驗時先看到 ?，翻面才看到名稱。", pinAdded: "✓ 標籤加好了", pinNeedLabel: "先在答案框寫這個位置的名稱，再點照片", ariaPhotoTools: "照片工具", ariaDrawTools: "畫筆工具", ariaPhotoPreview: "你選的照片", cropApply: "套用裁切", undoDraw: "復原一筆", clearDraw: "清除繪製", drawHint: "在照片上直接畫（圈重點、寫字都可以），儲存後會跟照片一起存。", cropHint: "拖曳框出要保留的部分，再按「套用裁切」；框外會被切掉。", cropNone: "還沒框選範圍 — 先在照片上拖曳框出要保留的部分，再按套用裁切", drawNone: "還沒畫任何東西", drawColorRed: "紅色筆", drawColorBlack: "黑色筆", drawColorBlue: "藍色筆",
+      occHint: "在照片上拖曳框住答案，測驗時會先蓋住，翻面才看得到。", drawCard: "繪製字卡", autoCard: "Gemini 自動做卡（需 Key）", geminiKey: "Gemini 連結（拍照自動做卡；鑰匙加密存在這台裝置，不用打字）", geminiKeyPh: "已連結就不用再貼", geminiLink: "一鍵連結自己的 Gemini", geminiPaste: "貼上並連結", geminiLinkHint: "這是貼 Key，不是登入。\n1. 開 Google AI Studio 登入\n2. Create API key 並複製\n3. 回來貼上（加密存在這台裝置）", geminiGuide: "怎麼取得 Key", geminiGuideTitle: "取得 Gemini Key", geminiGuideStep1: "1. 開 Google AI Studio 登入", geminiGuideStep2: "2. Create API key 並複製", geminiGuideStep3: "3. 回來貼上（加密存在這台裝置）", geminiGuideStep4: "完成，拍照做卡。", geminiGuideOpen: "開啟 Google AI Studio", geminiGuidePaste: "我複製好了，貼上並連結", geminiGuideClose: "先不用", geminiLinked: "✓ Gemini 已連結，拍照就能自動做卡", geminiPasteFail: "剪貼簿裡找不到 Gemini 鑰匙 — 先按「一鍵連結」在 Google 頁面複製鑰匙，再回來貼上", geminiKeyMemoryOnly: "⚠ 這台裝置不支援加密保存，鑰匙只記在這次開啟期間，關掉 App 要重新連結", geminiEditCard: "這張卡已經做好了，Gemini 自動做卡是給新照片用的 — 這張直接改題目與意思就好；想自動做新卡，先取消編輯，再拍照新增", geminiNeedKey: "還沒貼 Gemini Key — 貼上才能自動做卡；不想用 Key 就自己填題目與意思", geminiWorking: "Gemini 辨識中…", geminiKeySaveFail: "⚠ Key 沒存下來 — 這台裝置空間不足。先匯出備份、刪掉不用的牌組或照片卡清出空間，再貼一次 Key", geminiQuota: "Gemini 額度用完了，已停止，不會自動付費。換一支 Key，或自己填題目與意思", geminiFail: "Gemini 沒做成卡，照片還在。可以再試一次，或自己填題目與意思", geminiBusy: "Gemini 現在忙不過來（不是你的照片或 Key 的問題），照片還在。等一下再試，或自己填題目與意思", geminiTimeout: "等 Gemini 等太久了，照片還在。可以再試一次，或自己填題目與意思", geminiOffline: "現在沒有網路，Gemini 用不了。連上網路再試，或自己填題目與意思。", geminiAuth: "Gemini Key 不能用（打錯或沒權限），已停止。檢查 Key，或自己填題目與意思", autoDone: "✓ 已自動做成 {n} 張卡，開始測驗", autoNone: "這張照片找不到可以切成卡的內容。換一張清楚一點的，或自己填題目與意思", photoCardTitle: "照片卡", photoFront: "照片放題目面", photoBack: "照片放答案面", photoSideHintFront: "測驗時會先看到這張照片，再想答案。", photoSideHintBack: "測驗時先看題目，翻面才會看到這張照片。", geminiCardHint: "照片會上傳給 Gemini（需要網路和 Key），自動填好題目與意思。不想上傳就自己填題目與意思，照片一樣可以放卡上。", toolOcc: "遮擋", toolPin: "標籤", toolDraw: "繪製", toolCrop: "裁切", pinHint: "先在答案框寫名稱，再點照片上的位置加標籤；測驗時先看到 ?，翻面才看到名稱。", pinAdded: "✓ 標籤加好了", pinNeedLabel: "先在答案框寫這個位置的名稱，再點照片", ariaPhotoTools: "照片工具", ariaDrawTools: "畫筆工具", ariaPhotoPreview: "你選的照片", cropApply: "套用裁切", undoDraw: "復原一筆", clearDraw: "清除繪製", drawHint: "在照片上直接畫（圈重點、寫字都可以），儲存後會跟照片一起存。", cropHint: "拖曳框出要保留的部分，再按「套用裁切」；框外會被切掉。", cropNone: "還沒框選範圍 — 先在照片上拖曳框出要保留的部分，再按套用裁切", drawNone: "還沒畫任何東西", drawColorRed: "紅色筆", drawColorBlack: "黑色筆", drawColorBlue: "藍色筆",
       occAdded: "✓ 已加入遮蓋，儲存後生效", occClear: "清除遮蓋", occNone: "還沒有遮蓋 — 在照片上拖曳框住答案", occCleared: "✓ 遮蓋已清除，儲存後生效", occCount: "已有 {n} 個遮蓋，測驗時會先蓋住、翻面才看得到", occTooSmall: "框太小了 — 在照片上拖大一點，框住要蓋住的答案", cropTooSmall: "框太小了 — 在照片上拖大一點，框出要保留的部分",
       fsrsOptimizeNeed: "需要至少 50 筆複習紀錄（目前 {samples} 筆），先複習一陣子再來。",
       fsrsOptimizeDone: "✓ 已依 {samples} 筆紀錄調整：之後複習間隔會{dir}一點，不用再設定。",
@@ -17341,7 +17076,7 @@ if (typeof document !== "undefined") {
       ariaBadges: "成就徽章列表", badgeUnlocked: "已解鎖",
       badgeLocked: "未解鎖",
       offlineReady: "✓ 沒網路也能練了",
-      offlineNow: "現在沒網路 — 牌組和練習照常可用；只有 Gemini 自動做卡需要網路，可以先用本機做卡",
+      offlineNow: "現在沒網路 — 牌組和練習照常可用；只有 Gemini 自動做卡需要網路",
       onlineBack: "✓ 網路回來了",
       updateReady: "有新版本 — 練完這一張，點「現在更新」就會換新版，牌組和進度不會不見",
       updateNow: "現在更新" },
@@ -17533,7 +17268,7 @@ if (typeof document !== "undefined") {
       retentionBad: "How much to remember is not saved — enter a whole number from 80 to 97 (90 is a good default). Your current setting is unchanged.",
       schedulerSaved: "✓ Scheduler set to {algorithm}",
       fsrsOptimize: "Tune review spacing from my history",
-      occHint: "Drag on the photo to box the answer; it stays covered until you flip the card.", drawCard: "Draw a card", autoCard: "Gemini auto-make cards (key needed)", geminiKey: "Gemini link (photo auto-cards; the key is stored encrypted on this device, no typing)", geminiKeyPh: "Already linked — nothing to paste", geminiLink: "Link your own Gemini in one tap", geminiPaste: "Paste and link", geminiLinkHint: "This is pasting a key, not signing in.\n1. Open AI Studio and sign in\n2. Create and copy a key\n3. Come back and paste", geminiGuide: "How to get a key (step by step)", geminiGuideTitle: "Get a Gemini key", geminiGuideStep1: "1. Open AI Studio and sign in", geminiGuideStep2: "2. Create and copy a key", geminiGuideStep3: "3. Come back and paste", geminiGuideStep4: "Done — make cards from photos.", geminiGuideOpen: "Open Google AI Studio", geminiGuidePaste: "Copied it — paste and link", geminiGuideClose: "Not now", localWorking: "Reading on this device… {pct}%", localEngineFail: "The built-in offline reader did not start this time; nothing was uploaded. Try again, or pick a way below.", geminiLinked: "\u2713 Gemini linked — photo auto-cards are ready", geminiPasteFail: "No Gemini key found on the clipboard — tap Link, copy the key on Google\u2019s page, then paste it here; or make the card on this device", geminiKeyMemoryOnly: "\u26a0 This device cannot store the key encrypted, so it is kept only until the app closes; relink next time, or make cards on this device", geminiFallbackLocal: "Gemini did not make cards this time; reading on this device instead (no upload) — check the preview before creating", geminiEditCard: "This card is already made — Gemini auto-make is for a new photo. Edit the question and meaning here, or cancel and add a new photo card to auto-make more", geminiNeedKey: "No Gemini key yet — paste one for auto cards, or go back and tap Make on this device", geminiWorking: "Gemini is reading the photo…", geminiKeySaveFail: "⚠ The key was not saved — this device is out of storage. Export a backup and remove unused decks or photo cards to free space, then paste the key again; or use Make on this device instead", geminiQuota: "Gemini quota is used up — stopped, no auto payment. Use another key, or make the card on this device below", geminiFail: "Gemini made no cards; your photo is still here. Retry, or make it on this device below", geminiBusy: "Gemini is busy right now (not your photo or key); your photo is still here. Wait and retry, or make it on this device below", geminiTimeout: "Gemini took too long; your photo is still here. Retry, or make it on this device below", geminiOffline: "No network right now, so Gemini cannot run. Make the card on this device instead, or reconnect and retry.", geminiAuth: "That Gemini key does not work (typo or no permission) — stopped. Check the key, or make the card on this device below", autoDone: "✓ Made {n} cards — quiz starts now", autoNone: "Nothing in this photo could be split into cards. Try a clearer photo, or cover it yourself on this device", photoCardTitle: "Photo card", photoFront: "Photo on question side", photoBack: "Photo on answer side", photoSideHintFront: "You see this photo first, then recall the answer.", photoSideHintBack: "You see the question first; the photo appears on reveal.", localCard: "Make on this device (no upload)", localCardHint: "Reads the photo on this device only — no upload, no network or key.\n1. Tap Make on this device\n2. Check question and answer sides; edit or remove\n3. Confirm to create and quiz", localNoText: "This device could not read words in this photo, so no card was made — no image strip pretending to be one. Try a clearer photo, use Gemini auto-make, or box the answer on the photo yourself and save.", localPreviewTitle: "Check the recognised text first", localPreviewHint: "These questions and answers were read from the photo on this device; the photo was not uploaded. Edit anything, then confirm to create the cards and start the quiz.", localPreviewCheck: "\u26a0 Some text may have been misread — please check it before confirming.", localPreviewConfirm: "Create cards and start quiz", localPreviewQ: "Question side (seen first)", localPreviewA: "Answer side (seen on flip)", localPreviewRemove: "Remove this card", localPreviewEmpty: "Every card is empty, so nothing was created. Fill in a question side and answer side, or cancel.", localFallbackRetry: "Try making on this device again (no upload)", localFallbackTitle: "This device cannot read words in photos", localUnsupported: "This device has no built-in word reading, and the app\u2019s built-in offline reader did not succeed this time, so no card was made. Nothing was uploaded and no fake card was made. Pick a way to continue:", localFallbackNoText: "This device could not read words in this photo, so no card was made and nothing was uploaded. Try a clearer photo, or pick a way to continue:", localFallbackPaste: "Paste text, split into cards", localFallbackBox: "Box the answer on the photo myself", localFallbackGemini: "Use Gemini auto-make instead (uploads)", geminiCardHint: "The photo is uploaded to Gemini (network and key needed); it fills in question and meaning. Make on this device below always reads words only on this device, with no upload.", toolOcc: "Cover", toolPin: "Label", toolDraw: "Draw", toolCrop: "Crop", pinHint: "Write the name in the answer box, then tap its spot on the photo; quiz shows ? first, the name on reveal.", pinAdded: "✓ Label added", pinNeedLabel: "Write this spot\u2019s name in the answer box first, then tap the photo", ariaPhotoTools: "Photo tools", ariaDrawTools: "Pen tools", ariaPhotoPreview: "The photo you picked", cropApply: "Apply crop", undoDraw: "Undo stroke", clearDraw: "Clear drawing", drawHint: "Draw right on the photo (circle, underline, write); it saves with the photo.", cropHint: "Drag to box the part to keep, then tap Apply crop; the rest is cut away.", cropNone: "Nothing boxed yet — drag on the photo to box the part to keep, then Apply crop", drawNone: "Nothing drawn yet", drawColorRed: "Red pen", drawColorBlack: "Black pen", drawColorBlue: "Blue pen",
+      occHint: "Drag on the photo to box the answer; it stays covered until you flip the card.", drawCard: "Draw a card", autoCard: "Gemini auto-make cards (key needed)", geminiKey: "Gemini link (photo auto-cards; the key is stored encrypted on this device, no typing)", geminiKeyPh: "Already linked — nothing to paste", geminiLink: "Link your own Gemini in one tap", geminiPaste: "Paste and link", geminiLinkHint: "This is pasting a key, not signing in.\n1. Open AI Studio and sign in\n2. Create and copy a key\n3. Come back and paste", geminiGuide: "How to get a key (step by step)", geminiGuideTitle: "Get a Gemini key", geminiGuideStep1: "1. Open AI Studio and sign in", geminiGuideStep2: "2. Create and copy a key", geminiGuideStep3: "3. Come back and paste", geminiGuideStep4: "Done — make cards from photos.", geminiGuideOpen: "Open Google AI Studio", geminiGuidePaste: "Copied it — paste and link", geminiGuideClose: "Not now", geminiLinked: "\u2713 Gemini linked — photo auto-cards are ready", geminiPasteFail: "No Gemini key found on the clipboard — tap Link, copy the key on Google’s page, then paste it here", geminiKeyMemoryOnly: "⚠ This device cannot store the key encrypted, so it is kept only until the app closes; relink next time", geminiEditCard: "This card is already made — Gemini auto-make is for a new photo. Edit the question and meaning here, or cancel and add a new photo card to auto-make more", geminiNeedKey: "No Gemini key yet — paste one for auto cards, or fill in the question and meaning yourself", geminiWorking: "Gemini is reading the photo…", geminiKeySaveFail: "⚠ The key was not saved — this device is out of storage. Export a backup and remove unused decks or photo cards to free space, then paste the key again", geminiQuota: "Gemini quota is used up — stopped, no auto payment. Use another key, or fill in the card yourself", geminiFail: "Gemini made no cards; your photo is still here. Retry, or fill in the card yourself", geminiBusy: "Gemini is busy right now (not your photo or key); your photo is still here. Wait and retry, or fill in the card yourself", geminiTimeout: "Gemini took too long; your photo is still here. Retry, or fill in the card yourself", geminiOffline: "No network right now, so Gemini cannot run. Reconnect and retry, or fill in the card yourself.", geminiAuth: "That Gemini key does not work (typo or no permission) — stopped. Check the key, or fill in the card yourself", autoDone: "✓ Made {n} cards — quiz starts now", autoNone: "Nothing in this photo could be split into cards. Try a clearer photo, or fill in the card yourself", photoCardTitle: "Photo card", photoFront: "Photo on question side", photoBack: "Photo on answer side", photoSideHintFront: "You see this photo first, then recall the answer.", photoSideHintBack: "You see the question first; the photo appears on reveal.", geminiCardHint: "The photo is uploaded to Gemini (network and key needed); it fills in question and meaning. If you do not want to upload, fill in the card yourself — the photo can still go on the card.", toolOcc: "Cover", toolPin: "Label", toolDraw: "Draw", toolCrop: "Crop", pinHint: "Write the name in the answer box, then tap its spot on the photo; quiz shows ? first, the name on reveal.", pinAdded: "✓ Label added", pinNeedLabel: "Write this spot\u2019s name in the answer box first, then tap the photo", ariaPhotoTools: "Photo tools", ariaDrawTools: "Pen tools", ariaPhotoPreview: "The photo you picked", cropApply: "Apply crop", undoDraw: "Undo stroke", clearDraw: "Clear drawing", drawHint: "Draw right on the photo (circle, underline, write); it saves with the photo.", cropHint: "Drag to box the part to keep, then tap Apply crop; the rest is cut away.", cropNone: "Nothing boxed yet — drag on the photo to box the part to keep, then Apply crop", drawNone: "Nothing drawn yet", drawColorRed: "Red pen", drawColorBlack: "Black pen", drawColorBlue: "Blue pen",
       occAdded: "✓ Cover added; applies after saving", occClear: "Clear covers", occNone: "No covers yet — drag on the photo to box the answer", occCleared: "✓ Covers cleared; applies after saving", occCount: "You have {n} cover(s); hidden until you flip the card", occTooSmall: "That box is too small — drag a bigger box over the answer", cropTooSmall: "That box is too small — drag a bigger box over the part to keep",
       fsrsOptimizeNeed: "Needs at least 50 review records first (have {samples}); review for a while, then come back.",
       fsrsOptimizeDone: "✓ Adjusted from {samples} reviews: gaps between reviews will get a bit {dir}. Nothing else to set.",
@@ -17897,7 +17632,7 @@ if (typeof document !== "undefined") {
       ariaBadges: "Achievement badges",
       badgeUnlocked: "unlocked", badgeLocked: "locked",
       offlineReady: "\u2713 You can practise with no network now",
-      offlineNow: "No network right now \u2014 your decks and practice still work; only Gemini auto cards need the network, so use on-device cards for now",
+      offlineNow: "No network right now \u2014 your decks and practice still work; only Gemini auto cards need the network",
       onlineBack: "\u2713 Network is back",
       updateReady: "A new version is ready \u2014 finish this card, then tap Update now; your decks and progress stay",
       updateNow: "Update now" },
@@ -26517,29 +26252,6 @@ if (typeof document !== "undefined") {
     switchDeck(i);
   });
   // add card (text + photo)
-  // v3.10.667: OCR state lives here so every way of
-  // leaving this sheet can cancel a running on-device
-  // read.  Only the photo-back button used to cancel;
-  // the Cancel button (and Esc/back via closeSheet)
-  // left OCR running with the button stuck disabled.
-  let ocrWorkerPromise = null; let ocrWorkerRef = null;
-  let ocrCancelled = false; let ocrRunning = false;
-  let ocrRunId = 0; let ocrProgressCb = null;
-  const cancelOcr = () => {
-    if (!ocrRunning) return;
-    ocrRunning = false; ocrCancelled = true; ocrRunId++;
-    const btn = document.getElementById("photo-local");
-    if (btn) { btn.disabled = false;
-      btn.textContent = t("localCard"); }
-    // A worker still loading is left to finish and stay
-    // cached for the next tap; a live one is stopped.
-    if (ocrWorkerRef) {
-      const worker = ocrWorkerRef;
-      ocrWorkerRef = null; ocrWorkerPromise = null;
-      try { Promise.resolve(worker.terminate())
-        .catch(() => {}); } catch (e) {}
-    }
-  };
   function openSheet(photo) {
     dupWarned = null;
     pendingPhoto = photo || null;
@@ -26575,7 +26287,6 @@ if (typeof document !== "undefined") {
     setPlaceholder($("f-tags"), t("tagsPh"));
   }
   function closeSheet() {
-    cancelOcr();
     // v3.10.434: cancelling an edit used to leave that
     // card's text in the form, so the next "add card"
     // opened prefilled with the old card (desktop dialogs
@@ -26793,386 +26504,6 @@ if (typeof document !== "undefined") {
     photoMode = "draw";
     openSheet(c.toDataURL("image/jpeg", 0.9));
   });
-  // Auto-make cards from the photo, no typing: device OCR
-  // (TextDetector) text splits into normal question/answer
-  // text cards.  No OCR text makes no card and says so
-  // (v3.10.587) — never an image strip tagged #AUTO.
-  // v3.10.642: this button NEVER uploads.  It used to hand
-  // the photo to Gemini when linked, which contradicted
-  // its own name; only the Gemini button uploads now.
-  // Recognised cards are previewed and editable first;
-  // nothing is saved until the user confirms.
-  let pendingLocalPreview = null;
-  const closeLocalPreview = () => {
-    pendingLocalPreview = null;
-    hideSheet("local-preview-sheet");
-  };
-  $("local-preview-cancel").addEventListener(
-    "click", closeLocalPreview);
-  $("local-preview-sheet").addEventListener("click", (e) => {
-    if (e.target === $("local-preview-sheet"))
-      closeLocalPreview();
-  });
-  const closeLocalFallback = () =>
-    hideSheet("local-fallback-sheet");
-  $("local-fallback-cancel").addEventListener(
-    "click", closeLocalFallback);
-  $("local-fallback-sheet").addEventListener("click", (e) => {
-    if (e.target === $("local-fallback-sheet"))
-      closeLocalFallback();
-  });
-  // v3.10.649: failure copy said "try again" but there was
-  // no button for it — retry the same photo on-device.
-  $("local-fallback-retry").addEventListener("click", () => {
-    closeLocalFallback();
-    document.getElementById("photo-local").click();
-  });
-  $("local-fallback-paste").addEventListener("click", () => {
-    closeLocalFallback(); closeSheet();
-    $("split-open").click();
-  });
-  $("local-fallback-box").addEventListener("click", () => {
-    closeLocalFallback();
-    setPhotoMode("occ");
-    const stage = $("photo-stage");
-    if (stage) stage.scrollIntoView({ block: "center" });
-    toast(t("occHint"));
-  });
-  $("local-fallback-gemini").addEventListener("click", () => {
-    closeLocalFallback();
-    document.getElementById("photo-auto").click();
-  });
-  $("local-preview-confirm").addEventListener("click", () => {
-    if (!pendingLocalPreview || assessmentBlocked() ||
-        folderPractice) return;
-    const rows = [...$("local-preview-list")
-      .querySelectorAll(".local-preview-row")];
-    // v3.10.649: rows can be removed in preview, so map by
-    // the row's original index, not its current position.
-    const cards = rows.map((row) => ({
-      ...pendingLocalPreview.cards[Number(row.dataset.idx)],
-      q: capChars(row.querySelector(".local-preview-q")
-        .value.trim(), 1000),
-      a: capChars(row.querySelector(".local-preview-a")
-        .value.trim(), 1000),
-    })).filter((c) => c.q && c.a);
-    if (!cards.length) { toast(t("localPreviewEmpty")); return; }
-    const deck = state.decks.find(
-      (d) => d.id === pendingLocalPreview.deckId) ||
-      state.decks[state.activeDeck];
-    if (!deck) { toast(t("storageSynced")); return; }
-    const snapshot = snapshotState();
-    deck.cards.push(...cards);
-    state.activeDeck = state.decks.indexOf(deck);
-    state.cards = deck.cards;
-    deckListEpoch++;
-    if (!flushSaveChecked()) {
-      rollbackState(snapshot); return;
-    }
-    closeLocalPreview();
-    closeSheet();
-    toast(t("autoDone", { n: cards.length }));
-    state.mode = "all"; state.shuffle = false;
-    start(cards[0]);
-  });
-
-  // v3.10.647: bundled offline OCR (Tesseract.js).  The
-  // engine assets live in ocr/ beside the app (CI copies
-  // them in; see build-apk.yml) and load only on this tap.
-  const loadOcrEngine = (onProgress) => {
-    // v3.10.694: logger reads the latest callback, so
-    // progress keeps moving on every run, not just first.
-    ocrProgressCb = onProgress || null;
-    if (ocrWorkerPromise) return ocrWorkerPromise;
-    ocrWorkerPromise = (async () => {
-      if (typeof Tesseract === "undefined") {
-        await new Promise((resolve, reject) => {
-          const el = document.createElement("script");
-          el.src = "ocr/tesseract.min.js";
-          el.onload = resolve; el.onerror = reject;
-          document.head.append(el);
-        });
-      }
-      const worker = await Tesseract.createWorker(
-        ["chi_tra", "eng"], 1, {
-          workerPath: "ocr/worker.min.js",
-          corePath: "ocr/", langPath: "ocr/lang",
-          gzip: false, cacheMethod: "none",
-          logger: (m) => {
-            if (ocrProgressCb && m && m.status ===
-                "recognizing text")
-              ocrProgressCb(m.progress || 0);
-          } });
-      await worker.setParameters(
-        { tessedit_pageseg_mode: "6" });
-      ocrWorkerRef = worker; return worker;
-    })().catch((e) => { ocrWorkerPromise = null; throw e; });
-    return ocrWorkerPromise;
-  };
-  // v3.10.694: one reused tile canvas; threshold yields
-  // on a time budget and checks cancel, so the main
-  // thread never freezes on a big table screenshot.
-  let ocrCanvas = null, ocrCtx = null;
-  const ocrTileCanvas = async (img, plan, tile, mode, runId) => {
-    if (!ocrCanvas) {
-      ocrCanvas = document.createElement("canvas");
-      ocrCtx = ocrCanvas.getContext("2d",
-        { willReadFrequently: true });
-    }
-    const c = ocrCanvas, ctx = ocrCtx;
-    // v3.10.696: only resize when the slice size really
-    // changes — assigning width/height reallocates the
-    // whole surface; the white fill below already clears
-    // the previous slice.
-    if (c.width !== plan.width || c.height !== tile.height) {
-      c.width = plan.width; c.height = tile.height;
-    }
-    ctx.fillStyle = "#fff";
-    ctx.fillRect(0, 0, c.width, c.height);
-    ctx.drawImage(img, 0, tile.srcY, img.naturalWidth,
-      tile.srcHeight, 0, 0, c.width, c.height);
-    if (mode !== "plain") {
-      const data = ctx.getImageData(0, 0, c.width, c.height);
-      const px = data.data, rowBytes = c.width * 4;
-      // v3.10.697: decide invert once, not per pixel —
-      // a 1.7MP tile was string-comparing the mode for
-      // every pixel. 255-v<160 is exactly v>95, so the
-      // threshold result is unchanged (checked 0-255).
-      const invert = mode === "invert";
-      let lastYield = performance.now();
-      for (let y = 0; y < c.height; y++) {
-        if (y && y % 40 === 0 &&
-            performance.now() - lastYield > 10) {
-          if (ocrCancelled || runId !== ocrRunId)
-            throw new Error("ocr-cancelled");
-          await new Promise((r) => setTimeout(r, 0));
-          lastYield = performance.now();
-        }
-        const base = y * rowBytes;
-        // v3.10.699: pick the direction once per row, not
-        // per pixel — the ternary inside the 1.7MP loop
-        // cost ~30% locally (8.3ms -> 5.8ms a tile).
-        // v3.10.700: compare the weighted sum directly,
-        // no >>8 divide-down per pixel. Weights sum to
-        // 256, so sum<160*256 is exactly (sum>>8)<160 and
-        // sum>=96*256 is exactly (sum>>8)>95 — checked
-        // exhaustively over every sum 0..65280, output
-        // byte-identical (5.95ms -> 5.82ms a tile locally;
-        // lookup tables, unrolling and a Uint32 write all
-        // measured slower, and Uint32 would also assume
-        // little-endian byte order).
-        if (invert) {
-          for (let i = base; i < base + rowBytes; i += 4) {
-            const v = (77 * px[i] + 150 * px[i + 1] +
-                     29 * px[i + 2]) >= 24576 ? 0 : 255;
-            px[i] = px[i + 1] = px[i + 2] = v;
-          }
-        } else {
-          for (let i = base; i < base + rowBytes; i += 4) {
-            const v = (77 * px[i] + 150 * px[i + 1] +
-                     29 * px[i + 2]) < 40960 ? 0 : 255;
-            px[i] = px[i + 1] = px[i + 2] = v;
-          }
-        }
-      }
-      ctx.putImageData(data, 0, 0);
-    }
-    return c;
-  };
-  const builtinOcrBlocks = async (img, typed, onProgress, runId) => {
-    const plan = ocrTilePlan(img.naturalWidth,
-      img.naturalHeight);
-    const modes = plan.tiles.length > 1
-      ? ["threshold", "plain"]
-      : ["threshold", "plain", "invert"];
-    let best = [];
-    for (let mi = 0; mi < modes.length; mi++) {
-      const blocks = [];
-      let lineCount = 0;
-      for (let ti = 0; ti < plan.tiles.length; ti++) {
-        if (ocrCancelled || runId !== ocrRunId)
-          throw new Error("ocr-cancelled");
-        const tile = plan.tiles[ti];
-        const canvas = await ocrTileCanvas(
-          img, plan, tile, modes[mi], runId);
-        // Overall progress across tiles of this pass.
-        // v3.10.695: only report when the percent
-        // actually changes — the logger fires far more
-        // often than 0-100 and each label write relayouts.
-        const report = (frac) => { if (!onProgress) return;
-          const pct = Math.min(99, Math.round(
-            (ti + Math.min(1, frac || 0)) /
-            plan.tiles.length * 100));
-          if (pct !== report._last) {
-            report._last = pct; onProgress(pct); } };
-        report(0);
-        const worker = await loadOcrEngine(report);
-        let data;
-        try {
-          ({ data } = await Promise.race([
-            worker.recognize(canvas),
-            new Promise((_, rej) => setTimeout(
-              () => rej(new Error("ocr-timeout")), 20000))]));
-        } catch (e) {
-          if (e && e.message === "ocr-timeout") {
-            // A timed-out worker stays wedged: terminate
-            // it so the next tap starts clean; keep any
-            // tiles already read instead of losing all.
-            if (ocrWorkerRef === worker) {
-              ocrWorkerRef = null; ocrWorkerPromise = null;
-            }
-            try { Promise.resolve(worker.terminate())
-              .catch(() => {}); } catch (err) {}
-            if (blocks.length) return blocks;
-          }
-          throw e;
-        }
-        if (ocrCancelled || runId !== ocrRunId)
-          throw new Error("ocr-cancelled");
-        for (const b of tesseractBlocks(
-            data, plan.width, tile.height)) {
-          // v3.10.698: count only the new block's lines.
-          lineCount += String(b.text || "")
-            .split(/\r\n|[\n\r\u2028\u2029]/).length;
-          blocks.push({ ...b,
-            y: (tile.y + b.y / 100 * tile.height) /
-               plan.height * 100,
-            h: b.h * tile.height / plan.height });
-        }
-        await new Promise((r) => setTimeout(r, 0)); // yield between tiles/variants
-        // Enough for the 20-card cap: stop early instead
-        // of reading a huge table to the end.
-        // v3.10.698: each line makes at most one card, so
-        // under 20 lines the cap cannot be reached — skip
-        // re-sorting/re-cleaning every block after each
-        // tile (that grew quadratically on big tables).
-        // At 20+ lines the full check runs unchanged.
-        if (lineCount >= 20 &&
-            localPhotoCards("", blocks, [], typed)
-            .length >= 20) return blocks;
-      }
-      if (blocks.length > best.length) best = blocks;
-      if (localPhotoCards("", blocks, [], typed).length)
-        return blocks;
-    }
-    return best;
-  };
-  $("photo-local").addEventListener("click", async () => {
-    // v3.10.694: tapping again while reading cancels
-    // (button stays enabled, label shows progress).
-    if (ocrRunning) { cancelOcr(); return; }
-    if (assessmentBlocked()) return;
-    if (folderPractice) { toast(t("folderReadonly")); return; }
-    if (editingCard) {
-      const stage = $("photo-stage");
-      if (stage) stage.scrollIntoView({ block: "center" });
-      toast(t("localCardHint")); return;
-    }
-    if (!pendingPhoto) { toast(t("photoBad")); return; }
-    const localDeckId = addDeckId, localPhoto = pendingPhoto;
-    const img = $("photo-preview");
-    if (!img.naturalWidth || !img.naturalHeight) {
-      toast(t("photoBad")); return;
-    }
-    const btn = $("photo-local");
-    const runId = ++ocrRunId;
-    btn.disabled = false; ocrCancelled = false;
-    ocrRunning = true;
-    const btnLabel = btn.textContent;
-    try {
-      let blocks = [];
-      const supported = typeof TextDetector !== "undefined";
-      try {
-        if (supported) {
-          const found = await Promise.race([
-            new TextDetector().detect(img),
-            new Promise((_, rej) => setTimeout(
-              () => rej(new Error("detector-timeout")),
-              8000))]);
-          blocks = (found || []).map((r) => {
-            const b = r.boundingBox || {};
-            return { text: r.rawValue || "",
-              x: b.x / img.naturalWidth * 100,
-              y: b.y / img.naturalHeight * 100,
-              w: b.width / img.naturalWidth * 100,
-              h: b.height / img.naturalHeight * 100 };
-          });
-        }
-      } catch (e) { blocks = []; }
-      if (runId !== ocrRunId) return;
-      const typed = { q: $("f-q").value, a: $("f-a").value };
-      let engineFailed = false;
-      if (ocrEnginePlan(supported,
-            !!localPhotoCards("", blocks, [], typed).length)
-          === "builtin") {
-        // v3.10.647: no TextDetector (Android WebView, iOS)
-        // or it read nothing — the bundled offline engine
-        // reads it here instead of a dead end.  No upload.
-        btn.textContent = t("localWorking", { pct: 0 });
-        try {
-          blocks = await builtinOcrBlocks(img, typed,
-            (pct) => { if (runId === ocrRunId)
-              btn.textContent =
-                t("localWorking", { pct }); }, runId);
-        } catch (e) { engineFailed = true; blocks = []; }
-      }
-      if (pendingPhoto !== localPhoto ||
-          assessmentBlocked() || folderPractice) return;
-      const cards = localPhotoCards("", blocks, [], typed);
-      if (!cards.length) {
-        // Plain next steps, not a dead end.
-        $("local-fallback-hint").textContent = t(
-          engineFailed ? "localEngineFail"
-            : localFallbackKind(supported, false) ===
-              "unsupported"
-            ? "localUnsupported" : "localFallbackNoText");
-        showSheet("local-fallback-sheet");
-        return;
-      }
-      // Editable preview before anything is saved.
-      await new Promise((r)=>requestAnimationFrame(r)); pendingLocalPreview = { deckId: localDeckId, cards };
-      const list = $("local-preview-list");
-      list.textContent = "";
-      cards.forEach((c, idx) => {
-        // v3.10.649: visible side labels (not aria-only) so
-        // it is plain which box is question side / answer
-        // side, plus removing a misread card before saving.
-        const row = document.createElement("div");
-        row.className = "local-preview-row";
-        row.dataset.idx = String(idx);
-        const qLabel = document.createElement("label");
-        qLabel.className = "local-preview-label";
-        qLabel.textContent = t("localPreviewQ");
-        const q = document.createElement("textarea");
-        q.className = "local-preview-q"; q.rows = 2;
-        q.value = c.q; q.setAttribute(
-          "aria-label", t("localPreviewQ"));
-        qLabel.append(q);
-        const aLabel = document.createElement("label");
-        aLabel.className = "local-preview-label";
-        aLabel.textContent = t("localPreviewA");
-        const a = document.createElement("textarea");
-        a.className = "local-preview-a"; a.rows = 2;
-        a.value = c.a; a.setAttribute(
-          "aria-label", t("localPreviewA"));
-        aLabel.append(a);
-        const remove = document.createElement("button");
-        remove.type = "button";
-        remove.className = "pill ghost local-preview-remove";
-        remove.textContent = t("localPreviewRemove");
-        remove.addEventListener("click", () => row.remove());
-        row.append(qLabel, aLabel, remove); list.append(row);
-      });
-      $("local-preview-check").hidden =
-        !localPreviewNeedsCheck(cards);
-      showSheet("local-preview-sheet");
-    } finally {
-      // v3.10.667: a cancelled run must not re-enable or
-      // relabel the button of a newer run.
-      if (runId === ocrRunId) { ocrRunning = false;
-        btn.disabled = false; btn.textContent = btnLabel; }
-    }
-  });
   $("photo-auto").addEventListener("click", async () => {
     // v3.10.450: editing an existing photo card shows this
     // button too, but the handler silently returned — a
@@ -27223,19 +26554,12 @@ if (typeof document !== "undefined") {
       showSheet("gemini-guide-sheet");
       return;
     }
-    // v3.10.617: Gemini failing (quota, busy, offline,
-    // bad key) falls back to on-device OCR normal cards
-    // instead of leaving the user with nothing.
-    const fallbackLocal = () => {
-      toast(t("geminiFallbackLocal"));
-      // v3.10.642: the local button never uploads, so the
-      // fallback cannot loop back into Gemini.
-      const localBtn = $("photo-local");
-      if (localBtn) localBtn.click();
-    };
+    // v3.10.701: on-device card-making removed (user
+    // decision); Gemini failure says the plain reason
+    // and keeps the photo, no silent fallback.
     if (typeof navigator !== "undefined" &&
         navigator.onLine === false) {
-      fallbackLocal(); return;
+      toast(t("geminiOffline")); return;
     }
     const autoBtn = $("photo-auto");
     autoBtn.disabled = true;
@@ -27262,7 +26586,10 @@ if (typeof document !== "undefined") {
           }) });
       const bodyText = await resp.text();
       if (!resp.ok) {
-        fallbackLocal();
+        const kind = geminiErrorKind(resp.status, bodyText);
+        toast(t(kind === "quota" ? "geminiQuota" :
+          kind === "auth" ? "geminiAuth" :
+          kind === "busy" ? "geminiBusy" : "geminiFail"));
         return;
       }
       let parsed = null;
@@ -27275,7 +26602,7 @@ if (typeof document !== "undefined") {
       // "nothing in this photo could be split into cards"
       // (that message is only for a real empty list).
       if (!String(text || "").trim()) {
-        fallbackLocal(); return;
+        toast(t("geminiFail")); return;
       }
       const existingDeck = state.decks.find(
         (d) => d.id === autoDeckId);
@@ -27291,13 +26618,14 @@ if (typeof document !== "undefined") {
           tags: [...new Set(c.tags.filter((t) => String(t).replace(/^#+/, "").toLowerCase() !== "auto"))] });
       }
     } catch (e) {
-      fallbackLocal();
+      toast(t(e && e.name === "TimeoutError" ?
+        "geminiTimeout" : "geminiFail"));
       return;
     } finally {
       autoBtn.disabled = false;
       autoBtn.textContent = autoLabel;
     }
-    if (!cards.length) { fallbackLocal(); return; }
+    if (!cards.length) { toast(t("autoNone")); return; }
     if (pendingPhoto !== autoPhoto || assessmentBlocked() ||
         folderPractice) { toast(t("geminiFail")); return; }
     const deck = state.decks.find((d) => d.id === autoDeckId);
@@ -29063,8 +28391,6 @@ if (typeof document !== "undefined") {
           ["plan-sheet", closePlanSheet],
           ["share-sheet", closeShareSheet],
           ["split-sheet", () => hideSheet("split-sheet")],
-          ["local-fallback-sheet", closeLocalFallback],
-          ["local-preview-sheet", closeLocalPreview],
           ["gemini-guide-sheet",
           () => hideSheet("gemini-guide-sheet")],
           ["theme-sheet", closeThemeSheet],
@@ -29110,8 +28436,6 @@ if (typeof document !== "undefined") {
           ["plan-sheet", closePlanSheet],
           ["share-sheet", closeShareSheet],
           ["split-sheet", () => hideSheet("split-sheet")],
-          ["local-fallback-sheet", closeLocalFallback],
-          ["local-preview-sheet", closeLocalPreview],
           ["gemini-guide-sheet",
           () => hideSheet("gemini-guide-sheet")],
           ["match-page", closeMatch],
