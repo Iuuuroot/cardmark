@@ -12048,5 +12048,7 @@ console.log("mobile v3.10.642 local preview tests OK");
     throw new Error("missing CSP");
   if (!page.includes("https://generativelanguage.googleapis.com"))
     throw new Error("CSP must allow Gemini");
+  if (!page.includes("img-src 'self' https: data: blob:"))
+    throw new Error("CSP must allow https card images");
   console.log("mobile review-fix tests OK");
 }

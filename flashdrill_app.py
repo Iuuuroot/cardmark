@@ -3518,34 +3518,27 @@ class AppState:
         Path(self.stats_file).parent.mkdir(parents=True,
                                            exist_ok=True)
         # v3.10.17: external change (second instance / sync
-        # folder) since load — merge instead of last-writer
-        # -wins wiping the other side's progress.
+        # folder / CLI) since load — merge instead of
+        # last-writer-wins wiping the other side's progress.
+        # Read, merge and write share the same cross-process
+        # lock the CLI uses, so a write between our read and
+        # our write cannot be lost.
         # A read error other than a missing file must abort
         # the write; treating it as {} used to overwrite
         # progress this process never loaded.
-        payload = flashdrill._read_stats_payload(
-            self.stats_file, strict_backup=True)
-        if isinstance(payload, dict) and payload:
-            file_stats = self._stats_from_payload(
-                payload, self.cards)
-            file_daily = self._daily_from_payload(payload)
-            if file_stats != self._stats_base or \
-                    file_daily != self._daily_base:
-                merged_stats, merged_daily = \
-                    flashdrill.merge_stats_external(
-                        self.stats, self.daily,
-                        file_stats, file_daily,
-                        self._stats_base, self._daily_base)
-                # Mutate in place: the live session holds
-                # references to these dicts, and rebinding
-                # stranded its later grades in the old dict
-                # (v3.10.384).
-                self.stats.clear()
-                self.stats.update(merged_stats)
-                self.daily.clear()
-                self.daily.update(merged_daily)
-        flashdrill.save_stats(self.stats, self.stats_file,
-                              daily=self.daily)
+        merged_stats, merged_daily = flashdrill.persist_stats_merged(
+            self.stats, self.daily, self.stats_file,
+            base_stats=self._stats_base,
+            base_daily=self._daily_base,
+            cards=self.cards)
+        # Mutate in place: the live session holds
+        # references to these dicts, and rebinding
+        # stranded its later grades in the old dict
+        # (v3.10.384).
+        self.stats.clear()
+        self.stats.update(merged_stats)
+        self.daily.clear()
+        self.daily.update(merged_daily)
         import copy as _copy
         self._stats_base = _copy.deepcopy(self.stats)
         self._daily_base = _copy.deepcopy(self.daily)

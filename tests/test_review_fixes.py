@@ -4,6 +4,7 @@ import json
 import os
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -145,6 +146,72 @@ class MergeLockTests(unittest.TestCase):
             payload = json.loads(path.read_text(encoding="utf-8"))
             self.assertEqual(payload["version"], 3)
             self.assertIn("a", payload["cards"])
+
+    def test_desktop_flush_keeps_write_between_read_and_write(self):
+        """A CLI write that lands while desktop is flushing must survive.
+
+        The desktop reader is slowed so another process can try to
+        write after the read starts.  With one lock around read,
+        merge and write, that other write waits and is merged
+        instead of being overwritten.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            deck = tmp / "deck.md"
+            deck.write_text("Q: local\nA: one\n\nQ: other\nA: two\n",
+                            encoding="utf-8")
+            stats_path = tmp / "stats.json"
+            state = app.AppState(stats_file=stats_path)
+            state.load_paths([deck])
+            local_id = state.cards[0].id
+            other_id = state.cards[1].id
+            state.stats[local_id] = {
+                "right": 2, "wrong": 0, "ease": 2.5,
+                "interval": 1, "reps": 2,
+                "question": "local", "answer": "one"}
+            state.flush_stats()
+            state.stats[local_id]["right"] = 3
+            state.stats[local_id]["reps"] = 3
+
+            read_started = threading.Event()
+            orig = flashdrill._read_stats_payload
+            writer_base = flashdrill.load_stats(stats_path)
+
+            def slow_read(path, **kwargs):
+                payload = orig(path, **kwargs)
+                if Path(path) == stats_path and not read_started.is_set():
+                    read_started.set()
+                    time.sleep(0.25)
+                return payload
+
+            errors = []
+
+            def cli_writer():
+                try:
+                    if not read_started.wait(2):
+                        raise TimeoutError("desktop read did not start")
+                    flashdrill.persist_stats_merged(
+                        {other_id: {
+                            "right": 7, "wrong": 0, "ease": 2.5,
+                            "interval": 1, "reps": 7,
+                            "question": "other", "answer": "two"}},
+                        {}, stats_path,
+                        base_stats=writer_base,
+                        base_daily={},
+                        cards=state.cards)
+                except Exception as exc:  # pragma: no cover
+                    errors.append(exc)
+
+            with mock.patch.object(
+                    flashdrill, "_read_stats_payload", slow_read):
+                writer = threading.Thread(target=cli_writer)
+                writer.start()
+                state.flush_stats()
+                writer.join(3)
+            self.assertEqual(errors, [])
+            loaded = flashdrill.load_stats(stats_path)
+            self.assertEqual(loaded[local_id]["right"], 3)
+            self.assertEqual(loaded[other_id]["right"], 7)
 
     def test_cli_saves_every_few_ratings(self):
         src = Path(flashdrill.__file__).read_text(encoding="utf-8")
