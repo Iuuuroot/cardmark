@@ -7620,7 +7620,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.693",
+    app_version: "3.10.694",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -12563,7 +12563,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   const cleanName = shareSingleLine(name);
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.693",
+    share_version: SHARE_VERSION, app_version: "3.10.694",
     name: [...cleanName].slice(0, 120).join("") ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -16400,12 +16400,40 @@ function ocrEnginePlan(supported, detectorFound) {
 // still opens the editable preview.
 function ocrVariantPlan(width, height) {
   const w = Math.max(1, width | 0), h = Math.max(1, height | 0);
-  const scale = Math.min(2, 1600 / w);
-  const out = { width: Math.round(w * scale),
-                height: Math.round(h * scale) };
+  // v3.10.694: cap height/pixels too — a tall table
+  // screenshot used to become a 1600x10000 canvas and
+  // freeze the phone.  Real reading tiles it (below).
+  const scale = Math.min(2, 1400 / w, 2400 / h,
+    Math.sqrt(2400000 / (w * h)));
+  const out = { width: Math.max(1, Math.round(w * scale)),
+                height: Math.max(1, Math.round(h * scale)) };
   return [{ ...out, mode: "threshold" },
           { ...out, mode: "plain" },
           { ...out, mode: "invert" }];
+}
+// v3.10.694: tall/dense photos (big table screenshots)
+// are read in overlapping horizontal tiles, never as one
+// giant canvas: each tile <=1400x1200 (~1.7MP), 100px
+// overlap so a cut line is whole in one tile, at most
+// 10 tiles (scale drops for extreme heights).  Source
+// crop coords included so blocks map back to the photo.
+function ocrTilePlan(width, height) {
+  const w = Math.max(1, width | 0), h = Math.max(1, height | 0);
+  let scale = Math.min(2, 1400 / w);
+  const maxScaledH = 1200 + 9 * 1100;
+  if (h * scale > maxScaledH) scale = maxScaledH / h;
+  const sw = Math.max(1, Math.round(w * scale));
+  const sh = Math.max(1, Math.round(h * scale));
+  const tiles = [];
+  for (let y = 0; y < sh; y += 1100) {
+    const th = Math.min(1200, sh - y);
+    tiles.push({ y, height: th,
+      srcY: Math.round(y / scale),
+      srcHeight: Math.min(h - Math.round(y / scale),
+        Math.round(th / scale)) });
+    if (y + th >= sh) break;
+  }
+  return { width: sw, height: sh, scale, tiles };
 }
 // Tesseract.js result -> the {text,x,y,w,h} blocks
 // localPhotoCards already understands (percent coords).
@@ -16634,7 +16662,7 @@ if (typeof module !== "undefined" && module.exports) {
                      searchCards, searchTokens, searchText, searchFold,
                      searchQueryBlank,
                      filterCards, formatDeck, streakDays, hintFor,
-                     visibleTags, tagLeaksAnswer, contentBands, localPhotoCards, localPreviewNeedsCheck, localFallbackKind, OCR_ASSETS, ocrEnginePlan, ocrVariantPlan, tesseractBlocks, ocrTextCards, parseGeminiCards, geminiErrorKind,
+                     visibleTags, tagLeaksAnswer, contentBands, localPhotoCards, localPreviewNeedsCheck, localFallbackKind, OCR_ASSETS, ocrEnginePlan, ocrVariantPlan, ocrTilePlan, tesseractBlocks, ocrTextCards, parseGeminiCards, geminiErrorKind,
                      extractGeminiKey, geminiKeyLooksValid, GEMINI_LINK_URL, GEMINI_PROMPT, THEMES,
                      speechText, resultRowText, heatmapSummary, detectSpeechLanguage, makeMultipleChoice, sampleBatch,
                      mcEquivKey, mcContainsAnswer, normalizeChoice,
@@ -26496,7 +26524,7 @@ if (typeof document !== "undefined") {
   // left OCR running with the button stuck disabled.
   let ocrWorkerPromise = null; let ocrWorkerRef = null;
   let ocrCancelled = false; let ocrRunning = false;
-  let ocrRunId = 0;
+  let ocrRunId = 0; let ocrProgressCb = null;
   const cancelOcr = () => {
     if (!ocrRunning) return;
     ocrRunning = false; ocrCancelled = true; ocrRunId++;
@@ -26852,6 +26880,9 @@ if (typeof document !== "undefined") {
   // engine assets live in ocr/ beside the app (CI copies
   // them in; see build-apk.yml) and load only on this tap.
   const loadOcrEngine = (onProgress) => {
+    // v3.10.694: logger reads the latest callback, so
+    // progress keeps moving on every run, not just first.
+    ocrProgressCb = onProgress || null;
     if (ocrWorkerPromise) return ocrWorkerPromise;
     ocrWorkerPromise = (async () => {
       if (typeof Tesseract === "undefined") {
@@ -26868,9 +26899,9 @@ if (typeof document !== "undefined") {
           corePath: "ocr/", langPath: "ocr/lang",
           gzip: false, cacheMethod: "none",
           logger: (m) => {
-            if (onProgress && m && m.status ===
+            if (ocrProgressCb && m && m.status ===
                 "recognizing text")
-              onProgress(Math.round((m.progress || 0) * 100));
+              ocrProgressCb(m.progress || 0);
           } });
       await worker.setParameters(
         { tessedit_pageseg_mode: "6" });
@@ -26878,48 +26909,101 @@ if (typeof document !== "undefined") {
     })().catch((e) => { ocrWorkerPromise = null; throw e; });
     return ocrWorkerPromise;
   };
-  const ocrVariantCanvas = async (img, variant) => {
-    const c = document.createElement("canvas");
-    c.width = variant.width; c.height = variant.height;
+  // v3.10.694: one reused tile canvas; threshold yields
+  // on a time budget and checks cancel, so the main
+  // thread never freezes on a big table screenshot.
+  let ocrCanvas = null;
+  const ocrTileCanvas = async (img, plan, tile, mode, runId) => {
+    if (!ocrCanvas) ocrCanvas = document.createElement("canvas");
+    const c = ocrCanvas;
+    c.width = plan.width; c.height = tile.height;
     const ctx = c.getContext("2d", { willReadFrequently: true });
     ctx.fillStyle = "#fff";
     ctx.fillRect(0, 0, c.width, c.height);
-    ctx.drawImage(img, 0, 0, c.width, c.height);
-    if (variant.mode !== "plain") {
+    ctx.drawImage(img, 0, tile.srcY, img.naturalWidth,
+      tile.srcHeight, 0, 0, c.width, c.height);
+    if (mode !== "plain") {
       const data = ctx.getImageData(0, 0, c.width, c.height);
-      const px = data.data;
-      // v3.10.665: chunk pixels + yield so UI never freezes.
-      for (let i = 0; i < px.length; i += 4) {
-        if (i && i % (c.width * 4 * 120) === 0)
-          await new Promise((r) => requestAnimationFrame(r));
-        let v = 0.299 * px[i] + 0.587 * px[i + 1] +
-                0.114 * px[i + 2];
-        if (variant.mode === "invert") v = 255 - v;
-        v = v < 160 ? 0 : 255;
-        px[i] = px[i + 1] = px[i + 2] = v;
+      const px = data.data, rowBytes = c.width * 4;
+      let lastYield = performance.now();
+      for (let y = 0; y < c.height; y++) {
+        if (y && y % 40 === 0 &&
+            performance.now() - lastYield > 10) {
+          if (ocrCancelled || runId !== ocrRunId)
+            throw new Error("ocr-cancelled");
+          await new Promise((r) => setTimeout(r, 0));
+          lastYield = performance.now();
+        }
+        const base = y * rowBytes;
+        for (let i = base; i < base + rowBytes; i += 4) {
+          let v = 0.299 * px[i] + 0.587 * px[i + 1] +
+                  0.114 * px[i + 2];
+          if (mode === "invert") v = 255 - v;
+          v = v < 160 ? 0 : 255;
+          px[i] = px[i + 1] = px[i + 2] = v;
+        }
       }
       ctx.putImageData(data, 0, 0);
     }
     return c;
   };
   const builtinOcrBlocks = async (img, typed, onProgress, runId) => {
-    const worker = await loadOcrEngine(onProgress);
+    const plan = ocrTilePlan(img.naturalWidth,
+      img.naturalHeight);
+    const modes = plan.tiles.length > 1
+      ? ["threshold", "plain"]
+      : ["threshold", "plain", "invert"];
     let best = [];
-    for (const variant of ocrVariantPlan(
-        img.naturalWidth, img.naturalHeight)) {
-      if (ocrCancelled || runId !== ocrRunId)
-        throw new Error("ocr-cancelled");
-      const canvas = await ocrVariantCanvas(img, variant);
-      const { data } = await Promise.race([
-        worker.recognize(canvas),
-        new Promise((_, rej) => setTimeout(
-          () => rej(new Error("ocr-timeout")), 45000))]);
-      if (ocrCancelled || runId !== ocrRunId)
-        throw new Error("ocr-cancelled");
-      const blocks = tesseractBlocks(
-        data, variant.width, variant.height);
-      // v3.10.666: yield between variants, UI stays alive.
-      await new Promise((r) => setTimeout(r, 0));
+    for (let mi = 0; mi < modes.length; mi++) {
+      const blocks = [];
+      for (let ti = 0; ti < plan.tiles.length; ti++) {
+        if (ocrCancelled || runId !== ocrRunId)
+          throw new Error("ocr-cancelled");
+        const tile = plan.tiles[ti];
+        const canvas = await ocrTileCanvas(
+          img, plan, tile, modes[mi], runId);
+        // Overall progress across tiles of this pass.
+        const report = (frac) => { if (onProgress)
+          onProgress(Math.min(99, Math.round(
+            (ti + Math.min(1, frac || 0)) /
+            plan.tiles.length * 100))); };
+        report(0);
+        const worker = await loadOcrEngine(report);
+        let data;
+        try {
+          ({ data } = await Promise.race([
+            worker.recognize(canvas),
+            new Promise((_, rej) => setTimeout(
+              () => rej(new Error("ocr-timeout")), 20000))]));
+        } catch (e) {
+          if (e && e.message === "ocr-timeout") {
+            // A timed-out worker stays wedged: terminate
+            // it so the next tap starts clean; keep any
+            // tiles already read instead of losing all.
+            if (ocrWorkerRef === worker) {
+              ocrWorkerRef = null; ocrWorkerPromise = null;
+            }
+            try { Promise.resolve(worker.terminate())
+              .catch(() => {}); } catch (err) {}
+            if (blocks.length) return blocks;
+          }
+          throw e;
+        }
+        if (ocrCancelled || runId !== ocrRunId)
+          throw new Error("ocr-cancelled");
+        for (const b of tesseractBlocks(
+            data, plan.width, tile.height)) {
+          blocks.push({ ...b,
+            y: (tile.y + b.y / 100 * tile.height) /
+               plan.height * 100,
+            h: b.h * tile.height / plan.height });
+        }
+        await new Promise((r) => setTimeout(r, 0)); // yield between tiles/variants
+        // Enough for the 20-card cap: stop early instead
+        // of reading a huge table to the end.
+        if (localPhotoCards("", blocks, [], typed)
+            .length >= 20) return blocks;
+      }
       if (blocks.length > best.length) best = blocks;
       if (localPhotoCards("", blocks, [], typed).length)
         return blocks;
@@ -26927,6 +27011,9 @@ if (typeof document !== "undefined") {
     return best;
   };
   $("photo-local").addEventListener("click", async () => {
+    // v3.10.694: tapping again while reading cancels
+    // (button stays enabled, label shows progress).
+    if (ocrRunning) { cancelOcr(); return; }
     if (assessmentBlocked()) return;
     if (folderPractice) { toast(t("folderReadonly")); return; }
     if (editingCard) {
@@ -26942,7 +27029,7 @@ if (typeof document !== "undefined") {
     }
     const btn = $("photo-local");
     const runId = ++ocrRunId;
-    btn.disabled = true; ocrCancelled = false;
+    btn.disabled = false; ocrCancelled = false;
     ocrRunning = true;
     const btnLabel = btn.textContent;
     try {
@@ -26950,7 +27037,11 @@ if (typeof document !== "undefined") {
       const supported = typeof TextDetector !== "undefined";
       try {
         if (supported) {
-          const found = await new TextDetector().detect(img);
+          const found = await Promise.race([
+            new TextDetector().detect(img),
+            new Promise((_, rej) => setTimeout(
+              () => rej(new Error("detector-timeout")),
+              8000))]);
           blocks = (found || []).map((r) => {
             const b = r.boundingBox || {};
             return { text: r.rawValue || "",

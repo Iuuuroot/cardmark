@@ -5148,3 +5148,16 @@ html{overflow-anchor:none}
    row around it. No paint side, so its border/scale are
    never clipped. Same pattern as .pill (v691). */
 .sep-chip{contain:layout style}
+
+/* v3.10.694 perf: layout+style containment isolates each
+   exam type button so tapping one does not relayout the
+   grid around it. No paint side, so its border/scale are
+   never clipped. Same pattern as .pill (v691). */
+.test-kind{contain:layout style}
+
+/* v3.10.694 perf audit: an open-but-idle sheet no longer
+   keeps a GPU layer promoted forever; will-change only
+   while dragging/settling/closing. */
+[id$="-sheet"]:not([hidden]) .sheet-card,#sheet:not([hidden]) .sheet-card{will-change:auto}
+.sheet-dragging .sheet-card,.sheet-settling .sheet-card,
+[id$="-sheet"].closing .sheet-card,#sheet.closing .sheet-card{will-change:transform,opacity}
