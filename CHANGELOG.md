@@ -1,5 +1,10 @@
 # Changelog
 
+## [3.10.677] - 2027-01-02
+
+- plain words / 白話：配對和模式磚自己更新；網站下載同步上一版。
+- v3.10.677 — Match and mode tiles update on their own (plain words): each match tile and mode tile now updates by itself, so tapping one no longer makes the phone redo the tiles around it; website downloads point at v676. Gemini API card-making, four modes, scrolling and back unchanged. 配對和模式磚自己更新（白話）：每一塊配對磚和模式磚自己更新，點一塊時手機不用重算周圍的磚，更輕。網站下載同步 v676。Gemini API 做卡、四模式、滑動、返回不變。 Local headless checks only; real-device unverified。
+
 ## [3.10.676] - 2027-01-02
 
 - plain words / 白話：主卡片自己更新；網站下載同步上一版。
