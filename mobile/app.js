@@ -7620,7 +7620,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.695",
+    app_version: "3.10.696",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -12563,7 +12563,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   const cleanName = shareSingleLine(name);
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.695",
+    share_version: SHARE_VERSION, app_version: "3.10.696",
     name: [...cleanName].slice(0, 120).join("") ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -26912,12 +26912,21 @@ if (typeof document !== "undefined") {
   // v3.10.694: one reused tile canvas; threshold yields
   // on a time budget and checks cancel, so the main
   // thread never freezes on a big table screenshot.
-  let ocrCanvas = null;
+  let ocrCanvas = null, ocrCtx = null;
   const ocrTileCanvas = async (img, plan, tile, mode, runId) => {
-    if (!ocrCanvas) ocrCanvas = document.createElement("canvas");
-    const c = ocrCanvas;
-    c.width = plan.width; c.height = tile.height;
-    const ctx = c.getContext("2d", { willReadFrequently: true });
+    if (!ocrCanvas) {
+      ocrCanvas = document.createElement("canvas");
+      ocrCtx = ocrCanvas.getContext("2d",
+        { willReadFrequently: true });
+    }
+    const c = ocrCanvas, ctx = ocrCtx;
+    // v3.10.696: only resize when the slice size really
+    // changes — assigning width/height reallocates the
+    // whole surface; the white fill below already clears
+    // the previous slice.
+    if (c.width !== plan.width || c.height !== tile.height) {
+      c.width = plan.width; c.height = tile.height;
+    }
     ctx.fillStyle = "#fff";
     ctx.fillRect(0, 0, c.width, c.height);
     ctx.drawImage(img, 0, tile.srcY, img.naturalWidth,

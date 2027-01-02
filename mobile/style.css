@@ -5167,3 +5167,9 @@ html{overflow-anchor:none}
    relayout the preview list around it. No paint side, so
    nothing is clipped. */
 .local-preview-row{contain:layout style}
+
+/* v3.10.696 perf: layout+style containment isolates each
+   local-preview label so editing one does not relayout
+   the preview around it. No paint side, so nothing is
+   clipped. */
+.local-preview-label{contain:layout style}
