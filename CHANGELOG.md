@@ -1,5 +1,10 @@
 # Changelog
 
+## [3.10.688] - 2027-01-02
+
+- plain words / 白話：學習進度點自己更新；網站下載同步上一版。
+- v3.10.688 — Learn progress dots update on their own (plain words): each learn progress dot now updates by itself, so lighting one no longer makes the phone redo the dot row around it; website downloads point at v687. Gemini API card-making, four modes, scrolling and back unchanged. 學習進度點自己更新（白話）：每一個學習進度點自己更新，亮起一個時手機不用重算周圍的進度點列，更輕。網站下載同步 v687。Gemini API 做卡、四模式、滑動、返回不變。 Local headless checks only; real-device unverified。
+
 ## [3.10.687] - 2027-01-02
 
 - plain words / 白話：每週統計欄自己更新；網站下載同步上一版。
