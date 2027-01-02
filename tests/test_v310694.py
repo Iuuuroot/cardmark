@@ -15,7 +15,7 @@ class V694(unittest.TestCase):
         self.assertNotIn("1600 / w",app)
         self.assertNotIn("contain:paint",tail)
         docs=set(re.findall(r"3\.10\.\d+",read("docs/index.html")))
-        self.assertEqual(docs,{"3.10.697"})
+        self.assertEqual(docs,{"3.10.698"})
         ver=json.loads(read("package.json"))["version"]
         self.assertIn(ver,read("CHANGELOG.md").split("## [")[1])
     def test_release_note_plain_words(self):
