@@ -2,6 +2,8 @@
 
 ## [3.10.703] - 2027-01-02
 
+- plain words / 白話：更多頁打開後，狀態列和選單之間不再露出底層按鈕。
+- Sheet covers the status-bar gap (plain words): opening More on a phone still left a strip under the Android status bar where the black one-tap start button and the red Delete card row showed through, sliced in half. Every sheet now covers the whole screen, the page behind stays hidden while a sheet is open, and the top strip is sealed on every bottom sheet. Gemini-only photo cards, four modes, scrolling, drag and back unchanged. 更多頁蓋住狀態列空隙（白話）：手機打開更多後，Android 狀態列和選單之間還會露出黑色一鍵開始和紅色刪除卡，而且被切成一半。現在每個選單都蓋住整個畫面，選單開著時後面的頁面藏起來，上方那條縫每個底部選單都封住。Gemini 做卡、四模式、滑動、拖曳、返回不變。 Local headless checks only; real-device unverified。
 - plain words / 白話：主題頁上方破圖根治，選單蓋過頁首；網站下載同步上一版。
 - v3.10.703 — Theme sheet top broken strip fixed (plain words): the page header was still painting above every sheet, slicing a broken strip across the theme page top. Sheets now sit above the header, the header hides while a sheet is open, and the card top hairline is gone; website downloads point at v702. Gemini-only photo cards, four modes, scrolling, drag and back unchanged. 主題頁上方破圖根治（白話）：頁首一直畫在所有選單上面，在主題頁最上方切出一條破圖。現在選單蓋過頁首、開選單時頁首藏起來、卡片上緣線拿掉；網站下載同步 v702。Gemini 做卡、四模式、滑動、拖曳、返回不變。 Local headless checks only; real-device unverified。
 

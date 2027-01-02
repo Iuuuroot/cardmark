@@ -5262,3 +5262,55 @@ body.sheet-open header{visibility:hidden!important}
   background:var(--bg)!important;transform:none;
   padding-top:calc(12px + env(safe-area-inset-top))}
 #theme-sheet .sheet-grabber{display:none}
+
+/* v3.10.704 sheet covers the status-bar gap (Android:
+   More sheet top still showed the one-tap start button
+   and 刪除卡 sliced in half). v702/v703 painted an
+   opaque backdrop and hid the header, but the overlay
+   still clipped its own paint and html stayed the page
+   scroller, so on a real phone the strip between the
+   status bar and the sheet card could stay unpainted
+   while the scrolled home screen showed through.
+   Every sheet overlay now covers the full viewport
+   (including safe-area), paint containment is off the
+   overlay, the page behind is hidden for as long as
+   any sheet is on screen, html scroll locks with the
+   sheet, and sheets sit above the toast. Same fix for
+   every bottom sheet. Scrolling inside the card, drag
+   and back stay unchanged. */
+[id$="-sheet"],#sheet{
+  position:fixed!important;
+  top:0!important;right:0!important;bottom:0!important;left:0!important;
+  width:100%!important;height:100%!important;
+  min-height:100vh;min-height:100dvh;min-height:-webkit-fill-available;
+  max-height:none!important;
+  contain:none!important;
+  background:var(--bg)!important;
+  padding-top:env(safe-area-inset-top);
+  box-sizing:border-box}
+#theme-sheet{padding-top:0}
+#mode-sheet,#deck-sheet,#image-sheet,#more-sheet,#sheet,
+#exam-sheet,#backup-sheet,#browser-sheet,#test-sheet,
+#test-report-sheet,#folder-sheet,#quizlet-sheet,#plan-sheet,
+#share-sheet,#palette-sheet,#split-sheet,#theme-sheet,
+#gemini-guide-sheet{--sheet-z:70;z-index:var(--sheet-z)!important}
+#confirm-sheet,#shortcuts-sheet,#cover-sheet,#folder-edit-sheet,
+#share-preview-sheet,#goal-sheet,#deck-rename-sheet{
+  --sheet-z:78;z-index:var(--sheet-z)!important}
+[id$="-sheet"]::before,#sheet::before{
+  height:calc(56px + env(safe-area-inset-top) + 28px)}
+html:has(> body > [id$="-sheet"]:not([hidden])),
+html:has(> body > #sheet:not([hidden])){
+  overflow:hidden!important}
+body:has(> [id$="-sheet"]:not([hidden])),
+body:has(> #sheet:not([hidden])){
+  overflow:hidden!important}
+body:has(> [id$="-sheet"]:not([hidden])) > *:not([id$="-sheet"]):not(#sheet):not(#toast):not(#undo-toast):not(#drop-overlay):not(#sr-announcer):not(script),
+body:has(> #sheet:not([hidden])) > *:not([id$="-sheet"]):not(#sheet):not(#toast):not(#undo-toast):not(#drop-overlay):not(#sr-announcer):not(script){
+  visibility:hidden!important}
+body:has(> [id$="-sheet"]:not([hidden])) #toast,
+body:has(> #sheet:not([hidden])) #toast{
+  z-index:60}
+.sheet-card{overflow:hidden auto!important}
+#theme-sheet .theme-card{
+  padding-top:calc(12px + env(safe-area-inset-top))}
