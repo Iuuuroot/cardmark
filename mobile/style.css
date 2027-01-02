@@ -5106,3 +5106,9 @@ html{overflow-anchor:none}
    chip row around it. No paint side, so selected borders/
    scale are never clipped. */
 .exam-chip{contain:layout style}
+
+/* v3.10.687 perf: layout+style containment isolates each
+   stats week column so recolouring one day does not
+   relayout the week chart around it. No paint side, so
+   bar shadows/hover brightness are never clipped. */
+.week-col{contain:layout style}
