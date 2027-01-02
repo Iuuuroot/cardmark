@@ -1,5 +1,10 @@
 # Changelog
 
+## [3.10.703] - 2027-01-02
+
+- plain words / 白話：主題頁上方破圖根治，選單蓋過頁首；網站下載同步上一版。
+- v3.10.703 — Theme sheet top broken strip fixed (plain words): the page header was still painting above every sheet, slicing a broken strip across the theme page top. Sheets now sit above the header, the header hides while a sheet is open, and the card top hairline is gone; website downloads point at v702. Gemini-only photo cards, four modes, scrolling, drag and back unchanged. 主題頁上方破圖根治（白話）：頁首一直畫在所有選單上面，在主題頁最上方切出一條破圖。現在選單蓋過頁首、開選單時頁首藏起來、卡片上緣線拿掉；網站下載同步 v702。Gemini 做卡、四模式、滑動、拖曳、返回不變。 Local headless checks only; real-device unverified。
+
 ## [3.10.702] - 2027-01-02
 
 - plain words / 白話：更多頁上方徹底不透底、不再破圖；網站下載同步上一版。
