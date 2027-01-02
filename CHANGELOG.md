@@ -1,5 +1,10 @@
 # Changelog
 
+## [3.10.684] - 2027-01-02
+
+- plain words / 白話：畫筆顏色點自己更新；網站下載同步上一版。
+- v3.10.684 — Drawing colour dots update on their own (plain words): each drawing colour dot now updates by itself, so tapping one no longer makes the phone redo the colour row around it; website downloads point at v683. Gemini API card-making, four modes, scrolling and back unchanged. 畫筆顏色點自己更新（白話）：每一個畫筆顏色點自己更新，點一個時手機不用重算周圍的顏色列，更輕。網站下載同步 v683。Gemini API 做卡、四模式、滑動、返回不變。 Local headless checks only; real-device unverified。
+
 ## [3.10.683] - 2027-01-02
 
 - plain words / 白話：封面色票自己更新；網站下載同步上一版。
