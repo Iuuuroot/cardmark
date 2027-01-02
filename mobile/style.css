@@ -5034,3 +5034,12 @@ html{overflow-anchor:none}
    layout+style containment isolates the study card so flip/
    swipe repaints do not relayout the page around it. */
 #card{contain:layout style}
+
+
+/* v3.10.677 perf续修 (Gemini checked; strict/content
+   containment rejected locally - size containment would
+   collapse tiles, paint side would clip tile shadows;
+   off-screen row skipping already done earlier):
+   layout+style containment isolates match/mode tiles so
+   one tile tapping/scaling does not relayout neighbours. */
+.match-tile,.mode-tile{contain:layout style}
