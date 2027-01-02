@@ -106,7 +106,7 @@ console.log("ok");
             text = (ROOT / ".github/workflows" / wf).read_text()
             notes = [l for l in text.splitlines()
                      if "- **v" in l]
-            self.assertEqual(len(notes), 5, wf)
+            self.assertEqual(len(notes), 6, wf)
             self.assertIn(f"v{v} —", notes[0])
             self.assertIn("plain words", notes[0])
 if __name__ == "__main__":

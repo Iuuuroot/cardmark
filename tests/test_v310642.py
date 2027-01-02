@@ -86,7 +86,7 @@ class LocalNeverUploadsTest(unittest.TestCase):
             self.assertIn(f"v{v} —", first)
             self.assertIn("plain words", first)
             self.assertEqual(
-                text.count("- **v3.10."), 5, wf)
+                text.count("- **v3.10."), 6, wf)
 
     def test_mobile_mirror(self):
         result = subprocess.run(

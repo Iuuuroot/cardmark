@@ -167,7 +167,7 @@ class VersionConsistency(unittest.TestCase):
                      read(".github", "workflows", wf)
                      .splitlines()
                      if line.strip().startswith("- **v3.10.")]
-            self.assertEqual(len(notes), 5, wf)
+            self.assertEqual(len(notes), 6, wf)
             self.assertIn(f"v{version}", notes[0])
             self.assertIn("plain words", notes[0])
 

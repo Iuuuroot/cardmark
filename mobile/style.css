@@ -5275,14 +5275,13 @@ body.sheet-open header{visibility:hidden!important}
    (including safe-area), paint containment is off the
    overlay, the page behind is hidden for as long as
    any sheet is on screen, html scroll locks with the
-   sheet, and sheets sit above the toast. Same fix for
+   sheet, and toasts sit above every sheet. Same fix for
    every bottom sheet. Scrolling inside the card, drag
    and back stay unchanged. */
 [id$="-sheet"],#sheet{
   position:fixed!important;
   top:0!important;right:0!important;bottom:0!important;left:0!important;
   width:100%!important;height:100%!important;
-  min-height:100vh;min-height:100dvh;min-height:-webkit-fill-available;
   max-height:none!important;
   contain:none!important;
   background:var(--bg)!important;
@@ -5301,16 +5300,21 @@ body.sheet-open header{visibility:hidden!important}
   height:calc(56px + env(safe-area-inset-top) + 28px)}
 html:has(> body > [id$="-sheet"]:not([hidden])),
 html:has(> body > #sheet:not([hidden])){
-  overflow:hidden!important}
+  overflow-x:hidden!important;overflow-y:hidden!important}
 body:has(> [id$="-sheet"]:not([hidden])),
 body:has(> #sheet:not([hidden])){
-  overflow:hidden!important}
+  overflow-x:hidden!important;overflow-y:hidden!important}
 body:has(> [id$="-sheet"]:not([hidden])) > *:not([id$="-sheet"]):not(#sheet):not(#toast):not(#undo-toast):not(#drop-overlay):not(#sr-announcer):not(script),
 body:has(> #sheet:not([hidden])) > *:not([id$="-sheet"]):not(#sheet):not(#toast):not(#undo-toast):not(#drop-overlay):not(#sr-announcer):not(script){
   visibility:hidden!important}
+/* Toasts stay above every open sheet (sheet tiers are 70/78)
+   so a share-code error or the update button can still be
+   read and tapped. The sheet itself still covers the page. */
 body:has(> [id$="-sheet"]:not([hidden])) #toast,
-body:has(> #sheet:not([hidden])) #toast{
-  z-index:60}
-.sheet-card{overflow:hidden auto!important}
+body:has(> #sheet:not([hidden])) #toast,
+body:has(> [id$="-sheet"]:not([hidden])) #undo-toast,
+body:has(> #sheet:not([hidden])) #undo-toast{
+  z-index:90}
+.sheet-card{overflow-x:hidden!important;overflow-y:auto!important}
 #theme-sheet .theme-card{
   padding-top:calc(12px + env(safe-area-inset-top))}

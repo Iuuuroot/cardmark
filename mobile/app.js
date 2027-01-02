@@ -7620,7 +7620,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.703",
+    app_version: "3.10.704",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -12563,7 +12563,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   const cleanName = shareSingleLine(name);
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.703",
+    share_version: SHARE_VERSION, app_version: "3.10.704",
     name: [...cleanName].slice(0, 120).join("") ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -18818,6 +18818,10 @@ if (typeof document !== "undefined") {
   const TRAP_SELECTOR = '[id$="-sheet"], #sheet, #stats-page,' +
     " #match-page, #blocks-page, #sprint-page";
   const sheetFocusStack = [];  // [{id, returnFocus}]
+  // One pending focus restore per sheet. A later close or a
+  // reopen replaces it, and the callback runs only while that
+  // same close is still the current one and the sheet is hidden.
+  const sheetFocusRestore = new Map();
   // Body scroll lock: any sheet/page actually open (not merely
   // fading out) pins the page behind it; the last close frees it.
   let trapNodes = null, sheetNodes = null;
@@ -18840,10 +18844,6 @@ if (typeof document !== "undefined") {
                       el.getAttribute("aria-hidden") !== "true");
     const open = openEls.length > 0;
     document.body.classList.toggle("sheet-open", open);
-    // v3.10.704: html is the real page scroller on Android
-    // WebView; locking only body left the home screen free
-    // to slide under an open sheet.
-    document.documentElement.classList.toggle("sheet-open", open);
     if (!open) document.body.classList.remove("stats-open");
     // v3.10.384: stacked sheets each blur the full screen;
     // the top sheet's backdrop already blurs everything
@@ -18890,7 +18890,10 @@ if (typeof document !== "undefined") {
         const since = Number(sheet.dataset.closingSince || 0);
         if (!since || Date.now() - since > 600) {
           sheet.classList.remove("closing");
-          sheet.hidden = true;
+          // Already hidden: do not rewrite hidden. A fresh
+          // hidden write would schedule another focus restore
+          // that can land after the sheet is opened again.
+          if (!sheet.hidden) sheet.hidden = true;
           delete sheet.dataset.closingSince;
         }
       });
@@ -19090,6 +19093,30 @@ if (typeof document !== "undefined") {
     focusIntoSheet(id);
     syncModalIsolation(id);
   }
+  function cancelSheetFocusRestore(id) {
+    const pending = sheetFocusRestore.get(id);
+    if (!pending) return;
+    cancelAnimationFrame(pending.raf);
+    sheetFocusRestore.delete(id);
+  }
+  function scheduleSheetFocusRestore(id) {
+    cancelSheetFocusRestore(id);
+    const sheet = $(id);
+    if (!sheet) return;
+    const gen = sheet.dataset.sheetToken;
+    const pending = { gen, raf: 0 };
+    sheetFocusRestore.set(id, pending);
+    pending.raf = requestAnimationFrame(() => {
+      const current = sheetFocusRestore.get(id);
+      if (!current || current.gen !== gen) return;
+      sheetFocusRestore.delete(id);
+      const el = $(id);
+      // Reopened, or a newer close replaced this one: leave
+      // the new focus record alone.
+      if (!el || !el.hidden || el.dataset.sheetToken !== gen) return;
+      deactivateFocusTrap(id);
+    });
+  }
   function deactivateFocusTrap(id) {
     const at = sheetFocusStack.findIndex((e) => e.id === id);
     if (at < 0) return;
@@ -19100,6 +19127,18 @@ if (typeof document !== "undefined") {
     syncModalIsolation();
     if (at !== sheetFocusStack.length) return;  // not top: keep focus
     const back = entry.returnFocus;
+    // The page behind becomes visible only after the sheet is
+    // hidden, and that style change can land a frame later.
+    // Focusing while the opener is still invisible drops focus
+    // on <body>, so wait until it can take focus.
+    if (back && getComputedStyle(back).visibility === "hidden" &&
+        !back.closest("[hidden]") &&
+        (entry.focusTries || 0) < 30) {
+      entry.focusTries = (entry.focusTries || 0) + 1;
+      sheetFocusStack.splice(at, 0, entry);
+      scheduleSheetFocusRestore(id);
+      return;
+    }
     // v3.10.648: returning focus into a text field pops
     // the keyboard over whatever is underneath (real
     // device: photo sheet back -> More + keyboard).
@@ -19217,8 +19256,11 @@ if (typeof document !== "undefined") {
       for (const record of records) {
         const el = record.target;
         if (!el.id) continue;
-        if (el.hidden) deactivateFocusTrap(el.id);
-        else activateFocusTrap(el.id);
+        if (el.hidden) scheduleSheetFocusRestore(el.id);
+        else {
+          cancelSheetFocusRestore(el.id);
+          activateFocusTrap(el.id);
+        }
         if (!sheetDragState || sheetDragState.sheet !== el) {
           clearSheetDragStyles(el);
         }
@@ -19432,6 +19474,7 @@ if (typeof document !== "undefined") {
           el.scrollTop = 0;
         });
     }
+    cancelSheetFocusRestore(id);
     activateFocusTrap(id, returnFocus);
     syncBodyScrollLock();
     if (prefersReducedMotion()) {
@@ -19487,7 +19530,11 @@ if (typeof document !== "undefined") {
     // when another sheet opens (cross-tier finish).
     sheet.classList.add("closing");
     sheet.dataset.closingSince = String(Date.now());
-    deactivateFocusTrap(id);
+    // Focus returns only after the sheet is actually hidden.
+    // While it is closing the page behind stays invisible, so
+    // restoring focus now would drop it on <body>. The hidden
+    // observer calls deactivateFocusTrap once the opener is
+    // visible again.
     sheet.inert = false;
     sheet.querySelectorAll(".sheet-card").forEach((card) => {
       card.inert = true;
@@ -19498,6 +19545,12 @@ if (typeof document !== "undefined") {
     setTimeout(() => {
       if (sheet.dataset.sheetToken === token) {
         sheet.hidden = true;
+        // Visibility of the page behind updates after this
+        // turn. Restore focus on the next frame, once the
+        // opener can actually take focus again. A reopen
+        // cancels this restore so it cannot clear the new
+        // sheet's focus record.
+        scheduleSheetFocusRestore(id);
         syncBodyScrollLock();
       }
     }, sheetHideDelay(prefersReducedMotion()));
