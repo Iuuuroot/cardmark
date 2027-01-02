@@ -14,7 +14,8 @@ class FallbackCopyTest(unittest.TestCase):
         self.assertIn('$("photo-auto")',app)
     def test_wasm_decision_recorded(self):
         design = (ROOT/"DESIGN.md").read_text(encoding="utf-8")
-        self.assertIn("bundled offline engine", design)
+        self.assertIn("Gemini only", design)
+        self.assertNotIn("bundled offline engine", design)
     def test_version_bumped(self):
         import flashdrill as _f; self.assertIn(chr(34)+_f.__version__+chr(34), (ROOT/"package.json").read_text())
         import flashdrill as _f; self.assertIn("cardmark-v"+_f.__version__, (ROOT/"mobile/sw.js").read_text())

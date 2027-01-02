@@ -30,12 +30,12 @@ terminal, the desktop GUI, or the mobile app (PWA + Android APK). Every
 review is graded and scheduled with the SM-2 algorithm, so cards come
 back right before you would forget them. A full study suite sits on top
 of the same decks — four focused modes: Learn, multiple choice, a timed
-exam and Match — plus photo cards (Gemini online with your own key; local
-making never uploads and reads on this device offline), folders, a mastery overview, starred-only practice,
-Quizlet-format import and full offline support. Tags, cloze deletions,
+exam and Match — plus photo cards (Gemini online with your own key;
+the photo is uploaded to Google for that request), folders, a mastery overview, starred-only practice,
+Quizlet-format import and full offline support for core learning. Tags, cloze deletions,
 code-block answers, typed answers, deck validation, statistics, and
-CSV/Anki export are all built in. Everything runs locally: no account,
-no cloud, your decks stay plain files you own.
+CSV/Anki export are all built in. Study stays local: no account,
+no cloud sync, your decks stay plain files you own.
 
 ## Features
 
@@ -65,7 +65,7 @@ no cloud, your decks stay plain files you own.
 | ↩️ Undo & summary | Undo the last grade (Ctrl+Z / U); end-of-round sheet with accuracy, time and grade distribution |
 | 🌙 24 soft themes | Light, night and 22 soft colour themes (sakura, matcha, lagoon, aurora…), desaturated so nothing shouts; the home screen only toggles light/night; More → **More themes** opens a roomy two-column picker with a real preview per theme, remembered on desktop and mobile |
 | 📱 Mobile PWA + Android APK | `mobile/` installs to the home screen (offline); every release also carries a sideloadable `cardmark-v<version>.apk` |
-| 📸 Photo cards, two ways | **Gemini auto cards (online, needs your key)** fill in the question and meaning for you — no typing; or **make it on this device (no upload)**: it always reads the words only on this device and never uploads; the recognised question and answer open in an editable preview first, confirm and ready cards are made on the device and the quiz starts at once — no typing. Only the Gemini button uploads the photo. Cover/draw/crop tools are still there if you want to adjust a card yourself. Photo goes on the question side (you see it first) or the answer side (it appears after you flip). Upload one image, many at once, or paste from the clipboard (Ctrl+V); images are copied to `assets/` beside the deck |
+| 📸 Photo cards | **Gemini auto cards (online, needs your key)** fill in the question and meaning for you — no typing. The photo is uploaded to Google Gemini for that request. You can also add a photo card yourself and type the question and answer; that path does not upload. Cover/draw/crop tools are still there if you want to adjust a card yourself. Photo goes on the question side (you see it first) or the answer side (it appears after you flip). Upload one image, many at once, or paste from the clipboard (Ctrl+V); images are copied to `assets/` beside the deck |
 | 🪶 Zero dependencies | CLI is Python 3.9+ standard library only; the GUI optionally uses Pillow for image decoding and clipboard paste (bundled in the exe) |
 | 🔊 Text-to-speech (v3.4) | **Read question / Read answer** buttons on desktop + mobile; language auto-detected （中文 zh-TW / English / 日本語 / 한국어). Desktop uses built-in OS voices only (Windows SAPI via PowerShell, macOS `say`, Linux `spd-say`/`espeak-ng`) — zero new dependencies, gentle hint when no voice exists; mobile uses the Web Speech API |
 | 🎯 Multiple choice (v3.4) | Distractors auto-built from other cards' answers (same-tag and similar-length first), shuffled; tap to answer — right grades **Good**, wrong grades **Again**. Small decks degrade gracefully to fewer options or normal mode |
@@ -102,14 +102,11 @@ no cloud, your decks stay plain files you own.
 
 Four focused modes in the app — Learn, Multiple choice, Timed exam,
 Match — plus normal flashcard practice on the home screen.
-Photo cards come in two plainly labelled ways: **Gemini auto cards
-(online, needs your key)** — the question and meaning are filled in for
-you, no typing, start quizzing immediately — or **make it on this
-device (no upload)** — it always reads the words only on this
-device, never uploads, and shows the recognised question and
-answer in an editable preview first; confirm and ready cards are made on the device
-and the quiz starts at once, no typing. Only the
-Gemini button uploads the photo. There is no suspend/pause-card feature; cards you
+Photo cards: **Gemini auto cards (online, needs your key)** fill in
+the question and meaning for you, no typing, start quizzing
+immediately. That request uploads the photo to Google Gemini.
+You can also attach a photo and type the card yourself; that path
+does not upload. There is no suspend/pause-card feature; cards you
 have not learned simply come back in review.
 
 One deck, many ways to practise it. On desktop the modes live in the
@@ -135,10 +132,10 @@ overview** shows unseen / learning / mastered for every deck and
 folder; **Quizlet-format import** brings in exported term/definition
 lists with your choice of separators and a preview; and the mobile
 app is **fully offline** once installed (complete precached shell,
-offline banner, update toast) — only Gemini photo cards need the
-network and your key; local making always works offline and never uploads. Photo and
-very long cards sit out the modes they don't fit (tiles) and stay in
-normal flashcard practice.
+offline banner, update toast) for core learning — only Gemini photo
+cards need the network and your key, and that request uploads the
+photo. Photo and very long cards sit out the modes they don't fit
+(tiles) and stay in normal flashcard practice.
 
 ## Installation
 

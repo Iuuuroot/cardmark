@@ -1049,19 +1049,24 @@ def save_gemini_key(key: str, path: Optional[Path] = None) -> None:
     if not key:
         try:
             target.unlink()
+        except FileNotFoundError:
+            return
         except OSError:
-            pass
+            raise
         return
     key = extract_gemini_key(key) or key
     stored = key + "\n"
     if os.name == "nt":
         # v3.10.617: never plaintext on Windows — DPAPI
         # ties the ciphertext to this Windows user.
+        # A DPAPI failure must not fall back to plaintext.
         protected = _dpapi(key.encode("utf-8"), True)
-        if protected:
-            import base64
-            stored = ("DPAPI1:" + base64.b64encode(
-                protected).decode("ascii") + "\n")
+        if not protected:
+            raise OSError(
+                "Windows DPAPI could not protect the Gemini key")
+        import base64
+        stored = ("DPAPI1:" + base64.b64encode(
+            protected).decode("ascii") + "\n")
     atomic_write_text(target, stored, new_file_mode=0o600)
     try:  # an existing file kept its old mode; tighten it
         os.chmod(target, 0o600)
@@ -1555,6 +1560,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "notice_ok": "好",
         "confirm_delete": "刪除",
         "save_failed": "還沒存下來 — 先不要關閉。清出磁碟空間或檢查檔案權限，進度還在畫面上；之後再操作一次或關閉時會自動重試",
+        "gemini_key_save_failed": "Gemini 鑰匙沒能加密存下來，這次先記在記憶體裡。關掉後要再貼一次",
         "load_warning": "部分檔案無法讀取（可能不是 UTF-8），已略過：{files}",
         "migration_dangling": "舊資料未遷移：{files} 是懸空連結，已保留未覆寫；修好或移除連結後重新啟動即可遷移",
         "load_missing": "找不到這些牌組檔案（可能已移動或刪除），"
@@ -2181,6 +2187,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "notice_ok": "OK",
         "confirm_delete": "Delete",
         "save_failed": "Not saved yet — do not close yet. Free up disk space or check file permissions; your progress is still on screen and saving retries on the next action or when you close",
+        "gemini_key_save_failed": "The Gemini key could not be stored encrypted, so it is kept in memory for this session only. Paste it again after restart",
         "load_warning": "Some files could not be read (not UTF-8?) and were skipped: {files}",
         "migration_dangling": "Legacy data not migrated: {files} is a dangling link, kept untouched; fix or remove the link and restart to migrate",
         "load_missing": "These deck files were not found (moved or deleted?) — "
@@ -3328,11 +3335,19 @@ class AppState:
         self._stats_payload_cache: tuple = (None, None)
         self._stats_base: dict = {}
         self._daily_base: dict = {}
+        # Unreadable (not missing) stats stay read-only so a
+        # later save cannot wipe progress this process never saw.
+        self._stats_readonly = False
         try:
             payload = self._read_stats_payload()
             self.daily: dict[str, dict] = self._daily_from_payload(
                 payload)
-        except (OSError, ValueError):
+        except OSError:
+            self.daily = {}
+            self._stats_readonly = True
+            self._stats_payload_cache = (None, None)
+            self.load_warnings.append(str(self.stats_file))
+        except ValueError:
             self.daily = {}
             self._stats_payload_cache = (None, None)
             self.load_warnings.append(str(self.stats_file))
@@ -3433,7 +3448,12 @@ class AppState:
             payload = self._read_stats_payload()
             self.stats = self._stats_from_payload(payload, cards)
             self.daily = self._daily_from_payload(payload)
-        except (OSError, ValueError):
+        except OSError:
+            self.stats = {}
+            self.daily = {}
+            self._stats_readonly = True
+            warnings.append(str(self.stats_file))
+        except ValueError:
             self.stats = {}
             self.daily = {}
             warnings.append(str(self.stats_file))
@@ -3491,37 +3511,34 @@ class AppState:
         # save a reload (edit/delete/import) re-read the
         # stale file over the unsaved progress.
         self._stats_pending = True
+        if getattr(self, "_stats_readonly", False):
+            raise OSError(
+                "stats file could not be read; progress is "
+                "not being saved")
         Path(self.stats_file).parent.mkdir(parents=True,
                                            exist_ok=True)
         # v3.10.17: external change (second instance / sync
-        # folder) since load — merge instead of last-writer
-        # -wins wiping the other side's progress.
-        try:
-            payload = flashdrill._read_stats_payload(
-                self.stats_file, strict_backup=True)
-        except Exception:
-            payload = {}
-        if isinstance(payload, dict) and payload:
-            file_stats = self._stats_from_payload(
-                payload, self.cards)
-            file_daily = self._daily_from_payload(payload)
-            if file_stats != self._stats_base or \
-                    file_daily != self._daily_base:
-                merged_stats, merged_daily = \
-                    flashdrill.merge_stats_external(
-                        self.stats, self.daily,
-                        file_stats, file_daily,
-                        self._stats_base, self._daily_base)
-                # Mutate in place: the live session holds
-                # references to these dicts, and rebinding
-                # stranded its later grades in the old dict
-                # (v3.10.384).
-                self.stats.clear()
-                self.stats.update(merged_stats)
-                self.daily.clear()
-                self.daily.update(merged_daily)
-        flashdrill.save_stats(self.stats, self.stats_file,
-                              daily=self.daily)
+        # folder / CLI) since load — merge instead of
+        # last-writer-wins wiping the other side's progress.
+        # Read, merge and write share the same cross-process
+        # lock the CLI uses, so a write between our read and
+        # our write cannot be lost.
+        # A read error other than a missing file must abort
+        # the write; treating it as {} used to overwrite
+        # progress this process never loaded.
+        merged_stats, merged_daily = flashdrill.persist_stats_merged(
+            self.stats, self.daily, self.stats_file,
+            base_stats=self._stats_base,
+            base_daily=self._daily_base,
+            cards=self.cards)
+        # Mutate in place: the live session holds
+        # references to these dicts, and rebinding
+        # stranded its later grades in the old dict
+        # (v3.10.384).
+        self.stats.clear()
+        self.stats.update(merged_stats)
+        self.daily.clear()
+        self.daily.update(merged_daily)
         import copy as _copy
         self._stats_base = _copy.deepcopy(self.stats)
         self._daily_base = _copy.deepcopy(self.daily)
@@ -3978,37 +3995,14 @@ class AppState:
             flashdrill.Card(question.strip(), answer.strip()).id
         # v3.10.14: card id hashes q+a, so an edit orphaned
         # SM-2/favorite progress.  Migrate old -> new.
-        if old_id != new_id and old_id in self.stats:
-            old_rec = self.stats.pop(old_id)
-            new_rec = self.stats.get(new_id)
-            if new_rec is None:
-                self.stats[new_id] = old_rec
-            else:
-                # v3.10.490: truthiness starred a record
-                # whose favorite was the string "false"
-                # (and missed alias spellings) on edit.
-                if flashdrill._record_favorite(old_rec):
-                    flashdrill._pop_favorite_keys(new_rec)
-                    new_rec["favorite"] = True
-                if flashdrill._clean_bool(
-                        old_rec.get("suspended")):
-                    new_rec["suspended"] = True
-                # v3.10.20: records carry right/wrong, never
-                # "answers" — the old comparison always saw
-                # 0>0 and dropped the stronger progress.
-                if flashdrill._record_strength(old_rec) > \
-                        flashdrill._record_strength(new_rec):
-                    keep_fav = flashdrill._record_favorite(
-                        new_rec) or flashdrill._record_favorite(
-                        old_rec)
-                    keep_susp = flashdrill._clean_bool(
-                        new_rec.get("suspended"))
-                    self.stats[new_id] = old_rec
-                    flashdrill._pop_favorite_keys(old_rec)
-                    if keep_fav:
-                        old_rec["favorite"] = True
-                    if keep_susp:
-                        old_rec["suspended"] = True
+        # Identical cards share an id: copy instead of move
+        # when another card still uses the old id.
+        still_referenced = any(card.id == old_id
+                               for card in self.cards)
+        flashdrill.migrate_stats_after_edit(
+            self.stats, old_id, new_id,
+            still_referenced=still_referenced)
+        if old_id != new_id:
             self.save_stats()
         if edited is not None:
             for candidate in self.cards:
@@ -13335,6 +13329,9 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
         window.grab_set()
 
     def _gemini_key(self) -> str:
+        held = getattr(self, "_gemini_key_memory", "")
+        if held:
+            return held
         return load_gemini_key(gemini_key_path(self.settings_file))
 
     def _auto_photo_cards(self) -> None:
@@ -15130,12 +15127,17 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
             value = key_entry.get().strip()
             if not value or set(value) == {"•"}:
                 return
+            extracted = extract_gemini_key(value) or value
             try:
                 save_gemini_key(
-                    value,
+                    extracted,
                     gemini_key_path(self.settings_file))
+                self._gemini_key_memory = ""
             except OSError:
-                pass
+                # Keep the key for this session; never write
+                # a Windows plaintext fallback.
+                self._gemini_key_memory = extracted
+                self._show_toast(self._t("gemini_key_save_failed"))
         key_entry.bind("<FocusOut>", save_key)
 
         def open_gemini_link():
@@ -15155,11 +15157,14 @@ class FlashdrillApp(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 save_gemini_key(
                     found,
                     gemini_key_path(self.settings_file))
+                self._gemini_key_memory = ""
+                linked_msg = self._t("gemini_linked")
             except OSError:
-                pass
+                self._gemini_key_memory = found
+                linked_msg = self._t("gemini_key_save_failed")
             key_entry.delete(0, "end")
             key_entry.insert(0, "••••••••")
-            self._show_toast(self._t("gemini_linked"))
+            self._show_toast(linked_msg)
 
         for label_key, command in (
                 ("gemini_link", open_gemini_link),

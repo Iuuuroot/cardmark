@@ -73,7 +73,7 @@ class FailedFlushStaysPending(unittest.TestCase):
             # Synchronous path (no deferred saver): the write
             # fails, and the failure must stay pending.
             with mock.patch.object(
-                    f, "save_stats",
+                    f, "_save_stats_unlocked",
                     side_effect=OSError("disk full")):
                 with self.assertRaises(OSError):
                     state.save_stats()

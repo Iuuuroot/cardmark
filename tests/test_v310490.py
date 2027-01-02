@@ -125,8 +125,9 @@ class V310490Stars(unittest.TestCase):
     def test_desktop_wiring(self):
         app = read("flashdrill_app.py")
         # Edit migration must not truthiness-star "false".
-        self.assertIn(
-            "flashdrill._record_favorite(old_rec)", app)
+        self.assertIn("migrate_stats_after_edit", app)
+        core = read("flashdrill.py")
+        self.assertIn("_record_favorite(old_rec)", core)
         self.assertNotIn('old_rec.get("favorite")', app)
         self.assertNotIn('rec.get("favorite")', app)
         self.assertIn(
