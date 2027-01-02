@@ -1,5 +1,10 @@
 # Changelog
 
+## [3.10.691] - 2027-01-02
+
+- plain words / 白話：小按鈕自己更新；網站下載同步上一版。
+- v3.10.691 — Pill buttons update on their own (plain words): each pill button now updates by itself, so tapping one no longer makes the phone redo the row around it; website downloads point at v690. Gemini API card-making, four modes, scrolling and back unchanged. 小按鈕自己更新（白話）：每一個小按鈕自己更新，點一個時手機不用重算周圍那一列，更輕。網站下載同步 v690。Gemini API 做卡、四模式、滑動、返回不變。 Local headless checks only; real-device unverified。
+
 ## [3.10.690] - 2027-01-02
 
 - plain words / 白話：學習標籤自己更新；網站下載同步上一版。
