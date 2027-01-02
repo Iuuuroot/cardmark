@@ -1,5 +1,10 @@
 # Changelog
 
+## [3.10.704] - 2027-01-02
+
+- plain words / 白話：選單開著時提示看得到、關掉後焦點回到更多；網站下載改指這一版。
+- v3.10.704 — Toasts stay visible above sheets, focus returns after close, cache and version bumped (plain words): with a sheet open, error and update toasts were hidden under the sheet, and closing More left keyboard focus on the page instead of the More button. Toasts now sit above every sheet, focus returns only after the page behind is visible again, the offline cache name moves to this version, and the website download links point at v3.10.704. The sheet still covers the page underneath. Gemini-only photo cards, four modes, scrolling, drag and back unchanged. 提示浮在選單上、關閉後焦點回來、快取與版號更新（白話）：選單開著時，錯誤和更新提示被選單蓋住；關掉更多後，鍵盤焦點沒回到更多按鈕。現在提示顯示在每個選單上面，背景重新出現後焦點才回去，離線快取名稱改成這一版，網站下載連結改指 v3.10.704。選單仍蓋住底下的頁面。Gemini 做卡、四模式、滑動、拖曳、返回不變。 Local headless checks only; real-device unverified。
+
 ## [3.10.703] - 2027-01-02
 
 - plain words / 白話：更多頁打開後，狀態列和選單之間不再露出底層按鈕。

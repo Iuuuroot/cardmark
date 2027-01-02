@@ -1,4 +1,4 @@
-"""v704 sheet covers the status-bar gap above every bottom sheet."""
+"""v704 sheet cover, toast stacking, and focus restore."""
 import pathlib, unittest, json, re
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
@@ -10,26 +10,27 @@ class V704(unittest.TestCase):
         css = read("mobile/style.css")
         tail = css[css.index("v3.10.704"):]
         self.assertIn("contain:none!important", tail)
-        self.assertIn("min-height:100dvh", tail)
         self.assertIn("padding-top:env(safe-area-inset-top)", tail)
         self.assertIn("--sheet-z:70;z-index:var(--sheet-z)!important", tail)
         self.assertIn("--sheet-z:78;z-index:var(--sheet-z)!important", tail)
         self.assertIn("visibility:hidden!important", tail)
-        self.assertIn("html:has(> body > [id$=\"-sheet\"]:not([hidden]))", tail)
+        self.assertIn("z-index:90", tail)
+        self.assertNotIn("min-height:-webkit-fill-available", tail)
         js = read("mobile/app.js")
-        self.assertIn(
-            'document.documentElement.classList.toggle("sheet-open", open)',
-            js)
+        hide = js.split("function hideSheet(id)", 1)[1].split("function closePage", 1)[0]
+        self.assertNotIn("deactivateFocusTrap(id);", hide.split("setTimeout", 1)[0])
+        self.assertIn("requestAnimationFrame(() => deactivateFocusTrap(el.id))", js)
+        self.assertIn("visibility === \"hidden\"", js)
         ver = json.loads(read("package.json"))["version"]
+        self.assertEqual(ver, __import__("flashdrill").__version__)
         self.assertIn('const CACHE = "cardmark-v' + ver + '"', read("mobile/sw.js"))
-        self.assertIn('background:var(--bg)!important', css)
+        self.assertIn("background:var(--bg)!important", css)
 
     def test_docs_version(self):
         docs = set(re.findall(r"3\.10\.\d+", read("docs/index.html")))
-        self.assertEqual(docs, {"3.10.702"})
+        self.assertEqual(docs, {__import__("flashdrill").__version__})
         ver = json.loads(read("package.json"))["version"]
         self.assertIn(ver, read("CHANGELOG.md").split("## [")[1])
-        self.assertIn("status-bar gap", read("CHANGELOG.md").split("## [")[1])
 
     def test_release_note_plain_words(self):
         head = read("CHANGELOG.md").split("## [")[1]

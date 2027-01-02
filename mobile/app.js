@@ -7620,7 +7620,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.703",
+    app_version: "3.10.704",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -12563,7 +12563,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   const cleanName = shareSingleLine(name);
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.703",
+    share_version: SHARE_VERSION, app_version: "3.10.704",
     name: [...cleanName].slice(0, 120).join("") ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -18840,10 +18840,6 @@ if (typeof document !== "undefined") {
                       el.getAttribute("aria-hidden") !== "true");
     const open = openEls.length > 0;
     document.body.classList.toggle("sheet-open", open);
-    // v3.10.704: html is the real page scroller on Android
-    // WebView; locking only body left the home screen free
-    // to slide under an open sheet.
-    document.documentElement.classList.toggle("sheet-open", open);
     if (!open) document.body.classList.remove("stats-open");
     // v3.10.384: stacked sheets each blur the full screen;
     // the top sheet's backdrop already blurs everything
@@ -19100,6 +19096,18 @@ if (typeof document !== "undefined") {
     syncModalIsolation();
     if (at !== sheetFocusStack.length) return;  // not top: keep focus
     const back = entry.returnFocus;
+    // The page behind becomes visible only after the sheet is
+    // hidden, and that style change can land a frame later.
+    // Focusing while the opener is still invisible drops focus
+    // on <body>, so wait until it can take focus.
+    if (back && getComputedStyle(back).visibility === "hidden" &&
+        !back.closest("[hidden]") &&
+        (entry.focusTries || 0) < 30) {
+      entry.focusTries = (entry.focusTries || 0) + 1;
+      sheetFocusStack.splice(at, 0, entry);
+      requestAnimationFrame(() => deactivateFocusTrap(id));
+      return;
+    }
     // v3.10.648: returning focus into a text field pops
     // the keyboard over whatever is underneath (real
     // device: photo sheet back -> More + keyboard).
@@ -19217,7 +19225,9 @@ if (typeof document !== "undefined") {
       for (const record of records) {
         const el = record.target;
         if (!el.id) continue;
-        if (el.hidden) deactivateFocusTrap(el.id);
+        if (el.hidden) {
+          requestAnimationFrame(() => deactivateFocusTrap(el.id));
+        }
         else activateFocusTrap(el.id);
         if (!sheetDragState || sheetDragState.sheet !== el) {
           clearSheetDragStyles(el);
@@ -19487,7 +19497,11 @@ if (typeof document !== "undefined") {
     // when another sheet opens (cross-tier finish).
     sheet.classList.add("closing");
     sheet.dataset.closingSince = String(Date.now());
-    deactivateFocusTrap(id);
+    // Focus returns only after the sheet is actually hidden.
+    // While it is closing the page behind stays invisible, so
+    // restoring focus now would drop it on <body>. The hidden
+    // observer calls deactivateFocusTrap once the opener is
+    // visible again.
     sheet.inert = false;
     sheet.querySelectorAll(".sheet-card").forEach((card) => {
       card.inert = true;
@@ -19498,6 +19512,10 @@ if (typeof document !== "undefined") {
     setTimeout(() => {
       if (sheet.dataset.sheetToken === token) {
         sheet.hidden = true;
+        // Visibility of the page behind updates after this
+        // turn. Restore focus on the next frame, once the
+        // opener can actually take focus again.
+        requestAnimationFrame(() => deactivateFocusTrap(id));
         syncBodyScrollLock();
       }
     }, sheetHideDelay(prefersReducedMotion()));

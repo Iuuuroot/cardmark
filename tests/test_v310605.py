@@ -103,7 +103,7 @@ class V310605Accessibility(unittest.TestCase):
             notes = read(".github", "workflows", wf)
             entries = [line for line in notes.splitlines()
                        if "- **v" in line]
-            self.assertEqual(len(entries), 5, wf)
+            self.assertEqual(len(entries), 6, wf)
             self.assertIn(f"v{f.__version__} —", entries[0])
             self.assertIn("plain words", entries[0])
             self.assertNotIn("v3.10.600 —", notes)
