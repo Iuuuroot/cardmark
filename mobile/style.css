@@ -5124,3 +5124,9 @@ html{overflow-anchor:none}
    the meta line around it. No paint side, so nothing
    is clipped. */
 .meta-seg{contain:layout style}
+
+/* v3.10.690 perf: layout+style containment isolates the
+   learn label so changing it does not relayout the area
+   around it. No paint side, so its border/shadow are
+   never clipped. */
+.learn-chip{contain:layout style}
