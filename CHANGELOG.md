@@ -1,5 +1,10 @@
 # Changelog
 
+## [3.10.679] - 2027-01-02
+
+- plain words / 白話：選擇題選項自己更新；網站下載同步上一版。
+- v3.10.679 — Choice options update on their own (plain words): each multiple-choice option now updates by itself, so tapping one no longer makes the phone redo the options around it; website downloads point at v678. Gemini API card-making, four modes, scrolling and back unchanged. 選擇題選項自己更新（白話）：每一個選擇題選項自己更新，點一個時手機不用重算周圍的選項，更輕。網站下載同步 v678。Gemini API 做卡、四模式、滑動、返回不變。 Local headless checks only; real-device unverified。
+
 ## [3.10.678] - 2027-01-02
 
 - plain words / 白話：主題色票自己更新；網站下載同步上一版。
