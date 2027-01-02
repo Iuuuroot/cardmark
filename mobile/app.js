@@ -7620,7 +7620,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.694",
+    app_version: "3.10.695",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -12563,7 +12563,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   const cleanName = shareSingleLine(name);
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.694",
+    share_version: SHARE_VERSION, app_version: "3.10.695",
     name: [...cleanName].slice(0, 120).join("") ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -26936,8 +26936,11 @@ if (typeof document !== "undefined") {
         }
         const base = y * rowBytes;
         for (let i = base; i < base + rowBytes; i += 4) {
-          let v = 0.299 * px[i] + 0.587 * px[i + 1] +
-                  0.114 * px[i + 2];
+          // v3.10.695: integer luminance (weights sum to
+          // 256, same 0-255 scale/threshold) — no float
+          // maths per pixel on a 1.7MP tile.
+          let v = (77 * px[i] + 150 * px[i + 1] +
+                   29 * px[i + 2]) >> 8;
           if (mode === "invert") v = 255 - v;
           v = v < 160 ? 0 : 255;
           px[i] = px[i + 1] = px[i + 2] = v;
@@ -26963,10 +26966,15 @@ if (typeof document !== "undefined") {
         const canvas = await ocrTileCanvas(
           img, plan, tile, modes[mi], runId);
         // Overall progress across tiles of this pass.
-        const report = (frac) => { if (onProgress)
-          onProgress(Math.min(99, Math.round(
+        // v3.10.695: only report when the percent
+        // actually changes — the logger fires far more
+        // often than 0-100 and each label write relayouts.
+        const report = (frac) => { if (!onProgress) return;
+          const pct = Math.min(99, Math.round(
             (ti + Math.min(1, frac || 0)) /
-            plan.tiles.length * 100))); };
+            plan.tiles.length * 100));
+          if (pct !== report._last) {
+            report._last = pct; onProgress(pct); } };
         report(0);
         const worker = await loadOcrEngine(report);
         let data;

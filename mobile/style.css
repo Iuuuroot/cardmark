@@ -5161,3 +5161,9 @@ html{overflow-anchor:none}
 [id$="-sheet"]:not([hidden]) .sheet-card,#sheet:not([hidden]) .sheet-card{will-change:auto}
 .sheet-dragging .sheet-card,.sheet-settling .sheet-card,
 [id$="-sheet"].closing .sheet-card,#sheet.closing .sheet-card{will-change:transform,opacity}
+
+/* v3.10.695 perf: layout+style containment isolates each
+   local-preview row so editing/removing one does not
+   relayout the preview list around it. No paint side, so
+   nothing is clipped. */
+.local-preview-row{contain:layout style}
