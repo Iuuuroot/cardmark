@@ -7620,7 +7620,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.696",
+    app_version: "3.10.697",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -12563,7 +12563,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   const cleanName = shareSingleLine(name);
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.696",
+    share_version: SHARE_VERSION, app_version: "3.10.697",
     name: [...cleanName].slice(0, 120).join("") ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -26934,6 +26934,11 @@ if (typeof document !== "undefined") {
     if (mode !== "plain") {
       const data = ctx.getImageData(0, 0, c.width, c.height);
       const px = data.data, rowBytes = c.width * 4;
+      // v3.10.697: decide invert once, not per pixel —
+      // a 1.7MP tile was string-comparing the mode for
+      // every pixel. 255-v<160 is exactly v>95, so the
+      // threshold result is unchanged (checked 0-255).
+      const invert = mode === "invert";
       let lastYield = performance.now();
       for (let y = 0; y < c.height; y++) {
         if (y && y % 40 === 0 &&
@@ -26948,10 +26953,10 @@ if (typeof document !== "undefined") {
           // v3.10.695: integer luminance (weights sum to
           // 256, same 0-255 scale/threshold) — no float
           // maths per pixel on a 1.7MP tile.
-          let v = (77 * px[i] + 150 * px[i + 1] +
+          const v0 = (77 * px[i] + 150 * px[i + 1] +
                    29 * px[i + 2]) >> 8;
-          if (mode === "invert") v = 255 - v;
-          v = v < 160 ? 0 : 255;
+          const v = (invert ? v0 > 95 : v0 < 160)
+            ? 0 : 255;
           px[i] = px[i + 1] = px[i + 2] = v;
         }
       }
