@@ -5130,3 +5130,9 @@ html{overflow-anchor:none}
    around it. No paint side, so its border/shadow are
    never clipped. */
 .learn-chip{contain:layout style}
+
+/* v3.10.691 perf: layout+style containment isolates each
+   pill button so tapping one does not relayout the row
+   around it. No paint side, so its border/shadow/scale
+   are never clipped. */
+.pill{contain:layout style}
