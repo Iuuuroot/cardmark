@@ -1,5 +1,10 @@
 # Changelog
 
+## [3.10.685] - 2027-01-02
+
+- plain words / 白話：分頁標籤自己更新；網站下載同步上一版。
+- v3.10.685 — Tabs update on their own (plain words): each library/exam tab now updates by itself, so tapping one no longer makes the phone redo the tab row around it; website downloads point at v684. Gemini API card-making, four modes, scrolling and back unchanged. 分頁標籤自己更新（白話）：每一個圖書室／考試分頁標籤自己更新，點一個時手機不用重算周圍的分頁列，更輕。網站下載同步 v684。Gemini API 做卡、四模式、滑動、返回不變。 Local headless checks only; real-device unverified。
+
 ## [3.10.684] - 2027-01-02
 
 - plain words / 白話：畫筆顏色點自己更新；網站下載同步上一版。
