@@ -7,7 +7,7 @@ class V677(unittest.TestCase):
         css=read("mobile/style.css"); tail=css[css.index("v3.10.677"):]
         self.assertIn(".match-tile,.mode-tile{contain:layout style}",tail)
         docs=set(re.findall(r"3\.10\.\d+",read("docs/index.html")))
-        self.assertEqual(docs,{"3.10.685"})
+        self.assertEqual(docs,{"3.10.686"})
         ver=json.loads(read("package.json"))["version"]
         self.assertIn(ver,read("CHANGELOG.md").split("## [")[1])
     def test_release_note_plain_words(self):
