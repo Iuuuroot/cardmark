@@ -1,5 +1,10 @@
 # Changelog
 
+## [3.10.678] - 2027-01-02
+
+- plain words / 白話：主題色票自己更新；網站下載同步上一版。
+- v3.10.678 — Theme swatches update on their own (plain words): each of the 24 theme swatches now updates by itself, so tapping a theme no longer makes the phone redo the whole theme grid; website downloads point at v677. Gemini API card-making, four modes, scrolling and back unchanged. 主題色票自己更新（白話）：24 個主題色票每一塊自己更新，點主題時手機不用重算整個主題格，更輕。網站下載同步 v677。Gemini API 做卡、四模式、滑動、返回不變。 Local headless checks only; real-device unverified。
+
 ## [3.10.677] - 2027-01-02
 
 - plain words / 白話：配對和模式磚自己更新；網站下載同步上一版。
