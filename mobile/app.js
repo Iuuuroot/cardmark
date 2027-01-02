@@ -18818,6 +18818,10 @@ if (typeof document !== "undefined") {
   const TRAP_SELECTOR = '[id$="-sheet"], #sheet, #stats-page,' +
     " #match-page, #blocks-page, #sprint-page";
   const sheetFocusStack = [];  // [{id, returnFocus}]
+  // One pending focus restore per sheet. A later close or a
+  // reopen replaces it, and the callback runs only while that
+  // same close is still the current one and the sheet is hidden.
+  const sheetFocusRestore = new Map();
   // Body scroll lock: any sheet/page actually open (not merely
   // fading out) pins the page behind it; the last close frees it.
   let trapNodes = null, sheetNodes = null;
@@ -18886,7 +18890,10 @@ if (typeof document !== "undefined") {
         const since = Number(sheet.dataset.closingSince || 0);
         if (!since || Date.now() - since > 600) {
           sheet.classList.remove("closing");
-          sheet.hidden = true;
+          // Already hidden: do not rewrite hidden. A fresh
+          // hidden write would schedule another focus restore
+          // that can land after the sheet is opened again.
+          if (!sheet.hidden) sheet.hidden = true;
           delete sheet.dataset.closingSince;
         }
       });
@@ -19086,6 +19093,30 @@ if (typeof document !== "undefined") {
     focusIntoSheet(id);
     syncModalIsolation(id);
   }
+  function cancelSheetFocusRestore(id) {
+    const pending = sheetFocusRestore.get(id);
+    if (!pending) return;
+    cancelAnimationFrame(pending.raf);
+    sheetFocusRestore.delete(id);
+  }
+  function scheduleSheetFocusRestore(id) {
+    cancelSheetFocusRestore(id);
+    const sheet = $(id);
+    if (!sheet) return;
+    const gen = sheet.dataset.sheetToken;
+    const pending = { gen, raf: 0 };
+    sheetFocusRestore.set(id, pending);
+    pending.raf = requestAnimationFrame(() => {
+      const current = sheetFocusRestore.get(id);
+      if (!current || current.gen !== gen) return;
+      sheetFocusRestore.delete(id);
+      const el = $(id);
+      // Reopened, or a newer close replaced this one: leave
+      // the new focus record alone.
+      if (!el || !el.hidden || el.dataset.sheetToken !== gen) return;
+      deactivateFocusTrap(id);
+    });
+  }
   function deactivateFocusTrap(id) {
     const at = sheetFocusStack.findIndex((e) => e.id === id);
     if (at < 0) return;
@@ -19105,7 +19136,7 @@ if (typeof document !== "undefined") {
         (entry.focusTries || 0) < 30) {
       entry.focusTries = (entry.focusTries || 0) + 1;
       sheetFocusStack.splice(at, 0, entry);
-      requestAnimationFrame(() => deactivateFocusTrap(id));
+      scheduleSheetFocusRestore(id);
       return;
     }
     // v3.10.648: returning focus into a text field pops
@@ -19225,10 +19256,11 @@ if (typeof document !== "undefined") {
       for (const record of records) {
         const el = record.target;
         if (!el.id) continue;
-        if (el.hidden) {
-          requestAnimationFrame(() => deactivateFocusTrap(el.id));
+        if (el.hidden) scheduleSheetFocusRestore(el.id);
+        else {
+          cancelSheetFocusRestore(el.id);
+          activateFocusTrap(el.id);
         }
-        else activateFocusTrap(el.id);
         if (!sheetDragState || sheetDragState.sheet !== el) {
           clearSheetDragStyles(el);
         }
@@ -19442,6 +19474,7 @@ if (typeof document !== "undefined") {
           el.scrollTop = 0;
         });
     }
+    cancelSheetFocusRestore(id);
     activateFocusTrap(id, returnFocus);
     syncBodyScrollLock();
     if (prefersReducedMotion()) {
@@ -19514,8 +19547,10 @@ if (typeof document !== "undefined") {
         sheet.hidden = true;
         // Visibility of the page behind updates after this
         // turn. Restore focus on the next frame, once the
-        // opener can actually take focus again.
-        requestAnimationFrame(() => deactivateFocusTrap(id));
+        // opener can actually take focus again. A reopen
+        // cancels this restore so it cannot clear the new
+        // sheet's focus record.
+        scheduleSheetFocusRestore(id);
         syncBodyScrollLock();
       }
     }, sheetHideDelay(prefersReducedMotion()));

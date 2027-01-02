@@ -19,7 +19,8 @@ class V704(unittest.TestCase):
         js = read("mobile/app.js")
         hide = js.split("function hideSheet(id)", 1)[1].split("function closePage", 1)[0]
         self.assertNotIn("deactivateFocusTrap(id);", hide.split("setTimeout", 1)[0])
-        self.assertIn("requestAnimationFrame(() => deactivateFocusTrap(el.id))", js)
+        self.assertIn("function scheduleSheetFocusRestore", js)
+        self.assertIn("el.dataset.sheetToken !== gen", js)
         self.assertIn("visibility === \"hidden\"", js)
         ver = json.loads(read("package.json"))["version"]
         self.assertEqual(ver, __import__("flashdrill").__version__)

@@ -12017,8 +12017,10 @@ console.log("mobile v3.10.642 local preview tests OK");
   const hide = app.split("function hideSheet(id)")[1].split("function closePage")[0];
   if (hide.split("setTimeout")[0].includes("deactivateFocusTrap(id)"))
     throw new Error("v704 focus restored before sheet hidden");
-  if (!app.includes("requestAnimationFrame(() => deactivateFocusTrap(el.id))"))
+  if (!app.includes("function scheduleSheetFocusRestore"))
     throw new Error("v704 focus restore waits for hidden");
+  if (!app.includes("el.dataset.sheetToken !== gen"))
+    throw new Error("v704 stale focus restore ignored after reopen");
   if (!app.includes('getComputedStyle(back).visibility === "hidden"'))
     throw new Error("v704 focus waits until opener visible");
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
