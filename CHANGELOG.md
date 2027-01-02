@@ -1,5 +1,10 @@
 # Changelog
 
+## [3.10.697] - 2027-01-02
+
+- plain words / 白話：本機做卡第四瓶頸，模式只判斷一次；網站下載同步上一版。
+- v3.10.697 — Local card-making fourth bottleneck (plain words): reading a big table no longer checks the reading mode for every single pixel, so the phone does less heavy lifting while it reads; website downloads point at v696. Gemini API card-making, four modes, scrolling and back unchanged. 本機做卡第四瓶頸（白話）：讀大表格時不再每個像素都檢查一次讀取模式，讀的時候手機少做重工。網站下載同步 v696。Gemini API 做卡、四模式、滑動、返回不變。 Local headless checks only; real-device unverified。
+
 ## [3.10.696] - 2027-01-02
 
 - plain words / 白話：本機做卡第三瓶頸，共用畫布不重建；網站下載同步上一版。
