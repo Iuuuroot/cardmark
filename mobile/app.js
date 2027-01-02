@@ -7620,7 +7620,7 @@ function makeBackup(state, exportedAt) {
   }
   return {
     app: "cardmark", kind: BACKUP_KIND, backup_version: 1,
-    app_version: "3.10.701",
+    app_version: "3.10.702",
     exported_at: exportedAt || new Date().toISOString(),
     stats, daily: state.daily || {},
     settings: { language: state.lang, theme: state.theme,
@@ -12563,7 +12563,7 @@ function makeSharePack(cards, name = "", exportedAt = null) {
   const cleanName = shareSingleLine(name);
   return {
     app: "cardmark", kind: SHARE_KIND,
-    share_version: SHARE_VERSION, app_version: "3.10.701",
+    share_version: SHARE_VERSION, app_version: "3.10.702",
     name: [...cleanName].slice(0, 120).join("") ||
       "CardMark deck",
     exported_at: exportedAt || new Date().toISOString(),
@@ -19382,6 +19382,12 @@ if (typeof document !== "undefined") {
   }
   function showSheet(id, returnFocus) {
     const sheet = $(id);
+    // v3.10.702: sheets live at body level, never nested
+    // inside a transformed/filtered ancestor that could
+    // clip or fade the opaque top mask.
+    if (sheet.parentElement !== document.body) {
+      document.body.appendChild(sheet);
+    }
     // v3.10.5 cross-tier: opening a sheet finishes any
     // sheet still fading out, instantly.  The closing
     // layer intercepts taps (anti click-through), so a

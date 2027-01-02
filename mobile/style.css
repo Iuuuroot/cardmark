@@ -5197,3 +5197,35 @@ h1,h2,.sheet-card h2,.deck-sheet-head h2{
 .more-row{font-size:16px;font-weight:400;letter-spacing:-.006em}
 .more-group-title{font-size:13px;font-weight:500;
   letter-spacing:-.006em;text-transform:none;color:var(--muted)}
+
+/* v3.10.702 opaque sheet top mask (real-device: More top
+   still broken). v701 made the title bar solid, but the
+   strip ABOVE the card and the rounded-corner cutouts
+   still showed the page through the translucent scrim
+   (rgba .42), slicing the black one-tap start button
+   across the sheet top. Every sheet backdrop is now
+   solid var(--bg) -- same colour as the card, so the
+   top strip and corners read as one surface and nothing
+   underneath can show through, even while dragging
+   (the drag scrim fade is overridden). A solid top
+   mask band (gap + safe-area + corner radius) sits
+   behind the card as a second layer. No blur, layout,
+   scrolling, drag or tap-to-close change: the mask
+   never takes touches. Gemini Neon follow-up: sheets
+   are body-level (showSheet re-parents if ever nested),
+   the whole backdrop is solid, the top cap seals the
+   overscroll bounce, the one-tap CTA underneath hides
+   while a sheet is open, and the container stays
+   opacity:1 through the whole animation (card slide
+   only, no fade see-through on open or close). */
+[id$="-sheet"],#sheet{background:var(--bg)!important;
+  opacity:1!important;transition:none!important;
+  overscroll-behavior:none}
+[id$="-sheet"].closing,#sheet.closing{opacity:1!important}
+[id$="-sheet"]::before,#sheet::before{content:"";
+  position:absolute;top:0;left:0;right:0;
+  height:calc(48px + env(safe-area-inset-top) + 28px);
+  background:var(--bg);pointer-events:none}
+.sheet-card{position:relative;z-index:1;
+  overscroll-behavior:none}
+body.sheet-open .today-start{visibility:hidden!important}
