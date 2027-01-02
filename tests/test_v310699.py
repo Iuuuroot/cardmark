@@ -1,19 +1,15 @@
-"""v699 OCR direction per row, docs sync previous."""
+"""v699 superseded by v701 OCR removal, docs sync previous."""
 import pathlib, unittest, json, re
 ROOT=pathlib.Path(__file__).resolve().parent.parent
 def read(p): return (ROOT/p).read_text(encoding="utf-8")
 class V699(unittest.TestCase):
     def test_perf(self):
         app=read("mobile/app.js")
-        self.assertNotIn("invert ? v0 > 95",app)
-        self.assertIn("if (invert) {",app)
-        self.assertIn(">= 24576 ? 0 : 255",app)
-        self.assertIn("< 40960 ? 0 : 255",app)
-        for v in range(256):
-            self.assertEqual(0 if v>95 else 255,
-                             0 if 255-v<160 else 255)
+        # superseded by v701: on-device OCR removed entirely
+        for s in ["photo-local","ocrTilePlan","Tesseract","TextDetector"]:
+            self.assertNotIn(s,app)
         docs=set(re.findall(r"3\.10\.\d+",read("docs/index.html")))
-        self.assertEqual(docs,{"3.10.699"})
+        self.assertEqual(docs,{"3.10.700"})
         ver=json.loads(read("package.json"))["version"]
         self.assertIn(ver,read("CHANGELOG.md").split("## [")[1])
     def test_release_note_plain_words(self):

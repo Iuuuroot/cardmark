@@ -8,7 +8,7 @@ class V680(unittest.TestCase):
         self.assertIn(".stats-metrics div{contain:layout style}",tail)
         self.assertNotIn("contain:paint",tail)
         docs=set(re.findall(r"3\.10\.\d+",read("docs/index.html")))
-        self.assertEqual(docs,{"3.10.699"})
+        self.assertEqual(docs,{"3.10.700"})
         ver=json.loads(read("package.json"))["version"]
         self.assertIn(ver,read("CHANGELOG.md").split("## [")[1])
     def test_v674_assertion_intact(self):
