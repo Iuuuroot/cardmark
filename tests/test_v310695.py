@@ -9,11 +9,11 @@ class V695(unittest.TestCase):
         self.assertNotIn("contain:paint",tail)
         app=read("mobile/app.js")
         self.assertIn("(77 * px[i] + 150 * px[i + 1] +",app)
-        self.assertIn("29 * px[i + 2]) >> 8",app)
+        self.assertIn("29 * px[i + 2]) >= 24576",app)
         self.assertNotIn("0.299 * px[i]",app)
         self.assertIn("pct !== report._last",app)
         docs=set(re.findall(r"3\.10\.\d+",read("docs/index.html")))
-        self.assertEqual(docs,{"3.10.698"})
+        self.assertEqual(docs,{"3.10.699"})
         ver=json.loads(read("package.json"))["version"]
         self.assertIn(ver,read("CHANGELOG.md").split("## [")[1])
     def test_release_note_plain_words(self):

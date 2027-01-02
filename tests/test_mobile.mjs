@@ -11690,7 +11690,7 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (css.includes("box-shadow:0 14px 30px var(--shadow);will-change")) throw new Error("v668 permanent will-change");
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.698")) throw new Error("v668 docs " + [...vers]);
+  if (vers.size !== 1 || !vers.has("3.10.699")) throw new Error("v668 docs " + [...vers]);
   console.log("mobile v3.10.668 perf/docs tests OK");
 }
 
@@ -11702,7 +11702,7 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (!tail.includes("backdrop-filter:none!important")) throw new Error("v669 blur off");
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.698")) throw new Error("v669 docs " + [...vers]);
+  if (vers.size !== 1 || !vers.has("3.10.699")) throw new Error("v669 docs " + [...vers]);
   console.log("mobile v3.10.669 blur/docs tests OK");
 }
 
@@ -11714,7 +11714,7 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (!tail.includes("contain-intrinsic-size:auto 64px")) throw new Error("v670 intrinsic");
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.698")) throw new Error("v670 docs " + [...vers]);
+  if (vers.size !== 1 || !vers.has("3.10.699")) throw new Error("v670 docs " + [...vers]);
   console.log("mobile v3.10.670 perf/docs tests OK");
 }
 
@@ -11731,7 +11731,7 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (tail.includes("perspective:")) throw new Error("v671 perspective rejected");
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.698")) throw new Error("v671 docs " + [...vers]);
+  if (vers.size !== 1 || !vers.has("3.10.699")) throw new Error("v671 docs " + [...vers]);
   console.log("mobile v3.10.671 perf/docs tests OK");
 }
 
@@ -11743,7 +11743,7 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (!tail.includes("-webkit-user-drag:none")) throw new Error("v672 drag");
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.698")) throw new Error("v672 docs " + [...vers]);
+  if (vers.size !== 1 || !vers.has("3.10.699")) throw new Error("v672 docs " + [...vers]);
   console.log("mobile v3.10.672 perf/docs tests OK");
 }
 
@@ -11755,7 +11755,7 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (!tail.includes("overflow-anchor:none")) throw new Error("v673 anchor");
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.698")) throw new Error("v673 docs " + [...vers]);
+  if (vers.size !== 1 || !vers.has("3.10.699")) throw new Error("v673 docs " + [...vers]);
   console.log("mobile v3.10.673 perf/docs tests OK");
 }
 
@@ -11767,7 +11767,7 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (!tail.includes(".occ-wrap .card-img{content-visibility:visible}")) throw new Error("v674 occ excluded");
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.698")) throw new Error("v674 docs " + [...vers]);
+  if (vers.size !== 1 || !vers.has("3.10.699")) throw new Error("v674 docs " + [...vers]);
   console.log("mobile v3.10.674 perf/docs tests OK");
 }
 
@@ -11779,7 +11779,7 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (tail.includes("contain:layout paint")) throw new Error("v675 no paint clip");
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.698")) throw new Error("v675 docs " + [...vers]);
+  if (vers.size !== 1 || !vers.has("3.10.699")) throw new Error("v675 docs " + [...vers]);
   console.log("mobile v3.10.675 perf/docs tests OK");
 }
 
@@ -11791,7 +11791,7 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (tail.includes("contain:content")) throw new Error("v676 no paint clip");
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.698")) throw new Error("v676 docs " + [...vers]);
+  if (vers.size !== 1 || !vers.has("3.10.699")) throw new Error("v676 docs " + [...vers]);
   console.log("mobile v3.10.676 perf/docs tests OK");
 }
 
@@ -11802,7 +11802,7 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (!tail.includes(".match-tile,.mode-tile{contain:layout style}")) throw new Error("v677 contain");
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.698")) throw new Error("v677 docs " + [...vers]);
+  if (vers.size !== 1 || !vers.has("3.10.699")) throw new Error("v677 docs " + [...vers]);
   console.log("mobile v3.10.677 perf/docs tests OK");
 }
 
@@ -11814,7 +11814,7 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (tail.includes("contain:paint")) throw new Error("v678 no paint clip");
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.698")) throw new Error("v678 docs " + [...vers]);
+  if (vers.size !== 1 || !vers.has("3.10.699")) throw new Error("v678 docs " + [...vers]);
   console.log("mobile v3.10.678 perf/docs tests OK");
 }
 
@@ -11826,7 +11826,7 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (tail.includes("contain:paint")) throw new Error("v679 no paint clip");
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.698")) throw new Error("v679 docs " + [...vers]);
+  if (vers.size !== 1 || !vers.has("3.10.699")) throw new Error("v679 docs " + [...vers]);
   console.log("mobile v3.10.679 perf/docs tests OK");
 }
 
@@ -11838,7 +11838,7 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (tail.includes("contain:paint")) throw new Error("v680 no paint clip");
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.698")) throw new Error("v680 docs " + [...vers]);
+  if (vers.size !== 1 || !vers.has("3.10.699")) throw new Error("v680 docs " + [...vers]);
   console.log("mobile v3.10.680 perf/docs tests OK");
 }
 
@@ -11851,7 +11851,7 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (tail.includes("contain:paint")) throw new Error("v681 no paint clip");
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.698")) throw new Error("v681 docs " + [...vers]);
+  if (vers.size !== 1 || !vers.has("3.10.699")) throw new Error("v681 docs " + [...vers]);
   console.log("mobile v3.10.681 perf/docs tests OK");
 }
 
@@ -11863,7 +11863,7 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (tail.includes("contain:paint")) throw new Error("v682 no paint clip");
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.698")) throw new Error("v682 docs " + [...vers]);
+  if (vers.size !== 1 || !vers.has("3.10.699")) throw new Error("v682 docs " + [...vers]);
   console.log("mobile v3.10.682 perf/docs tests OK");
 }
 
@@ -11875,7 +11875,7 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (tail.includes("contain:paint")) throw new Error("v683 no paint clip");
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.698")) throw new Error("v683 docs " + [...vers]);
+  if (vers.size !== 1 || !vers.has("3.10.699")) throw new Error("v683 docs " + [...vers]);
   console.log("mobile v3.10.683 perf/docs tests OK");
 }
 
@@ -11887,7 +11887,7 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (tail.includes("contain:paint")) throw new Error("v684 no paint clip");
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.698")) throw new Error("v684 docs " + [...vers]);
+  if (vers.size !== 1 || !vers.has("3.10.699")) throw new Error("v684 docs " + [...vers]);
   console.log("mobile v3.10.684 perf/docs tests OK");
 }
 
@@ -11899,7 +11899,7 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (tail.includes("contain:paint")) throw new Error("v685 no paint clip");
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.698")) throw new Error("v685 docs " + [...vers]);
+  if (vers.size !== 1 || !vers.has("3.10.699")) throw new Error("v685 docs " + [...vers]);
   console.log("mobile v3.10.685 perf/docs tests OK");
 }
 
@@ -11911,7 +11911,7 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (tail.includes("contain:paint")) throw new Error("v686 no paint clip");
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.698")) throw new Error("v686 docs " + [...vers]);
+  if (vers.size !== 1 || !vers.has("3.10.699")) throw new Error("v686 docs " + [...vers]);
   console.log("mobile v3.10.686 perf/docs tests OK");
 }
 
@@ -11923,7 +11923,7 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (tail.includes("contain:paint")) throw new Error("v687 no paint clip");
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.698")) throw new Error("v687 docs " + [...vers]);
+  if (vers.size !== 1 || !vers.has("3.10.699")) throw new Error("v687 docs " + [...vers]);
   console.log("mobile v3.10.687 perf/docs tests OK");
 }
 
@@ -11935,7 +11935,7 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (tail.includes("contain:paint")) throw new Error("v688 no paint clip");
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.698")) throw new Error("v688 docs " + [...vers]);
+  if (vers.size !== 1 || !vers.has("3.10.699")) throw new Error("v688 docs " + [...vers]);
   console.log("mobile v3.10.688 perf/docs tests OK");
 }
 
@@ -11947,7 +11947,7 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (tail.includes("contain:paint")) throw new Error("v689 no paint clip");
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.698")) throw new Error("v689 docs " + [...vers]);
+  if (vers.size !== 1 || !vers.has("3.10.699")) throw new Error("v689 docs " + [...vers]);
   console.log("mobile v3.10.689 perf/docs tests OK");
 }
 
@@ -11959,7 +11959,7 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (tail.includes("contain:paint")) throw new Error("v690 no paint clip");
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.698")) throw new Error("v690 docs " + [...vers]);
+  if (vers.size !== 1 || !vers.has("3.10.699")) throw new Error("v690 docs " + [...vers]);
   console.log("mobile v3.10.690 perf/docs tests OK");
 }
 
@@ -11971,7 +11971,7 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (tail.includes("contain:paint")) throw new Error("v691 no paint clip");
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.698")) throw new Error("v691 docs " + [...vers]);
+  if (vers.size !== 1 || !vers.has("3.10.699")) throw new Error("v691 docs " + [...vers]);
   console.log("mobile v3.10.691 perf/docs tests OK");
 }
 
@@ -11983,7 +11983,7 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (tail.includes("contain:paint")) throw new Error("v692 no paint clip");
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.698")) throw new Error("v692 docs " + [...vers]);
+  if (vers.size !== 1 || !vers.has("3.10.699")) throw new Error("v692 docs " + [...vers]);
   console.log("mobile v3.10.692 perf/docs tests OK");
 }
 
@@ -11995,7 +11995,7 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (tail.includes("contain:paint")) throw new Error("v693 no paint clip");
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.698")) throw new Error("v693 docs " + [...vers]);
+  if (vers.size !== 1 || !vers.has("3.10.699")) throw new Error("v693 docs " + [...vers]);
   console.log("mobile v3.10.693 perf/docs tests OK");
 }
 
@@ -12007,7 +12007,7 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (tail.includes("contain:paint")) throw new Error("v694 no paint clip");
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.698")) throw new Error("v694 docs " + [...vers]);
+  if (vers.size !== 1 || !vers.has("3.10.699")) throw new Error("v694 docs " + [...vers]);
   const tall = m.ocrTilePlan(1080, 9000);
   if (tall.width > 1400 || tall.tiles.length < 5 ||
       tall.tiles.length > 10) throw new Error("v694 tiles " + JSON.stringify(tall));
@@ -12032,12 +12032,12 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (!tail.includes(".local-preview-row{contain:layout style}")) throw new Error("v695 contain");
   if (tail.includes("contain:paint")) throw new Error("v695 no paint clip");
   const app = _rfsRaw(new URL("../mobile/app.js", import.meta.url), "utf8");
-  if (!app.includes("29 * px[i + 2]) >> 8")) throw new Error("v695 integer luminance");
+  if (!app.includes("29 * px[i + 2]) >= 24576")) throw new Error("v695 integer luminance");
   if (app.includes("0.299 * px[i]")) throw new Error("v695 no float luminance");
   if (!app.includes("pct !== report._last")) throw new Error("v695 progress dedupe");
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.698")) throw new Error("v695 docs " + [...vers]);
+  if (vers.size !== 1 || !vers.has("3.10.699")) throw new Error("v695 docs " + [...vers]);
   console.log("mobile v3.10.695 perf/docs tests OK");
 }
 
@@ -12052,7 +12052,7 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (!app.includes("if (c.width !== plan.width || c.height !== tile.height)")) throw new Error("v696 resize guard");
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.698")) throw new Error("v696 docs " + [...vers]);
+  if (vers.size !== 1 || !vers.has("3.10.699")) throw new Error("v696 docs " + [...vers]);
   console.log("mobile v3.10.697 perf/docs tests OK");
 }
 
@@ -12060,14 +12060,14 @@ console.log("mobile v3.10.642 local preview tests OK");
 {
   const app = _rfsRaw(new URL("../mobile/app.js", import.meta.url), "utf8");
   if (!app.includes('const invert = mode === "invert";')) throw new Error("v697 invert hoist");
-  if (!app.includes("v0 > 95 ? 0 : 255")) throw new Error("v697 threshold fold");
-  if (!app.includes("v0 < 160 ? 0 : 255")) throw new Error("v697 threshold fold 2");
+  if (!app.includes(">= 24576 ? 0 : 255")) throw new Error("v697 threshold fold");
+  if (!app.includes("< 40960 ? 0 : 255")) throw new Error("v697 threshold fold 2");
   if (app.includes('if (mode === "invert") v = 255 - v;')) throw new Error("v697 no per-pixel mode check");
   for (let v = 0; v < 256; v++)
     if ((255 - v < 160 ? 0 : 255) !== (v > 95 ? 0 : 255)) throw new Error("v697 equivalence " + v);
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.698")) throw new Error("v697 docs " + [...vers]);
+  if (vers.size !== 1 || !vers.has("3.10.699")) throw new Error("v697 docs " + [...vers]);
   console.log("mobile v3.10.697 perf/docs tests OK");
 }
 
@@ -12078,7 +12078,7 @@ console.log("mobile v3.10.642 local preview tests OK");
   if (!app.includes("lineCount >= 20 &&")) throw new Error("v698 gate");
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.698")) throw new Error("v698 docs " + [...vers]);
+  if (vers.size !== 1 || !vers.has("3.10.699")) throw new Error("v698 docs " + [...vers]);
   console.log("mobile v3.10.698 perf/docs tests OK");
 }
 
@@ -12087,14 +12087,30 @@ console.log("mobile v3.10.642 local preview tests OK");
   const app = _rfsRaw(new URL("../mobile/app.js", import.meta.url), "utf8");
   if (app.includes("invert ? v0 > 95")) throw new Error("v699 no per-pixel direction");
   if (!app.includes("if (invert) {")) throw new Error("v699 row branch");
-  if (!app.includes("v0 > 95 ? 0 : 255")) throw new Error("v699 invert threshold");
-  if (!app.includes("v0 < 160 ? 0 : 255")) throw new Error("v699 threshold");
+  if (!app.includes(">= 24576 ? 0 : 255")) throw new Error("v699 invert threshold");
+  if (!app.includes("< 40960 ? 0 : 255")) throw new Error("v699 threshold");
   for (let v = 0; v < 256; v++) {
     if ((v > 95 ? 0 : 255) !== (255 - v < 160 ? 0 : 255)) throw new Error("v699 invert equiv " + v);
     if ((v < 160 ? 0 : 255) !== (v < 160 ? 0 : 255)) throw new Error("v699 equiv " + v);
   }
   const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
   const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
-  if (vers.size !== 1 || !vers.has("3.10.698")) throw new Error("v699 docs " + [...vers]);
+  if (vers.size !== 1 || !vers.has("3.10.699")) throw new Error("v699 docs " + [...vers]);
   console.log("mobile v3.10.699 perf/docs tests OK");
+}
+
+// v3.10.700: OCR sum-compare, docs sync previous
+{
+  const app = _rfsRaw(new URL("../mobile/app.js", import.meta.url), "utf8");
+  if (app.includes(">> 8")) throw new Error("v700 no divide-down");
+  if (!app.includes(">= 24576 ? 0 : 255")) throw new Error("v700 invert sum");
+  if (!app.includes("< 40960 ? 0 : 255")) throw new Error("v700 sum");
+  for (let s = 0; s <= 65280; s++) {
+    if (((s >> 8) < 160) !== (s < 40960)) throw new Error("v700 equiv " + s);
+    if (((s >> 8) > 95) !== (s >= 24576)) throw new Error("v700 invert equiv " + s);
+  }
+  const docs = _rfsRaw(new URL("../docs/index.html", import.meta.url), "utf8");
+  const vers = new Set(docs.match(/3\.10\.\d+/g) || []);
+  if (vers.size !== 1 || !vers.has("3.10.699")) throw new Error("v700 docs " + [...vers]);
+  console.log("mobile v3.10.700 perf/docs tests OK");
 }

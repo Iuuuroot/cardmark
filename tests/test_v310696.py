@@ -12,7 +12,7 @@ class V696(unittest.TestCase):
         self.assertIn("if (c.width !== plan.width || c.height !== tile.height)",app)
         self.assertNotIn('c.width = plan.width; c.height = tile.height;\n    const ctx',app)
         docs=set(re.findall(r"3\.10\.\d+",read("docs/index.html")))
-        self.assertEqual(docs,{"3.10.698"})
+        self.assertEqual(docs,{"3.10.699"})
         ver=json.loads(read("package.json"))["version"]
         self.assertIn(ver,read("CHANGELOG.md").split("## [")[1])
     def test_release_note_plain_words(self):

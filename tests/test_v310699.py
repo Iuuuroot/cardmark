@@ -7,13 +7,13 @@ class V699(unittest.TestCase):
         app=read("mobile/app.js")
         self.assertNotIn("invert ? v0 > 95",app)
         self.assertIn("if (invert) {",app)
-        self.assertIn("v0 > 95 ? 0 : 255",app)
-        self.assertIn("v0 < 160 ? 0 : 255",app)
+        self.assertIn(">= 24576 ? 0 : 255",app)
+        self.assertIn("< 40960 ? 0 : 255",app)
         for v in range(256):
             self.assertEqual(0 if v>95 else 255,
                              0 if 255-v<160 else 255)
         docs=set(re.findall(r"3\.10\.\d+",read("docs/index.html")))
-        self.assertEqual(docs,{"3.10.698"})
+        self.assertEqual(docs,{"3.10.699"})
         ver=json.loads(read("package.json"))["version"]
         self.assertIn(ver,read("CHANGELOG.md").split("## [")[1])
     def test_release_note_plain_words(self):
