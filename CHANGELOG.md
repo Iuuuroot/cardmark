@@ -1,5 +1,10 @@
 # Changelog
 
+## [3.10.695] - 2027-01-02
+
+- plain words / 白話：本機做卡第二瓶頸，整數運算＋進度去重；網站下載同步上一版。
+- v3.10.695 — Local card-making second bottleneck (plain words): reading a big table now uses fast whole-number maths for every pixel and the progress label only redraws when the percent actually changes, so the phone stays responsive while it reads; website downloads point at v694. Gemini API card-making, four modes, scrolling and back unchanged. 本機做卡第二瓶頸（白話）：讀大表格時每個像素改用快速整數運算，進度百分比真的變了才重畫，讀的時候手機更跟手。網站下載同步 v694。Gemini API 做卡、四模式、滑動、返回不變。 Local headless checks only; real-device unverified。
+
 ## [3.10.694] - 2027-01-02
 
 - plain words / 白話：大表格照片本機做卡不再卡住；網站下載同步上一版。
